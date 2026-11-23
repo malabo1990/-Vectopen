@@ -148,7 +148,11 @@ func _run() -> void:
 		if t.get_node_or_null("VectorRichText") == null or absf(t.get_node("VectorRichText").get_content_size().y - a0.y) > 1.0:
 			same = false
 	check("los títulos copiados tienen el mismo tamaño que el modelo", same)
-	check("el marco de texto no pinta la etiqueta antigua encima", ps.all(func(p): return not (p.find_child("Texto", false, false).get_node("DisplayLabel") as CanvasItem).visible))
+	# VAL-49: la etiqueta antigua se oculta TRANSPARENTE (self_modulate), no con
+	# visible=false (el CullManager vuelve a encender visible).
+	check("el marco de texto no pinta la etiqueta antigua encima", ps.all(func(p):
+		var dl := p.find_child("Texto", false, false).get_node("DisplayLabel") as CanvasItem
+		return not dl.visible or dl.self_modulate.a < 0.01))
 	# 4. Vista Rejilla de 4 columnas: también el lienzo.
 	pp.grid_cols = 4
 	pp.set_view_mode(2)   # GRID
