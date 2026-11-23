@@ -121,7 +121,10 @@ func refresh() -> void:
 		_ids.append("<mixed>")
 	var idx := _ids.find(cur)
 	option.select(maxi(0, idx))
-	option.disabled = texts.is_empty()
+	# Sin estilos en el documento solo hay «Sin estilo»: elegirlo no haría nada.
+	# Desactivado hasta crear uno con ⋯ (lo dice la ayuda).
+	option.disabled = texts.is_empty() or TS.all().is_empty()
+	option.tooltip_text = tr("Crea un estilo con ⋯ para poder elegirlo aquí") if TS.all().is_empty() else tr("Estilo de texto con nombre")
 	menu_btn.disabled = texts.is_empty() and TS.all().is_empty()
 	_guard = false
 

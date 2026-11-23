@@ -17,6 +17,70 @@ const EXCLUDED := {
 	"custom_shader": "lo pone la sección Shader al aplicar código",
 	"model_path": "se elige con un diálogo de archivo",
 	"blend_mode": "se elige en el panel Capas (desplegable de fusión; blend_modes_e2e)",
+	# Objetos con PANEL PROPIO y su prueba (esta prueba no los crea):
+	"path_text_align": "texto en trazado: su propio panel (text_on_path_e2e)",
+	"path_text_offset": "texto en trazado: su propio panel (text_on_path_e2e)",
+	"path_text_flip": "texto en trazado: su propio panel (text_on_path_e2e)",
+	"path_text_content": "texto en trazado: su propio panel (text_on_path_e2e)",
+	"path_text_size": "texto en trazado: su propio panel (text_on_path_e2e)",
+	"path_text_spacing": "texto en trazado: su propio panel (text_on_path_e2e)",
+	"path_text_start": "texto en trazado: su propio panel (text_on_path_e2e)",
+	"path_text_end": "texto en trazado: su propio panel (text_on_path_e2e)",
+	"path_text_range": "texto en trazado: su propio panel (text_on_path_e2e)",
+	"path_text_valign": "texto en trazado: su propio panel (text_on_path_e2e)",
+	"path_text_reverse": "texto en trazado: su propio panel (text_on_path_e2e)",
+	"pattern_start_piece": "trazo de pincel de patrón / texturas: panel Pincel (brush_fx_e2e)",
+	"pattern_corner_piece": "trazo de pincel de patrón / texturas: panel Pincel (brush_fx_e2e)",
+	"pattern_end_piece": "trazo de pincel de patrón / texturas: panel Pincel (brush_fx_e2e)",
+	"brush_texture": "trazo de pincel de patrón / texturas: panel Pincel (brush_fx_e2e)",
+	"brush_texture_mode": "trazo de pincel de patrón / texturas: panel Pincel (brush_fx_e2e)",
+	"brush_texture_scale": "trazo de pincel de patrón / texturas: panel Pincel (brush_fx_e2e)",
+	"brush_texture_strength": "trazo de pincel de patrón / texturas: panel Pincel (brush_fx_e2e)",
+	"brush_geo": "trazo de pincel de patrón / texturas: panel Pincel (brush_fx_e2e)",
+	"brush_geo_amount": "trazo de pincel de patrón / texturas: panel Pincel (brush_fx_e2e)",
+	"brush_geo_size": "trazo de pincel de patrón / texturas: panel Pincel (brush_fx_e2e)",
+	"brush_color_jitter": "trazo de pincel de patrón / texturas: panel Pincel (brush_fx_e2e)",
+	"brush_texture_image": "trazo de pincel de patrón / texturas: panel Pincel (brush_fx_e2e)",
+	"brush_nib_angle": "trazo de pincel de patrón / texturas: panel Pincel (brush_fx_e2e)",
+	"table_header": "tabla: panel Tabla (table_panel_e2e, table_real_e2e)",
+	"table_zebra": "tabla: panel Tabla (table_panel_e2e, table_real_e2e)",
+	"table_font_size": "tabla: panel Tabla (table_panel_e2e, table_real_e2e)",
+	"table_row_h": "tabla: panel Tabla (table_panel_e2e, table_real_e2e)",
+	"table_border": "tabla: panel Tabla (table_panel_e2e, table_real_e2e)",
+	"table_align": "tabla: panel Tabla (table_panel_e2e, table_real_e2e)",
+	"table_header_bg": "tabla: panel Tabla (table_panel_e2e, table_real_e2e)",
+	"table_header_fg": "tabla: panel Tabla (table_panel_e2e, table_real_e2e)",
+	"table_cell_bg": "tabla: panel Tabla (table_panel_e2e, table_real_e2e)",
+	"table_zebra_bg": "tabla: panel Tabla (table_panel_e2e, table_real_e2e)",
+	"table_text_color": "tabla: panel Tabla (table_panel_e2e, table_real_e2e)",
+	"table_border_color": "tabla: panel Tabla (table_panel_e2e, table_real_e2e)",
+	"blend_steps": "fusión: panel Fusión (blend_panel_e2e)",
+	"blend_step_mode": "fusión: panel Fusión (blend_panel_e2e)",
+	"blend_spacing": "fusión: panel Fusión (blend_panel_e2e)",
+	"blend_orient": "fusión: panel Fusión (blend_panel_e2e)",
+	"lamp_type": "luz: panel Iluminación (light_tool_e2e)",
+	"lamp_color": "luz: panel Iluminación (light_tool_e2e)",
+	"lamp_energy": "luz: panel Iluminación (light_tool_e2e)",
+	"lamp_radius": "luz: panel Iluminación (light_tool_e2e)",
+	"lamp_angle": "luz: panel Iluminación (light_tool_e2e)",
+	"lamp_falloff": "luz: panel Iluminación (light_tool_e2e)",
+	"lamp_mode": "luz: panel Iluminación (light_tool_e2e)",
+	"lamp_shadows": "luz: panel Iluminación (light_tool_e2e)",
+	"lamp_cone": "luz: panel Iluminación (light_tool_e2e)",
+	"lamp_shadow_color": "luz: panel Iluminación (light_tool_e2e)",
+	"lamp_shadow_soft": "luz: panel Iluminación (light_tool_e2e)",
+	"lamp_shadow_length": "luz: panel Iluminación (light_tool_e2e)",
+	"lamp_shadow_fade": "luz: panel Iluminación (light_tool_e2e)",
+	"lamp_height": "luz: panel Iluminación (light_tool_e2e)",
+	"casts_shadow": "luz: panel Iluminación (light_tool_e2e)",
+	"layout_mode": "contenedor: panel Contenedor (layout_panel_e2e)",
+	"layout_gap": "contenedor: panel Contenedor (layout_panel_e2e)",
+	"layout_padding": "contenedor: panel Contenedor (layout_panel_e2e)",
+	"layout_align": "contenedor: panel Contenedor (layout_panel_e2e)",
+	"layout_cross": "contenedor: panel Contenedor (layout_panel_e2e)",
+	"layout_columns": "contenedor: panel Contenedor (layout_panel_e2e)",
+	"layout_wrap_width": "contenedor: panel Contenedor (layout_panel_e2e)",
+	"layout_auto": "contenedor: panel Contenedor (layout_panel_e2e)",
 }
 ## Alias: escribir una cuenta como la otra (el color plano es un «paint» sólido).
 const ALIAS := {"fill_paint": "fill_color", "stroke_paint": "stroke_color"}
@@ -242,6 +306,11 @@ func exercise(c: Control) -> void:
 func _exercise(c: Control) -> void:
 	if c is OptionButton:
 		var ob := c as OptionButton
+		# Desactivado o con una sola opción: una persona no puede elegir nada
+		# (p. ej. «Estilo» sin estilos en el documento).
+		if ob.disabled or ob.item_count <= 1:
+			_acted = false
+			return
 		if ob.item_count > 1:
 			var i := (ob.selected + 1) % ob.item_count
 			ob.select(i)
