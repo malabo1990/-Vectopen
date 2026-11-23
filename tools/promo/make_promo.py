@@ -2,7 +2,9 @@
 """Monta el vídeo promocional de Vectopen a partir de los fotogramas que graba
 test/e2e/promo_video_e2e.gd (Movie Maker de Godot) y sus marcas «MARK».
 
-  python3 tools/promo/make_promo.py <carpeta_fotogramas> [en|es] [carpeta_salida]
+  python3 tools/promo/make_promo.py <carpeta_fotogramas> [en|es] [carpeta_salida] [--set 024]
+
+  --set 024: vídeo de novedades de la 0.2.4-beta (test/e2e/promo_024_e2e.gd).
 
 Salida: vectopen_promo_<idioma>_16x9.mp4 (YouTube, X, web) y
         vectopen_promo_<idioma>_9x16.mp4 (Reels, TikTok, Shorts).
@@ -57,6 +59,37 @@ TEXT = {
     },
 }
 URL = "malabo1990.github.io/vectopen-web"
+VERSION = "v0.2.3-beta"
+PREFIX = "vectopen_promo"
+
+# Vídeo de novedades de la 0.2.4-beta.
+SCENES_024 = ["luz", "fusion", "esquinas", "tabla", "contenedor", "componentes", "bezier", "grosor"]
+TEXT_024 = {
+    "en": {
+        "luz": "2D lighting with real-time shadows",
+        "fusion": "Blend shapes, colours and gradients",
+        "esquinas": "Advanced corners",
+        "tabla": "Real tables with their own panel",
+        "contenedor": "Auto Layout containers: row and grid",
+        "componentes": "Linked components: edit one, update all",
+        "bezier": "Convert any shape to a Bézier path",
+        "grosor": "Live stroke width with Shift + drag",
+        "tag": "What's new in Vectopen 0.2.4-beta",
+        "cta": "Download 0.2.4 free",
+    },
+    "es": {
+        "luz": "Iluminación 2D con sombras en tiempo real",
+        "fusion": "Fusiona formas, colores y degradados",
+        "esquinas": "Esquinas avanzadas",
+        "tabla": "Tablas de verdad con su propio panel",
+        "contenedor": "Contenedores Auto Layout: fila y rejilla",
+        "componentes": "Componentes: editas uno, cambian todos",
+        "bezier": "Convierte cualquier forma en trazado Bézier",
+        "grosor": "Grosor en vivo con Mayús + arrastrar",
+        "tag": "Novedades de Vectopen 0.2.4-beta",
+        "cta": "Descarga la 0.2.4 gratis",
+    },
+}
 
 
 def run(cmd):
@@ -124,7 +157,7 @@ def end_card(L, tmp, out):
          "-font", font("Regular"), "-pointsize", "32", "-fill", MUTED, "-gravity", "north",
          "-annotate", "+0+762", L["feedback"],
          "-font", font("Medium"), "-pointsize", "26", "-fill", MUTED, "-gravity", "south",
-         "-annotate", "+0+60", "MIT · v0.2.3-beta · github.com/malabo1990/-Vectopen", out])
+         "-annotate", "+0+60", f"MIT · {VERSION} · github.com/malabo1990/-Vectopen", out])
 
 
 def outro_card(tmp, out):
@@ -136,9 +169,21 @@ def outro_card(tmp, out):
 
 
 def main():
-    frames = os.path.abspath(sys.argv[1])
-    lang = sys.argv[2] if len(sys.argv) > 2 else "en"
-    out_dir = os.path.abspath(sys.argv[3] if len(sys.argv) > 3 else frames)
+    global SCENES, VERSION, PREFIX
+    argv = sys.argv[1:]
+    if "--set" in argv:
+        k = argv.index("--set")
+        which = argv[k + 1]
+        del argv[k:k + 2]
+        if which == "024":
+            SCENES = SCENES_024
+            VERSION = "v0.2.4-beta"
+            PREFIX = "vectopen_024"
+            for lg in TEXT:
+                TEXT[lg] = {**TEXT[lg], **TEXT_024[lg]}
+    frames = os.path.abspath(argv[0])
+    lang = argv[1] if len(argv) > 1 else "en"
+    out_dir = os.path.abspath(argv[2] if len(argv) > 2 else frames)
     L = TEXT[lang]
     M = marks(os.path.join(frames, "marks.txt"))
     tmp = tempfile.mkdtemp(prefix="vectopen_promo_")
@@ -176,7 +221,7 @@ def main():
         caption_png(L[s], p, 50)
         caps_v.append(p)
     for fmt in ["16x9", "9x16"]:
-        out = os.path.join(out_dir, f"vectopen_promo_{lang}_{fmt}.mp4")
+        out = os.path.join(out_dir, f"{PREFIX}_{lang}_{fmt}.mp4")
         cap_list = caps if fmt == "16x9" else caps_v
         inputs = ["-loop", "1", "-t", str(title_s), "-framerate", str(FPS), "-i", title,
                   "-i", body,
