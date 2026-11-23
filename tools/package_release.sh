@@ -102,7 +102,17 @@ cp build/linux/vectopen.x86_64 build/linux/*.so "${LEGAL[@]}" "$L/opt/vectopen/"
 mkdir -p "$L/usr/share/doc/vectopen"
 { echo "Vectopen — $HOMEPAGE"; echo "Copyright: $AUTHOR"; echo "License: MIT"; echo; cat LICENSE; echo; cat THIRD_PARTY_NOTICES.txt; } > "$L/usr/share/doc/vectopen/copyright"
 chmod 755 "$L/opt/vectopen/vectopen.x86_64"
-ln -s /opt/vectopen/vectopen.x86_64 "$L/usr/bin/vectopen"
+# Lanzador: Wayland NATIVO si hay sesión Wayland (medido: menos retraso y
+# arrastre más regular que por XWayland); si no, X11. VECTOPEN_X11=1 lo evita.
+cat > "$L/usr/bin/vectopen" <<'LAUNCH'
+#!/bin/sh
+case " $* " in *" --display-driver "*) exec /opt/vectopen/vectopen.x86_64 "$@" ;; esac
+if [ -n "$WAYLAND_DISPLAY" ] && [ -z "$VECTOPEN_X11" ]; then
+	exec /opt/vectopen/vectopen.x86_64 --display-driver wayland "$@"
+fi
+exec /opt/vectopen/vectopen.x86_64 "$@"
+LAUNCH
+chmod 755 "$L/usr/bin/vectopen"
 cp "$WORK/vectopen.png" "$L/usr/share/icons/hicolor/256x256/apps/vectopen.png"
 DESKTOP='[Desktop Entry]
 Type=Application
@@ -204,7 +214,7 @@ if [ -x "$AIT" ]; then
 	cp build/linux/vectopen.x86_64 build/linux/*.so "$A/usr/bin/"
 	cp "$WORK/vectopen.png" "$A/vectopen.png"
 	echo "$DESKTOP" > "$A/vectopen.desktop"
-	printf '#!/bin/sh\nHERE="$(dirname "$(readlink -f "$0")")"\nexec "$HERE/usr/bin/vectopen.x86_64" "$@"\n' > "$A/AppRun"
+	printf '#!/bin/sh\nHERE="$(dirname "$(readlink -f "$0")")"\nif [ -n "$WAYLAND_DISPLAY" ] && [ -z "$VECTOPEN_X11" ]; then exec "$HERE/usr/bin/vectopen.x86_64" --display-driver wayland "$@"; fi\nexec "$HERE/usr/bin/vectopen.x86_64" "$@"\n' > "$A/AppRun"
 	chmod 755 "$A/AppRun"
 	ARCH=x86_64 "$AIT" --appimage-extract-and-run "$A" "$DIST/Vectopen-$VERSION-x86_64.AppImage" >/dev/null 2>&1 \
 		&& echo "  ✓ Linux AppImage" || echo "  ✗ AppImage (falló appimagetool)"

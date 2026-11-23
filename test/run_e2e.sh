@@ -33,7 +33,10 @@ for t in "$@"; do
 	for kv in ${E2E_ENV:-}; do ENVARGS+=("--env=$kv"); done
 	# E2E_ARGS: argumentos extra para Godot (p. ej. «--rendering-method gl_compatibility»)
 	# shellcheck disable=SC2086
-	timeout "${E2E_TIMEOUT:-450}" flatpak run "${ENVARGS[@]}" --command=godot org.godotengine.Godot --path . --screen 1 ${E2E_ARGS:-} \
+	# X11 forzado: la app usa Wayland nativo por defecto, pero las pruebas
+	# necesitan colocar la ventana en la pantalla de la Huion (--screen 1), y
+	# Wayland no deja elegir la posición. E2E_DRIVER=wayland para probar Wayland.
+	timeout "${E2E_TIMEOUT:-450}" flatpak run "${ENVARGS[@]}" --command=godot org.godotengine.Godot --path . --display-driver "${E2E_DRIVER:-x11}" --screen 1 ${E2E_ARGS:-} \
 		-s "res://test/e2e/$t.gd" > "$LOG_DIR/$t.log" 2>&1
 	# Antes «| head -c 60000»: al llegar a 60 KB la tubería se cerraba y Godot
 	# moría por SIGPIPE a mitad de la prueba (text_advanced_e2e salía «sin

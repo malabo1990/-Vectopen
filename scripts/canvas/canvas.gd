@@ -331,6 +331,7 @@ func _route_key_to_3d(event: InputEventKey) -> bool:
 	return false
 
 var _width_gesture = null
+var _drag_cursor = null
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed:
@@ -380,6 +381,15 @@ func _unhandled_input(event: InputEvent) -> void:
 			if current_tool.is_3d_focused(gm3):
 				en_modo_navegacion_forzada = false
 	
+	# Cursor propio al arrastrar (Mover / nodos): se coloca ANTES de que la
+	# herramienta mueva la figura → los dos salen en el mismo fotograma.
+	if not en_modo_navegacion_forzada and (event is InputEventMouseButton or event is InputEventMouseMotion):
+		if _drag_cursor == null:
+			_drag_cursor = load("res://script_gdscript/tools/move/drag_cursor.gd").new()
+			_drag_cursor.canvas = self
+			get_tree().root.add_child.call_deferred(_drag_cursor)
+		_drag_cursor.feed(event)
+
 	# Mayús + arrastrar sobre una figura / Bézier seleccionado = su grosor de
 	# trazo en tiempo real (herramientas de figura, Bézier, pluma y nodos).
 	if not en_modo_navegacion_forzada and (event is InputEventMouseButton or event is InputEventMouseMotion):

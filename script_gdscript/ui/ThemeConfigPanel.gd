@@ -530,6 +530,20 @@ func _populate_files_section() -> void:
 	ck_sel.button_pressed = SP.deep_select()
 	ck_sel.toggled.connect(func(on: bool) -> void: SP.set_deep_select(on))
 	r_sel.add_child(ck_sel)
+	var r_dc := HBoxContainer.new()
+	_slot_container.add_child(r_dc)
+	var l_dc := Label.new()
+	l_dc.text = tr("Cursor pegado al arrastrar")
+	l_dc.tooltip_text = tr("Al arrastrar, Vectopen dibuja el cursor junto con la figura: van pegados, sin separación. Apagado: el cursor del sistema (va por delante de la figura).")
+	l_dc.mouse_filter = Control.MOUSE_FILTER_STOP
+	l_dc.size_flags_horizontal = SIZE_EXPAND | SIZE_FILL
+	r_dc.add_child(l_dc)
+	var ck_dc := CheckBox.new()
+	ck_dc.name = "SoftDragCursorCheck"
+	var DC = load("res://script_gdscript/tools/move/drag_cursor.gd")
+	ck_dc.button_pressed = DC.enabled()
+	ck_dc.toggled.connect(func(on: bool) -> void: DC.set_enabled(on))
+	r_dc.add_child(ck_dc)
 	var r2 := HBoxContainer.new()
 	_slot_container.add_child(r2)
 	var l2 := Label.new()
