@@ -309,7 +309,8 @@ func _dibujar_regla_horizontal() -> void:
 	var paso_pixeles = _calcular_paso(zoom)
 	var offset_gx = regla_horizontal.global_position.x
 	var visible_start_x = lienzo_start_x + (offset_gx / zoom)
-	var x_actual = floor(visible_start_x / paso_pixeles) * paso_pixeles
+	var ox: float = origen().x
+	var x_actual = floor((visible_start_x - ox) / paso_pixeles) * paso_pixeles + ox
 	while true:
 		var pos_x = (x_actual - lienzo_start_x) * zoom - offset_gx
 		if pos_x > size_h.x: break
@@ -321,7 +322,7 @@ func _dibujar_regla_horizontal() -> void:
 				regla_horizontal.draw_line(Vector2(sub_x, size_h.y - (4.0 if i != 5 else 8.0)), Vector2(sub_x, size_h.y), tick_sub_col, 1.0)
 		if pos_x >= 0:
 			regla_horizontal.draw_line(Vector2(pos_x, size_h.y - 14), Vector2(pos_x, size_h.y), tick_main_col, 1.2)
-			regla_horizontal.draw_string(ThemeDB.fallback_font, Vector2(pos_x + 3, 12), str(int(x_actual)), HORIZONTAL_ALIGNMENT_LEFT, -1, 9, text_col)
+			regla_horizontal.draw_string(ThemeDB.fallback_font, Vector2(pos_x + 3, 12), str(roundi(x_actual - ox)), HORIZONTAL_ALIGNMENT_LEFT, -1, 9, text_col)
 		x_actual += paso_pixeles
 
 	var mouse_x_local = regla_horizontal.get_local_mouse_position().x
@@ -346,7 +347,8 @@ func _dibujar_regla_vertical() -> void:
 	var paso_pixeles = _calcular_paso(zoom)
 	var offset_gy = regla_vertical.global_position.y
 	var visible_start_y = lienzo_start_y + (offset_gy / zoom)
-	var y_actual = floor(visible_start_y / paso_pixeles) * paso_pixeles
+	var oy: float = origen().y
+	var y_actual = floor((visible_start_y - oy) / paso_pixeles) * paso_pixeles + oy
 	while true:
 		var pos_y = (y_actual - lienzo_start_y) * zoom - offset_gy
 		if pos_y > size_v.y: break
@@ -358,7 +360,7 @@ func _dibujar_regla_vertical() -> void:
 				regla_vertical.draw_line(Vector2(size_v.x - (4.0 if i != 5 else 8.0), sub_y), Vector2(size_v.x, sub_y), tick_sub_col, 1.0)
 		if pos_y >= 0:
 			regla_vertical.draw_line(Vector2(size_v.x - 14, pos_y), Vector2(size_v.x, pos_y), tick_main_col, 1.2)
-			regla_vertical.draw_string(ThemeDB.fallback_font, Vector2(3, pos_y + 10), str(int(y_actual)), HORIZONTAL_ALIGNMENT_LEFT, -1, 9, text_col)
+			regla_vertical.draw_string(ThemeDB.fallback_font, Vector2(3, pos_y + 10), str(roundi(y_actual - oy)), HORIZONTAL_ALIGNMENT_LEFT, -1, 9, text_col)
 		y_actual += paso_pixeles
 
 	var mouse_y_local = regla_vertical.get_local_mouse_position().y
@@ -478,7 +480,7 @@ func _etiqueta_coord(es_horizontal: bool, screen_pos: float, world_coord: float)
 		if screen_pos < min_x or screen_pos > max_x:
 			return
 
-	var txt := str(roundi(world_coord))
+	var txt := str(roundi(world_coord - (origen().y if es_horizontal else origen().x)))
 	var fs := 10
 	var tw := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var pad := Vector2(6, 3)
@@ -549,6 +551,23 @@ func _publicar_guias_al_snap() -> void:
 # ==============================================================================
 # CONVERSIONES MATEMÁTICAS
 # ==============================================================================
+## Origen de las reglas: la esquina superior izquierda de la página activa
+## (como Inkscape / Affinity / Illustrator). Antes medían en coordenadas
+## globales del lienzo: cada página nueva va a la derecha de la anterior, así
+## que los números nunca coincidían con la página (empezaba en 100, 1000…).
+var _canvas_ref: Node = null
+
+func origen() -> Vector2:
+	if not is_instance_valid(_canvas_ref):
+		_canvas_ref = get_tree().get_first_node_in_group("_vectopen_canvas") if is_inside_tree() else null
+	if _canvas_ref:
+		var am := _canvas_ref.get_node_or_null("manager_script")
+		if am and am.has_method("get_active_artboard"):
+			var ab = am.get_active_artboard()
+			if is_instance_valid(ab) and ab is Node2D:
+				return (ab as Node2D).global_position
+	return Vector2.ZERO
+
 func _calcular_paso(zoom: float) -> int:
 	if zoom > 6: return 10
 	if zoom > 2: return 50
