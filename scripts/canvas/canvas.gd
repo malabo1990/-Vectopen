@@ -114,6 +114,13 @@ var _herramientas_registradas: Dictionary = {}
 # ── Ciclo de Vida del Canvas ─────────────────────────────────────────────────
 
 func _ready() -> void:
+	# Cursor propio al arrastrar (Mover / nodos / página): escucha en _input.
+	var old_dc := get_tree().root.get_node_or_null("DragCursor")
+	if old_dc:
+		old_dc.queue_free()
+	_drag_cursor = load("res://script_gdscript/tools/move/drag_cursor.gd").new()
+	_drag_cursor.canvas = self
+	get_tree().root.add_child.call_deferred(_drag_cursor)
 	light_mask = 0   # guías, recuadros y vistas previas de herramienta sin iluminar
 	if not get_node_or_null("/root/MCPRuntime"):
 		var mcp_scr = load("res://addons/godot_mcp/runtime/mcp_runtime.gd")
@@ -381,15 +388,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			if current_tool.is_3d_focused(gm3):
 				en_modo_navegacion_forzada = false
 	
-	# Cursor propio al arrastrar (Mover / nodos): se coloca ANTES de que la
-	# herramienta mueva la figura → los dos salen en el mismo fotograma.
-	if not en_modo_navegacion_forzada and (event is InputEventMouseButton or event is InputEventMouseMotion):
-		if _drag_cursor == null:
-			_drag_cursor = load("res://script_gdscript/tools/move/drag_cursor.gd").new()
-			_drag_cursor.canvas = self
-			get_tree().root.add_child.call_deferred(_drag_cursor)
-		_drag_cursor.feed(event)
-
 	# Mayús + arrastrar sobre una figura / Bézier seleccionado = su grosor de
 	# trazo en tiempo real (herramientas de figura, Bézier, pluma y nodos).
 	if not en_modo_navegacion_forzada and (event is InputEventMouseButton or event is InputEventMouseMotion):

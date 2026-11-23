@@ -53,15 +53,18 @@ func _ready() -> void:
 	add_child(_sprite)
 
 func _tool_ok() -> bool:
-	var t = canvas.get("current_tool") if canvas else null
+	if not is_instance_valid(canvas):
+		return false
+	var t = canvas.get("current_tool")
 	return t != null and t.get_script() != null and String(t.get_script().resource_path).get_file() in TOOLS
 
-## Lo llama el lienzo con cada evento de ratón ANTES de pasarlo a la
-## herramienta: así el cursor se coloca en el mismo fotograma que la figura.
-func feed(event: InputEvent) -> void:
+## Escucha el ratón ANTES que nadie (_input): la página seleccionada se
+## quedaba el clic en su propio _unhandled_input y el lienzo nunca lo veía.
+## Solo se activa si el clic empieza sobre el LIENZO (no sobre un panel).
+func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
-			_pressed = enabled() and _tool_ok()
+			_pressed = enabled() and _tool_ok() and get_viewport().gui_get_hovered_control() == null
 			_press_pos = event.position
 		else:
 			_pressed = false
@@ -84,15 +87,7 @@ func _end() -> void:
 	_sprite.visible = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
-## Soltar fuera del lienzo (sobre un panel) o perder el foco: siempre vuelve
-## el cursor del sistema.
-func _input(event: InputEvent) -> void:
-	if active and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
-		_pressed = false
-		_end()
-	elif active and event is InputEventMouseMotion:
-		_sprite.position = event.position
-
+## Perder el foco: siempre vuelve el cursor del sistema.
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT or what == NOTIFICATION_EXIT_TREE:
 		_pressed = false
