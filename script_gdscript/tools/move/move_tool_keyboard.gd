@@ -72,6 +72,13 @@ func _handle_key_shortcuts(keycode: int, shift_pressed: bool = false) -> bool:
 		if current_key_mode != KeyMode.NONE:
 			_cancel_key_transform()
 			return true
+		# Sin nada en curso: Esc QUITA LA SELECCIÓN (como Inkscape, Figma,
+		# Illustrator). Antes no hacía nada.
+		if selected_shapes.size() > 0 and has_method("_clear_selection"):
+			call("_clear_selection")
+			if is_instance_valid(canvas):
+				canvas.queue_redraw()
+			return true
 
 	if selected_shapes.size() == 0:
 		return false
