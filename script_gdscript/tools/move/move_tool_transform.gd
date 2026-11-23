@@ -324,7 +324,7 @@ func _apply_rotation(gm: Vector2, mods: Dictionary = {}) -> void:
 			# caso habitual en este proyecto; ver nota de alcance del plan).
 			shape.set_doc_rotation(snap["doc_rot"] + angle_delta)
 		else:
-			shape.global_rotation = snap["grot"] + angle_delta
+			_apply_snap_rotation(shape, snap, angle_delta)
 
 		if shape is Path2D:
 			var renderer = shape.get_node_or_null("Render_Visual")

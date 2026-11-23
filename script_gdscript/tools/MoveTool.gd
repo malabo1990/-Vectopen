@@ -983,7 +983,7 @@ func _process_key_motion(gm: Vector2) -> void:
 			for s in selected_shapes:
 				if is_instance_valid(s) and transform_initial_states.has(s):
 					var snap = transform_initial_states[s]
-					s.global_rotation = snap["grot"] + angle_offset
+					_apply_snap_rotation(s, snap, angle_offset)
 
 	_update_bounding_box()
 	canvas.queue_redraw()

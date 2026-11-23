@@ -895,9 +895,9 @@ func _update_toolbar_subpanels_direction(is_pro: bool, is_modern: bool = false) 
 		sel.z_index = 100
 		if is_docked_left:
 			sel.offset_left = left_base
-			sel.offset_right = left_base + 153.0
+			sel.offset_right = left_base + 300.0
 		else:
-			sel.offset_left = -180.0
+			sel.offset_left = -315.0
 			sel.offset_right = -27.0
 
 	var bez = tools.get_node_or_null("bezier") as Control

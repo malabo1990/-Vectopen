@@ -2644,11 +2644,18 @@ func _set_draft(on: bool) -> void:
 ## `modes`: un String ("left") o un Array (["left","top"]) para alinear en los
 ## dos ejes a la vez. Referencia: caja combinada de la selección (2+) o el
 ## artboard que la contiene (1). Una sola acción de undo.
-func align(modes) -> void:
+## Referencia de alinear: "auto" (selección si hay 2+, si no la página),
+## "selection", "page" (la página de cada objeto) o "key" (objeto clave: el
+## último seleccionado, que no se mueve — como Illustrator / Affinity).
+var align_to := "auto"
+
+func align(modes, to: String = "") -> void:
 	_sync_selection()
 	if _selection.is_empty():
 		return
-	var ref := _align_reference()
+	var mode_ref := to if to != "" else align_to
+	var key_obj: Node = _selection[_selection.size() - 1] if mode_ref == "key" and _selection.size() >= 2 else null
+	var ref := _align_reference(mode_ref)
 	if ref.size == Vector2.ZERO:
 		return
 	var lista: Array = modes if modes is Array else [modes]
@@ -2657,7 +2664,13 @@ func align(modes) -> void:
 		return
 	var moves := []
 	for s in _selection:
+		if s == key_obj:
+			continue   # el objeto clave no se mueve
 		var r: Rect2 = _visual_rect(s)
+		if mode_ref == "page" and _selection.size() >= 2:
+			ref = _page_rect_of(s)
+			if ref.size == Vector2.ZERO:
+				continue
 		var d := Vector2.ZERO
 		for mode in lista:
 			match mode:
@@ -2726,9 +2739,20 @@ func _align_full_rect(ref: Rect2) -> void:
 	do_fn.call()
 
 
-## axis: h | v — espaciado uniforme entre bordes (necesita 3+ figuras).
-func distribute(axis: String) -> void:
+## axis: h | v (también "horizontal" / "vertical": el inspector de Modern y el
+## menú contextual lo llamaban así y se repartía en el OTRO eje).
+## mode: "gaps" = huecos iguales entre bordes (3+), "centers" = centros a la
+## misma distancia (3+). gap >= 0: separación FIJA en px (2+), desde el
+## primero (o el objeto clave).
+func distribute(axis: String, mode: String = "gaps", gap_fixed: float = -1.0) -> void:
 	_sync_selection()
+	axis = "v" if axis.begins_with("v") else "h"
+	if gap_fixed >= 0.0:
+		_distribute_fixed(axis, gap_fixed)
+		return
+	if mode == "centers":
+		_distribute_centers(axis)
+		return
 	if _selection.size() < 3:
 		return
 	var items := []
@@ -2765,7 +2789,63 @@ func distribute(axis: String) -> void:
 			moves.append({"s": s, "before": s.global_position, "after": s.global_position + d})
 	_commit_moves("Distribuir " + axis, moves)
 
-func _align_reference() -> Rect2:
+## Separación fija entre bordes (2+ objetos), en el orden en que están.
+func _distribute_fixed(axis: String, gap: float) -> void:
+	if _selection.size() < 2:
+		return
+	var items := _sorted_items(axis)
+	var cursor: float = items[0]["r"].end.x + gap if axis == "h" else items[0]["r"].end.y + gap
+	var moves := []
+	for i in range(1, items.size()):
+		var s = items[i]["s"]
+		var r: Rect2 = items[i]["r"]
+		var d := Vector2(cursor - r.position.x, 0.0) if axis == "h" else Vector2(0.0, cursor - r.position.y)
+		cursor += (r.size.x if axis == "h" else r.size.y) + gap
+		if d != Vector2.ZERO:
+			moves.append({"s": s, "before": s.global_position, "after": s.global_position + d})
+	_commit_moves("Distribuir %s · %s px" % [axis, String.num(gap, 1)], moves)
+
+## Centros a la misma distancia (3+), entre el primero y el último.
+func _distribute_centers(axis: String) -> void:
+	if _selection.size() < 3:
+		return
+	var items := _sorted_items(axis)
+	var c0: float = items[0]["r"].get_center().x if axis == "h" else items[0]["r"].get_center().y
+	var c1: float = items[-1]["r"].get_center().x if axis == "h" else items[-1]["r"].get_center().y
+	var step := (c1 - c0) / float(items.size() - 1)
+	var moves := []
+	for i in range(1, items.size() - 1):
+		var s = items[i]["s"]
+		var r: Rect2 = items[i]["r"]
+		var target := c0 + step * i
+		var d := Vector2(target - r.get_center().x, 0.0) if axis == "h" else Vector2(0.0, target - r.get_center().y)
+		if not d.is_zero_approx():
+			moves.append({"s": s, "before": s.global_position, "after": s.global_position + d})
+	_commit_moves("Distribuir centros " + axis, moves)
+
+func _sorted_items(axis: String) -> Array:
+	var items := []
+	for s in _selection:
+		items.append({"s": s, "r": _visual_rect(s)})
+	items.sort_custom(func(a, b):
+		var ka: float = a["r"].get_center().x if axis == "h" else a["r"].get_center().y
+		var kb: float = b["r"].get_center().x if axis == "h" else b["r"].get_center().y
+		return ka < kb)
+	return items
+
+func _page_rect_of(s: Node) -> Rect2:
+	var mgr := get_tree().get_first_node_in_group("artboard_manager") if get_tree() else null
+	if mgr and mgr.has_method("owning_artboard"):
+		var ab = mgr.owning_artboard(s)
+		if is_instance_valid(ab):
+			return Rect2(ab.global_position, ab.artboard_size)
+	return Rect2()
+
+func _align_reference(mode_ref: String = "auto") -> Rect2:
+	if mode_ref == "key" and _selection.size() >= 2:
+		return _visual_rect(_selection[_selection.size() - 1])
+	if mode_ref == "page":
+		return _page_rect_of(_selection[0])
 	if _selection.size() >= 2:
 		var u := Rect2()
 		for s in _selection:

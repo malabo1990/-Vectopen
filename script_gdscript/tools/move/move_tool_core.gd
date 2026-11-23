@@ -299,7 +299,7 @@ func _restore_transform(shape: Node2D, snap: Dictionary) -> void:
 	# 1) rotación (antes de reconstruir puntos: to_local depende de ella).
 	#    grot es la verdad de render; doc_rot se re-deriva.
 	if snap.has("grot"):
-		shape.global_rotation = snap["grot"]
+		_apply_snap_rotation(shape, snap)
 	if shape is VectorShape and snap.has("doc_rot"):
 		shape.doc_rotation = snap["doc_rot"]
 	# 2) posición — gpos (global) es la autoridad; doc_position se re-sincroniza.
@@ -1004,10 +1004,27 @@ func _set_shape_stroke_width(shape: Node2D, w: float) -> void:
 	if shape.has_method("queue_redraw"):
 		shape.queue_redraw()
 
+## Restaura el giro de la instantánea (+ `delta` radianes) sin tocar el
+## volteo: con el mismo padre se usa el giro LOCAL; si no, el global.
+func _apply_snap_rotation(shape: Node2D, snap: Dictionary, delta: float = 0.0) -> void:
+	if snap.has("rot") and snap.get("par") == shape.get_parent():
+		var sgn := 1.0
+		var par := shape.get_parent() as Node2D
+		if par and par.global_transform.determinant() < 0.0:
+			sgn = -1.0   # padre volteado: el giro en pantalla va al revés
+		shape.rotation = float(snap["rot"]) + delta * sgn
+	else:
+		shape.global_rotation = float(snap["grot"]) + delta
+
 func _snapshot(shape: Node2D) -> Dictionary:
 	var snap: Dictionary = {
 		"gpos": shape.global_position,
 		"grot": shape.global_rotation,
+		# Giro LOCAL y padre: en una figura VOLTEADA (escala −1) el giro
+		# global sale 180° y reaplicarlo la volteaba en el otro eje (al
+		# arrastrar, deshacer o girar, la figura «se desvolteaba»).
+		"rot": shape.rotation,
+		"par": shape.get_parent(),
 		"stroke_width": _get_shape_stroke_width(shape),
 		# Estado NO-geométrico (visibilidad / bloqueo / recorte / z-order). Aditivo:
 		# así un undo de transform que ADEMÁS tocó estas props las restaura, y el

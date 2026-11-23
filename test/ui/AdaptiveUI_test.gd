@@ -89,7 +89,7 @@ func test_docked_inspector_creation_and_components() -> void:
 	assert_object(inspector.lbl_title).is_not_null()
 	assert_object(inspector.lbl_selection).is_not_null()
 	assert_object(inspector.mode_selector).is_not_null()
-	assert_object(inspector.align_container).is_not_null()
+	assert_object(inspector.find_child("AlignPanel", true, false)).is_not_null()   # panel común Alinear y distribuir
 	assert_object(inspector.transform_panel).is_not_null()
 	assert_object(inspector.picker_fill).is_not_null()
 	assert_object(inspector.spin_opacity).is_not_null()

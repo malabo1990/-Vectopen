@@ -605,49 +605,10 @@ func _build_align_section() -> void:
 	content_container.add_child(sec_align)
 
 	sec_align.add_child(_create_section_header("ALIGNMENT"))
-
-	# Contenedor tipo segmented control integrado
-	_align_bar_panel = PanelContainer.new()
-	var bar_sb := StyleBoxFlat.new()
-	bar_sb.bg_color = _C_BG_INPUT
-	bar_sb.set_corner_radius_all(6)
-	bar_sb.set_content_margin_all(2)
-	_align_bar_panel.add_theme_stylebox_override("panel", bar_sb)
-	sec_align.add_child(_align_bar_panel)
-
-	align_container = HBoxContainer.new()
-	align_container.add_theme_constant_override("separation", 1)
-	align_container.alignment = BoxContainer.ALIGNMENT_CENTER
-	_align_bar_panel.add_child(align_container)
-
-	var aligns := [
-		{"key": "left", "tooltip": "Alinear a la izquierda", "icon": "res://icon/UI/align_left_pro.svg", "fallback": "⇤"},
-		{"key": "center_h", "tooltip": "Alinear al centro horizontal", "icon": "res://icon/UI/align_center_h_pro.svg", "fallback": "⇥⇤"},
-		{"key": "right", "tooltip": "Alinear a la derecha", "icon": "res://icon/UI/align_right_pro.svg", "fallback": "⇥"},
-		{"key": "top", "tooltip": "Alinear arriba", "icon": "res://icon/UI/align_top_pro.svg", "fallback": "⤒"},
-		{"key": "middle", "tooltip": "Alinear al centro vertical", "icon": "res://icon/UI/align_center_v_pro.svg", "fallback": "⤓⤒"},
-		{"key": "bottom", "tooltip": "Alinear abajo", "icon": "res://icon/UI/align_bottom_pro.svg", "fallback": "⤓"},
-		{"key": "dist_h", "tooltip": "Distribuir horizontalmente", "icon": "res://icon/UI/distribute_h_pro.svg", "fallback": "⇹"},
-		{"key": "dist_v", "tooltip": "Distribuir verticalmente", "icon": "res://icon/UI/distribute_v_pro.svg", "fallback": "⇳"}
-	]
-
-	for a in aligns:
-		var btn := _create_flat_icon_button(a["fallback"], a["tooltip"], Vector2(28, 22))
-		if ResourceLoader.exists(a["icon"]):
-			var raw_tex: Texture2D = load(a["icon"])
-			var tm = get_node_or_null("/root/ThemeManager")
-			if tm and tm.has_method("make_white_icon"):
-				btn.icon = tm.make_white_icon(raw_tex, 16)
-			else:
-				btn.icon = raw_tex
-			btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			btn.vertical_icon_alignment = VERTICAL_ALIGNMENT_CENTER
-			# Native 16px: stretching made glyphs sit at different heights
-			btn.expand_icon = false
-			btn.text = ""
-		var k: String = a["key"]
-		btn.pressed.connect(func(): _on_align_pressed(k))
-		align_container.add_child(btn)
+	# Panel común Alinear y distribuir (Alinear a, alinear, distribuir,
+	# espacio fijo): el mismo en Smart, Modern y Pro.
+	var align_panel = preload("res://script_gdscript/ui/components/align_panel.gd").new()
+	sec_align.add_child(align_panel)
 
 	# ── Sub-barra Booleana (Union, Subtract, Intersect, Exclude / Actions) ──
 	_boolean_header = _create_section_header("BOOLEAN OPERATIONS")

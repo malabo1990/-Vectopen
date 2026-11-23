@@ -1,5 +1,7 @@
 [gd_scene format=3 uid="uid://panel_selector"]
 
+[ext_resource type="Script" path="res://script_gdscript/ui/panel_align_smart.gd" id="1_align"]
+
 [sub_resource type="StyleBoxFlat" id="sb_panel"]
 bg_color = Color(1, 1, 1, 1)
 corner_radius_top_left = 10
@@ -17,6 +19,7 @@ offset_top = 5.0
 offset_right = -27.0
 offset_bottom = 90.0
 theme_override_styles/panel = SubResource("sb_panel")
+script = ExtResource("1_align")
 
 [node name="MarginContainer" type="MarginContainer" parent="."]
 layout_mode = 2

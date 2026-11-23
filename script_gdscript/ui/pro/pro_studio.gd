@@ -1024,6 +1024,10 @@ func _build_transform_page() -> void:
 	row_r.add_child(pad2)
 	# Lo que el modelo tiene y Pro no mostraba (UX-06): objeto, esquinas,
 	# parámetros de la figura y columnas de texto.
+	# Panel común Alinear y distribuir (el mismo que en Modern y Smart)
+	var align_sep := HSeparator.new()
+	_sec_transform.add_child(align_sep)
+	_sec_transform.add_child(preload("res://script_gdscript/ui/components/align_panel.gd").new())
 	_sec_transform.add_child(InspectorExtraProps.create(["name", "opacity", "visible",
 		"corner_radius", "corner_tl", "corner_tr", "corner_br", "corner_bl", "corner_style", "corner_style_tl", "corner_style_tr", "corner_style_br", "corner_style_bl",
 		"sides", "is_regular", "poly_angle", "poly_aspect",
