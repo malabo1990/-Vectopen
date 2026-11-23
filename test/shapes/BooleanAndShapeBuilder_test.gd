@@ -159,46 +159,65 @@ func test_shape_builder_atomic_regions_and_creation() -> void:
 	assert_int(vp_geom.size()).is_equal(1)
 	assert_bool(vp_geom[0].size() >= 4).is_true()
 
-	# Probar ShapeBuilderTool sustracción interactiva con Alt
+	# Constructor de formas: 2 rectángulos solapados → 3 regiones
 	var r1: VectorRectangle = auto_free(VectorRectangle.new())
 	r1.size = Vector2(100, 100)
+	r1.fill_color = Color(0.9, 0.2, 0.2)
 	add_child(r1)
 	var r2: VectorRectangle = auto_free(VectorRectangle.new())
 	r2.size = Vector2(100, 100)
 	r2.position = Vector2(50, 0)
+	r2.fill_color = Color(0.2, 0.3, 0.9)
 	add_child(r2)
-
 	var sbt: ShapeBuilderTool = auto_free(ShapeBuilderTool.new())
 	sbt.participant_shapes = [r1, r2]
 	sbt.call("_recalculate_regions")
 	assert_int(sbt._atomic_regions.size()).is_equal(3)
-
-	# Simular seleccionar la región 1 (la intersección central) con Alt y sustraer
-	sbt._selected_region_ids = [1]
+	var inter_id := -1
+	for reg in sbt._atomic_regions:
+		if (reg["sources"] as Array).size() == 2:
+			inter_id = int(reg["id"])
+	assert_int(inter_id).is_not_equal(-1)
+	# Alt: borrar la intersección → las dos figuras quedan recortadas
+	sbt._selected_region_ids = [inter_id]
 	sbt._is_alt_pressed = true
 	sbt.call("_commit_subtracted_regions")
 	assert_int(sbt.participant_shapes.size()).is_equal(2)
+	assert_int(sbt._atomic_regions.size()).is_equal(2)
 
-	# Simular crear y fusionar regiones añadiendo el color azul distintivo
+	# Unir la parte de A con la intersección: una figura con el color de la
+	# región donde empieza (A), y B pierde la intersección
 	var sbt_add: ShapeBuilderTool = auto_free(ShapeBuilderTool.new())
 	var a1: VectorRectangle = auto_free(VectorRectangle.new())
 	a1.size = Vector2(100, 100)
+	a1.fill_color = Color(0.9, 0.2, 0.2)
 	add_child(a1)
 	var a2: VectorRectangle = auto_free(VectorRectangle.new())
 	a2.size = Vector2(100, 100)
 	a2.position = Vector2(50, 0)
+	a2.fill_color = Color(0.2, 0.3, 0.9)
 	add_child(a2)
 	sbt_add.participant_shapes = [a1, a2]
 	sbt_add.call("_recalculate_regions")
-	sbt_add._selected_region_ids = [0, 1]
+	var only_a := -1
+	var both := -1
+	for reg in sbt_add._atomic_regions:
+		if reg["sources"] == [0]:
+			only_a = int(reg["id"])
+		elif (reg["sources"] as Array).size() == 2:
+			both = int(reg["id"])
+	sbt_add._selected_region_ids = [only_a, both]
 	sbt_add._is_alt_pressed = false
 	sbt_add.call("_commit_merged_shape")
-	assert_int(sbt_add.participant_shapes.size()).is_equal(3)
-	var created_path = sbt_add.participant_shapes[2]
-	assert_bool(created_path is VectorPath).is_true()
-	assert_that((created_path as VectorPath).fill_color).is_equal(Color(0.2, 0.55, 0.9, 1.0))
-
-
+	assert_int(sbt_add.participant_shapes.size()).is_equal(2)
+	var union_path: VectorPath = null
+	for n in sbt_add.participant_shapes:
+		if String(n.name).ends_with("(unión)"):
+			union_path = n
+	assert_object(union_path).is_not_null()
+	assert_that(union_path.fill_color).is_equal(Color(0.9, 0.2, 0.2))
+	# A ya no está (entera en la unión); B queda con 50×100
+	assert_bool(a1.is_inside_tree()).is_false()
 
 func test_three_d_contour_curve_options() -> void:
 	var r: VectorRectangle = auto_free(VectorRectangle.new())
