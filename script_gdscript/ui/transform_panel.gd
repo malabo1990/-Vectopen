@@ -90,7 +90,9 @@ static func eval_math(text: String, current: float) -> float:
 	var expr := Expression.new()
 	var err := expr.parse(t)
 	if err == OK:
-		var res = expr.execute()
+		# sin instancia base ni aviso: un texto con letras («abc», «x+1») no es
+		# una fórmula y antes llenaba el depurador con «self can't be used»
+		var res = expr.execute([], null, false)
 		if not expr.has_execute_failed() and (res is float or res is int):
 			return float(res)
 	return current

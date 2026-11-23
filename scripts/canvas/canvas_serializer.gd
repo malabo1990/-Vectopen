@@ -267,6 +267,10 @@ static func _serialize_element(node: Node2D) -> Dictionary:
 		base["kind"] = "light"
 		var lp: Dictionary = node.params()
 		lp["color"] = _col(lp["color"])
+		# también el color de la sombra (iba como texto «(0, 0, 0, 0.85)» y al
+		# abrir daba «Invalid color name» y perdía el color)
+		if lp.get("shadow_color") is Color:
+			lp["shadow_color"] = _col(lp["shadow_color"])
 		base["light"] = lp
 		return base
 
@@ -1135,8 +1139,9 @@ static func _element_from(d: Dictionary) -> Node2D:
 			var L: Node2D = _VectorLight.new()
 			L.name = d.get("name", "Luz")
 			var lp: Dictionary = (d.get("light", {}) as Dictionary).duplicate()
-			if lp.has("color"):
-				lp["color"] = _to_col(lp["color"])
+			for ck in ["color", "shadow_color"]:
+				if lp.has(ck):
+					lp[ck] = _to_col(lp[ck])
 			L.set_params(lp)
 			return L
 		"circle":
@@ -1519,6 +1524,13 @@ static func _col(c: Color) -> Array: return [c.r, c.g, c.b, c.a]
 static func _to_col(a) -> Color:
 	if a is Color: return a
 	if a is Array and a.size() >= 4: return Color(a[0], a[1], a[2], a[3])
+	if a is String and String(a).begins_with("("):
+		# «(r, g, b, a)»: colores guardados como texto en documentos antiguos
+		var parts := String(a).trim_prefix("(").trim_suffix(")").split(",")
+		if parts.size() >= 3:
+			return Color(float(parts[0]), float(parts[1]), float(parts[2]), float(parts[3]) if parts.size() > 3 else 1.0)
+	if a is String and Color.html_is_valid(String(a)):
+		return Color.html(String(a))
 	return Color.WHITE
 static func _arr_to_v2(a) -> Vector2:
 	if a is Vector2: return a

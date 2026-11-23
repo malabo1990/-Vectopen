@@ -200,7 +200,7 @@ func _commit_text() -> void:
 	else:
 		var ex := Expression.new()
 		if ex.parse(t) == OK:
-			var r = ex.execute()
+			var r = ex.execute([], null, false)   # sin aviso si no es una fórmula
 			if not ex.has_execute_failed() and (r is float or r is int):
 				parsed = float(r)
 	_mixed = false

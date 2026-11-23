@@ -379,7 +379,7 @@ static func eval_math(text: String, current: float) -> float:
 	var expr := Expression.new()
 	var err := expr.parse(t)
 	if err == OK:
-		var res = expr.execute()
+		var res = expr.execute([], null, false)   # sin aviso «self can't be used» si no es una fórmula
 		if not expr.has_execute_failed() and (res is float or res is int):
 			return float(res)
 	return current

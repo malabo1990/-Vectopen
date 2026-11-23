@@ -1304,6 +1304,10 @@ func add_artboard(size: Vector2 = Vector2(794, 1123), name: String = "Artboard")
 	var first := artboard()
 	var cont := first.get_parent() if first else null
 	if cont == null:
+		# Sin ninguna página (se borró la última): el contenedor del lienzo.
+		var cv := (Engine.get_main_loop() as SceneTree).get_first_node_in_group("_vectopen_canvas")
+		cont = cv.get_node_or_null("ArtboardsContainer") if cv else null
+	if cont == null:
 		error("add_artboard: no hay contenedor de artboards")
 		return null
 	var pos := Vector2.ZERO
