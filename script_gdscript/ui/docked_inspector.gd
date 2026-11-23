@@ -2355,6 +2355,20 @@ func _open_color_popover(target: String, anchor: Control) -> void:
 	var vp_rect := get_viewport_rect()
 	pos_y = clampf(pos_y, 40.0, maxf(40.0, vp_rect.size.y - _color_popover.size.y - 10.0))
 	_color_popover.global_position = Vector2(pos_x, pos_y)
+	# Al pasar a degradado el selector crece: antes se salía por debajo de la
+	# pantalla (el «+» de la paleta y las muestras quedaban fuera).
+	if not _color_popover.resized.is_connected(_keep_color_popover_on_screen):
+		_color_popover.resized.connect(_keep_color_popover_on_screen)
+
+func _keep_color_popover_on_screen() -> void:
+	if not is_instance_valid(_color_popover) or not _color_popover.visible:
+		return
+	var vp := get_viewport_rect().size
+	var p := _color_popover.global_position
+	p.y = clampf(p.y, 40.0, maxf(40.0, vp.y - _color_popover.size.y - 10.0))
+	p.x = clampf(p.x, 4.0, maxf(4.0, vp.x - _color_popover.size.x - 4.0))
+	if p != _color_popover.global_position:
+		_color_popover.global_position = p
 
 func _on_popover_color_actualizado(col: Color) -> void:
 	match _active_color_target:
