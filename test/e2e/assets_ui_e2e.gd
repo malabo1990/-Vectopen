@@ -74,6 +74,27 @@ func _wipe(d: String) -> void:
 		DirAccess.remove_absolute(d.path_join(f))
 	DirAccess.remove_absolute(d)
 
+## Como haría una persona: desplazar el panel hasta que se vea `c` (la
+## sección Componentes ocupa sitio arriba y las de abajo quedan cortadas).
+func show_in_scroll(c: Control) -> void:
+	var n: Node = c
+	while n and not (n is ScrollContainer):
+		n = n.get_parent()
+	if n:
+		(n as ScrollContainer).ensure_control_visible(c)
+	await frames(3)
+
+## Desplaza el panel para dejar `c` lo más ARRIBA posible (sobre el panel
+## Exportar, que tapa la parte de abajo de Capas cuando está abierto).
+func show_at_top(c: Control) -> void:
+	var n: Node = c
+	while n and not (n is ScrollContainer):
+		n = n.get_parent()
+	if n:
+		var sc := n as ScrollContainer
+		sc.scroll_vertical += int(c.get_global_rect().position.y - sc.get_global_rect().position.y)
+	await frames(3)
+
 func center_of(c: Control) -> Vector2:
 	return c.get_global_rect().get_center()
 
@@ -176,10 +197,13 @@ func _run() -> void:
 	# 5b. mover a otra sección soltando en su cuadrícula
 	g_gen = panel.grid_of(gen)
 	var g_cli: ItemList = panel.grid_of(cli)
+	await show_in_scroll(g_cli)
+	g_gen = panel.grid_of(gen)
 	await drag(g_gen.get_global_transform() * g_gen.get_item_rect(0).get_center(), center_of(g_cli))
 	await frames(4)
 	check("arrastrar a otra sección lo mueve", names.call(cli) == ["C"] and not ("C" in names.call(gen)), "%s | %s" % [names.call(gen), names.call(cli)])
 	# 5c. mover soltando en la CABECERA de la sección
+	await show_in_scroll(panel.header_of(cli))
 	g_gen = panel.grid_of(gen)
 	await drag(g_gen.get_global_transform() * g_gen.get_item_rect(0).get_center(), center_of(panel.header_of(cli)))
 	await frames(4)
@@ -211,6 +235,7 @@ func _run() -> void:
 	await frames(4)
 	var ep: Control = root.find_child("Panel_export", true, false)
 	var hdr: Control = panel.header_of(cli)
+	await show_at_top(hdr)
 	var before: int = names.call(cli).size()
 	if hdr.get_global_rect().position.y < ep.get_global_rect().position.y:
 		var r0: Control = rows.rows()[0]
@@ -228,6 +253,7 @@ func _run() -> void:
 	before = names.call(cli).size()
 	n0 = api.shapes().size()
 	hdr = panel.header_of(cli)   # el panel se reconstruyó tras el cambio
+	await show_at_top(hdr)
 	await move(center_of(hdr))
 	root.files_dropped.emit(PackedStringArray([svg]))
 	await create_timer(0.8).timeout

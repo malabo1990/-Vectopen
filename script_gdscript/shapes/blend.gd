@@ -578,7 +578,10 @@ static func _commit(action: String, do_fn: Callable, undo_fn: Callable) -> void:
 	do_fn.call()
 
 # ── propiedades del inspector (InspectorCore pone el deshacer) ──────────────
-const PROPS := ["blend_steps", "blend_mode", "blend_spacing", "blend_orient"]
+# «blend_step_mode» (pasos fijos / por distancia). Antes se llamaba
+# «blend_mode» y tapaba el MODO DE FUSIÓN de la capa (Multiplicar, Pantalla…):
+# el desplegable del panel Capas no hacía nada.
+const PROPS := ["blend_steps", "blend_step_mode", "blend_spacing", "blend_orient"]
 
 static func handles(prop: String) -> bool:
 	return PROPS.has(prop)
@@ -589,7 +592,7 @@ static func read_prop(n: Node, prop: String) -> Variant:
 	var p := params(n)
 	match prop:
 		"blend_steps": return float(p["steps"])
-		"blend_mode": return String(p["mode"])
+		"blend_step_mode": return String(p["mode"])
 		"blend_spacing": return float(p["spacing"])
 		"blend_orient": return bool(p["orient"])
 	return null
@@ -600,7 +603,7 @@ static func write_prop(n: Node, prop: String, value: Variant) -> void:
 	var p: Dictionary = (n.get_meta(META) as Dictionary).duplicate()
 	match prop:
 		"blend_steps": p["steps"] = clampi(int(round(float(value))), 0, 500)
-		"blend_mode": p["mode"] = "distance" if String(value) == "distance" else "steps"
+		"blend_step_mode": p["mode"] = "distance" if String(value) == "distance" else "steps"
 		"blend_spacing": p["spacing"] = maxf(0.5, float(value))
 		"blend_orient": p["orient"] = bool(value)
 	n.set_meta(META, p)

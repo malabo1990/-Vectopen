@@ -966,26 +966,36 @@ func _tx_commit(action_name: String, extra: Node = null) -> void:
 	if hm == null or not hm.has_method("register_action"):
 		return
 	var me: WeakRef = weakref(self)
+	# Referencias DÉBILES: la curva auxiliar del pincel (y `extra`) se liberan
+	# al salir del modo nodos; capturarlas directamente daba «Lambda capture
+	# was freed» en el depurador al deshacer después.
+	var pw: WeakRef = weakref(p)
+	var xw: WeakRef = weakref(extra) if is_instance_valid(extra) else weakref(null)
 	var extra_parent: Node = extra.get_parent() if is_instance_valid(extra) else null
+	var epw: WeakRef = weakref(extra_parent)
 	var extra_idx: int = extra.get_index() if is_instance_valid(extra) else -1
 	var fix_sel := func(st: Dictionary) -> void:
 		var t = me.get_ref()
-		if t and is_instance_valid(t.edit_path) and t.edit_path == p:
+		var pp = pw.get_ref()
+		if t and pp and is_instance_valid(t.edit_path) and t.edit_path == pp:
 			var n: int = (st["pts"] as Array).size()
 			t.selected_nodes = t.selected_nodes.filter(func(i): return i < n)
 			if is_instance_valid(t.canvas):
 				t.canvas.queue_redraw()
 	hm.register_action(action_name)
 	hm.add_do(func() -> void:
-		_apply_path_state(p, after)
-		if is_instance_valid(extra) and extra_parent and extra.get_parent() == null:
-			extra_parent.add_child(extra)
-			extra_parent.move_child(extra, mini(extra_idx, extra_parent.get_child_count() - 1))
+		_apply_path_state(pw.get_ref(), after)
+		var ex = xw.get_ref()
+		var ep = epw.get_ref()
+		if ex and ep and ex.get_parent() == null:
+			ep.add_child(ex)
+			ep.move_child(ex, mini(extra_idx, ep.get_child_count() - 1))
 		fix_sel.call(after))
 	hm.add_undo(func() -> void:
-		_apply_path_state(p, before)
-		if is_instance_valid(extra) and extra.get_parent() != null:
-			extra.get_parent().remove_child(extra)
+		_apply_path_state(pw.get_ref(), before)
+		var ex = xw.get_ref()
+		if ex and ex.get_parent() != null:
+			ex.get_parent().remove_child(ex)
 		fix_sel.call(before))
 	hm.commit()
 

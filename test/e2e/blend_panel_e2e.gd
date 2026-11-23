@@ -98,7 +98,7 @@ func _run() -> void:
 		md.pressed.emit()
 		await K.frames(4)
 		var sp: Control = p.find_child("Blend_spacing", true, false)
-		K.check("%s: «Por distancia» muestra Distancia y oculta Pasos" % mode, String(BL.read_prop(g, "blend_mode")) == "distance" and sp.is_visible_in_tree() and not nf.is_visible_in_tree())
+		K.check("%s: «Por distancia» muestra Distancia y oculta Pasos" % mode, String(BL.read_prop(g, "blend_step_mode")) == "distance" and sp.is_visible_in_tree() and not nf.is_visible_in_tree())
 		(p.find_child("Mode_steps", true, false) as Button).pressed.emit()
 		await K.frames(4)
 		# invertir orden

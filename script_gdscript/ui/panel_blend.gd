@@ -100,7 +100,7 @@ func _build() -> void:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.add_theme_font_size_override("font_size", 11)
 		var mode_id := String(it[0])
-		b.pressed.connect(func() -> void: _commit("blend_mode", mode_id))
+		b.pressed.connect(func() -> void: _commit("blend_step_mode", mode_id))
 		modes.add_child(b)
 		_mode_buttons[mode_id] = b
 	var grid := GridContainer.new()
@@ -265,7 +265,7 @@ func sync() -> void:
 		_syncing = false
 		_apply_theme()
 		return
-	var mode := String(BlendScript.read_prop(g, "blend_mode"))
+	var mode := String(BlendScript.read_prop(g, "blend_step_mode"))
 	for k in _mode_buttons:
 		(_mode_buttons[k] as Button).set_pressed_no_signal(k == mode)
 	_steps.set_value_silent(float(BlendScript.read_prop(g, "blend_steps")))

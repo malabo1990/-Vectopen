@@ -108,7 +108,7 @@ const SPECS := {
 	"lamp_falloff": ["Borde duro", "num", 0, 100, 1, "%", 100.0],
 	"lamp_mode": ["Mezcla de luz", "option", [["add", "Sumar (aclara)"], ["mix", "Mezclar"], ["sub", "Restar (sombra)"]]],
 	"lamp_shadows": ["Sombras", "check"],
-	"blend_mode": ["Fusión: modo", "option", [["steps", "Pasos fijos"], ["distance", "Por distancia"]]],
+	"blend_step_mode": ["Fusión: modo", "option", [["steps", "Pasos fijos"], ["distance", "Por distancia"]]],
 	"blend_steps": ["Pasos", "num", 0, 500, 1, "", 1.0],
 	"blend_spacing": ["Distancia", "num", 0.5, 5000, 1, " px", 1.0],
 	"blend_orient": ["Orientar con la guía", "check"],

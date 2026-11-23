@@ -82,22 +82,30 @@ func _init() -> void:
 	_zoom.tooltip_text = "Tamaño de las miniaturas"
 	_zoom.value_changed.connect(func(v: float) -> void: set_thumb_size(int(v)))
 	srow.add_child(_zoom)
-	# Colores globales del documento (encargo 25: manual de marca)
-	add_child(preload("res://script_gdscript/ui/components/doc_colors_row.gd").new())
-	# Componentes del documento (miniatura, copias, colocar, seleccionar…)
-	_components = preload("res://script_gdscript/ui/components/components_section.gd").new()
-	add_child(_components)
 	var scroll := ScrollContainer.new()
 	scroll.name = "Scroll"
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.custom_minimum_size = Vector2(0, 160)
 	add_child(scroll)
+	# Colores del documento y Componentes se DESPLAZAN con las secciones (antes
+	# iban fijos encima y dejaban una zona tan baja que no cabían dos secciones
+	# para arrastrar un recurso de una a otra).
+	var body := VBoxContainer.new()
+	body.name = "Body"
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 4)
+	scroll.add_child(body)
+	# Colores globales del documento (encargo 25: manual de marca)
+	body.add_child(preload("res://script_gdscript/ui/components/doc_colors_row.gd").new())
+	# Componentes del documento (miniatura, copias, colocar, seleccionar…)
+	_components = preload("res://script_gdscript/ui/components/components_section.gd").new()
+	body.add_child(_components)
 	_sections = VBoxContainer.new()
 	_sections.name = "Sections"
 	_sections.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_sections.add_theme_constant_override("separation", 4)
-	scroll.add_child(_sections)
+	body.add_child(_sections)
 	_add_btn = Button.new()
 	_add_btn.name = "AddSelection"
 	_add_btn.text = "+ Selección como recurso"

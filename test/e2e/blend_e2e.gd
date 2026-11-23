@@ -244,7 +244,7 @@ func _run() -> void:
 	api.undo()
 	await K.frames(3)
 	K.check("deshacer vuelve a 5 pasos", steps(g).size() == 5, str(steps(g).size()))
-	ic.apply("blend_mode", "distance")
+	ic.apply("blend_step_mode", "distance")
 	ic.apply("blend_spacing", 100.0)
 	await K.frames(3)
 	K.check("por distancia (700 px / 100 → 6 pasos)", steps(g).size() == 6, str(steps(g).size()))
