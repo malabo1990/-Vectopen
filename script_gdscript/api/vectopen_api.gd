@@ -850,7 +850,14 @@ func shape_to_path(shape: Node2D) -> Node2D:
 		return null
 	var CF := load("res://script_gdscript/shapes/curve_fit.gd")
 	var c := Curve2D.new()
-	if pts.size() <= 12:
+	var closed := true
+	# Círculos, arcos, sectores y rectángulos redondeados: curva EXACTA con el
+	# mínimo de nodos (antes se ajustaba el polígono: 9–12 nodos).
+	var exact: Dictionary = load("res://script_gdscript/shapes/exact_curves.gd").for_shape(shape)
+	if not exact.is_empty():
+		c = exact["curve"]
+		closed = bool(exact["closed"])
+	elif pts.size() <= 12:
 		for q in pts:
 			c.add_point(q)
 	else:
@@ -871,11 +878,13 @@ func shape_to_path(shape: Node2D) -> Node2D:
 	p.transform = shape.transform
 	p.modulate = shape.modulate
 	p.curve = c
-	p.closed = true
+	p.closed = closed
 	for k in ["fill_color", "stroke_color", "stroke_width", "stroke_align", "stroke_style", "fill_gradient",
 			"fill_gradient_type", "fill_gradient_angle", "fill_gradient_p0", "fill_gradient_p1", "effects", "blend_mode"]:
 		if k in shape and k in p:
 			p.set(k, shape.get(k))
+	if not closed and "fill_color" in p:
+		p.fill_color = Color(p.fill_color, 0.0)   # el arco abierto solo tiene trazo
 	for m in ["casts_shadow", "locked"]:
 		if shape.has_meta(m):
 			p.set_meta(m, shape.get_meta(m))
@@ -1425,7 +1434,7 @@ func vectorize(sprite: Sprite2D, preset: String = "Ilustración", hide_original:
 	if err != "" or text == "":
 		error("vectorize: " + (err if err != "" else "sin resultado"))
 		return null
-	var g := VecPanel.build_group(sprite, text, 1.0, drop_white_bg)
+	var g := VecPanel.build_group(sprite, text, 1.0, drop_white_bg, String(opts.get("mode", "spline")) == "spline")
 	if g == null:
 		error("vectorize: la imagen no produjo trazados")
 		return null

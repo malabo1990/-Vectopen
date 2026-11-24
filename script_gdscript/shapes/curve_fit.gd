@@ -14,7 +14,11 @@
 # =============================================================================
 extends RefCounted
 
-const MAX_ITER := 4
+const MAX_ITER := 12
+## Pasada de fusión: tramos vecinos se unen en una cúbica si la forma no se
+## desvía más de la tolerancia (Schneider parte por el punto peor y deja
+## nodos de sobra: un arco de 3/4 salía con 9 nodos; ahora 4).
+const MERGE := true
 const CORNER_DEG := 70.0
 
 ## Puntos → Curve2D de cúbicas ajustadas.
@@ -43,7 +47,12 @@ static func fit(points: PackedVector2Array, error: float) -> Curve2D:
 			continue
 		var t1 := _left_tangent(sub)
 		var t2 := _right_tangent(sub)
-		_fit_cubic(sub, 0, sub.size() - 1, t1, t2, error, segs)
+		var part: Array = []
+		var rng: Array = []
+		_fit_cubic(sub, 0, sub.size() - 1, t1, t2, error, part, rng)
+		if MERGE:
+			_merge(sub, part, rng, error)
+		segs.append_array(part)
 	if segs.is_empty():
 		curve.add_point(pts[0])
 		curve.add_point(pts[pts.size() - 1])
@@ -166,7 +175,10 @@ static func fit_closed(points: PackedVector2Array, error: float) -> Curve2D:
 	loop.append(pts[0])
 	var tc := (pts[1] - pts[n - 1]).normalized()
 	var segs: Array = []
-	_fit_cubic(loop, 0, loop.size() - 1, tc, -tc, error, segs)
+	var rng: Array = []
+	_fit_cubic(loop, 0, loop.size() - 1, tc, -tc, error, segs, rng)
+	if MERGE:
+		_merge(loop, segs, rng, error)
 	var curve := Curve2D.new()
 	curve.add_point(segs[0][0], Vector2.ZERO, segs[0][1] - segs[0][0])
 	for i in segs.size():
@@ -180,29 +192,66 @@ static func fit_closed(points: PackedVector2Array, error: float) -> Curve2D:
 	return curve
 
 static func _fit_cubic(p: PackedVector2Array, first: int, last: int, t1: Vector2, t2: Vector2,
-		error: float, out: Array) -> void:
+		error: float, out: Array, ranges: Array = []) -> void:
 	if last - first == 1:
 		var dist := p[first].distance_to(p[last]) / 3.0
 		out.append([p[first], p[first] + t1 * dist, p[last] + t2 * dist, p[last]])
+		ranges.append([first, last])
 		return
+	var r := _fit_single(p, first, last, t1, t2, error)
+	if r[0] < error * error:
+		out.append(r[1])
+		ranges.append([first, last])
+		return
+	var split: int = r[2]
+	split = clampi(split, first + 1, last - 1)
+	var tc := _center_tangent(p, split)
+	_fit_cubic(p, first, split, t1, tc, error, out, ranges)
+	_fit_cubic(p, split, last, -tc, t2, error, out, ranges)
+
+## Una cúbica para p[first..last] con tangentes fijas: [error², bez, peor].
+static func _fit_single(p: PackedVector2Array, first: int, last: int, t1: Vector2, t2: Vector2, error: float) -> Array:
 	var u := _chord_params(p, first, last)
 	var bez := _generate(p, first, last, u, t1, t2)
 	var res := _max_error(p, first, last, bez, u)
-	if res[0] < error * error:
-		out.append(bez)
-		return
-	if res[0] < error * error * 16.0:
+	if res[0] >= error * error and res[0] < error * error * 64.0:
 		for it in MAX_ITER:
-			u = _reparam(p, first, last, u, bez)
-			bez = _generate(p, first, last, u, t1, t2)
-			res = _max_error(p, first, last, bez, u)
+			var u2 := _reparam(p, first, last, u, bez)
+			var bez2 := _generate(p, first, last, u2, t1, t2)
+			var res2 := _max_error(p, first, last, bez2, u2)
+			if res2[0] > res[0] * 0.999:
+				break
+			u = u2
+			bez = bez2
+			res = res2
 			if res[0] < error * error:
-				out.append(bez)
-				return
-	var split: int = res[1]
-	var tc := _center_tangent(p, split)
-	_fit_cubic(p, first, split, t1, tc, error, out)
-	_fit_cubic(p, split, last, -tc, t2, error, out)
+				break
+	return [res[0], bez, res[1]]
+
+## Fusiona tramos vecinos mientras la cúbica única siga dentro de la tolerancia
+## (con las tangentes de fuera: la unión con el resto sigue siendo suave).
+static func _merge(p: PackedVector2Array, segs: Array, ranges: Array, error: float) -> void:
+	var i := 0
+	while i < segs.size() - 1:
+		var a: Array = segs[i]
+		var b: Array = segs[i + 1]
+		var t1: Vector2 = (a[1] - a[0])
+		var t2: Vector2 = (b[2] - b[3])
+		if t1.length_squared() < 1e-12 or t2.length_squared() < 1e-12:
+			i += 1
+			continue
+		var f: int = ranges[i][0]
+		var l: int = ranges[i + 1][1]
+		var r := _fit_single(p, f, l, t1.normalized(), t2.normalized(), error)
+		if r[0] < error * error:
+			segs[i] = r[1]
+			ranges[i] = [f, l]
+			segs.remove_at(i + 1)
+			ranges.remove_at(i + 1)
+			if i > 0:
+				i -= 1          # quizá ahora también se une con el anterior
+		else:
+			i += 1
 
 static func _center_tangent(p: PackedVector2Array, i: int) -> Vector2:
 	var v := p[i - 1] - p[i + 1]

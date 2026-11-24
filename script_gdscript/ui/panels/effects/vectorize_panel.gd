@@ -231,12 +231,16 @@ func vectorize_selection() -> Node2D:
 	_cleanup([src, String(res["svg"]), String(res.get("mid", ""))])
 	if not is_instance_valid(sp):
 		return null
-	var group := build_group(sp, svg, 0.25 if bool(job["up"]) else 1.0, _chk_white == null or _chk_white.button_pressed)
+	var group := build_group(sp, svg, 0.25 if bool(job["up"]) else 1.0, _chk_white == null or _chk_white.button_pressed,
+		String(job["opts"].get("mode", "spline")) == "spline")
 	if group == null:
 		_set_status("La imagen no produjo trazados (¿vacía o transparente?).", true)
 		return null
 	_commit_group(sp, group, _chk_hide.button_pressed)
-	_set_status("✓ %d trazados Bézier creados" % group.get_child_count(), false)
+	if last_nodes_before > last_nodes_after:
+		_set_status(tr("✓ %d trazados Bézier · nodos %d → %d") % [group.get_child_count(), last_nodes_before, last_nodes_after], false)
+	else:
+		_set_status("✓ %d trazados Bézier creados" % group.get_child_count(), false)
 	return group
 
 ## Paso nativo en SEGUNDO PLANO: VectorizerJob lanza un hilo de Rust
@@ -255,7 +259,16 @@ func _run_job(job: Dictionary) -> Dictionary:
 
 ## Crea el grupo de trazados sobre `sp`. `px_scale` = unidades de imagen por
 ## píxel del SVG (0.25 si se vectorizó la versión ×4).
-static func build_group(sp: Sprite2D, svg: String, px_scale: float = 1.0, drop_white_bg: bool = false) -> Node2D:
+## Reducción de nodos tras vectorizar: tolerancia en píxeles de la IMAGEN
+## (la forma no se aparta más de eso; las esquinas se conservan).
+const REDUCE_TOL_PX := 0.6
+## Tope de tiempo: con fotos enormes (miles de trazados) lo que falte se queda
+## como salió del motor; nunca congela la app.
+const REDUCE_BUDGET_MS := 3000
+static var last_nodes_before := 0
+static var last_nodes_after := 0
+
+static func build_group(sp: Sprite2D, svg: String, px_scale: float = 1.0, drop_white_bg: bool = false, reduce_nodes: bool = true) -> Node2D:
 	var group := Node2D.new()
 	group.name = NameUtils.unique_child_name(sp.get_parent(), "Vectorizado") if sp.get_parent() else "Vectorizado"
 	group.set_meta("shape_type", "group")
@@ -275,7 +288,35 @@ static func build_group(sp: Sprite2D, svg: String, px_scale: float = 1.0, drop_w
 			p.set("stroke_width", 0.0)
 	if drop_white_bg:
 		_drop_white_background(group, paths, tex_size * px_scale)
+	if reduce_nodes:
+		_reduce_nodes(group, REDUCE_TOL_PX / maxf(px_scale, 0.0001))
 	return group
+
+## El motor de vectorizado deja muchos nodos (un tramo cada pocos píxeles):
+## se reajusta cada curva con el mínimo de nodos dentro de la tolerancia.
+static func _reduce_nodes(group: Node2D, tol: float) -> void:
+	var Api = load("res://script_gdscript/api/vectopen_api.gd")
+	last_nodes_before = 0
+	last_nodes_after = 0
+	var t0 := Time.get_ticks_msec()
+	for p in group.get_children():
+		if not (p is VectorPath) or p.curve == null:
+			continue
+		if Time.get_ticks_msec() - t0 > REDUCE_BUDGET_MS:
+			break
+		last_nodes_before += p.curve.point_count
+		var nc: Curve2D = Api._simplify_curve(p.curve, p.closed, tol)
+		if nc != p.curve:
+			p.curve = nc
+		last_nodes_after += p.curve.point_count
+		if not p.subpaths.is_empty():
+			var subs: Array[Curve2D] = []
+			for c in p.subpaths:
+				last_nodes_before += c.point_count
+				var s2: Curve2D = Api._simplify_curve(c, true, tol)
+				subs.append(s2)
+				last_nodes_after += s2.point_count
+			p.subpaths = subs
 
 ## Encargo 29: quita el FONDO blanco (el trazado casi blanco que cubre la
 ## imagen entera). Los blancos interiores (huecos en el modo apilado) se
