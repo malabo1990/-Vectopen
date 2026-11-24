@@ -299,6 +299,9 @@ func switch_tool(tool_type: String) -> void:
 		"light":
 			# Iluminación 2D: coloca luces (tipo y ajustes en el panel Iluminación)
 			change_tool(_new_tool(load("res://script_gdscript/tools/LightTool.gd")))
+		"blend":
+			# Fusión (Blend): clic en A y en B
+			change_tool(_new_tool(load("res://script_gdscript/tools/BlendTool.gd")))
 		"shape_builder", "shapebuilder":
 			var sb_script = preload("res://script_gdscript/tools/ShapeBuilderTool.gd")
 			if sb_script: change_tool(_new_tool(sb_script))

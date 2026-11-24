@@ -117,12 +117,11 @@ ajustes en el inspector con deshacer; «Expandir fusión»; .vtp; API
 `make_blend` / `blend_set` / `expand_blend` (`Blend_test` 7/0, `blend_e2e`
 13/0). Falta:
 
-- Fusión de grupos / objetos complejos (los grupos no se interpolan como su
-  contorno). La de MÁS de dos objetos (A → B → C, con guía por toda la
-  cadena) está hecha (2026-11-22, `make_blend_chain`, `blend_e2e` 29/0).
-- Interpolar también escala / rotación de forma explícita (hoy van dentro de
-  la forma) y degradados.
-- Herramienta propia de fusión (clic en A y en B en el lienzo).
+- Hecho 2026-11-24: fusión de GRUPOS (hijos por parejas), «Girar y
+  escalar» (giro / escala interpolados aparte), herramienta Fusión (clic en
+  A y en B; Mayús+clic + Intro = cadena) en los tres modos (`Blend_test` 9/0,
+  `blend_tool_e2e` 18/0). Queda: grupos con distinto nº de piezas (las
+  sobrantes no se fusionan).
 
 #### 4. Contenedores (Auto Layout) — lo que falta
 

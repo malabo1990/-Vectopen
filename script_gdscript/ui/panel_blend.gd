@@ -22,6 +22,7 @@ var _mode_buttons := {}
 var _steps: NF
 var _spacing: NF
 var _orient: CheckButton
+var _rot_scale: CheckButton
 var _rows := {}
 var _actions: Array = []
 var _syncing := false
@@ -122,6 +123,18 @@ func _build() -> void:
 	_orient.toggled.connect(func(on: bool) -> void: _commit("blend_orient", on))
 	grid.add_child(_orient)
 	_rows["blend_orient"] = [ol, _orient]
+	var rl := Label.new()
+	rl.text = tr("Girar y escalar")
+	rl.add_theme_font_size_override("font_size", 11)
+	grid.add_child(rl)
+	_labels.append(rl)
+	_rot_scale = CheckButton.new()
+	_rot_scale.name = "Blend_rot_scale"
+	_rot_scale.focus_mode = Control.FOCUS_NONE
+	_rot_scale.tooltip_text = tr("Interpola el giro y la escala de los objetos (un objeto girado no se encoge a mitad de camino)")
+	_rot_scale.toggled.connect(func(on: bool) -> void: _commit("blend_rot_scale", on))
+	grid.add_child(_rot_scale)
+	_rows["blend_rot_scale"] = [rl, _rot_scale]
 	# Acciones
 	var abox := _card(vb, tr("ACCIONES"))
 	var row := HBoxContainer.new()
@@ -271,6 +284,7 @@ func sync() -> void:
 	_steps.set_value_silent(float(BlendScript.read_prop(g, "blend_steps")))
 	_spacing.set_value_silent(float(BlendScript.read_prop(g, "blend_spacing")))
 	_orient.set_pressed_no_signal(bool(BlendScript.read_prop(g, "blend_orient")))
+	_rot_scale.set_pressed_no_signal(BlendScript.read_prop(g, "blend_rot_scale") == true)
 	for n in _rows["blend_steps"]:
 		(n as Control).visible = mode == "steps"
 	for n in _rows["blend_spacing"]:

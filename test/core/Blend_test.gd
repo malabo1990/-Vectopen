@@ -99,3 +99,56 @@ func test_a_lo_largo_de_una_guia() -> void:
 	# a mitad de la guía (el vértice de abajo), no en la recta entre A y B
 	assert_float(c.x).is_equal_approx(200.0, 2.0)
 	assert_float(c.y).is_equal_approx(300.0, 2.0)
+
+## Fusión de GRUPOS: cada paso es un grupo con sus hijos fusionados por
+## parejas, y la transformación del grupo interpolada.
+func test_fusion_de_grupos() -> void:
+	var ga := Node2D.new()
+	ga.name = "GA"
+	ga.set_meta("shape_type", "group")
+	_layer.add_child(ga)
+	var gb := Node2D.new()
+	gb.name = "GB"
+	gb.set_meta("shape_type", "group")
+	gb.position = Vector2(400, 0)
+	_layer.add_child(gb)
+	for k in 2:
+		var ra := VectorRectangle.new()
+		ra.size = Vector2(30, 30)
+		ra.position = Vector2(0, k * 60)
+		ra.fill_color = Color.RED
+		ga.add_child(ra)
+		var rb := VectorRectangle.new()
+		rb.size = Vector2(30, 30)
+		rb.position = Vector2(0, k * 60)
+		rb.fill_color = Color.BLUE
+		gb.add_child(rb)
+	var g := Blend.make(ga, gb, {"steps": 3})
+	var st := _steps(g)
+	assert_int(st.size()).is_equal(3)
+	var mid: Node2D = st[1]
+	assert_int(mid.get_child_count()).is_equal(2)
+	assert_float(mid.position.x).is_equal_approx(200.0, 0.5)
+	assert_bool(((mid.get_child(0) as VectorPath).fill_color as Color).is_equal_approx(Color.RED.lerp(Color.BLUE, 0.5))).is_true()
+	# editar un hijo de un grupo rehace la fusión
+	(gb.get_child(0) as VectorRectangle).fill_color = Color.GREEN
+	assert_int(Blend.sync_now()).is_equal(1)
+
+## «Girar y escalar»: un rectángulo largo girado 90° no se encoge a mitad.
+func test_girar_y_escalar() -> void:
+	var a := VectorRectangle.new()
+	a.size = Vector2(200, 50)
+	_layer.add_child(a)
+	var b := VectorRectangle.new()
+	b.size = Vector2(200, 50)
+	b.position = Vector2(600, 0)
+	b.rotation = PI / 2.0
+	_layer.add_child(b)
+	var g := Blend.make(a, b, {"steps": 1})
+	var area_plain := absf(Blend._area(Blend.outline(_steps(g)[0])))
+	Blend.write_prop(g, "blend_rot_scale", true)
+	var mid: VectorPath = _steps(g)[0]
+	var area_rs := absf(Blend._area(Blend.outline(mid)))
+	assert_float(area_rs).is_equal_approx(10000.0, 150.0)       # mismo rectángulo, girado 45°
+	assert_float(absf(area_plain - 10000.0)).is_greater(500.0)   # sin la opción se deformaba
+	assert_bool(Blend.read_prop(g, "blend_rot_scale")).is_true()

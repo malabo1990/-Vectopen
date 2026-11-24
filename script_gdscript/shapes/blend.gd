@@ -21,7 +21,7 @@ const END_META := "_blend_end"      # posición en la cadena: 0 = A, 1 = B, 2 = 
 const SPINE_META := "_blend_spine"
 const SAMPLES := 128
 const _SG = preload("res://script_gdscript/shapes/stroke_geom.gd")
-const DEFAULTS := {"mode": "steps", "steps": 5, "spacing": 40.0, "orient": false}
+const DEFAULTS := {"mode": "steps", "steps": 5, "spacing": 40.0, "orient": false, "rot_scale": false}
 
 static var recorder: Callable = Callable()
 static var _scheduled := false
@@ -62,6 +62,21 @@ static func outline(n: Node2D) -> PackedVector2Array:
 	elif n.has_method("get_effect_points"):
 		pts = n.get_effect_points()
 	return n.transform * pts
+
+## ¿Es un GRUPO de objetos (no una figura)? Sus hijos se fusionan por parejas.
+static func _is_group(n: Node) -> bool:
+	if not (n is Node2D) or n is VectorShape or n is Path2D or n is Line2D or _is_text(n):
+		return false
+	return not _group_parts(n).is_empty()
+
+## Hijos de un grupo que se pueden fusionar (figuras, trazados, trazos).
+static func _group_parts(n: Node) -> Array:
+	var out: Array = []
+	for c in n.get_children():
+		if c is Node2D and not String(c.name).begins_with("_") and not c.has_meta(&"_vectopen_internal") \
+				and (c is VectorShape or c is VectorPath or c is Line2D) and outline(c).size() >= 2:
+			out.append(c)
+	return out
 
 static func _closed(n: Node) -> bool:
 	if n is Line2D:
@@ -200,6 +215,10 @@ static func signature(g: Node2D) -> int:
 			parts.append(0)
 			continue
 		parts.append(outline(n))
+		if _is_group(n):
+			parts.append(n.transform)
+			for c in _group_parts(n):
+				parts.append([outline(c), c.get("fill_color"), c.get("stroke_color"), c.get("stroke_width"), c.modulate])
 		for k in ["fill_color", "stroke_color", "stroke_width"]:
 			parts.append(n.get(k))
 		if n is Line2D:
@@ -265,10 +284,53 @@ static func rebuild(g: Node2D) -> void:
 				g.add_child(ts)
 				g.move_child(ts, Bn.get_index())
 			continue
+		# GRUPOS: cada paso es un grupo con sus hijos fusionados por parejas
+		# (en orden) y la transformación del grupo interpolada
+		if _is_group(A) and _is_group(Bn):
+			var pa_parts := _group_parts(A)
+			var pb_parts := _group_parts(Bn)
+			var m := mini(pa_parts.size(), pb_parts.size())
+			for i in n:
+				var lt3 := float(i + 1) / float(n + 1)
+				var grp := Node2D.new()
+				grp.name = "Paso %d-%d" % [si + 1, i + 1] if segs > 1 else "Paso %d" % (i + 1)
+				grp.set_meta("shape_type", "group")
+				grp.position = A.position.lerp(Bn.position, lt3)
+				grp.rotation = lerp_angle(A.rotation, Bn.rotation, lt3)
+				grp.scale = A.scale.lerp(Bn.scale, lt3)
+				if spine.size() >= 2:
+					var at3: Array = _at(spine, scum, (float(si) + lt3) / float(segs))
+					grp.position = at3[0]
+					if orient:
+						grp.rotation = (at3[1] as Vector2).angle()
+				for k in m:
+					var ca_n: Node2D = pa_parts[k]
+					var cb_n: Node2D = pb_parts[k]
+					var cc := _closed(ca_n) and _closed(cb_n)
+					var qa := resample(outline(ca_n), SAMPLES, cc)
+					var qb := align(qa, resample(outline(cb_n), SAMPLES, cc), cc)
+					var child := _step_node(ca_n, cb_n, _lerp_pts(qa, qb, lt3), lt3, cc)
+					if child:
+						grp.add_child(child)
+				grp.set_meta(STEP_META, si * 1000 + i)
+				g.add_child(grp)
+				g.move_child(grp, Bn.get_index())
+			continue
+		# «Girar y escalar»: la forma se interpola SIN su giro / escala y luego
+		# se aplican giro y escala intermedios (un cuadrado girado no encoge)
+		var rot_scale := bool(params(g).get("rot_scale", false)) and not (A is Line2D)
+		var la_pts := PackedVector2Array()
+		var lb_pts := PackedVector2Array()
+		if rot_scale:
+			la_pts = resample(A.transform.affine_inverse() * outline(A), SAMPLES, seg_closed)
+			lb_pts = align(la_pts, resample(Bn.transform.affine_inverse() * outline(Bn), SAMPLES, seg_closed), seg_closed)
 		var as_line := A is Line2D and Bn is Line2D
 		for i in n:
 			var lt := float(i + 1) / float(n + 1)
 			var pts := _lerp_pts(pa, pb, lt)
+			if rot_scale:
+				var xf_t := Transform2D(lerp_angle(A.rotation, Bn.rotation, lt), A.scale.lerp(Bn.scale, lt), 0.0, A.position.lerp(Bn.position, lt))
+				pts = xf_t * _lerp_pts(la_pts, lb_pts, lt)
 			if spine.size() >= 2:
 				var at: Array = _at(spine, scum, (float(si) + lt) / float(segs))
 				var c_now := ca.lerp(cb, lt)
@@ -327,6 +389,30 @@ static func rebuild(g: Node2D) -> void:
 			g.add_child(s)
 			g.move_child(s, Bn.get_index())   # justo debajo de la clave siguiente
 	g.set_meta("_blend_sig", signature(g))
+
+## Un paso (trazado o polígono con degradado) entre las piezas `a` y `b`.
+static func _step_node(a: Node2D, b: Node2D, pts: PackedVector2Array, t: float, closed: bool) -> Node2D:
+	var s: Node2D
+	if closed and (_has_grad(a) or _has_grad(b)):
+		var pg := VectorPolygon.new()
+		pg.is_regular = false
+		pg.vertices = pts
+		_lerp_gradient(pg, a, b, t)
+		s = pg
+	else:
+		var curve := Curve2D.new()
+		for v in pts:
+			curve.add_point(v)
+		var vp := VectorPath.new()
+		vp.curve = curve
+		vp.closed = closed
+		s = vp
+	s.name = String(a.name)
+	s.fill_color = _get_col(a, "fill_color").lerp(_get_col(b, "fill_color"), t)
+	s.stroke_color = _get_col(a, "stroke_color").lerp(_get_col(b, "stroke_color"), t)
+	s.stroke_width = lerpf(float(a.get("stroke_width") if "stroke_width" in a else 0.0), float(b.get("stroke_width") if "stroke_width" in b else 0.0), t)
+	s.modulate.a = lerpf(a.modulate.a, b.modulate.a, t)
+	return s
 
 ## Paso de TEXTO entre A y B en `t` (copia por el serializador del proyecto).
 static func _text_step(a: Node2D, b: Node2D, t: float) -> Node2D:
@@ -581,7 +667,7 @@ static func _commit(action: String, do_fn: Callable, undo_fn: Callable) -> void:
 # «blend_step_mode» (pasos fijos / por distancia). Antes se llamaba
 # «blend_mode» y tapaba el MODO DE FUSIÓN de la capa (Multiplicar, Pantalla…):
 # el desplegable del panel Capas no hacía nada.
-const PROPS := ["blend_steps", "blend_step_mode", "blend_spacing", "blend_orient"]
+const PROPS := ["blend_steps", "blend_step_mode", "blend_spacing", "blend_orient", "blend_rot_scale"]
 
 static func handles(prop: String) -> bool:
 	return PROPS.has(prop)
@@ -595,6 +681,7 @@ static func read_prop(n: Node, prop: String) -> Variant:
 		"blend_step_mode": return String(p["mode"])
 		"blend_spacing": return float(p["spacing"])
 		"blend_orient": return bool(p["orient"])
+		"blend_rot_scale": return bool(p.get("rot_scale", false))
 	return null
 
 static func write_prop(n: Node, prop: String, value: Variant) -> void:
@@ -606,6 +693,7 @@ static func write_prop(n: Node, prop: String, value: Variant) -> void:
 		"blend_step_mode": p["mode"] = "distance" if String(value) == "distance" else "steps"
 		"blend_spacing": p["spacing"] = maxf(0.5, float(value))
 		"blend_orient": p["orient"] = bool(value)
+		"blend_rot_scale": p["rot_scale"] = bool(value)
 	n.set_meta(META, p)
 	rebuild(n)
 
