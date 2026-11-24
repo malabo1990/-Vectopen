@@ -265,6 +265,48 @@ func wants_click_at(gm: Vector2) -> bool:
 	_tbh.table = TableHandles.target(selected_shapes)
 	if _tbh.table != null and not _tbh.hit(gm, z).is_empty():
 		return true
+	_lyh.layout = LayoutHandles.target(selected_shapes)
+	if _lyh.layout != null and _lyh.hit(gm, z) != "":
+		return true
+	return false
+
+## Tiradores del contenedor seleccionado (margen y separación, como Figma).
+const LayoutHandles = preload("res://script_gdscript/tools/move/layout_handles.gd")
+var _lyh := LayoutHandles.new()
+
+func _layout_input(event: InputEvent, gm: Vector2) -> bool:
+	_lyh.layout = LayoutHandles.target(selected_shapes)
+	if _lyh.layout == null:
+		if _lyh.drag != "":
+			_lyh.cancel()
+		_lyh.hover = ""
+		return false
+	var z := _view_zoom()
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:   # (también con doble clic: dos arrastres seguidos)
+			var h := _lyh.hit(gm, z)
+			if h != "":
+				_lyh.begin(h, gm)
+				call("_bbox_pass", true)
+				canvas.queue_redraw()
+				return true
+		elif not event.pressed and _lyh.drag != "":
+			_lyh.finish()
+			call("_bbox_pass", false)
+			call("_update_bounding_box")
+			canvas.queue_redraw()
+			return true
+	elif event is InputEventMouseMotion:
+		if _lyh.drag != "":
+			_lyh.update(gm)
+			call("_update_bounding_box")
+			canvas.queue_redraw()
+			return true
+		var hv := _lyh.hit(gm, z)
+		if hv != _lyh.hover:
+			_lyh.hover = hv
+			Input.set_default_cursor_shape((Input.CURSOR_HSIZE if (hv == "pad" or _lyh._main() == 0) else Input.CURSOR_VSIZE) if hv != "" else Input.CURSOR_ARROW)
+			canvas.queue_redraw()
 	return false
 
 ## Tiradores de la luz seleccionada (alcance, dirección, apertura).
@@ -406,6 +448,9 @@ func draw_preview(c: Node2D) -> void:
 	_lth.light = LightHandles.target(selected_shapes)
 	if _lth.light != null:
 		_lth.draw(c, _view_zoom())
+	_lyh.layout = LayoutHandles.target(selected_shapes)
+	if _lyh.layout != null:
+		_lyh.draw(c, _view_zoom())
 
 	# Guías del imán inteligente (solo mientras se arrastra una figura)
 	if is_dragging_shape and (not _snap_guides.is_empty() or not _snap_spacing.is_empty()):

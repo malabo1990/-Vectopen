@@ -937,6 +937,11 @@ func _on_drag_panel_gui_input(event: InputEvent) -> void:
 		if move_tool_reference._table_input(event, gm):
 			accept_event()
 			return
+	# Tiradores del contenedor (margen y separación).
+	if event is InputEventMouse and move_tool_reference.has_method("_layout_input"):
+		if move_tool_reference._layout_input(event, gm):
+			accept_event()
+			return
 
 	# Puerto de enlace de párrafos (Text Threading)
 	if _is_paragraph_shape_selected():

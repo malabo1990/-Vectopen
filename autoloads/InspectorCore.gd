@@ -76,6 +76,7 @@ const PROPS := [
 	"lamp_cone", "lamp_shadow_color", "lamp_shadow_soft", "lamp_shadow_length", "lamp_shadow_fade", "lamp_height", "lamp_page_only", "lamp_length", "lamp_pattern", "casts_shadow",
 	"layout_mode", "layout_gap", "layout_padding", "layout_align", "layout_cross",
 	"layout_columns", "layout_wrap_width", "layout_auto",
+	"layout_item_margin", "layout_item_min", "layout_item_max", "layout_item_fill",
 ]
 
 ## Propiedades de texto: se leen/escriben como meta del contenedor + se aplican

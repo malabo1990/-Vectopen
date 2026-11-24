@@ -93,7 +93,11 @@ const SPECS := {
 	"layout_columns": ["Columnas", "num", 1, 64, 1, "", 1.0],
 	"layout_wrap_width": ["Ancho de línea", "num", 10, 20000, 5, " px", 1.0],
 	"layout_auto": ["Tamaño automático", "check"],
-	"lamp_type": ["Luz", "option", [["point", "Puntual"], ["spot", "Foco"], ["directional", "Direccional (sol)"], ["ambient", "Ambiente"]]],
+	"layout_item_margin": ["Margen exterior", "num", 0, 2000, 1, " px", 1.0],
+	"layout_item_min": ["Tamaño mínimo", "num", 0, 20000, 1, " px", 1.0],
+	"layout_item_max": ["Tamaño máximo", "num", 0, 20000, 1, " px", 1.0],
+	"layout_item_fill": ["Rellenar", "check"],
+	"lamp_type": ["Luz", "option", [["point", "Puntual"], ["spot", "Foco"], ["directional", "Direccional (sol)"], ["ambient", "Ambiente"], ["line", "Línea / área"], ["gobo", "Con textura (gobo)"]]],
 	"lamp_cone": ["Apertura del foco", "num", 5, 170, 1, "°", 1.0],
 	"lamp_shadow_color": ["Color de sombra", "color"],
 	"lamp_shadow_soft": ["Difuminado de sombra", "num", 0, 100, 1, "%", 100.0],
@@ -335,6 +339,9 @@ func _sync(cur: Dictionary) -> void:
 			show = show and mode in ["arc", "pie", "chord"]
 		elif prop == "inner_radius_ratio" and mode != "":
 			show = show and mode == "donut"
+		elif prop in ["layout_columns", "layout_wrap_width"] and cur.has("layout_mode"):
+			# columnas solo en rejilla; ancho de línea solo con salto de línea
+			show = show and String(cur["layout_mode"]["value"]) == ("grid" if prop == "layout_columns" else "wrap")
 		_rows[prop].visible = show
 		any = any or show
 		if not show or not _ctrls.has(prop) or _live_before.has(prop):

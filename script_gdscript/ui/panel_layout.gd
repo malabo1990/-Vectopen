@@ -32,6 +32,8 @@ var _toggles := {}      # prop → {valor: Button}
 var _nums := {}         # prop → NF
 var _rows := {}         # prop → [controles]
 var _auto: CheckButton
+var _fill: CheckButton
+var _item_card: VBoxContainer
 var _release: Button
 var _syncing := false
 var _live_orig := {}
@@ -65,13 +67,28 @@ func _ready() -> void:
 	_apply_theme()
 	sync()
 
-## El contenedor seleccionado, o null.
+## El contenedor seleccionado (o el de la pieza seleccionada), o null.
 func container() -> Node2D:
 	var ic := get_node_or_null("/root/InspectorCore")
 	if ic == null:
 		return null
 	var sel: Array = ic.selection()
-	if sel.size() == 1 and is_instance_valid(sel[0]) and AL.is_layout(sel[0]):
+	if sel.size() == 1 and is_instance_valid(sel[0]):
+		if AL.is_layout(sel[0]):
+			return sel[0]
+		var par = sel[0].get_parent()
+		if AL.is_layout(par) and not sel[0].has_meta(AL.BG_META):
+			return par
+	return null
+
+## La pieza seleccionada DENTRO de un contenedor, o null.
+func item() -> Node2D:
+	var ic := get_node_or_null("/root/InspectorCore")
+	if ic == null:
+		return null
+	var sel: Array = ic.selection()
+	if sel.size() == 1 and is_instance_valid(sel[0]) and not AL.is_layout(sel[0]) \
+			and AL.is_layout(sel[0].get_parent()) and not sel[0].has_meta(AL.BG_META):
 		return sel[0]
 	return null
 
@@ -119,6 +136,27 @@ func _build() -> void:
 	abox.add_child(lc)
 	_labels.append(lc)
 	abox.add_child(_toggle_row("layout_cross", CROSS_ITEMS, false))
+	# La pieza seleccionada dentro del contenedor
+	_item_card = _card(vb, tr("ELEMENTO"))
+	var ig := GridContainer.new()
+	ig.columns = 2
+	ig.add_theme_constant_override("h_separation", 8)
+	ig.add_theme_constant_override("v_separation", 4)
+	_item_card.add_child(ig)
+	_num(ig, "layout_item_margin", "Margen exterior", 0, 2000, 1, " px")
+	_num(ig, "layout_item_min", "Tamaño mínimo", 0, 20000, 1, " px")
+	_num(ig, "layout_item_max", "Tamaño máximo", 0, 20000, 1, " px")
+	var fl := Label.new()
+	fl.text = tr("Rellenar")
+	fl.tooltip_text = tr("Ocupa el espacio que sobra (con tamaño fijo del contenedor)")
+	fl.add_theme_font_size_override("font_size", 11)
+	ig.add_child(fl)
+	_labels.append(fl)
+	_fill = CheckButton.new()
+	_fill.name = "Layout_item_fill"
+	_fill.focus_mode = Control.FOCUS_NONE
+	_fill.toggled.connect(func(on: bool) -> void: _commit("layout_item_fill", on))
+	ig.add_child(_fill)
 	# Tamaño y acciones
 	var obox := _card(vb, tr("OPCIONES"))
 	var row := HBoxContainer.new()
@@ -209,8 +247,12 @@ func _num(grid: GridContainer, prop: String, text: String, lo: float, hi: float,
 	_nums[prop] = nf
 	_rows[prop] = [l, nf]
 
+## Objeto al que va la propiedad: la pieza (layout_item_*) o el contenedor.
+func _target(prop: String) -> Node2D:
+	return item() if prop.begins_with("layout_item_") else container()
+
 func _preview(prop: String, value) -> void:
-	var g := container()
+	var g := _target(prop)
 	if g == null or _syncing:
 		return
 	if not _live_orig.has(prop):
@@ -220,7 +262,7 @@ func _preview(prop: String, value) -> void:
 func _commit(prop: String, value) -> void:
 	if _syncing:
 		return
-	var g := container()
+	var g := _target(prop)
 	if g == null:
 		return
 	if _live_orig.has(prop):
@@ -228,7 +270,7 @@ func _commit(prop: String, value) -> void:
 		_live_orig.erase(prop)
 	var cur = AL.read_prop(g, prop)
 	if cur == value or (cur is float and value is float and is_equal_approx(cur, value)):
-		AL.apply(g)
+		AL.apply(container())
 		sync()
 		return
 	var ic := get_node_or_null("/root/InspectorCore")
@@ -276,8 +318,15 @@ func sync() -> void:
 		var cur := String(AL.read_prop(g, prop))
 		for v in _toggles[prop]:
 			(_toggles[prop][v] as Button).set_pressed_no_signal(v == cur)
+	var it := item()
+	_item_card.get_parent().get_parent().visible = it != null
 	for prop in _nums:
-		(_nums[prop] as NF).set_value_silent(float(AL.read_prop(g, prop)))
+		var src: Node = it if String(prop).begins_with("layout_item_") else g
+		if src == null:
+			continue
+		(_nums[prop] as NF).set_value_silent(float(AL.read_prop(src, prop)))
+	if it:
+		_fill.set_pressed_no_signal(AL.read_prop(it, "layout_item_fill") == true)
 	_auto.set_pressed_no_signal(bool(AL.read_prop(g, "layout_auto")))
 	var mode := String(AL.read_prop(g, "layout_mode"))
 	for n in _rows["layout_columns"]:

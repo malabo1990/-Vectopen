@@ -22,6 +22,12 @@ const MODES := ["row", "column", "grid", "wrap"]
 const DEFAULTS := {"mode": "row", "gap": 16.0, "padding": 16.0, "align": "start",
 	"cross": "start", "columns": 3, "wrap_width": 600.0, "auto": true}
 
+## Ajustes de CADA hijo (meta en el hijo): margen exterior, tamaño mínimo /
+## máximo en el eje principal (0 = sin límite) y «rellenar» (ocupa el espacio
+## sobrante cuando el contenedor tiene tamaño fijo).
+const ITEM_META := "layout_item"
+const ITEM_DEFAULTS := {"margin": 0.0, "min": 0.0, "max": 0.0, "fill": false}
+
 static var recorder: Callable = Callable()
 static var _busy := false
 static var _scheduled := false
@@ -33,6 +39,25 @@ static func params(g: Node) -> Dictionary:
 	var p := DEFAULTS.duplicate()
 	p.merge(g.get_meta(META, {}) as Dictionary, true)
 	return p
+
+static func item_params(c: Node) -> Dictionary:
+	var p := ITEM_DEFAULTS.duplicate()
+	p.merge(c.get_meta(ITEM_META, {}) as Dictionary, true)
+	return p
+
+## ¿Se puede cambiar el tamaño del objeto (rectángulo, elipse, polígono…)?
+static func _resizable(n: Node) -> bool:
+	return "size" in n and n.get("size") is Vector2
+
+## Cambia el tamaño de `n` en el eje `axis` a `s` (su caja), si se puede.
+static func _resize_main(n: Node2D, axis: int, cur: float, s: float) -> void:
+	if not _resizable(n) or absf(cur - s) < 0.01 or cur <= 0.0:
+		return
+	var sz: Vector2 = n.get("size")
+	sz[axis] = maxf(1.0, sz[axis] + (s - cur))
+	n.set("size", sz)
+	if n.has_method("set_doc_extent"):
+		n.set_doc_extent(DVec2.from_v2(sz))
 
 static func _tree() -> SceneTree:
 	return Engine.get_main_loop() as SceneTree
@@ -91,6 +116,39 @@ static func background(g: Node) -> Node2D:
 	return null
 
 # ── colocar ──────────────────────────────────────────────────────────────────
+## Mínimo / máximo y «rellenar» en el eje principal (fila / columna): cambia el
+## tamaño de los hijos que se pueden redimensionar.
+static func _constrain_main(its: Array, main: int, fixed: Vector2, gap: float, margins: Array) -> void:
+	var fills: Array = []
+	var total := 0.0
+	for i in its.size():
+		var it: Node2D = its[i]
+		var ip := item_params(it)
+		var cur: float = (box(it) as Rect2).size[main]
+		var s := cur
+		if float(ip["min"]) > 0.0:
+			s = maxf(s, float(ip["min"]))
+		if float(ip["max"]) > 0.0:
+			s = minf(s, float(ip["max"]))
+		_resize_main(it, main, cur, s)
+		total += (box(it) as Rect2).size[main] + float(margins[i]) * 2.0
+		if bool(ip["fill"]) and _resizable(it):
+			fills.append(it)
+	if fills.is_empty() or fixed[main] <= 0.0:
+		return
+	total += gap * maxf(its.size() - 1, 0)
+	var extra := fixed[main] - total
+	if extra <= 0.0:
+		return
+	var each := extra / fills.size()
+	for it in fills:
+		var ip := item_params(it)
+		var cur: float = (box(it) as Rect2).size[main]
+		var s := cur + each
+		if float(ip["max"]) > 0.0:
+			s = minf(s, float(ip["max"]))
+		_resize_main(it, main, cur, s)
+
 ## Recoloca los hijos de `g` (sin historial).
 static func apply(g: Node2D) -> void:
 	if not is_layout(g):
@@ -110,9 +168,15 @@ static func apply(g: Node2D) -> void:
 		origin = bb.position
 		if not bool(p["auto"]):
 			fixed = bb.size - Vector2(pad, pad) * 2.0
-	var boxes: Array = []
+	var margins: Array = []
 	for it in its:
-		boxes.append(box(it))
+		margins.append(float(item_params(it)["margin"]))
+	if mode == "row" or mode == "column":
+		_constrain_main(its, 0 if mode == "row" else 1, fixed, gap, margins)
+	var boxes: Array = []
+	for i in its.size():
+		# la caja con el margen exterior del hijo
+		boxes.append((box(its[i]) as Rect2).grow(float(margins[i])))
 	var placed: Array = []   # posiciones (esquina) por ítem
 	var content := Vector2.ZERO
 	match mode:
@@ -202,6 +266,8 @@ static func _sig(g: Node) -> int:
 	for it in items(g):
 		parts.append(box(it))   # tamaño Y posición: un hijo arrastrado vuelve a su sitio
 		parts.append(it.name)
+		if it.has_meta(ITEM_META):
+			parts.append(it.get_meta(ITEM_META))
 	var bg := background(g)
 	if bg:
 		parts.append(box(bg))
@@ -302,12 +368,22 @@ static func _commit(action: String, do_fn: Callable, undo_fn: Callable) -> void:
 
 # ── inspector (InspectorCore pone el deshacer) ──────────────────────────────
 const PROPS := ["layout_mode", "layout_gap", "layout_padding", "layout_align", "layout_cross",
-	"layout_columns", "layout_wrap_width", "layout_auto"]
+	"layout_columns", "layout_wrap_width", "layout_auto",
+	"layout_item_margin", "layout_item_min", "layout_item_max", "layout_item_fill"]
 
 static func handles(prop: String) -> bool:
 	return PROPS.has(prop)
 
 static func read_prop(n: Node, prop: String) -> Variant:
+	if prop.begins_with("layout_item_"):
+		# del HIJO de un contenedor
+		if n == null or not is_layout(n.get_parent()) or n.has_meta(BG_META):
+			return null
+		var ip := item_params(n)
+		var ik := prop.trim_prefix("layout_item_")
+		if ik == "fill":
+			return bool(ip[ik])
+		return float(ip[ik])
 	if not is_layout(n):
 		return null
 	var p := params(n)
@@ -319,6 +395,18 @@ static func read_prop(n: Node, prop: String) -> Variant:
 	return String(p[k])
 
 static func write_prop(n: Node, prop: String, value: Variant) -> void:
+	if prop.begins_with("layout_item_"):
+		if n == null or not is_layout(n.get_parent()):
+			return
+		var ip: Dictionary = (n.get_meta(ITEM_META, {}) as Dictionary).duplicate()
+		var ik := prop.trim_prefix("layout_item_")
+		if ik == "fill":
+			ip[ik] = bool(value)
+		else:
+			ip[ik] = maxf(0.0, float(value))
+		n.set_meta(ITEM_META, ip)
+		apply(n.get_parent())
+		return
 	if not is_layout(n):
 		return
 	var p: Dictionary = (n.get_meta(META) as Dictionary).duplicate()

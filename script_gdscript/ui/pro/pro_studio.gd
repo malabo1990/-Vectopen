@@ -1045,6 +1045,7 @@ func _build_transform_page() -> void:
 		"brush_color_jitter", "brush_geo", "brush_geo_amount", "brush_geo_size", "brush_nib_angle",
 		"blend_step_mode", "blend_steps", "blend_spacing", "blend_orient",
 		"layout_mode", "layout_gap", "layout_padding", "layout_align", "layout_cross", "layout_columns", "layout_wrap_width", "layout_auto",
+		"layout_item_margin", "layout_item_min", "layout_item_max", "layout_item_fill",
 		"lamp_type", "lamp_color", "lamp_energy", "lamp_radius", "lamp_angle", "lamp_falloff", "lamp_mode", "lamp_shadows",
 		"lamp_cone", "lamp_shadow_color", "lamp_shadow_soft", "lamp_shadow_length", "lamp_shadow_fade", "lamp_height", "casts_shadow",
 		"table_header", "table_zebra", "table_font_size", "table_row_h", "table_border", "table_align",

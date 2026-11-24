@@ -97,3 +97,33 @@ func test_guardar_y_abrir() -> void:
 	assert_bool(AL.is_layout(n)).is_true()
 	assert_int(int(AL.params(n)["columns"])).is_equal(4)
 	n.free()
+
+## Ajustes de cada hijo: margen exterior, mínimo / máximo y «rellenar».
+func test_margen_exterior_minimo_maximo_y_rellenar() -> void:
+	var a := _rect(Vector2(100, 50), Vector2(0, 0))
+	var b := _rect(Vector2(60, 50), Vector2(200, 0))
+	var bg := _rect(Vector2(10, 10))
+	_g.move_child(bg, 0)
+	AL.make(_g, {"mode": "row", "gap": 10.0, "padding": 20.0}, bg)
+	var o := AL.box(bg).position
+	# margen exterior de 15 en b: queda 15 más allá
+	AL.write_prop(b, "layout_item_margin", 15.0)
+	assert_float(_left(b) - o.x).is_equal_approx(20.0 + 100.0 + 10.0 + 15.0, 0.01)
+	assert_float(float(AL.read_prop(b, "layout_item_margin"))).is_equal(15.0)
+	# mínimo: a crece hasta 150 de ancho; máximo: a no pasa de 120
+	AL.write_prop(a, "layout_item_min", 150.0)
+	assert_float(AL.box(a).size.x).is_equal_approx(150.0, 0.5)
+	AL.write_prop(a, "layout_item_min", 0.0)
+	AL.write_prop(a, "layout_item_max", 120.0)
+	assert_float(AL.box(a).size.x).is_less_equal(120.5)
+	AL.write_prop(a, "layout_item_max", 0.0)
+	# rellenar con tamaño fijo: a ocupa el sobrante
+	AL.write_prop(_g, "layout_auto", false)
+	(bg as VectorRectangle).size = Vector2(600, 120)
+	AL.write_prop(b, "layout_item_margin", 0.0)
+	AL.write_prop(a, "layout_item_fill", true)
+	# interior 600 - 40 = 560; b 60 + hueco 10 → a = 490
+	assert_float(AL.box(a).size.x).is_equal_approx(490.0, 1.0)
+	assert_bool(AL.read_prop(a, "layout_item_fill")).is_true()
+	# fuera de un contenedor no hay ajustes de pieza
+	assert_object(AL.read_prop(_g, "layout_item_fill")).is_null()

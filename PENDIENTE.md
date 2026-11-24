@@ -135,11 +135,10 @@ se ajusta); se recoloca solo al cambiar o mover un hijo; inspector con
 deshacer; .vtp; API `make_layout` / `release_layout` (`AutoLayout_test`
 7/0, `auto_layout_e2e` 12/0). Falta:
 
-- Margen EXTERIOR por hijo, tamaños mínimo / máximo y «rellenar» (un hijo
-  que ocupa el espacio sobrante).
-- Ocultar en el inspector las filas que no aplican al modo (columnas solo en
-  rejilla, ancho de línea solo en salto de línea).
-- Tiradores en el lienzo para el margen y la separación (como Figma).
+- Hecho 2026-11-24: margen exterior, mínimo / máximo y «rellenar» por
+  hijo (panel «Elemento» e inspector); filas que no aplican ocultas en el
+  inspector; tiradores rosa de margen y separación en el lienzo
+  (`AutoLayout_test` 8/0, `layout_handles_e2e` 18/0).
 
 #### 5. Maquetación editorial — lo que falta
 
