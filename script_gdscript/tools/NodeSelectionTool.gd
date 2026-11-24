@@ -6,6 +6,8 @@
 class_name NodeSelectionTool
 extends ToolBase
 
+const NodeOps = preload("res://script_gdscript/tools/node_ops.gd")
+
 # ── Estados Internos de la Herramienta ────────────────────────────────────────
 enum EditMode { IDLE, DRAGGING_NODE, DRAGGING_HANDLE, DRAGGING_SEGMENT, GRAB_MODE, MARQUEE_SELECT }
 var current_mode: EditMode = EditMode.IDLE
@@ -34,8 +36,10 @@ var pending_line: Line2D = null
 
 ## Lo que debe quedar SELECCIONADO: el trazo de pincel, no su auxiliar.
 func _sel_target() -> Node2D:
-	var l := BrushNodes.line_of(edit_path)
-	return l if l else edit_path
+	var l: Node2D = BrushNodes.line_of(edit_path)
+	if l:
+		return l
+	return edit_path
 
 func _view_px() -> float:
 	var vp := canvas.get_viewport() if is_instance_valid(canvas) else null
@@ -361,7 +365,14 @@ func handle_input(event: InputEvent) -> bool:
 	# 2. Atajos estándar fuera de Grab Mode
 	if event is InputEventKey and event.pressed:
 		if VectopenInput.is_delete_event(event) and not selected_nodes.is_empty():
-			delete_selected_nodes()
+			delete_selected_nodes(not event.ctrl_pressed)
+			return true
+		# Atajos de Inkscape: Mayús+J unir · Alt+J unir con línea · Mayús+B dividir
+		if event.keycode == KEY_J and (event.shift_pressed or event.alt_pressed) and not event.ctrl_pressed:
+			join_selected("line" if event.alt_pressed else "merge")
+			return true
+		if event.keycode == KEY_B and event.shift_pressed and not event.ctrl_pressed:
+			split_curve_at_selected()
 			return true
 		if event.keycode == KEY_G and not selected_nodes.is_empty():
 			_start_grab_mode(path_local_mouse)
@@ -398,6 +409,26 @@ func handle_input(event: InputEvent) -> bool:
 	return false
 
 # ── Lógica de Hit-Testing y Selección ─────────────────────────────────────────
+
+## Mayús+clic sobre un nodo o tirador es para la herramienta (añadir / quitar
+## de la selección), no para el gesto de grosor de trazo del lienzo.
+func wants_shift_press(global_pos: Vector2) -> bool:
+	if not is_instance_valid(edit_path) or not (edit_path.curve is Curve2D):
+		return false
+	var curve: Curve2D = edit_path.curve
+	var vp := canvas.get_viewport() if is_instance_valid(canvas) else null
+	var zoom: float = vp.get_canvas_transform().get_scale().x if vp else 1.0
+	var tol: float = CLICK_TOLERANCE / maxf(zoom * edit_path.global_scale.x, 0.0001)
+	var lp := edit_path.to_local(global_pos)
+	for i in curve.point_count:
+		var p := curve.get_point_position(i)
+		if lp.distance_to(p) <= tol:
+			return true
+		if curve.get_point_in(i) != Vector2.ZERO and lp.distance_to(p + curve.get_point_in(i)) <= tol:
+			return true
+		if curve.get_point_out(i) != Vector2.ZERO and lp.distance_to(p + curve.get_point_out(i)) <= tol:
+			return true
+	return false
 
 func _on_press(path_local_mouse: Vector2) -> bool:
 	var curve: Curve2D = edit_path.curve
@@ -953,14 +984,14 @@ func _tx_cancel() -> void:
 	_tx_before = {}
 
 ## Guarda el paso si la curva cambió. `extra`: figura nueva creada (dividir).
-func _tx_commit(action_name: String, extra: Node = null) -> void:
+func _tx_commit(action_name: String, extra: Node = null, added: Array = [], removed: Array = []) -> void:
 	var p := _tx_path
 	var before := _tx_before
 	_tx_cancel()
 	if not is_instance_valid(p) or not (p.curve is Curve2D):
 		return
 	var after := _path_state(p)
-	if _state_key(after) == _state_key(before) and extra == null:
+	if _state_key(after) == _state_key(before) and extra == null and added.is_empty() and removed.is_empty():
 		return
 	var hm := get_node_or_null("/root/HistoryManager")
 	if hm == null or not hm.has_method("register_action"):
@@ -982,6 +1013,18 @@ func _tx_commit(action_name: String, extra: Node = null) -> void:
 			t.selected_nodes = t.selected_nodes.filter(func(i): return i < n)
 			if is_instance_valid(t.canvas):
 				t.canvas.queue_redraw()
+	# trazados añadidos (trozos al dividir) y quitados (el otro al combinar):
+	# {nodo débil, padre débil, índice}
+	var adds: Array = []
+	for a in added:
+		if is_instance_valid(a) and a.get_parent():
+			adds.append([weakref(a), weakref(a.get_parent()), a.get_index()])
+	var rems: Array = []
+	for r in removed:
+		if is_instance_valid(r):
+			rems.append([r, r.get_meta("_ns_parent"), int(r.get_meta("_ns_index"))])
+			r.remove_meta("_ns_parent")
+			r.remove_meta("_ns_index")
 	hm.register_action(action_name)
 	hm.add_do(func() -> void:
 		_apply_path_state(pw.get_ref(), after)
@@ -990,12 +1033,30 @@ func _tx_commit(action_name: String, extra: Node = null) -> void:
 		if ex and ep and ex.get_parent() == null:
 			ep.add_child(ex)
 			ep.move_child(ex, mini(extra_idx, ep.get_child_count() - 1))
+		for a in adds:
+			var an = a[0].get_ref()
+			var ap = a[1].get_ref()
+			if an and ap and an.get_parent() == null:
+				ap.add_child(an)
+				ap.move_child(an, mini(int(a[2]), ap.get_child_count() - 1))
+		for r in rems:
+			if is_instance_valid(r[0]) and r[0].get_parent() != null:
+				r[0].get_parent().remove_child(r[0])
 		fix_sel.call(after))
 	hm.add_undo(func() -> void:
 		_apply_path_state(pw.get_ref(), before)
 		var ex = xw.get_ref()
 		if ex and ex.get_parent() != null:
 			ex.get_parent().remove_child(ex)
+		for a in adds:
+			var an = a[0].get_ref()
+			if an and an.get_parent() != null:
+				an.get_parent().remove_child(an)
+		for i in range(rems.size() - 1, -1, -1):
+			var r: Array = rems[i]
+			if is_instance_valid(r[0]) and r[0].get_parent() == null and is_instance_valid(r[1]):
+				r[1].add_child(r[0])
+				r[1].move_child(r[0], mini(int(r[2]), r[1].get_child_count() - 1))
 		fix_sel.call(before))
 	hm.commit()
 
@@ -1013,107 +1074,228 @@ func _refresh_artboard() -> void:
 
 # ── Operaciones Profesionales sobre Nodos y Curvas (Affinity / Illustrator) ───
 
-func delete_selected_nodes() -> void:
+## ¿Es el auxiliar de un trazo de pincel? (unir con otro / dividir no aplican)
+func _is_brush_proxy() -> bool:
+	return is_instance_valid(edit_path) and BrushNodes.line_of(edit_path) != null
+
+func _is_closed() -> bool:
+	if not is_instance_valid(edit_path):
+		return false
+	if "closed" in edit_path:
+		return bool(edit_path.closed)
+	return edit_path.has_meta("is_closed") and bool(edit_path.get_meta("is_closed"))
+
+func _set_closed(on: bool) -> void:
+	if "closed" in edit_path:
+		edit_path.closed = on
+	if edit_path.has_meta("is_closed"):
+		edit_path.set_meta("is_closed", on)
+
+## Cambia los nodos EN EL MISMO Curve2D (la figura y el pincel siguen conectados).
+func _set_nodes(nodes: Array) -> void:
+	var c: Curve2D = edit_path.curve
+	c.clear_points()
+	for nd in nodes:
+		c.add_point(nd[0], nd[1], nd[2])
+
+func _notice(msg: String) -> void:
+	var un := get_node_or_null("/root/UserNotices")
+	if un and un.has_method("show_notice"):
+		un.show_notice("info", msg)
+
+## Borra los nodos seleccionados. keep_shape (por defecto): los vecinos ajustan
+## sus tiradores para que la curva siga igual (Ctrl+Supr: borrar sin ajustar).
+func delete_selected_nodes(keep_shape: bool = true) -> void:
 	if not is_instance_valid(edit_path) or not (edit_path.curve is Curve2D):
 		return
 	var curve: Curve2D = edit_path.curve
 	if curve.point_count == 0 or selected_nodes.is_empty():
 		return
-
 	_save_snapshot()
 	_tx_begin()
-
-	var to_remove = selected_nodes.duplicate()
-	to_remove.sort()
-	to_remove.reverse()
-
-	for idx in to_remove:
-		if idx >= 0 and idx < curve.point_count:
-			curve.remove_point(idx)
-
+	var closed := _is_closed()
+	var nodes := NodeOps.nodes_of(curve)
+	var out: Array
+	if keep_shape:
+		out = NodeOps.delete_keep_shape(nodes, closed, selected_nodes)
+	else:
+		var dels := selected_nodes.duplicate()
+		out = []
+		for k in nodes.size():
+			if not dels.has(k):
+				out.append(nodes[k])
+	_set_nodes(out)
 	selected_nodes.clear()
-
-	if curve.point_count < 3 and ("closed" in edit_path) and edit_path.closed:
-		edit_path.closed = false
-
+	if curve.point_count < 3 and closed:
+		_set_closed(false)
 	_tx_commit("Borrar nodos")
 	if curve.point_count == 0:
 		edit_path = null
-
 	_sync()
 
+## Cerrar / abrir el trazado (casilla «Cerrado»).
 func join_or_close_path() -> void:
 	if not is_instance_valid(edit_path) or not (edit_path.curve is Curve2D):
 		return
-	var curve: Curve2D = edit_path.curve
-	if curve.point_count < 2:
+	if edit_path.curve.point_count < 2:
 		return
-
 	_save_snapshot()
 	_tx_begin()
-	if "closed" in edit_path:
-		edit_path.closed = not edit_path.closed
+	_set_closed(not _is_closed())
 	_tx_commit("Cerrar / abrir trazado")
 	_sync()
 
+## Qué haría «Unir» con la selección actual (para el panel):
+## "close" (los dos extremos de este trazado) · "other" (un extremo con el
+## extremo libre más cercano de otro trazado) · "neighbors" (dos nodos vecinos)
+## · "" (nada que unir).
+func join_kind() -> String:
+	if not is_instance_valid(edit_path) or not (edit_path.curve is Curve2D):
+		return ""
+	var n: int = edit_path.curve.point_count
+	var closed := _is_closed()
+	var sel := selected_nodes.duplicate()
+	if sel.size() == 2:
+		var a: int = sel[0]
+		var b: int = sel[1]
+		if not closed and ((a == 0 and b == n - 1) or (b == 0 and a == n - 1)) and n >= 2:
+			return "close"
+		if NodeOps.are_neighbors(n, closed, a, b):
+			return "neighbors"
+		return ""
+	if sel.size() == 1 and not closed and (sel[0] == 0 or sel[0] == n - 1):
+		if not _is_brush_proxy() and not _join_candidate().is_empty():
+			return "other"
+		return ""
+	if sel.is_empty() and not closed and n >= 3:
+		return "close"
+	return ""
+
+## Extremo libre más cercano de OTRO trazado abierto (mismo contenedor):
+## {path, end: "start"/"end", dist (px de lienzo)} o {}.
+func _join_candidate() -> Dictionary:
+	if selected_nodes.size() != 1 or not is_instance_valid(edit_path):
+		return {}
+	var c: Curve2D = edit_path.curve
+	var i: int = selected_nodes[0]
+	var gp: Vector2 = edit_path.to_global(c.get_point_position(i))
+	var parent := edit_path.get_parent()
+	if parent == null:
+		return {}
+	var best := {}
+	var best_d := INF
+	for o in parent.get_children():
+		if o == edit_path or not (o is Path2D) or not o.visible or o.curve == null or o.curve.point_count < 2:
+			continue
+		if o.name == BrushNodes.PROXY_NAME or ("closed" in o and o.closed):
+			continue
+		for e in [["start", 0], ["end", o.curve.point_count - 1]]:
+			var d: float = gp.distance_to(o.to_global(o.curve.get_point_position(int(e[1]))))
+			if d < best_d:
+				best_d = d
+				best = {"path": o, "end": e[0], "dist": d}
+	return best
+
+## UNIR. mode "merge": los extremos pasan a ser un nodo · "line": se conectan
+## con un tramo recto nuevo.
+func join_selected(mode: String = "merge") -> void:
+	var kind := join_kind()
+	if kind == "":
+		_notice(tr("Para unir: selecciona los dos extremos de un trazado, dos nodos vecinos, o un extremo (se une al extremo libre más cercano de otro trazado)."))
+		return
+	_save_snapshot()
+	_tx_begin()
+	var nodes := NodeOps.nodes_of(edit_path.curve)
+	var removed: Array = []
+	var name_tx := tr("Unir nodos") if mode == "merge" else tr("Unir con línea")
+	match kind:
+		"close":
+			_set_nodes(NodeOps.close_ends(nodes, mode))
+			_set_closed(true)
+			selected_nodes = [0]
+		"neighbors":
+			if mode == "line":
+				_tx_cancel()
+				_notice(tr("«Unir con línea» une extremos; para dos nodos vecinos usa «Unir»."))
+				return
+			var a: int = selected_nodes[0]
+			var b: int = selected_nodes[1]
+			var n := nodes.size()
+			_set_nodes(NodeOps.merge_neighbors(nodes, _is_closed(), a, b))
+			var keep_i: int = n - 2 if (a + b == n - 1 and mini(a, b) == 0 and n > 2) else mini(a, b)
+			selected_nodes.clear()
+			selected_nodes.append(keep_i)
+		"other":
+			var cand := _join_candidate()
+			var other: Path2D = cand["path"]
+			# los nodos del otro, pasados al espacio de este trazado
+			var xf: Transform2D = edit_path.global_transform.affine_inverse() * other.global_transform
+			var onodes: Array = []
+			for nd in NodeOps.nodes_of(other.curve):
+				onodes.append([xf * (nd[0] as Vector2), xf.basis_xform(nd[1]), xf.basis_xform(nd[2])])
+			var my_end := "start" if selected_nodes[0] == 0 else "end"
+			var joined := NodeOps.combine(nodes, my_end, onodes, String(cand["end"]), mode)
+			_set_nodes(joined)
+			other.set_meta("_ns_parent", other.get_parent())
+			other.set_meta("_ns_index", other.get_index())
+			other.get_parent().remove_child(other)
+			removed.append(other)
+			var join_at := (nodes.size() - 1)
+			selected_nodes.clear()
+			selected_nodes.append(join_at)
+			if mode == "line":
+				selected_nodes.append(join_at + 1)
+	_tx_commit(name_tx, null, [], removed)
+	_sync()
+
+## DIVIDIR por cada nodo seleccionado (o, sin selección, por el tramo bajo el
+## ratón: se añade ahí un nodo). Los trozos copian TODO el estilo del trazado.
 func split_curve_at_selected() -> void:
 	if not is_instance_valid(edit_path) or not (edit_path.curve is Curve2D):
 		return
 	var curve: Curve2D = edit_path.curve
 	if curve.point_count < 2:
 		return
-
 	_save_snapshot()
 	_tx_begin()
-	var created: Node = null
-
-	var is_closed: bool = edit_path.closed if ("closed" in edit_path) else (edit_path.has_meta("is_closed") and bool(edit_path.get_meta("is_closed")))
-
-	# Si hay un segmento sobrevolado activo, insertar un punto de división en ese segmento
-	if hovered_segment_idx != -1 and hovered_segment_idx < (curve.point_count if is_closed else curve.point_count - 1):
+	var closed := _is_closed()
+	if hovered_segment_idx != -1 and hovered_segment_idx < (curve.point_count if closed else curve.point_count - 1) and selected_nodes.is_empty():
 		var ins_idx := _insert_node_at(curve, hovered_segment_idx, _closest_t(curve, hovered_segment_idx, hovered_segment_point))
 		selected_nodes = [ins_idx]
 		hovered_segment_idx = -1
-
 	if selected_nodes.is_empty():
-		_tx_commit("Añadir nodo")
+		_tx_cancel()
+		_notice(tr("Para dividir: selecciona uno o varios nodos."))
 		return
-
-	var split_idx = selected_nodes[0]
-	if is_closed:
-		var new_curve := Curve2D.new()
-		for i in range(curve.point_count):
-			var idx = (split_idx + i) % curve.point_count
-			new_curve.add_point(curve.get_point_position(idx), curve.get_point_in(idx), curve.get_point_out(idx))
-		edit_path.curve = new_curve
-		if "closed" in edit_path:
-			edit_path.closed = false
-		edit_path.set_meta("is_closed", false)
-		selected_nodes = [0]
-	elif curve.point_count >= 3 and split_idx > 0 and split_idx < curve.point_count - 1:
-		var parent = edit_path.get_parent()
-		if parent:
-			var curve_b := Curve2D.new()
-			for i in range(split_idx, curve.point_count):
-				curve_b.add_point(curve.get_point_position(i), curve.get_point_in(i), curve.get_point_out(i))
-			
-			while curve.point_count > split_idx + 1:
-				curve.remove_point(curve.point_count - 1)
-
-			var new_p := Path2D.new()
-			new_p.curve = curve_b
-			if "closed" in edit_path:
-				new_p.set("closed", false)
-			if edit_path.get_script():
-				new_p.set_script(edit_path.get_script())
-			if "stroke_color" in edit_path:
-				new_p.set("stroke_color", edit_path.get("stroke_color"))
-			if "stroke_width" in edit_path:
-				new_p.set("stroke_width", edit_path.get("stroke_width"))
-			parent.add_child(new_p)
-			new_p.global_transform = edit_path.global_transform
-			created = new_p
-	_tx_commit("Dividir trazado", created)
+	if _is_brush_proxy() and not closed:
+		_tx_cancel()
+		_notice(tr("Los trazos de pincel no se pueden dividir; conviértelos antes en trazado."))
+		return
+	var pieces := NodeOps.split(NodeOps.nodes_of(curve), closed, selected_nodes)
+	if pieces.size() <= 1 and not closed:
+		_tx_cancel()
+		_notice(tr("Elige un nodo intermedio (no un extremo) para dividir."))
+		return
+	_set_nodes(pieces[0])
+	_set_closed(false)
+	var added: Array = []
+	var parent := edit_path.get_parent()
+	for k in range(1, pieces.size()):
+		var np: Node = edit_path.duplicate()
+		np.name = NameUtils.unique_child_name(parent, String(edit_path.name))
+		var cv := NodeOps.curve_of(pieces[k])
+		np.curve = cv
+		if "closed" in np:
+			np.closed = false
+		if "subpaths" in np:
+			var no_subs: Array[Curve2D] = []
+			np.subpaths = no_subs
+		parent.add_child(np)
+		parent.move_child(np, edit_path.get_index() + k)
+		np.global_transform = edit_path.global_transform
+		added.append(np)
+	selected_nodes = [edit_path.curve.point_count - 1]
+	_tx_commit(tr("Dividir trazado"), null, added)
 	_sync()
 
 func set_selected_nodes_mode(mode: String) -> void:

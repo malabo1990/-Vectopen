@@ -77,6 +77,11 @@ func _try_begin(event: InputEventMouseButton) -> bool:
 	if ic == null:
 		return false
 	var gm: Vector2 = canvas.get_canvas_transform().affine_inverse() * event.position
+	# Mayús+clic sobre un nodo / tirador: es para la herramienta (selección
+	# múltiple de nodos), no para el grosor.
+	var t = canvas.current_tool
+	if t != null and t.has_method("wants_shift_press") and t.wants_shift_press(gm):
+		return false
 	var zoom: float = maxf(canvas.get_canvas_transform().get_scale().x, 0.001)
 	var hit := false
 	var cand := {}

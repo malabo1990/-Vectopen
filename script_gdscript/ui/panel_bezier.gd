@@ -17,6 +17,12 @@ var _status_label: Label
 var _btn_delete: Button
 var _btn_join: Button
 var _btn_split: Button
+var _btn_join_line: Button
+var _btn_close_path: Button
+var _btn_simplify: Button
+var _hint: Label
+var _hint_t := 0.0
+var _last_hint_key := ""
 
 var _btn_mode_sharp: Button
 var _btn_mode_smooth: Button
@@ -126,26 +132,46 @@ func _build_ui() -> void:
 	_status_label.add_theme_font_size_override("font_size", 10)
 	root_vbox.add_child(_status_label)
 
-	# 2. Tarjeta: Acciones de Nodos (Eliminar, Unir, Romper)
-	var actions_card := _create_card("Acciones de nodos")
+	# 2. Tarjeta: Acciones de nodos (rejilla 2×3 con iconos + qué hará cada una)
+	var actions_card := _create_card(tr("Acciones de nodos"))
 	root_vbox.add_child(actions_card)
 	var actions_box := actions_card.get_child(0) as VBoxContainer
-
-	var actions_row := HBoxContainer.new()
-	actions_row.add_theme_constant_override("separation", 6)
-	actions_box.add_child(actions_row)
-
-	_btn_delete = _create_action_button("Eliminar", "Elimina los nodos seleccionados (X, Supr o Retroceso)", "res://icon/UI/trash.svg")
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 6)
+	grid.add_theme_constant_override("v_separation", 6)
+	actions_box.add_child(grid)
+	const IC := "res://icon/UI/nodes/"
+	_btn_delete = _create_action_button(tr("Eliminar"), tr("Borra los nodos seleccionados y ajusta los vecinos para que la curva conserve su forma (Supr). Ctrl+Supr: borrar sin ajustar."), IC + "node_delete.svg")
+	_btn_delete.name = "NodeDelete"
 	_btn_delete.pressed.connect(_on_btn_delete_pressed)
-	actions_row.add_child(_btn_delete)
-
-	_btn_join = _create_action_button("Unir", "Une extremos abiertos o cierra / abre la figura", "res://icon/UI/combine.svg")
+	grid.add_child(_btn_delete)
+	_btn_simplify = _create_action_button(tr("Simplificar"), tr("Quita los nodos que sobran sin cambiar la forma del trazado."), IC + "node_simplify.svg")
+	_btn_simplify.name = "NodeSimplify"
+	_btn_simplify.pressed.connect(_on_btn_simplify_pressed)
+	grid.add_child(_btn_simplify)
+	_btn_join = _create_action_button(tr("Unir"), tr("Une dos extremos en un solo nodo (cierra el trazado o lo junta con el extremo libre más cercano de otro trazado), o junta dos nodos vecinos (Mayús+J)."), IC + "node_join.svg")
+	_btn_join.name = "NodeJoin"
 	_btn_join.pressed.connect(_on_btn_join_pressed)
-	actions_row.add_child(_btn_join)
-
-	_btn_split = _create_action_button("Romper", "Divide el trazo en los nodos seleccionados", "res://icon/UI/txt_unlink.svg")
+	grid.add_child(_btn_join)
+	_btn_join_line = _create_action_button(tr("Unir con línea"), tr("Conecta los dos extremos con un tramo recto nuevo (Alt+J)."), IC + "node_join_line.svg")
+	_btn_join_line.name = "NodeJoinLine"
+	_btn_join_line.pressed.connect(_on_btn_join_line_pressed)
+	grid.add_child(_btn_join_line)
+	_btn_split = _create_action_button(tr("Dividir"), tr("Rompe el trazado en los nodos seleccionados; cada trozo conserva el estilo (Mayús+B)."), IC + "node_split.svg")
+	_btn_split.name = "NodeSplit"
 	_btn_split.pressed.connect(_on_btn_split_pressed)
-	actions_row.add_child(_btn_split)
+	grid.add_child(_btn_split)
+	_btn_close_path = _create_action_button(tr("Cerrar / abrir"), tr("Cierra el trazado (relleno) o lo abre."), IC + "node_close.svg")
+	_btn_close_path.name = "NodeClose"
+	_btn_close_path.pressed.connect(_on_btn_close_pressed)
+	grid.add_child(_btn_close_path)
+	_hint = Label.new()
+	_hint.name = "NodeHint"
+	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_hint.add_theme_font_size_override("font_size", 10)
+	_hint.custom_minimum_size = Vector2(0, 28)
+	actions_box.add_child(_hint)
 
 	# 3. Tarjeta: Conversión de Nodos (Affinity / Illustrator)
 	var modes_card := _create_card("Tipo de nodo")
@@ -344,17 +370,25 @@ func _on_btn_delete_pressed() -> void:
 func _on_btn_join_pressed() -> void:
 	var node_tool := _get_node_tool()
 	if is_instance_valid(node_tool):
+		node_tool.join_selected("merge")
+		_sync_from_selection()
+
+func _on_btn_join_line_pressed() -> void:
+	var node_tool := _get_node_tool()
+	if is_instance_valid(node_tool):
+		node_tool.join_selected("line")
+		_sync_from_selection()
+
+func _on_btn_close_pressed() -> void:
+	var node_tool := _get_node_tool()
+	if is_instance_valid(node_tool):
 		node_tool.join_or_close_path()
 		_sync_from_selection()
 		return
-
 	var path := _get_active_path()
-	if is_instance_valid(path):
-		if "closed" in path:
-			path.closed = not path.closed
+	if is_instance_valid(path) and "closed" in path:
+		path.closed = not path.closed
 		path.queue_redraw()
-		var canvas = get_tree().get_first_node_in_group("_vectopen_canvas") if get_tree() else null
-		if canvas: canvas.queue_redraw()
 		_sync_from_selection()
 
 func _on_btn_split_pressed() -> void:
@@ -362,6 +396,65 @@ func _on_btn_split_pressed() -> void:
 	if is_instance_valid(node_tool):
 		node_tool.split_curve_at_selected()
 		_sync_from_selection()
+
+func _on_btn_simplify_pressed() -> void:
+	var path := _get_active_path()
+	var pm := get_node_or_null("/root/PluginManager")
+	if not is_instance_valid(path) or pm == null or pm.api == null:
+		return
+	var node_tool := _get_node_tool()
+	if is_instance_valid(node_tool):
+		node_tool.selected_nodes.clear()
+	var removed: int = pm.api.simplify_path([path], 1.0)
+	var un := get_node_or_null("/root/UserNotices")
+	if un and un.has_method("show_notice"):
+		un.show_notice("info", tr("Simplificado: %d nodos menos.") % removed if removed > 0 else tr("Este trazado ya no tiene nodos de sobra."))
+	_sync_from_selection()
+
+## Activa los botones según la selección y explica qué hará cada uno.
+func _process(delta: float) -> void:
+	if not is_visible_in_tree():
+		return
+	_hint_t -= delta
+	if _hint_t > 0.0:
+		return
+	_hint_t = 0.15
+	_refresh_actions()
+
+func _refresh_actions() -> void:
+	if not is_instance_valid(_hint):
+		return
+	var nt := _get_node_tool()
+	var path := _get_active_path()
+	var has_path := is_instance_valid(path) and path.curve != null
+	var n_sel: int = nt.selected_nodes.size() if is_instance_valid(nt) else 0
+	var jk: String = nt.join_kind() if is_instance_valid(nt) else ""
+	var key := "%s|%d|%s|%d" % [has_path, n_sel, jk, path.curve.point_count if has_path else 0]
+	if key == _last_hint_key:
+		return
+	_last_hint_key = key
+	_btn_delete.disabled = n_sel == 0
+	_btn_join.disabled = jk == ""
+	_btn_join_line.disabled = jk == "" or jk == "neighbors"
+	_btn_split.disabled = n_sel == 0
+	_btn_close_path.disabled = not has_path
+	_btn_simplify.disabled = not has_path or path.curve.point_count < 3
+	var txt := ""
+	if not has_path:
+		txt = tr("Haz doble clic en un trazado para editar sus nodos.")
+	elif n_sel == 0:
+		txt = tr("Haz clic en un nodo para seleccionarlo (Mayús: varios). Doble clic en la línea: añadir nodo.")
+	else:
+		match jk:
+			"close":
+				txt = tr("Los dos extremos: «Unir» los funde en un nodo y cierra; «Unir con línea» los conecta con un tramo recto.")
+			"other":
+				txt = tr("Extremo: «Unir» lo junta con el extremo libre más cercano de otro trazado; «Unir con línea» los conecta con un tramo recto.")
+			"neighbors":
+				txt = tr("Dos nodos vecinos: «Unir» los convierte en uno. «Eliminar» conserva la forma.")
+			_:
+				txt = tr("%d nodos: «Eliminar» conserva la forma; «Dividir» rompe el trazado en ellos.") % n_sel
+	_hint.text = txt
 
 func _apply_node_mode(mode: String) -> void:
 	var node_tool := _get_node_tool()
@@ -429,6 +522,8 @@ func _apply_theme() -> void:
 	TPS.apply_frame(self)
 	TPS.style_title(_header_title)
 	TPS.style_muted(_status_label)
+	if is_instance_valid(_hint):
+		TPS.style_muted(_hint)
 	for c in _cards:
 		TPS.style_card(c)
 	for l in _card_titles:
