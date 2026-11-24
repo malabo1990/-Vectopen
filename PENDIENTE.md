@@ -1,9 +1,9 @@
 # PENDIENTE — Lo que queda por hacer
 
 **Proyecto:** Vectopen (Godot 4.7, GDScript)
-**Fecha:** 2026-11-22 · versión publicada: **0.2.3-beta** · preparada sin
-publicar: **0.2.4-beta** (etiqueta `v0.2.4-beta` subida; release cancelada:
-no se publica sin permiso del usuario)
+**Fecha:** 2026-11-24 · versión publicada: **0.2.4-beta** · instalada en el
+equipo del usuario: **0.2.4-4** (con lo de después: constructor de formas,
+cursor moderno, nodos…; sin publicar hasta que el usuario lo diga)
 
 **Solo trabajo abierto.** Lo terminado se QUITA de este documento (queda en
 git: `git log -p PENDIENTE.md`). Versiones completas anteriores en
@@ -545,8 +545,7 @@ utilizarlo como base para el futuro visor web.
 
 | ID | Fallo | Estado |
 |---|---|---|
-| — | Exportar: arrastrar un archivo de la lista al lienzo con OTRO control encima que acepta soltados (prueba 21 de `export_panel_ui_e2e`) → lo recibe ese control y no se importa. Falla igual en la etiqueta del 21-11 (anterior a esta tanda) | Abierto |
-| — | Cierre: queda 1 objeto «leaked at exit» (un `RefCounted` con referencia 0, sin clase visible con `--verbose`). Antes 108 objetos + texturas + textos; diagnóstico con `test/run_e2e.sh clean_exit_e2e` (mismo camino que la X de la ventana). Acotado (2026-11-23): SOLO con ventana (`--path . --screen 1 --quit-after 600` lo da; sin ventana, con los mismos autoloads y la escena principal, no); no es la sonda ni el diálogo de salir; no son los objetos nativos de `native_io` / `stroke_geom` (ya se vacían al cerrar). El GridContainer huérfano que lista la sonda es el panel del complemento Repetir antes de mostrarse: se libera al cerrar | Abierto (menor) |
+| — | Cierre: queda 1 objeto «leaked at exit» (un `RefCounted` con referencia 0, sin clase visible con `--verbose`). Antes 108 objetos + texturas + textos; diagnóstico con `test/run_e2e.sh clean_exit_e2e` (mismo camino que la X de la ventana). Acotado (2026-11-23): SOLO con ventana (`--path . --screen 1 --quit-after 600` lo da; sin ventana, con los mismos autoloads y la escena principal, no); no es la sonda ni el diálogo de salir; no son los objetos nativos de `native_io` / `stroke_geom` (ya se vacían al cerrar). El GridContainer huérfano que lista la sonda es el panel del complemento Repetir antes de mostrarse: se libera al cerrar. 2026-11-24: es un `RefCounted` creado DURANTE el cierre (no existe antes de pedir cerrar); descartados con instrumentación todos los scripts `RefCounted`/`Resource` del proyecto y sus clases internas (ninguno tiene ese id) y `static_caches.clear_all()`. Queda probar quitando autoloads (MCPRuntime, VectopenMCPServer) con el editor cerrado | Abierto (menor) |
 
 ---
 

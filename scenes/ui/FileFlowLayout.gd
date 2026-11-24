@@ -1210,6 +1210,19 @@ func _input(event: InputEvent) -> void:
 		_last_mouse = (event as InputEventMouse).global_position
 		if _dragging_path != "" and is_instance_valid(_drop_catcher) and _drop_catcher.visible:
 			_drop_catcher.mouse_filter = Control.MOUSE_FILTER_IGNORE if _over_drop_panel(_last_mouse) else Control.MOUSE_FILTER_STOP
+		# Soltar un archivo de la lista FUERA del panel = importarlo en el lienzo,
+		# aunque encima haya otro control que acepte soltados (capas, paneles…):
+		# se resuelve aquí, antes de que la interfaz elija destino.
+		if _dragging_path != "" and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT \
+				and not event.pressed and get_viewport().gui_is_dragging() and not _over_drop_panel(_last_mouse):
+			var path := _dragging_path
+			_dragging_path = ""
+			if is_instance_valid(_drop_catcher):
+				_drop_catcher.visible = false
+			get_viewport().set_input_as_handled()
+			get_viewport().gui_cancel_drag()
+			import_at_screen(path, _last_mouse)
+			return
 	# VAL-67: solo con el explorador A LA VISTA. Oculto, se tragaba Esc (no se
 	# salía de editar un texto) y Espacio (mover el lienzo) si quedaba un
 	# archivo seleccionado o la vista grande «visible» dentro de un panel oculto.
