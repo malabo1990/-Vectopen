@@ -163,10 +163,11 @@ func run_mode(mode: String) -> void:
 	var fold: Button = p.find_child("ShadowFold", true, false)
 	var sh_grid: Control = p.find_child("Shadow", true, false)
 	if fold and sh_grid:
+		# (en Smart el panel abierto ya toca su alto máximo: al plegar baja menos)
 		var h_open := p.get_combined_minimum_size().y
 		fold.pressed.emit()
 		await K.frames(4)
-		K.check("%s: Sombra se pliega (panel más corto)" % mode, not sh_grid.visible and p.get_combined_minimum_size().y < h_open - 40.0, "%.0f → %.0f" % [h_open, p.get_combined_minimum_size().y])
+		K.check("%s: Sombra se pliega (panel más corto)" % mode, not sh_grid.visible and p.get_combined_minimum_size().y < h_open - 20.0, "%.0f → %.0f" % [h_open, p.get_combined_minimum_size().y])
 		fold.pressed.emit()
 		await K.frames(4)
 	await K.shot("panel_compacto_" + mode)

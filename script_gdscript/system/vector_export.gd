@@ -32,10 +32,157 @@ static func collect(ab: Node2D, transparent: bool = false, only: Array = []) -> 
 			bg = fc
 	var out := {"size": size, "bg": bg, "items": [], "warnings": PackedStringArray()}
 	var inv := ab.get_global_transform().affine_inverse()
+	# Luces 2D de la página: sombras detrás de cada figura (en _walk) y la
+	# luz por encima de todo (al final), como en el lienzo.
+	var lights := _page_lights(ab)
+	if not lights.is_empty():
+		out["_lights"] = lights
+		out["_linv"] = inv
+		out["_lfill"] = _VectorLight.ambient_fill(ab)
 	for ch in (only if not only.is_empty() else ab.get_children()):
 		if is_instance_valid(ch):
 			_walk(ch, inv, _inherited_opacity(ch, ab), out)
+	if not lights.is_empty():
+		_light_overlays(lights, inv, size, out)
+		out.erase("_lights")
+		out.erase("_linv")
+		out.erase("_lfill")
 	return out
+
+# ── luces 2D al exportar (SVG / PDF / EPS) ───────────────────────────────────
+const _VectorLight = preload("res://script_gdscript/shapes/vector_light.gd")
+const LIGHT_SHADOW_COPIES := 10
+const LIGHT_RINGS := 16
+
+static func _page_lights(ab: Node) -> Array:
+	var out: Array = []
+	if not ab.is_inside_tree():
+		return out
+	for l in ab.get_tree().get_nodes_in_group(_VectorLight.GROUP):
+		if is_instance_valid(l) and (l as Node2D).is_visible_in_tree() and l.has_method("_page") and l._page() == ab:
+			out.append(l)
+	return out
+
+## Contornos con todos sus puntos pasados por `xf` (afín: vale para Bézier).
+static func _xf_subs(subs: Array, xf: Transform2D) -> Array:
+	var out: Array = []
+	for sub in subs:
+		var ops: Array = []
+		for o in sub["ops"]:
+			var no: Array = [o[0]]
+			for k in range(1, o.size()):
+				no.append(xf * (o[k] as Vector2))
+			ops.append(no)
+		out.append({"ops": ops, "closed": sub.get("closed", true)})
+	return out
+
+## Sombras de `n` (ya exportado en items[n0..]): copias de su silueta a lo
+## largo del desplazamiento (o agrandadas desde la luz puntual) que se
+## desvanecen, DETRÁS de la figura — como light_shadow_node en el lienzo.
+static func _light_shadows(n: Node, n0: int, out: Dictionary) -> void:
+	if not _VectorLight.casts(n) or not bool(n.get_meta(_VectorLight.CAST_META, true)):
+		return
+	var items: Array = out["items"]
+	if n0 >= items.size():
+		return
+	var subs: Array = []
+	var evenodd := false
+	for i in range(n0, items.size()):
+		var it: Dictionary = items[i]
+		if it.get("t", "") == "path":
+			subs.append_array(it["subs"])
+			evenodd = evenodd or bool(it.get("evenodd", false))
+	if subs.is_empty():
+		return
+	var inv: Transform2D = out["_linv"]
+	var bb := _subs_bounds(subs)
+	var gp: Vector2 = inv.affine_inverse() * bb.get_center()
+	var shadow_items: Array = []
+	for l in out["_lights"]:
+		var sh: Dictionary = _VectorLight.shadow_for(l, gp, float(out["_lfill"]))
+		if sh.is_empty():
+			continue
+		var col: Color = sh["color"]
+		var fade := float(l.get("lamp_shadow_fade"))
+		var soft := float(l.get("lamp_shadow_soft"))
+		var nc := LIGHT_SHADOW_COPIES
+		var a_base := 1.0 - pow(1.0 - clampf(col.a, 0.0, 0.99), 1.0 / nc)
+		var off_page: Vector2 = inv.basis_xform(sh["offset"])
+		var src_page: Vector2 = inv * (sh["src"] as Vector2) if sh.has("src") else Vector2.ZERO
+		for k in range(1, nc + 1):
+			var t := float(k) / nc
+			var xf: Transform2D
+			if sh.has("src"):
+				var sc := 1.0 + (float(sh["grow"]) - 1.0) * t
+				xf = Transform2D(0.0, Vector2(sc, sc), 0.0, src_page * (1.0 - sc))
+			else:
+				xf = Transform2D(0.0, Vector2.ONE, 0.0, off_page * t)
+			var it := _item(_xf_subs(subs, xf), Color(col.r, col.g, col.b, a_base * (1.0 - fade * t * 0.9)), null, 0.0, 1.0, 0, evenodd)
+			if soft > 0.01:
+				it["lblur"] = soft * 10.0 * t
+			shadow_items.append(it)
+	for k in shadow_items.size():
+		items.insert(n0 + k, shadow_items[k])
+
+## Disco como polígono (para recortarlo con el cono del foco).
+static func _disc_poly(c: Vector2, r: float, seg: int = 48) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for i in seg:
+		var a := TAU * i / seg
+		out.append(c + Vector2(cos(a), sin(a)) * r)
+	return out
+
+## La luz por encima de todo: círculos concéntricos (caída suave) para la
+## puntual y el foco (recortados al cono), capa de página para la direccional
+## y la ambiente. Sumar = «trama» (aclara), Restar = «multiplicar» (oscurece).
+static func _light_overlays(lights: Array, inv: Transform2D, size: Vector2, out: Dictionary) -> void:
+	var items: Array = out["items"]
+	for l in lights:
+		var t := String(l.get("lamp_type"))
+		var mode := String(l.get("lamp_mode"))
+		var lc: Color = l.get("lamp_color")
+		var amt := clampf(float(l.get("lamp_energy")) * 0.55, 0.0, 0.95)
+		if amt <= 0.01:
+			continue
+		var blend := "screen" if mode == "add" else ("multiply" if mode == "sub" else "")
+		var col := lc
+		if mode == "sub":
+			col = Color(1.0 - lc.r * amt, 1.0 - lc.g * amt, 1.0 - lc.b * amt)
+		var page_rect := PackedVector2Array([Vector2.ZERO, Vector2(size.x, 0), size, Vector2(0, size.y)])
+		var shapes: Array = []      # [polígono, alfa]
+		if t == "directional" or t == "ambient":
+			var a := amt * (0.5 if t == "directional" else 0.35)
+			shapes.append([page_rect, 1.0 if mode == "sub" else a])
+		else:
+			var c: Vector2 = inv * (l as Node2D).global_position
+			var r: float = float(l.get("lamp_radius")) * absf(inv.get_scale().x) * maxf((l as Node2D).global_transform.get_scale().x, 0.0001)
+			var wedge := PackedVector2Array()
+			if t == "spot":
+				var ang: float = deg_to_rad(float(l.get("lamp_angle"))) + inv.get_rotation()
+				var half: float = deg_to_rad(float(l.get("lamp_cone"))) * 0.5
+				wedge.append(c)
+				for i in 17:
+					var a2 := ang - half + 2.0 * half * i / 16.0
+					wedge.append(c + Vector2(cos(a2), sin(a2)) * r * 1.05)
+			var hard := clampf(float(l.get("lamp_falloff")), 0.0, 1.0)
+			var ring_a := 1.0 - pow(1.0 - (amt if mode != "sub" else 0.9), 1.0 / LIGHT_RINGS)
+			for i in range(LIGHT_RINGS, 0, -1):
+				var rr := r * pow(float(i) / LIGHT_RINGS, 1.0 - hard * 0.85)
+				var disc := _disc_poly(c, rr)
+				if wedge.is_empty():
+					shapes.append([disc, ring_a])
+				else:
+					for piece in Geometry2D.intersect_polygons(disc, wedge):
+						shapes.append([piece, ring_a])
+		for sp in shapes:
+			var poly: PackedVector2Array = sp[0]
+			if poly.size() < 3:
+				continue
+			var it := _item([_poly_sub(poly)], Color(col.r, col.g, col.b, float(sp[1])), null, 0.0, 1.0, 0, false)
+			if blend != "":
+				it["blend"] = blend
+			it["light"] = true
+			items.append(it)
 
 static func _inherited_opacity(n: Node, ab: Node) -> float:
 	var op := 1.0
@@ -89,6 +236,8 @@ static func _walk(n: Node, inv: Transform2D, opacity: float, out: Dictionary) ->
 			_walk(ch, inv, op, out)
 		_tag_blend(n, n0, out)
 		return
+	if out.has("_lights"):
+		_light_shadows(n, n0, out)
 	_child_layers(n, n0, inv, op, out)
 	_tag_blend(n, n0, out)
 
@@ -886,6 +1035,7 @@ static func to_svg(data: Dictionary) -> String:
 		body.append('<rect width="%s" height="%s"%s data-vectopen="background"/>' % [_n(size.x), _n(size.y), _paint("fill", data["bg"])])
 	var gid := 0
 	var cur_clip: Variant = null
+	var blur_ids := {}
 	for it in data["items"]:
 		var clip: Variant = it.get("clip")
 		if not is_same(clip, cur_clip):
@@ -927,6 +1077,13 @@ static func to_svg(data: Dictionary) -> String:
 					gid += 1
 					defs.append(_svg_shadow("s%d" % gid, it["shadow"]))
 					extra += ' filter="url(#s%d)"' % gid
+				elif float(it.get("lblur", 0.0)) > 0.05:
+					var bk := _n(snappedf(float(it["lblur"]), 0.5))
+					if not blur_ids.has(bk):
+						gid += 1
+						blur_ids[bk] = "lb%d" % gid
+						defs.append('<filter id="%s" x="-50%%" y="-50%%" width="200%%" height="200%%"><feGaussianBlur stdDeviation="%s"/></filter>' % [blur_ids[bk], bk])
+					extra += ' filter="url(#%s)"' % blur_ids[bk]
 				body.append('<path d="%s"%s/>' % [_svg_d(it["subs"]), extra])
 				_svg_blend(body, it)
 			"text":

@@ -26,6 +26,7 @@ const ROWS := [
 	["cone", "Apertura", "num", 5, 170, 1, "°", 1.0, "cone"],
 	["falloff", "Borde duro", "num", 0, 100, 1, "%", 100.0, "radius"],
 	["mode", "Mezcla", "option", [["add", "Sumar (aclara)"], ["mix", "Mezclar"], ["sub", "Restar (oscurece)"]]],
+	["page_only", "Solo su página", "check"],
 ]
 const SHADOW_ROWS := [
 	["shadows", "Proyectar sombras", "check"],
@@ -384,7 +385,7 @@ func _sync_from(p: Dictionary) -> void:
 				if v is Color:
 					(c as ColorPickerButton).color = v
 			"check":
-				(c as CheckButton).set_pressed_no_signal(bool(v))
+				(c as CheckButton).set_pressed_no_signal(v == true)
 			"option":
 				var ob := c as OptionButton
 				for i in ob.item_count:

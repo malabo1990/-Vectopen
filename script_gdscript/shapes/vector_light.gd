@@ -87,6 +87,12 @@ var lamp_shadow_fade := 0.7:   # 0 = sombra uniforme · 1 = se desvanece del tod
 	set(v):
 		lamp_shadow_fade = clampf(v, 0.0, 1.0)
 		rebuild()
+## Solo alumbra SU página (antes alumbraba también lo cercano de otras
+## páginas y la direccional / ambiente, todas).
+var lamp_page_only := true:
+	set(v):
+		lamp_page_only = bool(v)
+		rebuild()
 
 var _light: Light2D = null
 static var _tex_cache := {}
@@ -98,7 +104,7 @@ func _init() -> void:
 ## Ajustes de fábrica (botón «Restablecer» del panel).
 const DEFAULTS := {"color": Color(1.0, 0.92, 0.75), "energy": 1.2, "radius": 300.0, "angle": 45.0,
 	"cone": 45.0, "falloff": 0.0, "mode": "add", "shadows": true, "shadow_color": Color(0, 0, 0, 0.6),
-	"shadow_soft": 0.3, "shadow_length": 150.0, "shadow_fade": 0.7, "height": 0.5}
+	"shadow_soft": 0.3, "shadow_length": 150.0, "shadow_fade": 0.7, "height": 0.5, "page_only": true}
 
 ## Firma de lo que mueve las sombras (esta luz y la posición de las figuras):
 ## si cambia —arrastrar la luz o una figura, el panel, los tiradores— las
@@ -114,6 +120,9 @@ func _process(_d: float) -> void:
 	var page := _page()
 	if page == null:
 		return
+	if page_bit(page) != _page_bit_seen:
+		mark_content(page)
+		rebuild()
 	var changed := false
 	var ls := hash([global_transform, params(), visible])
 	if ls != _light_sig:
@@ -151,8 +160,10 @@ func _ready() -> void:
 	(func() -> void:
 		await get_tree().process_frame
 		if is_inside_tree():
+			for ab in get_tree().get_nodes_in_group("artboards"):
+				mark_content(ab)
 			var pg := _page()
-			if pg:
+			if pg and not pg.is_in_group("artboards"):
 				mark_content(pg)
 			refresh_occluders()).call_deferred()
 
@@ -161,7 +172,7 @@ func params() -> Dictionary:
 		"angle": lamp_angle, "falloff": lamp_falloff, "mode": lamp_mode, "shadows": lamp_shadows,
 		"cone": lamp_cone, "shadow_color": lamp_shadow_color, "shadow_soft": lamp_shadow_soft,
 		"shadow_length": lamp_shadow_length, "shadow_fade": lamp_shadow_fade,
-		"height": lamp_height}
+		"height": lamp_height, "page_only": lamp_page_only}
 
 func set_params(p: Dictionary) -> void:
 	for k in p:
@@ -250,7 +261,9 @@ func rebuild() -> void:
 	# La sombra la dibujamos nosotros (light_shadow_node.gd: sombra EXTERIOR
 	# detrás de cada figura); la de Godot dejaba la figura oscura por dentro.
 	_light.shadow_enabled = false
-	_light.range_item_cull_mask = DOC_LIGHT_BIT
+	var pg := _page()
+	_page_bit_seen = page_bit(pg) if pg else 0
+	_light.range_item_cull_mask = _page_bit_seen if (lamp_page_only and _page_bit_seen != 0) else DOC_LIGHT_BIT
 	var pl := _light as PointLight2D
 	match lamp_type:
 		"spot":
@@ -540,14 +553,50 @@ static func ambient_fill(page: Node) -> float:
 			f += float(a.get("lamp_energy")) * 0.45
 	return clampf(f, 0.0, 0.9)
 
-## La página y lo suyo entran en la capa que alumbran las luces.
+## Bits de página (2..19 de los 20 de luz): cada página tiene el suyo y una
+## luz «solo su página» alumbra solo ese bit. Se guarda en la propia página
+## (meta), así una copia para exportar a imagen mantiene la relación.
+const PAGE_BIT_FIRST := 2
+const PAGE_SLOTS := 18
+const PAGE_MASK := ((1 << 20) - 1) & ~3
+const PAGE_META := "_light_page_bit"
+var _page_bit_seen := 0
+
+static func page_bit(page: Node) -> int:
+	if page == null:
+		return 0
+	if page.has_meta(PAGE_META):
+		return int(page.get_meta(PAGE_META))
+	# el hueco menos usado por las demás páginas
+	var used := {}
+	var tree := page.get_tree()
+	if tree:
+		for ab in tree.get_nodes_in_group("artboards"):
+			if ab != page and ab.has_meta(PAGE_META):
+				used[int(ab.get_meta(PAGE_META))] = int(used.get(int(ab.get_meta(PAGE_META)), 0)) + 1
+	var best := 1 << PAGE_BIT_FIRST
+	var best_n := 1 << 30
+	for k in PAGE_SLOTS:
+		var b := 1 << (PAGE_BIT_FIRST + k)
+		var n := int(used.get(b, 0))
+		if n < best_n:
+			best_n = n
+			best = b
+	page.set_meta(PAGE_META, best)
+	return best
+
+## La página y lo suyo entran en la capa que alumbran las luces (la general y
+## la de su página).
 static func mark_content(page: Node) -> void:
+	var bits := DOC_LIGHT_BIT | page_bit(page)
 	if page is CanvasItem:
-		(page as CanvasItem).light_mask |= DOC_LIGHT_BIT
+		var pc := page as CanvasItem
+		pc.light_mask = (pc.light_mask & ~PAGE_MASK) | bits
 	for ci in page.find_children("*", "CanvasItem", true, false):
 		if ci.is_in_group(GROUP):
 			continue   # el símbolo de la luz no
-		(ci as CanvasItem).light_mask |= DOC_LIGHT_BIT
+		var c := ci as CanvasItem
+		c.light_mask = (c.light_mask & ~PAGE_MASK) | bits
 
 ## Tras cada paso del historial: los oclusores siguen la forma de las figuras.
 static var _had_lights := false
@@ -566,10 +615,11 @@ static func on_history_step(tree: SceneTree) -> void:
 					sh.queue_free()
 		return
 	_had_lights = true
+	# TODAS las páginas entran en la capa de luz (cada una con su bit): una luz
+	# sin «solo su página» alumbra también las demás
+	for ab in tree.get_nodes_in_group("artboards"):
+		mark_content(ab)
 	for l in tree.get_nodes_in_group(GROUP):
-		var pg = l._page()
-		if pg:
-			mark_content(pg)
 		l.call_deferred("refresh_occluders")
 
 # ── selección y símbolo en el lienzo ─────────────────────────────────────────
