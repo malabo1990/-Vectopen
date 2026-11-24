@@ -275,6 +275,9 @@ func _restyle() -> void:
 	sb_h.set_corner_radius_all(5)
 	var sb_on := StyleBoxFlat.new()
 	sb_on.bg_color = acc
+	# texto sobre el acento: blanco o negro, el que mejor contraste (con el acento claro del tema oscuro, el blanco no
+	# llegaba a 4,5:1)
+	var on_txt := Color.WHITE if _contrast(Color.WHITE, acc) >= _contrast(Color.BLACK, acc) else Color.BLACK
 	sb_on.set_corner_radius_all(5)
 	var empty := StyleBoxEmpty.new()
 	var all_btns: Array = _align_btns + _dist_btns.values() + _space_btns.values()
@@ -295,8 +298,8 @@ func _restyle() -> void:
 	for k in _to_btns:
 		var b: Button = _to_btns[k]
 		b.add_theme_color_override("font_color", txt)
-		b.add_theme_color_override("font_pressed_color", Color.WHITE)
-		b.add_theme_color_override("font_hover_pressed_color", Color.WHITE)
+		b.add_theme_color_override("font_pressed_color", on_txt)
+		b.add_theme_color_override("font_hover_pressed_color", on_txt)
 		b.add_theme_stylebox_override("normal", empty)
 		b.add_theme_stylebox_override("hover", sb_h)
 		b.add_theme_stylebox_override("pressed", sb_on)
@@ -304,3 +307,11 @@ func _restyle() -> void:
 		b.add_theme_stylebox_override("focus", empty)
 	if _gap and _gap.has_method("apply_theme"):
 		_gap.apply_theme()
+
+static func _lum(c: Color) -> float:
+	return 0.2126 * pow(c.r, 2.2) + 0.7152 * pow(c.g, 2.2) + 0.0722 * pow(c.b, 2.2)
+
+static func _contrast(a: Color, b: Color) -> float:
+	var la := _lum(a)
+	var lb := _lum(b)
+	return (maxf(la, lb) + 0.05) / (minf(la, lb) + 0.05)

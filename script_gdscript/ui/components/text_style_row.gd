@@ -126,6 +126,11 @@ func refresh() -> void:
 	option.disabled = texts.is_empty() or TS.all().is_empty()
 	option.tooltip_text = tr("Crea un estilo con ⋯ para poder elegirlo aquí") if TS.all().is_empty() else tr("Estilo de texto con nombre")
 	menu_btn.disabled = texts.is_empty() and TS.all().is_empty()
+	# Desactivado sigue LEGIBLE (antes gris #aaa por defecto de Godot sobre el
+	# fondo claro: contraste 2:1): color secundario del tema.
+	var dis_col: Color = ProUIStyle.col("TEXT_SECONDARY")
+	for ctl in [option, menu_btn]:
+		(ctl as Control).add_theme_color_override("font_disabled_color", dis_col)
 	_guard = false
 
 func _on_selected(i: int) -> void:
