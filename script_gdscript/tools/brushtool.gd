@@ -692,8 +692,8 @@ func use_selection_as_object(combine: bool = true) -> bool:
 	_settings_dirty = true
 	return true
 
-func set_object_preset(name: String) -> void:
-	object_source = ObjectBrush.preset(name)
+func set_object_preset(preset_name: String) -> void:
+	object_source = ObjectBrush.preset(preset_name)
 	_settings_dirty = true
 
 func set_object_param(key: String, value) -> void:

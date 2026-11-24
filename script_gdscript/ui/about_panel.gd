@@ -244,19 +244,19 @@ static func _badge_for(ctrl: Control) -> void:
 			b.visible = true)
 
 static func _make_badge(host: Control) -> Panel:
-	var badge := Panel.new()
-	badge.name = "UpdateBadge"
-	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	badge.size = Vector2(10, 10)
-	badge.position = Vector2(maxf(host.size.x, host.custom_minimum_size.x) - 6, -3)
+	var ver_badge := Panel.new()
+	ver_badge.name = "UpdateBadge"
+	ver_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ver_badge.size = Vector2(10, 10)
+	ver_badge.position = Vector2(maxf(host.size.x, host.custom_minimum_size.x) - 6, -3)
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color("#ff453a")
 	sb.set_corner_radius_all(6)
 	sb.border_color = Color.WHITE
 	sb.set_border_width_all(2)
-	badge.add_theme_stylebox_override("panel", sb)
-	host.add_child(badge)
-	return badge
+	ver_badge.add_theme_stylebox_override("panel", sb)
+	host.add_child(ver_badge)
+	return ver_badge
 
 ## Abre (o cierra) la ventana flotante bajo `anchor`.
 static func toggle_at(anchor: Control) -> void:

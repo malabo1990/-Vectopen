@@ -64,9 +64,11 @@ static func get_texture(name: String) -> Texture2D:
 					# trama de tela: hilos horizontales y verticales que se cruzan
 					var h := 0.5 + 0.5 * sin(float(y) / SIZE * TAU * 16.0)
 					var w := 0.5 + 0.5 * sin(float(x) / SIZE * TAU * 16.0)
+					@warning_ignore("integer_division")
 					var over := 1.0 if (int(x / 8) + int(y / 8)) % 2 == 0 else 0.0
 					v = 0.62 + 0.38 * lerpf(h, w, over)
 				"paper":
+					@warning_ignore("integer_division")
 					var n := _hash(x, y) * 0.5 + _hash(x / 2, y / 2) * 0.3 + _hash(x / 4, y / 4) * 0.2
 					v = 0.72 + 0.28 * n
 				"stripes":

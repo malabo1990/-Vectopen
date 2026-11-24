@@ -51,7 +51,7 @@ static func _circle(s: VectorCircle) -> Dictionary:
 			nodes[0][1] = last[1]
 			return {"curve": _curve(nodes), "closed": true}
 		"arc", "pie", "chord":
-			var span: float = s.arc_span(s.start_angle_deg, s.end_angle_deg)
+			var span: float = VectorCircle.arc_span(s.start_angle_deg, s.end_angle_deg)
 			if span <= 0.0001:
 				return {}
 			var nodes := arc_nodes(Vector2.ZERO, h, deg_to_rad(s.start_angle_deg), span)

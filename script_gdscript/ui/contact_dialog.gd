@@ -26,13 +26,13 @@ var last_url := ""
 ## En pruebas: no abrir el navegador (solo preparar la URL).
 var dry_run := false
 
-static func open(tree: SceneTree, kind: String = "bug") -> Window:
+static func open(tree: SceneTree, dlg_kind: String = "bug") -> Window:
 	var w: Window = load("res://script_gdscript/ui/contact_dialog.gd").new()
 	tree.root.add_child(w)
 	var tm := tree.root.get_node_or_null("ThemeManager")
 	if tm and tm.has_method("adopt"):
 		tm.adopt(w.get_node("UiRoot"))
-	w.set_kind(kind)
+	w.set_kind(dlg_kind)
 	w.popup_centered(Vector2i(620, 600))
 	w._match_inputs.call_deferred()
 	return w
@@ -144,9 +144,9 @@ func _btn(row: Control, nm: String, t: String, cb: Callable) -> void:
 	b.pressed.connect(cb)
 	row.add_child(b)
 
-func set_kind(kind: String) -> void:
+func set_kind(dlg_kind: String) -> void:
 	for i in _kind.item_count:
-		if String(_kind.get_item_metadata(i)) == kind:
+		if String(_kind.get_item_metadata(i)) == dlg_kind:
 			_kind.select(i)
 	_refresh()
 

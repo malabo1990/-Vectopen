@@ -110,6 +110,7 @@ func _process(_delta: float) -> void:
 		_settle = SETTLE_SCANS
 	elif _settle > 0:
 		_settle -= 1
+	@warning_ignore("integer_division")
 	var poll := (_tick / SCAN_INTERVAL) % POLL_SCANS == 0
 	var view_active := _settle > 0 or poll
 

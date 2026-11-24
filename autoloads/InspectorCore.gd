@@ -522,9 +522,9 @@ func _read(shape, prop):
 			var tx: Dictionary = shape.get_meta("brush_texture", {}) if shape.has_meta("brush_texture") else {}
 			match prop:
 				"brush_texture": return String(tx.get("name", "none"))
-				"brush_texture_mode": return null if tx.is_empty() else String(tx.get("mode", "along"))
-				"brush_texture_scale": return null if tx.is_empty() else float(tx.get("scale", 1.0))
-				_: return null if tx.is_empty() else float(tx.get("strength", 1.0))
+				"brush_texture_mode": return _opt(tx.is_empty(), String(tx.get("mode", "along")))
+				"brush_texture_scale": return _opt(tx.is_empty(), float(tx.get("scale", 1.0)))
+				_: return _opt(tx.is_empty(), float(tx.get("strength", 1.0)))
 		"brush_texture_image":
 			# Ruta de la imagen de la textura ("" = ninguna): en cualquier trazo
 			# de pincel (con null, apply() la descartaba si aún no había imagen).
@@ -553,8 +553,8 @@ func _read(shape, prop):
 			var gx: Dictionary = shape.get_meta("brush_geo", {}) if shape.has_meta("brush_geo") else {}
 			match prop:
 				"brush_geo": return String(gx.get("type", "none"))
-				"brush_geo_amount": return null if gx.is_empty() else float(gx.get("amount", 0.5))
-				_: return null if gx.is_empty() else float(gx.get("size", 1.5))
+				"brush_geo_amount": return _opt(gx.is_empty(), float(gx.get("amount", 0.5)))
+				_: return _opt(gx.is_empty(), float(gx.get("size", 1.5)))
 		"path_text_align", "path_text_offset", "path_text_flip":
 			# Texto en trazado (VGSE fase 3): parámetros del trazo enlazado.
 			if not (shape is Line2D and shape.has_meta("brush_ref")):
@@ -2900,3 +2900,9 @@ func _commit_moves(accion: String, moves: Array) -> void:
 		hm.add_undo(undo_fn)
 		hm.commit()
 	do_fn.call()
+
+## null si `empty`; si no, el valor (Variant: sin aviso de ternario incompatible).
+static func _opt(empty: bool, v: Variant) -> Variant:
+	if empty:
+		return null
+	return v

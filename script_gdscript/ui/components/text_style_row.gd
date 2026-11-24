@@ -23,7 +23,7 @@ var _ids: Array = []          # índice de la lista → id ("" = sin estilo)
 var _guard := false
 var _dialog: ConfirmationDialog = null
 var _dialog_edit: LineEdit = null
-var _dialog_mode := M_NEW
+var _dialog_mode: int = M_NEW
 var _font_size := 11
 
 func _init(font_size: int = 11) -> void:

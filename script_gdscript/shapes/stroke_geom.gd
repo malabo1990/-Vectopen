@@ -872,8 +872,8 @@ static func outline(pts_in: PackedVector2Array, half_in: PackedFloat32Array, cap
 	if n == 1:
 		var d := {"points": PackedVector2Array(), "indices": PackedInt32Array()}
 		_disc(d, pts[0], half[0])
-		var ring: PackedVector2Array = d["points"].slice(1)
-		return [ring]
+		var disc_ring: PackedVector2Array = d["points"].slice(1)
+		return [disc_ring]
 	if cap_s == 2:
 		pts[0] = pts[0] + (pts[0] - pts[1]).normalized() * half[0]
 	if cap_e == 2:

@@ -511,7 +511,7 @@ static func centerline(l: Line2D) -> Array:
 ## los puntos por la normal (forma REAL: se respeta al convertir en contorno,
 ## en la sombra y al exportar). Extremos fijos (fundido en el primer y el
 ## último periodo).
-static func _geo_fx(pts: PackedVector2Array, amp: float, period: float, kind: String, seed: int) -> PackedVector2Array:
+static func _geo_fx(pts: PackedVector2Array, amp: float, period: float, kind: String, rnd_seed: int) -> PackedVector2Array:
 	var n := pts.size()
 	if n < 3 or amp <= 0.0:
 		return pts
@@ -531,8 +531,8 @@ static func _geo_fx(pts: PackedVector2Array, amp: float, period: float, kind: St
 				f = 1.0 - 4.0 * absf(fposmod(t + 0.25, 1.0) - 0.5)
 			"rough":
 				var k := int(floor(t * 2.0))
-				var a := float(hash([seed, k]) & 0xFFFF) / 32767.5 - 1.0
-				var b := float(hash([seed, k + 1]) & 0xFFFF) / 32767.5 - 1.0
+				var a := float(hash([rnd_seed, k]) & 0xFFFF) / 32767.5 - 1.0
+				var b := float(hash([rnd_seed, k + 1]) & 0xFFFF) / 32767.5 - 1.0
 				var fr := t * 2.0 - k
 				f = lerpf(a, b, fr * fr * (3.0 - 2.0 * fr))
 			_:

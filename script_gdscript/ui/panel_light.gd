@@ -44,7 +44,6 @@ var _ctrls := {}
 var _rows := {}           # clave → fila (para ocultar)
 var _labels: Array = []
 var _sections: Array = []
-var _shadow_box: VBoxContainer
 var _syncing := false
 var _cards: Array = []
 var _reset: Button
@@ -393,9 +392,9 @@ func _sync_from(p: Dictionary) -> void:
 						ob.select(i)
 		# filas que no aplican al tipo
 		var cond: String = String(spec[8]) if spec.size() > 8 else ""
-		var show := cond == "" or bool(info.get(cond, false))
+		var row_visible := cond == "" or bool(info.get(cond, false))
 		for n in _rows[key]:
-			(n as Control).visible = show
+			(n as Control).visible = row_visible
 	var sh := bool(info.get("shadows", false))
 	for key in ["shadows", "shadow_color", "shadow_length", "shadow_soft", "shadow_fade"]:
 		for n in _rows[key]:

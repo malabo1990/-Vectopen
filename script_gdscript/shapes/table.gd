@@ -133,8 +133,6 @@ static func _line(t: Node2D, nm: String, a: Vector2, b: Vector2, w: float, c: Co
 	t.add_child(p)
 
 static func _text(txt: String, fs: int, color: Color, weight: int) -> Node2D:
-	var tree := Engine.get_main_loop() as SceneTree
-	var api = tree.root.get_node("PluginManager").api if tree else null
 	var t := Node2D.new()
 	t.set_meta("shape_type", "text_title")
 	t.set_meta("text", txt)

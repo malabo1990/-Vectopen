@@ -81,7 +81,7 @@ func _active() -> Node:
 
 func _targets() -> Array:
 	if chk_all.button_pressed:
-		return get_tree().get_nodes_in_group("artboards").filter(func(a): return "layout_margin" in a)
+		return get_tree().get_nodes_in_group("artboards").filter(func(ab): return "layout_margin" in ab)
 	var a := _active()
 	return [a] if a else []
 

@@ -221,6 +221,7 @@ static func _checker_tex() -> Texture2D:
 	var img := Image.create(16, 16, false, Image.FORMAT_RGB8)
 	for y in 16:
 		for x in 16:
+			@warning_ignore("integer_division")
 			img.set_pixel(x, y, Color(0.8, 0.8, 0.8) if (x / 8 + y / 8) % 2 == 0 else Color(0.95, 0.95, 0.95))
 	return ImageTexture.create_from_image(img)
 
@@ -252,6 +253,7 @@ func set_folder(d: String) -> void:
 				var sz := fa.get_length() if fa else 0
 				docs.append({"path": fp, "name": f, "mtime": FileAccess.get_modified_time(fp), "size": sz})
 	docs.sort_custom(func(a, b) -> bool: return int(a["mtime"]) > int(b["mtime"]))
+	@warning_ignore("integer_division")
 	_list.fixed_icon_size = Vector2i(THUMB_PX / 2, THUMB_PX / 2)
 	_thumb_queue = docs.map(func(x): return x)
 	prune_thumbs()

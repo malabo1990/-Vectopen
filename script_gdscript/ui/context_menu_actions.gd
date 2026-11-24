@@ -605,9 +605,9 @@ static func _table_action(host: Node, id: String) -> void:
 			return
 		var sz: Vector2 = ab.artboard_size if "artboard_size" in ab else Vector2(800, 600)
 		var w := minf(600.0, sz.x * 0.8)
-		var t = api.add_table(Rect2(Vector2((sz.x - w) / 2.0, sz.y * 0.3), Vector2(w, 0)), 4, 3,
+		var new_t = api.add_table(Rect2(Vector2((sz.x - w) / 2.0, sz.y * 0.3), Vector2(w, 0)), 4, 3,
 			[["Columna 1", "Columna 2", "Columna 3"]])
-		if t: api.select([t])
+		if new_t: api.select([new_t])
 		return
 	var sel := selection(host)
 	if sel.is_empty():

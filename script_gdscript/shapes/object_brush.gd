@@ -333,8 +333,8 @@ static func _triangulate(src: Array) -> Array:
 	return out
 
 ## Generador reproducible (sin tocar el aleatorio global).
-static func _rand(seed: int, i: int, k: int) -> float:
-	var h := hash([seed, i, k])
+static func _rand(rnd_seed: int, i: int, k: int) -> float:
+	var h := hash([rnd_seed, i, k])
 	return float(h & 0xFFFFFF) / float(0xFFFFFF)
 
 ## Estampas a lo largo del eje. `pts` eje, `half` medio grosor por punto
@@ -376,7 +376,7 @@ static func _stamp_layout(pts: PackedVector2Array, half: PackedFloat32Array, n_o
 	var n := pts.size()
 	var cum := _cum(pts)
 	var total := cum[n - 1]
-	var seed := int(pr["seed"])
+	var rnd_seed := int(pr["seed"])
 	var spacing := maxf(float(pr["spacing"]), 0.05)
 	var d := 0.0
 	var j := 0
@@ -392,21 +392,21 @@ static func _stamp_layout(pts: PackedVector2Array, half: PackedFloat32Array, n_o
 		var dir := (pts[j2] - pts[j]).normalized() if j2 != j else Vector2.RIGHT
 		if dir == Vector2.ZERO:
 			dir = Vector2.RIGHT
-		var sz := maxf(size * (1.0 + float(pr["size_jitter"]) * (_rand(seed, s_i, 1) * 2.0 - 1.0)), 0.0)
+		var sz := maxf(size * (1.0 + float(pr["size_jitter"]) * (_rand(rnd_seed, s_i, 1) * 2.0 - 1.0)), 0.0)
 		var ang := dir.angle() if bool(pr["rotate"]) else 0.0
-		ang += deg_to_rad(float(pr["angle_jitter"])) * (_rand(seed, s_i, 2) * 2.0 - 1.0)
+		ang += deg_to_rad(float(pr["angle_jitter"])) * (_rand(rnd_seed, s_i, 2) * 2.0 - 1.0)
 		var normal := Vector2(-dir.y, dir.x)
-		var pos := c + normal * size * float(pr["scatter"]) * (_rand(seed, s_i, 3) * 2.0 - 1.0)
-		out.append({"xf": Transform2D(ang, Vector2(sz, sz), 0.0, pos), "oi": _pick(n_objs, s_i, seed, pr)})
+		var pos := c + normal * size * float(pr["scatter"]) * (_rand(rnd_seed, s_i, 3) * 2.0 - 1.0)
+		out.append({"xf": Transform2D(ang, Vector2(sz, sz), 0.0, pos), "oi": _pick(n_objs, s_i, rnd_seed, pr)})
 		s_i += 1
 		d += maxf(size * spacing, total / 5000.0 + 0.0001)
 	return out
 
-static func _pick(n_objs: int, i: int, seed: int, pr: Dictionary) -> int:
+static func _pick(n_objs: int, i: int, rnd_seed: int, pr: Dictionary) -> int:
 	if n_objs <= 1:
 		return 0
 	if String(pr["multi"]) == "random":
-		return int(_rand(seed, i, 4) * n_objs) % n_objs
+		return int(_rand(rnd_seed, i, 4) * n_objs) % n_objs
 	return i % n_objs
 
 static func _cum(pts: PackedVector2Array) -> PackedFloat32Array:
@@ -637,6 +637,7 @@ static func _point_at(pts: PackedVector2Array, cum: PackedFloat32Array, s: float
 	var lo := 0
 	var hi := n - 1
 	while hi - lo > 1:
+		@warning_ignore("integer_division")
 		var mid := (lo + hi) / 2
 		if cum[mid] <= s:
 			lo = mid
@@ -696,6 +697,7 @@ static func _rigid_groups(ctx: Dictionary, polys: Array, aspect: float, pr: Dict
 		bottoms.append(bot)
 	if bool(pr.get("baseline", false)) and not bottoms.is_empty():
 		bottoms.sort()
+		@warning_ignore("integer_division")
 		var base := float(bottoms[(bottoms.size() - 1) / 2])
 		var top := 0.0
 		for i in polys.size():

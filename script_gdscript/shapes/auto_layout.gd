@@ -158,6 +158,7 @@ static func apply(g: Node2D) -> void:
 				ch = maxf(ch, (b as Rect2).size.y)
 			for i in boxes.size():
 				var r: Rect2 = boxes[i]
+				@warning_ignore("integer_division")
 				var cell := Vector2((i % cols) * (cw + gap), (i / cols) * (ch + gap))
 				var off := Vector2.ZERO
 				match String(p["cross"]):

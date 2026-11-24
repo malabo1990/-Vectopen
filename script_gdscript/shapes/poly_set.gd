@@ -22,10 +22,10 @@ static func area(poly: PackedVector2Array) -> float:
 
 ## Anillos sueltos (salida de Geometry2D) → piezas: los agujeros van en el
 ## contorno más pequeño que los contiene.
-static func from_rings(rings: Array) -> Array:
+static func from_rings(rs: Array) -> Array:
 	var outers: Array = []
 	var holes: Array = []
-	for r in rings:
+	for r in rs:
 		var p: PackedVector2Array = r
 		if p.size() < 3 or absf(area(p)) < MIN_AREA:
 			continue
@@ -58,9 +58,9 @@ static func of(poly: PackedVector2Array) -> Array:
 	return [{"o": p, "h": []}]
 
 ## Anillos de una figura (contorno + subtrazados, regla par-impar) → piezas.
-static func of_rings_evenodd(rings: Array) -> Array:
+static func of_rings_evenodd(rs: Array) -> Array:
 	var out: Array = []
-	for r in rings:
+	for r in rs:
 		var p: PackedVector2Array = r
 		if p.size() >= 3 and absf(area(p)) >= MIN_AREA:
 			out = xor_poly(out, p)

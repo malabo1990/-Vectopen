@@ -487,7 +487,7 @@ func _etiqueta_coord(es_horizontal: bool, screen_pos: float, world_coord: float)
 	var box_w := tw + pad.x * 2
 	var box_h := fs + pad.y * 2
 
-	var origen: Vector2
+	var org: Vector2
 	var left_label_x = min_x + 4.0
 	var top_label_y = min_y + 4.0
 
@@ -495,22 +495,22 @@ func _etiqueta_coord(es_horizontal: bool, screen_pos: float, world_coord: float)
 		var orig_y := screen_pos - 8.0 - pad.y * 2.0
 		if orig_y < min_y + 4.0:
 			orig_y = screen_pos + 8.0
-		origen = Vector2(left_label_x, orig_y)
+		org = Vector2(left_label_x, orig_y)
 	else:
 		var orig_x := screen_pos + 8.0
 		if orig_x + box_w > max_x - 4.0:
 			orig_x = screen_pos - box_w - 8.0
-		origen = Vector2(orig_x, top_label_y)
+		org = Vector2(orig_x, top_label_y)
 
 	# Asegurar que la caja quede completamente dentro del lienzo visible
-	if origen.x < min_x or (origen.x + box_w) > max_x:
+	if org.x < min_x or (org.x + box_w) > max_x:
 		return
-	if origen.y < min_y or (origen.y + box_h) > max_y:
+	if org.y < min_y or (org.y + box_h) > max_y:
 		return
 
-	var caja := Rect2(origen, Vector2(box_w, box_h))
+	var caja := Rect2(org, Vector2(box_w, box_h))
 	draw_rect(caja, Color(0.12, 0.12, 0.14, 0.92), true)
-	draw_string(font, origen + Vector2(pad.x, fs + pad.y - 1), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
+	draw_string(font, org + Vector2(pad.x, fs + pad.y - 1), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
 
 ## Redondea la coord de una guía: al paso de cuadrícula si está activa, si no al píxel.
 func _snap_guia(world_coord: float) -> float:

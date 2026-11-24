@@ -227,6 +227,7 @@ func _pick_window_size(idx: int) -> void:
 	sz = Vector2i(mini(sz.x, rect.size.x), mini(sz.y, rect.size.y))
 	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
 	DisplayServer.window_set_size(sz)
+	@warning_ignore("integer_division")
 	DisplayServer.window_set_position(rect.position + (rect.size - sz) / 2)
 	_restyle()
 	_save_config()

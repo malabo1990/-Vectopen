@@ -1198,9 +1198,9 @@ static func _pdf_add_page(data_in: Dictionary, objs: Array) -> int:
 		img_res += "/Im%d %d 0 R " % [i + 1, objs.size()]
 	var boxes := ""
 	if data.get("trim") is Rect2:   # VAL-19: línea de corte dentro del sangrado
-		var tr: Rect2 = data["trim"]
-		boxes = " /TrimBox [%s %s %s %s] /BleedBox [0 0 %s %s]" % [_n(tr.position.x * PT_PER_PX), _n((size.y - tr.end.y) * PT_PER_PX),
-			_n(tr.end.x * PT_PER_PX), _n((size.y - tr.position.y) * PT_PER_PX), _n(size.x * PT_PER_PX), _n(size.y * PT_PER_PX)]
+		var trim: Rect2 = data["trim"]
+		boxes = " /TrimBox [%s %s %s %s] /BleedBox [0 0 %s %s]" % [_n(trim.position.x * PT_PER_PX), _n((size.y - trim.end.y) * PT_PER_PX),
+			_n(trim.end.x * PT_PER_PX), _n((size.y - trim.position.y) * PT_PER_PX), _n(size.x * PT_PER_PX), _n(size.y * PT_PER_PX)]
 	objs[page_i] = ("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %s %s]" % [_n(size.x * PT_PER_PX), _n(size.y * PT_PER_PX)] + boxes + " /Contents %d 0 R /Resources << /Font << %s>>%s%s >> >>" % [
 		content_ref, font_res, (" /ExtGState << %s>>" % gs_res) if gs_res != "" else "", (" /XObject << %s>>" % img_res) if img_res != "" else ""]).to_utf8_buffer()
 	return page_i + 1

@@ -1383,12 +1383,12 @@ func export(path: String, ab: Node2D = null, options: Dictionary = {}) -> bool:
 	return err == OK
 
 ## Un PDF con varias páginas: todas las del documento o las de `abs`.
-func export_pdf_pages(path: String, abs: Array = []) -> bool:
+func export_pdf_pages(path: String, pages: Array = []) -> bool:
 	var iem := _n("ImportExportManager")
 	if iem == null:
 		error("export_pdf_pages: no hay exportador")
 		return false
-	var list := abs if not abs.is_empty() else artboards()
+	var list := pages if not pages.is_empty() else artboards()
 	var err: Error = await iem.export_pdf_pages(list, path)
 	if err != OK:
 		error("export_pdf_pages: no se pudo escribir «%s» (%s)" % [path, error_string(err)])
@@ -1724,7 +1724,7 @@ func make_mask(mask_shape: Node2D, nodes: Variant) -> bool:
 			n.global_transform = r["xf"]
 			if n is VectorShape:
 				n.doc_position = DVec2.from_v2(n.position)
-		mask_shape.clip_children = mode
+		mask_shape.clip_children = mode as CanvasItem.ClipChildrenMode
 		mask_shape.set_meta("clip_mask", true)
 		mask_shape.queue_redraw()
 	var undo_fn := func() -> void:
@@ -1739,7 +1739,7 @@ func make_mask(mask_shape: Node2D, nodes: Variant) -> bool:
 			n.global_transform = r["xf"]
 			if n is VectorShape:
 				n.doc_position = DVec2.from_v2(n.position)
-		mask_shape.clip_children = before_clip
+		mask_shape.clip_children = before_clip as CanvasItem.ClipChildrenMode
 		if had_meta: mask_shape.set_meta("clip_mask", before_clip != 0)
 		elif mask_shape.has_meta("clip_mask"): mask_shape.remove_meta("clip_mask")
 		mask_shape.queue_redraw()
@@ -1783,7 +1783,7 @@ func release_mask(mask_shape: Node2D) -> Array:
 			c.global_transform = xfs[i]
 			if c is VectorShape:
 				c.doc_position = DVec2.from_v2(c.position)
-		mask_shape.clip_children = before_clip
+		mask_shape.clip_children = before_clip as CanvasItem.ClipChildrenMode
 		mask_shape.set_meta("clip_mask", true)
 		mask_shape.queue_redraw()
 	do_fn.call()
@@ -1968,6 +1968,7 @@ func data_merge(template: Node, csv: String, options: Dictionary = {}) -> Array:
 	var pages: Array = []
 	begin("Combinar datos")
 	for i in rows.size():
+		@warning_ignore("integer_division")
 		var pi := i / per
 		if pi >= pages.size():
 			pages.append(add_artboard(psize, "Catálogo %d" % (pi + 1)))
@@ -1978,6 +1979,7 @@ func data_merge(template: Node, csv: String, options: Dictionary = {}) -> Array:
 		holder.remove_child(copy)
 		holder.free()
 		var k := i % per
+		@warning_ignore("integer_division")
 		var target := Vector2(margin + (k % cols) * cell.x, margin + (k / cols) * cell.y)
 		var placed := add(copy, page)
 		if placed == null:

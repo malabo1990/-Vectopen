@@ -162,6 +162,7 @@ static func fit_closed(points: PackedVector2Array, error: float) -> Curve2D:
 	var cs := _corners(ring, error)
 	var start := -1
 	for ci in cs:
+		@warning_ignore("integer_division")
 		if ci > 0 and ci < ring.size() - 1 and ci >= n / 2 and ci < n / 2 + n:
 			start = ci % n
 			break

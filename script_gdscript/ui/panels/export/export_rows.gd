@@ -495,17 +495,17 @@ func export_pages_pdf() -> String:
 	var iem := get_node_or_null("/root/ImportExportManager")
 	if api == null or iem == null:
 		return ""
-	var abs: Array = api.artboards()
-	if abs.is_empty():
+	var boards: Array = api.artboards()
+	if boards.is_empty():
 		_set_status("No hay páginas que exportar", false)
 		return ""
 	var sm := get_node_or_null("/root/SaveManager")
 	var base := String(sm.current_path).get_file().get_basename() if sm and String(sm.current_path) != "" else "Documento"
 	var path: String = iem.unique_path(dest_dir, base, "pdf")
-	var err: Error = await iem.export_pdf_pages(abs, path)
+	var err: Error = await iem.export_pdf_pages(boards, path)
 	if err == OK:
 		_last_written = PackedStringArray([path])
-		_set_status("✓ %d páginas en «%s»" % [abs.size(), path.get_file()], true)
+		_set_status("✓ %d páginas en «%s»" % [boards.size(), path.get_file()], true)
 		return path
 	_set_status("No se pudo exportar el PDF (%s)" % error_string(err), false)
 	return ""

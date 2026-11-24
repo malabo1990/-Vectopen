@@ -101,11 +101,11 @@ func refresh() -> void:
 				var is_int := int(u["type"]) == TYPE_INT
 				sl.value_changed.connect(func(v: float) -> void:
 					sp.set_value_no_signal(v)
-					_live(nm, int(v) if is_int else v))
-				sl.drag_ended.connect(func(_c: bool) -> void: set_param(nm, int(sl.value) if is_int else sl.value))
+					_live(nm, _num(v, is_int)))
+				sl.drag_ended.connect(func(_c: bool) -> void: set_param(nm, _num(sl.value, is_int)))
 				sp.value_changed.connect(func(v: float) -> void:
 					sl.set_value_no_signal(v)
-					set_param(nm, int(v) if is_int else v))
+					set_param(nm, _num(v, is_int)))
 			TYPE_BOOL:
 				var cb := CheckBox.new()
 				cb.name = "Value"
@@ -224,3 +224,9 @@ func set_param(nm: String, v: Variant) -> void:
 		api.set_prop(_node, "custom_shader", cs)
 	else:
 		_node.set_meta("custom_shader", cs)
+
+## Entero si el parámetro del shader es entero; si no, el valor tal cual.
+static func _num(v: float, is_int: bool) -> Variant:
+	if is_int:
+		return int(v)
+	return v

@@ -103,7 +103,7 @@ static func project(l: Line2D, gp: Vector2) -> float:
 
 ## Dónde se dibuja cada tirador (global): los triángulos un poco apartados
 ## de la curva, al lado contrario del texto, para no taparlo.
-static func _handle_pos(h: Dictionary, k: String, zoom: float) -> Vector2:
+static func _handle_pos(h: Dictionary, _k: String, zoom: float) -> Vector2:
 	# ◆ también al lado contrario de las letras: encima de ellas tapaba el
 	# arrastre del texto entero.
 	return h["p"] + h["n"] * (SIZE_PX * 1.6 / zoom)

@@ -387,7 +387,7 @@ static func _clean_props(d: Dictionary) -> Dictionary:
 			out[p] = _dec(p, d[p])
 	return out
 
-static func _enc(p: String, v):
+static func _enc(_p: String, v):
 	if v is Color:
 		return "#" + (v as Color).to_html(true)
 	return v
