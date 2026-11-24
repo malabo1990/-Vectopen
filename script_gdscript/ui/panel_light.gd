@@ -24,6 +24,8 @@ const ROWS := [
 	["angle", "Dirección", "num", -180, 180, 1, "°", 1.0, "angle"],
 	["height", "Altura", "num", 0, 100, 1, "%", 100.0, "shadows"],
 	["cone", "Apertura", "num", 5, 170, 1, "°", 1.0, "cone"],
+	["length", "Longitud de la luz", "num", 1, 20000, 5, " px", 1.0, "length"],
+	["pattern", "Patrón", "option", LightScript.PATTERNS, null, null, null, null, "pattern"],
 	["falloff", "Borde duro", "num", 0, 100, 1, "%", 100.0, "radius"],
 	["mode", "Mezcla", "option", [["add", "Sumar (aclara)"], ["mix", "Mezclar"], ["sub", "Restar (oscurece)"]]],
 	["page_only", "Solo su página", "check"],
@@ -36,7 +38,7 @@ const SHADOW_ROWS := [
 	["shadow_fade", "Desvanecer", "num", 0, 100, 1, "%", 100.0],
 ]
 ## Glifo de cada tipo en su botón.
-const TYPE_GLYPH := {"point": "●", "spot": "◣", "directional": "➚", "ambient": "◌"}
+const TYPE_GLYPH := {"point": "●", "spot": "◣", "directional": "➚", "ambient": "◌", "line": "━", "gobo": "▦"}
 
 var _title: Label
 var _hint: Label
@@ -389,7 +391,7 @@ func _sync_from(p: Dictionary) -> void:
 			"option":
 				var ob := c as OptionButton
 				for i in ob.item_count:
-					if String(ob.get_item_metadata(i)) == String(v):
+					if str(ob.get_item_metadata(i)) == str(v):
 						ob.select(i)
 		# filas que no aplican al tipo
 		var cond: String = String(spec[8]) if spec.size() > 8 else ""

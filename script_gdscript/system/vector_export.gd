@@ -166,8 +166,17 @@ static func _light_overlays(lights: Array, inv: Transform2D, size: Vector2, out:
 					wedge.append(c + Vector2(cos(a2), sin(a2)) * r * 1.05)
 			var hard := clampf(float(l.get("lamp_falloff")), 0.0, 1.0)
 			var ring_a := 1.0 - pow(1.0 - (amt if mode != "sub" else 0.9), 1.0 / LIGHT_RINGS)
+			var seg := PackedVector2Array()
+			if t == "line":
+				var half_len: float = float(l.get("lamp_length")) * 0.5 * absf(inv.get_scale().x) * maxf((l as Node2D).global_transform.get_scale().x, 0.0001)
+				var ld := Vector2.from_angle(deg_to_rad(float(l.get("lamp_angle"))) + inv.get_rotation())
+				seg = PackedVector2Array([c - ld * half_len, c + ld * half_len])
 			for i in range(LIGHT_RINGS, 0, -1):
 				var rr := r * pow(float(i) / LIGHT_RINGS, 1.0 - hard * 0.85)
+				if not seg.is_empty():
+					for cap in Geometry2D.offset_polyline(seg, rr, Geometry2D.JOIN_ROUND, Geometry2D.END_ROUND):
+						shapes.append([cap, ring_a])
+					continue
 				var disc := _disc_poly(c, rr)
 				if wedge.is_empty():
 					shapes.append([disc, ring_a])

@@ -101,8 +101,10 @@ el contenido). Cada figura: «Proyecta sombra». .vtp, PNG / JPEG / WEBP; API
 `add_light` (`lights_e2e` 15/0, `light_tool_e2e` 48/0, `light_matrix_e2e` 46/0). Falta (después, a
 petición del usuario):
 
-- Tipos avanzados: luz de área / línea, luz con textura (gobo), luz normal
-  map / relieve, sombras de longitud limitada.
+- Gobo con IMAGEN propia (hoy patrones: ventana, persiana, hojas, puntos) y
+  el patrón del gobo en SVG / PDF (sale como luz puntual).
+- Hecho 2026-11-24: luz de línea / área, gobo, relieve con «Luz de la escena»
+  en bisel / 3D (`light_types_e2e` 24/0); la sombra ya tenía «Longitud».
 
 #### 3. Fusión (Blend) — lo que falta
 

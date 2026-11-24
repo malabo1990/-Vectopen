@@ -1367,3 +1367,10 @@ Los trazos de pincel no se pueden dividir; conviértelos antes en trazado.,Brush
 Elige un nodo intermedio (no un extremo) para dividir.,Pick a middle node (not an end) to split.,Elige un nodo intermedio (no un extremo) para dividir.,Choisissez un nœud intermédiaire (pas une extrémité) pour diviser.,Wähle einen mittleren Knoten (kein Ende) zum Teilen.,Escolha um nó intermédio (não uma extremidade) para dividir.,"Выберите промежуточный узел (не конец), чтобы разделить.",请选择中间节点（非端点）进行拆分。,分割するには中間のノード（端点以外）を選んでください。,اختر عقدة وسطى (ليست طرفًا) للتقسيم.,विभाजित करने के लिए बीच का नोड चुनें (सिरा नहीं)।
 Dividir trazado,Split path,Dividir trazado,Diviser le tracé,Pfad teilen,Dividir traçado,Разделить контур,拆分路径,パスを分割,تقسيم المسار,पथ विभाजित करें
 Solo su página,Only its page,Solo su página,Uniquement sa page,Nur ihre Seite,Só a sua página,Только своя страница,仅限其页面,そのページのみ,صفحتها فقط,केवल अपना पृष्ठ
+Línea / área,Line / area,Línea / área,Ligne / zone,Linie / Fläche,Linha / área,Линия / область,线 / 区域,線 / エリア,خط / مساحة,रेखा / क्षेत्र
+Con textura (gobo),Textured (gobo),Con textura (gobo),Texturée (gobo),Mit Textur (Gobo),Com textura (gobo),С текстурой (гобо),纹理（遮光片）,テクスチャ（ゴボ）,بنسيج (غوبو),टेक्सचर (गोबो)
+Persiana,Blinds,Persiana,Store,Jalousie,Persiana,Жалюзи,百叶窗,ブラインド,ستارة,झिलमिली
+Hojas,Leaves,Hojas,Feuilles,Blätter,Folhas,Листья,树叶,葉,أوراق,पत्तियाँ
+Longitud de la luz,Light length,Longitud de la luz,Longueur de la lumière,Lichtlänge,Comprimento da luz,Длина света,光源长度,光の長さ,طول الضوء,प्रकाश की लंबाई
+Patrón,Pattern,Patrón,Motif,Muster,Padrão,Узор,图案,パターン,نمط,पैटर्न
+Scene light,Scene light,Luz de la escena,Lumière de la scène,Szenenlicht,Luz da cena,Свет сцены,场景光,シーンのライト,إضاءة المشهد,दृश्य प्रकाश

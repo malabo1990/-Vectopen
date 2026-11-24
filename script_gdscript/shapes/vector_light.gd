@@ -17,13 +17,20 @@ const GROUP := "_vectopen_lights"
 const OCC_NAME := "_LightOccluder"
 ## Tipos de luz (registro: añadir aquí los futuros, con su etiqueta y si
 ## usan alcance / dirección / apertura). El panel y el inspector lo leen.
-const TYPES := ["point", "spot", "directional", "ambient"]
+const TYPES := ["point", "spot", "directional", "ambient", "line", "gobo"]
 const TYPE_INFO := {
 	"point": {"label": "Puntual", "radius": true, "angle": false, "cone": false, "shadows": true},
 	"spot": {"label": "Foco", "radius": true, "angle": true, "cone": true, "shadows": true},
 	"directional": {"label": "Direccional (sol)", "radius": false, "angle": true, "cone": false, "shadows": true},
 	"ambient": {"label": "Ambiente", "radius": false, "angle": false, "cone": false, "shadows": false},
+	# luz de LÍNEA / ÁREA: tubo de luz a lo largo de un segmento (fluorescente,
+	# ventana alargada); la sombra sale desde el punto del segmento más cercano
+	"line": {"label": "Línea / área", "radius": true, "angle": true, "cone": false, "shadows": true, "length": true},
+	# luz con TEXTURA (gobo): proyecta un patrón (ventana, persiana, hojas…)
+	"gobo": {"label": "Con textura (gobo)", "radius": true, "angle": true, "cone": false, "shadows": true, "pattern": true},
 }
+## Patrones del gobo (id → etiqueta).
+const PATTERNS := [["window", "Ventana"], ["blinds", "Persiana"], ["leaves", "Hojas"], ["dots", "Puntos"]]
 const CAST_META := "casts_shadow"   # false en un objeto = no proyecta sombra
 ## Capa de iluminación del CONTENIDO del documento: las luces solo alumbran
 ## lo que la tiene (la página y sus objetos). La caja de selección, los
@@ -87,6 +94,14 @@ var lamp_shadow_fade := 0.7:   # 0 = sombra uniforme · 1 = se desvanece del tod
 	set(v):
 		lamp_shadow_fade = clampf(v, 0.0, 1.0)
 		rebuild()
+var lamp_length := 300.0:   # longitud de la luz de línea (px)
+	set(v):
+		lamp_length = clampf(v, 1.0, 50000.0)
+		rebuild()
+var lamp_pattern := "window":   # patrón del gobo
+	set(v):
+		lamp_pattern = String(v)
+		rebuild()
 ## Solo alumbra SU página (antes alumbraba también lo cercano de otras
 ## páginas y la direccional / ambiente, todas).
 var lamp_page_only := true:
@@ -104,7 +119,7 @@ func _init() -> void:
 ## Ajustes de fábrica (botón «Restablecer» del panel).
 const DEFAULTS := {"color": Color(1.0, 0.92, 0.75), "energy": 1.2, "radius": 300.0, "angle": 45.0,
 	"cone": 45.0, "falloff": 0.0, "mode": "add", "shadows": true, "shadow_color": Color(0, 0, 0, 0.6),
-	"shadow_soft": 0.3, "shadow_length": 150.0, "shadow_fade": 0.7, "height": 0.5, "page_only": true}
+	"shadow_soft": 0.3, "shadow_length": 150.0, "shadow_fade": 0.7, "height": 0.5, "page_only": true, "length": 300.0, "pattern": "window"}
 
 ## Firma de lo que mueve las sombras (esta luz y la posición de las figuras):
 ## si cambia —arrastrar la luz o una figura, el panel, los tiradores— las
@@ -150,6 +165,10 @@ func _process(_d: float) -> void:
 			changed = true
 	if changed:
 		refresh_occluders()
+		# relieves (bisel / 3D) que siguen a la luz de la escena
+		for sh in _shapes_under(page):
+			if sh.has_method("uses_scene_light") and sh.uses_scene_light():
+				sh._update_light_dirs()
 
 func _ready() -> void:
 	add_to_group(GROUP)
@@ -158,7 +177,11 @@ func _ready() -> void:
 	# al abrir un documento la luz puede cargarse antes que las figuras:
 	# los oclusores se calculan otra vez cuando la página ya está completa
 	(func() -> void:
-		await get_tree().process_frame
+		# (puede haberse quitado ya: borrarla justo al crearla, deshacer)
+		var tree := get_tree()
+		if tree == null:
+			return
+		await tree.process_frame
 		if is_inside_tree():
 			for ab in get_tree().get_nodes_in_group("artboards"):
 				mark_content(ab)
@@ -172,7 +195,7 @@ func params() -> Dictionary:
 		"angle": lamp_angle, "falloff": lamp_falloff, "mode": lamp_mode, "shadows": lamp_shadows,
 		"cone": lamp_cone, "shadow_color": lamp_shadow_color, "shadow_soft": lamp_shadow_soft,
 		"shadow_length": lamp_shadow_length, "shadow_fade": lamp_shadow_fade,
-		"height": lamp_height, "page_only": lamp_page_only}
+		"height": lamp_height, "page_only": lamp_page_only, "length": lamp_length, "pattern": lamp_pattern}
 
 func set_params(p: Dictionary) -> void:
 	for k in p:
@@ -202,6 +225,73 @@ static func _cone_tex(falloff: float, cone: float) -> Texture2D:
 			var a_edge := clampf((half - ang) / soft_a, 0.0, 1.0)
 			var r_fall := 1.0 if r <= inner else clampf(1.0 - (r - inner) / maxf(1.0 - inner, 0.001), 0.0, 1.0)
 			img.set_pixel(x, y, Color(1, 1, 1, a_edge * r_fall * r_fall))
+	var t := ImageTexture.create_from_image(img)
+	_tex_cache[key] = t
+	return t
+
+## Tubo de luz: segmento horizontal de semilongitud `ratio` (en unidades del
+## alcance) con caída suave alrededor. Ancho = 128·(1+ratio) px, alto 128.
+static func _line_tex(falloff: float, ratio: float) -> Texture2D:
+	ratio = clampf(snappedf(ratio, 0.25), 0.0, 12.0)
+	var key := "line_%.2f_%.2f" % [snappedf(falloff, 0.1), ratio]
+	if _tex_cache.has(key):
+		return _tex_cache[key]
+	var h := 64
+	var w := int(64 * (1.0 + ratio))
+	var img := Image.create(w * 2, h * 2, false, Image.FORMAT_RGBA8)
+	var inner := clampf(falloff * 0.9, 0.0, 0.9)
+	var hl := float(w - h)   # semilongitud del segmento en px de la textura
+	for y in h * 2:
+		for x in w * 2:
+			var px := Vector2(x + 0.5 - w, y + 0.5 - h)
+			var q := Vector2(clampf(px.x, -hl, hl), 0.0)
+			var r := px.distance_to(q) / h
+			if r >= 1.0:
+				continue
+			var fall := 1.0 if r <= inner else clampf(1.0 - (r - inner) / maxf(1.0 - inner, 0.001), 0.0, 1.0)
+			img.set_pixel(x, y, Color(1, 1, 1, fall * fall))
+	var t := ImageTexture.create_from_image(img)
+	_tex_cache[key] = t
+	return t
+
+## Gobo: el patrón multiplicado por la caída radial (256 px).
+static func _gobo_tex(falloff: float, pattern: String) -> Texture2D:
+	var key := "gobo_%s_%.1f" % [pattern, snappedf(falloff, 0.1)]
+	if _tex_cache.has(key):
+		return _tex_cache[key]
+	var n := 256
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	var inner := clampf(falloff * 0.9, 0.0, 0.9)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var blobs: Array = []
+	for i in 26:
+		blobs.append([Vector2(rng.randf_range(-1, 1), rng.randf_range(-1, 1)), rng.randf_range(0.08, 0.22)])
+	for y in n:
+		for x in n:
+			var v := Vector2(x + 0.5 - n / 2.0, y + 0.5 - n / 2.0) / (n / 2.0)
+			var r := v.length()
+			if r >= 1.0:
+				continue
+			var fall := 1.0 if r <= inner else clampf(1.0 - (r - inner) / maxf(1.0 - inner, 0.001), 0.0, 1.0)
+			var m := 1.0
+			match pattern:
+				"window":   # cuatro cristales con marco en cruz
+					var fx := absf(v.x)
+					var fy := absf(v.y)
+					m = 0.0 if (fx < 0.06 or fy < 0.06 or fx > 0.82 or fy > 0.82) else 1.0
+				"blinds":   # persiana: franjas horizontales
+					m = 1.0 if fposmod(v.y * 6.0, 1.0) < 0.62 else 0.0
+				"leaves":   # manchas de luz entre hojas
+					m = 0.25
+					for b in blobs:
+						if v.distance_to(b[0]) < float(b[1]):
+							m = 1.0
+							break
+				"dots":
+					var cell := Vector2(fposmod(v.x * 5.0, 1.0), fposmod(v.y * 5.0, 1.0)) - Vector2(0.5, 0.5)
+					m = 1.0 if cell.length() < 0.3 else 0.0
+			img.set_pixel(x, y, Color(1, 1, 1, fall * fall * m))
 	var t := ImageTexture.create_from_image(img)
 	_tex_cache[key] = t
 	return t
@@ -270,6 +360,15 @@ func rebuild() -> void:
 			pl.texture = _cone_tex(lamp_falloff, lamp_cone)
 			pl.rotation = deg_to_rad(lamp_angle) - global_rotation
 			pl.texture_scale = lamp_radius / 64.0   # textura de 128 px
+		"line":
+			var ratio := lamp_length * 0.5 / maxf(lamp_radius, 1.0)
+			pl.texture = _line_tex(lamp_falloff, ratio)
+			pl.rotation = deg_to_rad(lamp_angle) - global_rotation
+			pl.texture_scale = lamp_radius / 64.0
+		"gobo":
+			pl.texture = _gobo_tex(lamp_falloff, lamp_pattern)
+			pl.rotation = deg_to_rad(lamp_angle) - global_rotation
+			pl.texture_scale = lamp_radius / 128.0
 		"directional", "ambient":
 			pl.texture = _flat_tex()
 			pl.rotation = 0.0
@@ -400,6 +499,8 @@ static func _band(pts: PackedVector2Array, h: float) -> Array:
 const _ShadowNode = preload("res://script_gdscript/shapes/light_shadow_node.gd")
 
 func refresh_occluders() -> void:
+	if not is_inside_tree():
+		return   # llamada en diferido sobre una luz ya quitada
 	var page := _page()
 	if page == null:
 		return
@@ -467,11 +568,20 @@ func refresh_occluders() -> void:
 ## Cuánto alumbra la luz `l` el punto global `gp` (0 = nada, 1 = de lleno).
 ## Puntual: cae con la distancia hasta el alcance. Foco: además, solo dentro
 ## del cono. Direccional: igual en toda la página. Ambiente: sin dirección.
+## Punto desde el que sale la luz hacia `gp`: el centro, o en la luz de
+## línea el punto del segmento más cercano.
+static func light_point(l: Node2D, gp: Vector2) -> Vector2:
+	if String(l.get("lamp_type")) == "line":
+		var half := float(l.get("lamp_length")) * 0.5 * maxf(l.global_transform.get_scale().x, 0.0001)
+		var dir := Vector2.from_angle(deg_to_rad(float(l.get("lamp_angle"))))
+		return Geometry2D.get_closest_point_to_segment(gp, l.global_position - dir * half, l.global_position + dir * half)
+	return l.global_position
+
 static func influence(l: Node2D, gp: Vector2) -> float:
 	var t := String(l.get("lamp_type"))
 	if t == "directional" or t == "ambient":
 		return 1.0
-	var d := gp - l.global_position
+	var d := gp - light_point(l, gp)
 	var radius: float = float(l.get("lamp_radius")) * maxf(l.global_transform.get_scale().x, 0.0001)
 	var k := clampf(1.0 - d.length() / maxf(radius, 0.001), 0.0, 1.0)
 	if t == "spot" and k > 0.0:
@@ -510,7 +620,7 @@ static func shadow_for(l: Node2D, gp: Vector2, fill: float = 0.0) -> Dictionary:
 	if t == "directional":
 		dir = Vector2.from_angle(deg_to_rad(float(l.get("lamp_angle"))))
 	else:
-		var d := gp - l.global_position
+		var d := gp - light_point(l, gp)
 		dir = d.normalized() if d.length() > 0.001 else Vector2.DOWN
 		amount = (0.25 + 0.75 * (1.0 - k)) * hf
 	var col: Color = l.get("lamp_shadow_color")
@@ -530,8 +640,9 @@ static func shadow_for(l: Node2D, gp: Vector2, fill: float = 0.0) -> Dictionary:
 		# figura se aleja de la luz a lo largo de SU rayo, así que los bordes
 		# de la sombra siguen los rayos que pasan por las esquinas (como de
 		# verdad). La direccional (sol) son rayos paralelos: desplazamiento.
-		var dist := maxf((gp - l.global_position).length(), 1.0)
-		out["src"] = l.global_position
+		var lp := light_point(l, gp)
+		var dist := maxf((gp - lp).length(), 1.0)
+		out["src"] = lp
 		out["grow"] = 1.0 + length * amount / dist
 	return out
 
@@ -548,6 +659,8 @@ func _is_leader(page: Node) -> bool:
 ## Luz ambiente de la página (rellena las sombras): 0..0.9.
 static func ambient_fill(page: Node) -> float:
 	var f := 0.0
+	if page == null or page.get_tree() == null:
+		return f
 	for a in page.get_tree().get_nodes_in_group(GROUP):
 		if String(a.get("lamp_type")) == "ambient" and (a as Node2D).visible and String(a.get("lamp_mode")) != "sub" and a._page() == page:
 			f += float(a.get("lamp_energy")) * 0.45

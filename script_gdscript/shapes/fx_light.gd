@@ -115,6 +115,50 @@ static func light_dir(node: CanvasItem, azimuth: float, elevation: float) -> Vec
 			d2 = d2.normalized() * cos(el)
 	return Vector3(d2.x, d2.y, sin(el))
 
+## RELIEVE con la luz de la escena: con «Luz de la escena» activado, el
+## bisel / 3D toma la dirección y la altura de la luz 2D que más alumbra la
+## figura (puntual: desde donde está; direccional: su ángulo; altura de la
+## luz → elevación). Sin luces en la página, sus valores propios.
+static func scene_angles(node: CanvasItem) -> Array:
+	if not (node is Node2D) or not node.is_inside_tree():
+		return []
+	var VL = load("res://script_gdscript/shapes/vector_light.gd")
+	var gp: Vector2 = (node as Node2D).global_position
+	var page: Node = node
+	while page and not ("artboard_size" in page):
+		page = page.get_parent()
+	var best = null
+	var best_k := 0.0
+	for l in node.get_tree().get_nodes_in_group(VL.GROUP):
+		if not is_instance_valid(l) or not (l as Node2D).is_visible_in_tree() or String(l.get("lamp_type")) == "ambient":
+			continue
+		if page and l.has_method("_page") and l._page() != page:
+			continue
+		var k: float = VL.influence(l, gp) * float(l.get("lamp_energy"))
+		if k > best_k:
+			best_k = k
+			best = l
+	if best == null:
+		return []
+	var to_light: Vector2
+	if String(best.get("lamp_type")) == "directional":
+		to_light = -Vector2.from_angle(deg_to_rad(float(best.get("lamp_angle"))))
+	else:
+		to_light = VL.light_point(best, gp) - gp
+	if to_light.length() < 0.001:
+		to_light = Vector2.UP
+	var az := fposmod(rad_to_deg(atan2(-to_light.y, to_light.x)), 360.0)
+	var el := lerpf(10.0, 80.0, clampf(float(best.get("lamp_height")), 0.0, 1.0))
+	return [az, el]
+
+## Acimut y elevación efectivos del efecto (los suyos o los de la escena).
+static func angles(node: CanvasItem, fx: Dictionary, d: Dictionary) -> Array:
+	if bool(fx.get("scene_light", false)):
+		var sa := scene_angles(node)
+		if not sa.is_empty():
+			return sa
+	return [_num(fx, "azimuth", d), _num(fx, "elevation", d)]
+
 ## Uniforms comunes (fx_light.gdshaderinc + vector_light) de un efecto.
 static func set_uniforms(mat: ShaderMaterial, node: CanvasItem, fx: Dictionary) -> void:
 	var kind := canonical(String(fx.get("type", "")))
@@ -131,7 +175,8 @@ static func set_uniforms(mat: ShaderMaterial, node: CanvasItem, fx: Dictionary) 
 		if int(fx.get("technique", 0)) == 2:
 			soft = maxf(soft, size * 0.35)   # cincel suave
 		mat.set_shader_parameter("u_soften", soft)
-		mat.set_shader_parameter("u_light_dir", light_dir(node, _num(fx, "azimuth", d), _num(fx, "elevation", d)))
+		var ang := angles(node, fx, d)
+		mat.set_shader_parameter("u_light_dir", light_dir(node, ang[0], ang[1]))
 		var hc := _col(fx.get("highlight_color"), Color.WHITE)
 		var sc := _col(fx.get("shadow_color"), Color.BLACK)
 		mat.set_shader_parameter("u_light_color", hc)
@@ -160,7 +205,8 @@ static func set_uniforms(mat: ShaderMaterial, node: CanvasItem, fx: Dictionary) 
 	mat.set_shader_parameter("u_ambient", clampf(_num(fx, "ambient", l) / 100.0, 0.0, 1.0))
 	mat.set_shader_parameter("u_ambient_color", _col(fx.get("ambient_color"), Color.WHITE))
 	mat.set_shader_parameter("u_light_color", _col(fx.get("light_color"), Color.WHITE))
-	mat.set_shader_parameter("u_light_dir", light_dir(node, _num(fx, "azimuth", l), _num(fx, "elevation", l)))
+	var ang3 := angles(node, fx, l)
+	mat.set_shader_parameter("u_light_dir", light_dir(node, ang3[0], ang3[1]))
 	mat.set_shader_parameter("u_hi_opacity", 1.0)
 	mat.set_shader_parameter("u_sh_opacity", 1.0)
 

@@ -505,11 +505,20 @@ func _update_light_dirs() -> void:
 		if not (fx is Dictionary):
 			continue
 		var d := FxLight.LIGHT_3D if key == "3d" else FxLight.BEVEL
-		var dir := FxLight.light_dir(self, float(fx.get("azimuth", d["azimuth"])), float(fx.get("elevation", d["elevation"])))
+		var ang := FxLight.angles(self, fx, d)
+		var dir := FxLight.light_dir(self, ang[0], ang[1])
 		for pass_name in ["mul", "scr"]:
 			var m: ShaderMaterial = _light_store.get(key + pass_name + "_mat")
 			if m:
 				m.set_shader_parameter("u_light_dir", dir)
+
+## ¿Algún relieve (bisel / 3D) sigue a la luz de la escena?
+func uses_scene_light() -> bool:
+	for key in ["3d", "bevel_emboss"]:
+		var fx = _light_store.get(key + "_fx")
+		if fx is Dictionary and bool(fx.get("scene_light", false)):
+			return true
+	return false
 
 ## Uniforms de la figura para los shaders de efectos (fx_gauss): tipo,
 ## tamaño / radios y, en polígonos, los puntos (crecidos `pregrow` en CPU:
