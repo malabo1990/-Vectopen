@@ -312,6 +312,17 @@ static func rebuild(g: Node2D) -> void:
 					var child := _step_node(ca_n, cb_n, _lerp_pts(qa, qb, lt3), lt3, cc)
 					if child:
 						grp.add_child(child)
+				# piezas SOBRANTES (los grupos no tienen las mismas): las de A se
+				# desvanecen y las de B aparecen poco a poco
+				for side in [[pa_parts, 1.0], [pb_parts, 0.0]]:
+					var parts: Array = side[0]
+					for k in range(m, parts.size()):
+						var pn: Node2D = parts[k]
+						var pc := _closed(pn)
+						var extra := _step_node(pn, pn, resample(outline(pn), SAMPLES, pc), 0.0, pc)
+						if extra:
+							extra.modulate.a *= absf(float(side[1]) - lt3)
+							grp.add_child(extra)
 				grp.set_meta(STEP_META, si * 1000 + i)
 				g.add_child(grp)
 				g.move_child(grp, Bn.get_index())

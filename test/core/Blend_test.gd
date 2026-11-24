@@ -152,3 +152,25 @@ func test_girar_y_escalar() -> void:
 	assert_float(area_rs).is_equal_approx(10000.0, 150.0)       # mismo rectángulo, girado 45°
 	assert_float(absf(area_plain - 10000.0)).is_greater(500.0)   # sin la opción se deformaba
 	assert_bool(Blend.read_prop(g, "blend_rot_scale")).is_true()
+
+## Grupos con distinto nº de piezas: la sobrante se desvanece por el camino.
+func test_grupos_con_piezas_sobrantes() -> void:
+	var ga := Node2D.new()
+	ga.set_meta("shape_type", "group")
+	_layer.add_child(ga)
+	var gb := Node2D.new()
+	gb.set_meta("shape_type", "group")
+	gb.position = Vector2(400, 0)
+	_layer.add_child(gb)
+	for k in 2:
+		var ra := VectorRectangle.new()
+		ra.size = Vector2(30, 30)
+		ra.position = Vector2(0, k * 60)
+		ga.add_child(ra)
+	var rb := VectorRectangle.new()
+	rb.size = Vector2(30, 30)
+	gb.add_child(rb)
+	var g := Blend.make(ga, gb, {"steps": 1})
+	var mid: Node2D = _steps(g)[0]
+	assert_int(mid.get_child_count()).is_equal(2)
+	assert_float((mid.get_child(1) as CanvasItem).modulate.a).is_equal_approx(0.5, 0.01)

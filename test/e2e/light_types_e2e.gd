@@ -77,6 +77,25 @@ func _run() -> void:
 		K.check("%s: con «Luz de la escena» manda la luz (no su acimut fijo)" % mode, absf(float(FX.angles(rr, fxd, FX.BEVEL)[0]) - 90.0) < 3.0)
 		fxd["scene_light"] = false
 		K.check("%s: sin ella, su acimut propio" % mode, absf(float(FX.angles(rr, fxd, FX.BEVEL)[0]) - 300.0) < 0.01)
+		# gobo con IMAGEN propia: su brillo es la máscara
+		var mimg := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+		mimg.fill(Color.BLACK)
+		mimg.fill_rect(Rect2i(32, 0, 32, 64), Color.WHITE)   # mitad derecha blanca
+		var mpath := ProjectSettings.globalize_path("user://light_types/mask.png")
+		DirAccess.make_dir_recursive_absolute(mpath.get_base_dir())
+		mimg.save_png(mpath)
+		api.delete(pl)
+		var gi = api.add_light(Vector2(450, 300), "gobo", {"pattern": "image", "gobo_path": mpath, "angle": 0.0, "radius": 250.0, "energy": 1.6, "color": Color(1, 1, 1), "shadows": false})
+		await K.frames(8)
+		var right: Color = await px(ab, Vector2(450 + 100, 300))
+		var left: Color = await px(ab, Vector2(450 - 100, 300))
+		K.check("%s: gobo con imagen: alumbra donde la imagen es blanca" % mode, right.r - left.r > 0.15, "%s / %s" % [right, left])
+		var CS0 = load("res://scripts/canvas/canvas_serializer.gd")
+		CS0.safe_mode = true
+		var tex_safe: Texture2D = LS._gobo_tex(0.0, "image", mpath)
+		CS0.safe_mode = false
+		K.check("%s: en modo seguro (visor) no carga imágenes externas" % mode, tex_safe == LS._gobo_tex(0.0, "window"))
+		api.delete(gi)
 		g = api.add_light(Vector2(450, 300), "gobo", {"pattern": "blinds", "radius": 200.0})
 		var CS = load("res://scripts/canvas/canvas_serializer.gd")
 		var d: Dictionary = CS._serialize_element(g)

@@ -101,8 +101,8 @@ el contenido). Cada figura: «Proyecta sombra». .vtp, PNG / JPEG / WEBP; API
 `add_light` (`lights_e2e` 15/0, `light_tool_e2e` 48/0, `light_matrix_e2e` 46/0). Falta (después, a
 petición del usuario):
 
-- Gobo con IMAGEN propia (hoy patrones: ventana, persiana, hojas, puntos) y
-  el patrón del gobo en SVG / PDF (sale como luz puntual).
+- El patrón del gobo en SVG / PDF (sale como luz puntual). Gobo con imagen
+  propia hecho 2026-11-24.
 - Hecho 2026-11-24: luz de línea / área, gobo, relieve con «Luz de la escena»
   en bisel / 3D (`light_types_e2e` 24/0); la sombra ya tenía «Longitud».
 
@@ -120,8 +120,8 @@ ajustes en el inspector con deshacer; «Expandir fusión»; .vtp; API
 - Hecho 2026-11-24: fusión de GRUPOS (hijos por parejas), «Girar y
   escalar» (giro / escala interpolados aparte), herramienta Fusión (clic en
   A y en B; Mayús+clic + Intro = cadena) en los tres modos (`Blend_test` 9/0,
-  `blend_tool_e2e` 18/0). Queda: grupos con distinto nº de piezas (las
-  sobrantes no se fusionan).
+  `blend_tool_e2e` 18/0). Grupos con distinto nº de piezas: las
+  sobrantes se desvanecen / aparecen (hecho).
 
 #### 4. Contenedores (Auto Layout) — lo que falta
 

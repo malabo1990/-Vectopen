@@ -325,6 +325,10 @@ func _preview(key: String, value) -> void:
 func _put(key: String, value) -> void:
 	if _syncing:
 		return
+	# patrón «Imagen…»: primero elegir la imagen (cancelar = sin cambios)
+	if key == "pattern" and str(value) == "image":
+		_pick_gobo_image()
+		return
 	var l := selected_light()
 	if l and _live_orig.has(key):
 		if _live_orig[key][0] == l.get_instance_id():
@@ -339,6 +343,32 @@ func _put(key: String, value) -> void:
 		LightToolScript.settings[key] = value
 	if key == "type":
 		_sync_from(_current())
+
+## Imagen propia del gobo: su brillo hace de máscara.
+func _pick_gobo_image() -> void:
+	var fd := FileDialog.new()
+	fd.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	fd.access = FileDialog.ACCESS_FILESYSTEM
+	fd.title = tr("Imagen para el gobo (blanco = pasa la luz)")
+	fd.add_filter("*.png, *.jpg, *.jpeg, *.webp", tr("Imágenes"))
+	fd.file_selected.connect(func(path: String) -> void:
+		_put("gobo_path", path)
+		_put_raw("pattern", "image")
+		fd.queue_free())
+	fd.canceled.connect(func() -> void:
+		fd.queue_free()
+		_sync_from(_current()))
+	add_child(fd)
+	fd.popup_centered(Vector2i(800, 600))
+
+## Como _put, sin el atajo del diálogo de imagen.
+func _put_raw(key: String, value) -> void:
+	var l := selected_light()
+	if l:
+		var ic := get_node_or_null("/root/InspectorCore")
+		ic.apply("lamp_" + key, value)
+	else:
+		LightToolScript.settings[key] = value
 
 ## Valores mostrados: los de la luz elegida o los de la próxima luz.
 func _current() -> Dictionary:

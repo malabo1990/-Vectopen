@@ -30,7 +30,7 @@ const TYPE_INFO := {
 	"gobo": {"label": "Con textura (gobo)", "radius": true, "angle": true, "cone": false, "shadows": true, "pattern": true},
 }
 ## Patrones del gobo (id → etiqueta).
-const PATTERNS := [["window", "Ventana"], ["blinds", "Persiana"], ["leaves", "Hojas"], ["dots", "Puntos"]]
+const PATTERNS := [["window", "Ventana"], ["blinds", "Persiana"], ["leaves", "Hojas"], ["dots", "Puntos"], ["image", "Imagen…"]]
 const CAST_META := "casts_shadow"   # false en un objeto = no proyecta sombra
 ## Capa de iluminación del CONTENIDO del documento: las luces solo alumbran
 ## lo que la tiene (la página y sus objetos). La caja de selección, los
@@ -102,6 +102,10 @@ var lamp_pattern := "window":   # patrón del gobo
 	set(v):
 		lamp_pattern = String(v)
 		rebuild()
+var lamp_gobo_path := "":   # imagen propia del gobo (patrón «image»)
+	set(v):
+		lamp_gobo_path = String(v)
+		rebuild()
 ## Solo alumbra SU página (antes alumbraba también lo cercano de otras
 ## páginas y la direccional / ambiente, todas).
 var lamp_page_only := true:
@@ -119,7 +123,7 @@ func _init() -> void:
 ## Ajustes de fábrica (botón «Restablecer» del panel).
 const DEFAULTS := {"color": Color(1.0, 0.92, 0.75), "energy": 1.2, "radius": 300.0, "angle": 45.0,
 	"cone": 45.0, "falloff": 0.0, "mode": "add", "shadows": true, "shadow_color": Color(0, 0, 0, 0.6),
-	"shadow_soft": 0.3, "shadow_length": 150.0, "shadow_fade": 0.7, "height": 0.5, "page_only": true, "length": 300.0, "pattern": "window"}
+	"shadow_soft": 0.3, "shadow_length": 150.0, "shadow_fade": 0.7, "height": 0.5, "page_only": true, "length": 300.0, "pattern": "window", "gobo_path": ""}
 
 ## Firma de lo que mueve las sombras (esta luz y la posición de las figuras):
 ## si cambia —arrastrar la luz o una figura, el panel, los tiradores— las
@@ -195,7 +199,7 @@ func params() -> Dictionary:
 		"angle": lamp_angle, "falloff": lamp_falloff, "mode": lamp_mode, "shadows": lamp_shadows,
 		"cone": lamp_cone, "shadow_color": lamp_shadow_color, "shadow_soft": lamp_shadow_soft,
 		"shadow_length": lamp_shadow_length, "shadow_fade": lamp_shadow_fade,
-		"height": lamp_height, "page_only": lamp_page_only, "length": lamp_length, "pattern": lamp_pattern}
+		"height": lamp_height, "page_only": lamp_page_only, "length": lamp_length, "pattern": lamp_pattern, "gobo_path": lamp_gobo_path}
 
 func set_params(p: Dictionary) -> void:
 	for k in p:
@@ -255,11 +259,29 @@ static func _line_tex(falloff: float, ratio: float) -> Texture2D:
 	return t
 
 ## Gobo: el patrón multiplicado por la caída radial (256 px).
-static func _gobo_tex(falloff: float, pattern: String) -> Texture2D:
+static func _gobo_tex(falloff: float, pattern: String, path: String = "") -> Texture2D:
+	# imagen propia: su BRILLO hace de máscara (blanco = pasa la luz)
+	var mask: Image = null
+	if pattern == "image":
+		var CS = load("res://scripts/canvas/canvas_serializer.gd")
+		var allowed: bool = path != "" and (not bool(CS.safe_mode) or path.begins_with("res://"))   # visor seguro: sin rutas externas
+		if allowed and FileAccess.file_exists(path):
+			mask = Image.new()
+			if mask.load(path) != OK:
+				mask = null
+		if mask == null:
+			pattern = "window"
+		else:
+			pattern = "image:%s:%d" % [path, FileAccess.get_modified_time(path)]
 	var key := "gobo_%s_%.1f" % [pattern, snappedf(falloff, 0.1)]
 	if _tex_cache.has(key):
 		return _tex_cache[key]
 	var n := 256
+	if mask:
+		if mask.is_compressed():
+			mask.decompress()
+		mask.convert(Image.FORMAT_RGBA8)
+		mask.resize(n, n, Image.INTERPOLATE_BILINEAR)
 	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
 	var inner := clampf(falloff * 0.9, 0.0, 0.9)
 	var rng := RandomNumberGenerator.new()
@@ -275,6 +297,9 @@ static func _gobo_tex(falloff: float, pattern: String) -> Texture2D:
 				continue
 			var fall := 1.0 if r <= inner else clampf(1.0 - (r - inner) / maxf(1.0 - inner, 0.001), 0.0, 1.0)
 			var m := 1.0
+			if mask:
+				var mc := mask.get_pixel(x, y)
+				m = mc.get_luminance() * mc.a
 			match pattern:
 				"window":   # cuatro cristales con marco en cruz
 					var fx := absf(v.x)
@@ -366,7 +391,7 @@ func rebuild() -> void:
 			pl.rotation = deg_to_rad(lamp_angle) - global_rotation
 			pl.texture_scale = lamp_radius / 64.0
 		"gobo":
-			pl.texture = _gobo_tex(lamp_falloff, lamp_pattern)
+			pl.texture = _gobo_tex(lamp_falloff, lamp_pattern, lamp_gobo_path)
 			pl.rotation = deg_to_rad(lamp_angle) - global_rotation
 			pl.texture_scale = lamp_radius / 128.0
 		"directional", "ambient":
