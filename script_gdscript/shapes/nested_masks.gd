@@ -119,9 +119,15 @@ static func _bake(m: Node2D, bake: Node) -> void:
 			vp.render_target_update_mode = SubViewport.UPDATE_ONCE).call()
 
 ## Tras cada paso del historial: todas las páginas del documento.
+static var _scheduled := false
+
+## UNA pasada por fotograma aunque haya muchos pasos (antes, crear 3000 figuras
+## seguidas encolaba 3000 recorridos del documento: 19 s de bloqueo).
 static func on_history_step(tree: SceneTree) -> void:
-	if tree == null:
+	if tree == null or _scheduled:
 		return
+	_scheduled = true
 	(func() -> void:
+		_scheduled = false
 		for ab in tree.get_nodes_in_group("artboards"):
 			refresh_under(ab)).call_deferred()

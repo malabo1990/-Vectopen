@@ -197,6 +197,21 @@ func _commit_transform(action_name: String, nodes: Array, solo_transform: bool) 
 	var mgr := ArtboardManager.find(get_tree()) if is_inside_tree() else null
 	var container: Node = canvas.get_node_or_null("ArtboardsContainer") if is_instance_valid(canvas) else null
 	var recs: Array = []
+	# Atajo para selecciones grandes: todas en la MISMA página y la caja de la
+	# selección sigue dentro de ella → ninguna cambia de página (antes se miraba
+	# figura a figura: con 50 000, ~4 s al soltar).
+	var none_reparent := false
+	if not solo_transform and mgr and nodes.size() >= MACRO_CACHE_MIN:
+		var p0: Node = nodes[0].get_parent() if is_instance_valid(nodes[0]) else null
+		var same := p0 != null and (p0 is ArtboardEditor or "artboard_size" in p0)
+		if same:
+			for n in nodes:
+				if not is_instance_valid(n) or n.get_parent() != p0:
+					same = false
+					break
+		if same:
+			var box := _macro_union()
+			none_reparent = box.size != Vector2.ZERO and mgr.world_rect(p0).encloses(box)
 	for n in nodes:
 		if not is_instance_valid(n) or not is_instance_valid(n.get_parent()):
 			continue
@@ -208,7 +223,7 @@ func _commit_transform(action_name: String, nodes: Array, solo_transform: bool) 
 		var after: Dictionary = _snapshot(n)
 		var old_parent: Node = n.get_parent()
 		var new_parent: Node = old_parent
-		if not solo_transform and mgr and is_instance_valid(container):
+		if not solo_transform and not none_reparent and mgr and is_instance_valid(container):
 			var owner_ab := mgr.owning_artboard(n)
 			var shape_rect := _global_rect(n)
 			var shape_center: Vector2 = shape_rect.get_center() if shape_rect.size != Vector2.ZERO else ((n as Node2D).global_position if n is Node2D else Vector2.ZERO)
@@ -232,7 +247,21 @@ func _commit_transform(action_name: String, nodes: Array, solo_transform: bool) 
 	HistoryManager.add_do(_do_apply_transform.bind(recs, false))
 	HistoryManager.add_undo(_do_apply_transform.bind(recs, true))
 	HistoryManager.commit()
-	_do_apply_transform(recs, false)
+	# Primera aplicación: las figuras YA están en su estado final; solo hay que
+	# mover las que cambian de página.
+	var moving: Array = recs.filter(func(r) -> bool: return r["np"] != r["op"])
+	if moving.size() == recs.size():
+		_do_apply_transform(recs, false)
+	else:
+		if not moving.is_empty():
+			_do_apply_transform(moving, false)
+		else:
+			_update_bounding_box()
+			if is_instance_valid(canvas):
+				canvas.queue_redraw()
+			if GlobalEvents:
+				GlobalEvents.emit_safe("object_transformed")
+				GlobalEvents.emit_safe("object_style_changed")
 
 
 ## Aplica (redo) o revierte (undo) el conjunto de transformaciones+reparent.
@@ -953,8 +982,47 @@ func _global_rect(node: Node2D) -> Rect2:
 
 	return Rect2(node.global_position - Vector2(20, 20), Vector2(40, 40))
 
+## Caja de la selección: con miles de figuras unir sus rectángulos costaba
+## ~30 ms y se pedía en CADA fotograma (artboard_container), aunque nada se
+## moviera. Con selecciones grandes: durante el arrastre = la inicial
+## desplazada; quieta = en caché (se rehace si cambia la selección o el
+## historial, y como mucho cada MACRO_CACHE_FRAMES fotogramas).
+const MACRO_CACHE_MIN := 500
+const MACRO_CACHE_FRAMES := 15
+var _macro_cache := Rect2()
+var _macro_cache_key: Array = []
+var _macro_cache_frame := -1000
+var _macro_hist_hooked := false
+var _macro_epoch := 0
+
+func _macro_bump() -> void:
+	_macro_epoch += 1
+
 func _get_macro_rect() -> Rect2:
 	if selected_shapes.size() == 0: return Rect2()
+	var big := selected_shapes.size() >= MACRO_CACHE_MIN
+	if big:
+		var lmr = get("live_move_rect")
+		if bool(get("is_dragging_shape")) and lmr is Rect2 and lmr != Rect2():
+			return lmr
+		if not _macro_hist_hooked and is_inside_tree():
+			_macro_hist_hooked = true
+			var hm := get_node_or_null("/root/HistoryManager")
+			if hm and hm.has_signal("history_changed"):
+				hm.history_changed.connect(func(_a = null, _b = null, _c = null, _d = null) -> void: _macro_bump())
+		var key := [selected_shapes.size(), selected_shapes[0].get_instance_id() if is_instance_valid(selected_shapes[0]) else 0,
+			selected_shapes[-1].get_instance_id() if is_instance_valid(selected_shapes[-1]) else 0, _macro_epoch,
+			is_resizing, is_rotating]
+		var fr := Engine.get_process_frames()
+		if key == _macro_cache_key and fr - _macro_cache_frame < MACRO_CACHE_FRAMES and not is_resizing and not is_rotating:
+			return _macro_cache
+		_macro_cache_key = key
+		_macro_cache_frame = fr
+		_macro_cache = _macro_union()
+		return _macro_cache
+	return _macro_union()
+
+func _macro_union() -> Rect2:
 	var valid_first_rect = false
 	var r: Rect2 = Rect2()
 

@@ -78,10 +78,16 @@ static func refresh_all(tree: SceneTree) -> void:
 		if not (p.get_parent() is SubViewport):
 			refresh_page(p)
 
+static var _scheduled := false
+
+## UNA pasada por fotograma (ver nested_masks.on_history_step).
 static func on_history_step(tree: SceneTree) -> void:
-	if tree == null:
+	if tree == null or _scheduled:
 		return
-	(func() -> void: refresh_all(tree)).call_deferred()
+	_scheduled = true
+	(func() -> void:
+		_scheduled = false
+		refresh_all(tree)).call_deferred()
 
 ## Copia de exportación (raster): la maestra debajo del contenido de `copy`.
 static func attach_to_copy(page: Node, copy: Node) -> void:

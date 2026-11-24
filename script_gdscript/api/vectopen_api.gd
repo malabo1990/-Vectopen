@@ -432,14 +432,19 @@ func add(node: Node2D, parent: Node = null) -> Node2D:
 	node.name = NameUtils.unique_child_name(p, String(node.name))
 	p.add_child(node)
 	node.owner = p if "artboard_size" in p else p.owner
-	var idx := node.get_index()
+	# El índice se mira AL DESHACER, no aquí: get_index() justo después de
+	# add_child reconstruye la lista de hijos (O(n)) y crear miles de figuras
+	# seguidas se volvía cuadrático (20 000 → 25 s).
+	var idx := [-1]
 	_record("Crear %s" % node.name,
 		func() -> void:
 			if is_instance_valid(node) and is_instance_valid(p) and node.get_parent() == null:
 				p.add_child(node)
-				p.move_child(node, mini(idx, p.get_child_count() - 1)),
+				if idx[0] >= 0:
+					p.move_child(node, mini(idx[0], p.get_child_count() - 1)),
 		func() -> void:
 			if is_instance_valid(node) and node.get_parent() == p:
+				idx[0] = node.get_index()
 				var sm := _n("SelectionManager")
 				if sm and sm.is_selected(node):
 					sm.deselect(node)

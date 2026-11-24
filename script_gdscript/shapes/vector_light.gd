@@ -550,15 +550,22 @@ static func mark_content(page: Node) -> void:
 		(ci as CanvasItem).light_mask |= DOC_LIGHT_BIT
 
 ## Tras cada paso del historial: los oclusores siguen la forma de las figuras.
+static var _had_lights := false
+
 static func on_history_step(tree: SceneTree) -> void:
 	if tree == null:
 		return
 	if tree.get_nodes_in_group(GROUP).is_empty():
-		# sin luces: fuera las sombras que quedaran (luz borrada)
-		for ab in tree.get_nodes_in_group("artboards"):
-			for sh in ab.find_children("_LightShadow", "", true, false):
-				sh.queue_free()
+		# sin luces: fuera las sombras que quedaran (luz borrada). Solo cuando
+		# ACABA de quitarse la última luz: recorrer todo el documento en cada
+		# paso hacía que crear miles de figuras fuera cuadrático.
+		if _had_lights:
+			_had_lights = false
+			for ab in tree.get_nodes_in_group("artboards"):
+				for sh in ab.find_children("_LightShadow", "", true, false):
+					sh.queue_free()
 		return
+	_had_lights = true
 	for l in tree.get_nodes_in_group(GROUP):
 		var pg = l._page()
 		if pg:

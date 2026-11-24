@@ -65,6 +65,7 @@ func _process(_delta: float) -> void:
 	_heal_stuck_gesture()
 
 func deactivate() -> void:
+	_flush_doc_sync()
 	_bbox_pass(false)
 	if SelectionManager and _sel_conn:
 		SelectionManager.changed.disconnect(_on_external_selection_changed)
@@ -616,8 +617,22 @@ func _bbox_pass(on: bool) -> void:
 	if is_instance_valid(_bounding_box) and _bounding_box.has_method("set_gesture_passthrough"):
 		_bounding_box.set_gesture_passthrough(on)
 
+## Con más figuras que esto, la posición del documento (doble precisión) se
+## sincroniza al soltar, no en cada paso del arrastre.
+const DOC_SYNC_LIVE_MAX := 400
+var _doc_sync_pending := false
+
+func _flush_doc_sync() -> void:
+	if not _doc_sync_pending:
+		return
+	_doc_sync_pending = false
+	for s in selected_shapes:
+		if is_instance_valid(s):
+			_sync_doc_position_from_native(s)
+
 func _on_release(gm: Vector2) -> bool:
 	_bbox_pass(false)
+	_flush_doc_sync()
 	# cachés del gesto (imán, caja inicial): el próximo arrastre empieza de cero
 	_mri_key = []
 	_snap_cache_key = []
@@ -722,6 +737,7 @@ func _heal_stuck_gesture() -> void:
 	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		return
 	# El ratón no está pulsado pero seguimos "en gesto" → estado zombi. Cerramos.
+	_flush_doc_sync()
 	_bbox_pass(false)
 	is_dragging_shape = false
 	_snap_session(false)
@@ -863,14 +879,19 @@ func _on_motion(gm: Vector2, mods: Dictionary = {}) -> bool:
 				_snap_guides = snap_res["guides"]
 				_snap_spacing = snap_res.get("spacing", [])
 
+		# Fuera del bucle: con miles de figuras, buscar SnapManager y crear un
+		# DVec2 por figura en CADA paso costaba más que moverlas.
+		var st := Engine.get_main_loop() as SceneTree
+		var sm: Node = st.root.get_node_or_null("SnapManager") if st else null
+		var grid_snap: bool = sm != null and "grid_enabled" in sm and bool(sm.grid_enabled)
+		var big_sel: bool = selected_shapes.size() > DOC_SYNC_LIVE_MAX
+		if big_sel:
+			_doc_sync_pending = true
 		for s in selected_shapes:
 			if is_instance_valid(s) and transform_initial_states.has(s):
 				var snap: Dictionary = transform_initial_states[s]
-				var _skip = null
 				var new_pos: Vector2 = snap["gpos"] + delta
-				var st := Engine.get_main_loop() as SceneTree
-				if st:
-					var sm := st.root.get_node_or_null("SnapManager")
+				if true:
 					if sm and drag_ctrl and "grid_size" in sm and sm.grid_size > 0:
 						# Ctrl = axis lock; the grid pull only acts on the moving axis
 						# Ctrl FUERZA el snap a grilla aunque el toggle
@@ -885,10 +906,11 @@ func _on_motion(gm: Vector2, mods: Dictionary = {}) -> bool:
 							new_pos.x = round(new_pos.x / sm.grid_size) * sm.grid_size
 						if _shift_drag_axis != "x":
 							new_pos.y = round(new_pos.y / sm.grid_size) * sm.grid_size
-					elif sm and sm.has_method("snap_position"):
+					elif grid_snap:
 						new_pos = sm.snap_position(new_pos)
 				s.global_position = new_pos
-				_sync_doc_position_from_native(s)
+				if not big_sel:
+					_sync_doc_position_from_native(s)
 		# Caja de la selección mientras se arrastra = la inicial desplazada.
 		if selected_shapes.size() > 1:
 			var r0: Rect2 = _macro_rect_inicial()
