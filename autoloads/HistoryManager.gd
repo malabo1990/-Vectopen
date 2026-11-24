@@ -8,6 +8,8 @@ extends Node
 signal history_changed(can_undo: bool, can_redo: bool, undo_name: String, redo_name: String)
 signal undo_performed(action_name: String)
 signal redo_performed(action_name: String)
+## Se acaba de confirmar una acción (el cursor moderno destella en verde).
+signal action_committed(action_name: String)
 
 var _undo_redo: UndoRedoManager
 
@@ -27,6 +29,7 @@ func add_undo(callable: Callable) -> void:
 
 func commit() -> void:
 	_undo_redo.commit_action()
+	action_committed.emit(_undo_redo.get_current_action_name() if _undo_redo.has_method("get_current_action_name") else "")
 	_Symbols.on_history_step()
 	_Blend.on_history_step()
 	_VectorLight.on_history_step(get_tree())

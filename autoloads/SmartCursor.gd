@@ -17,14 +17,8 @@ var _accessibility_mode: bool = false
 # ==========================================
 
 func _ready() -> void:
-	var cursor_path := "res://assets/cursor/cursor_default.png"
-	if FileAccess.file_exists(cursor_path):
-		var img := Image.load_from_file(ProjectSettings.globalize_path(cursor_path))
-		if img and not img.is_empty():
-			var cur_tex := ImageTexture.create_from_image(img)
-			Input.set_custom_mouse_cursor(cur_tex, Input.CURSOR_ARROW, Vector2(1, 1))
-
 	_fsm = CursorStateMachine.new()
+	_modern_setup()
 	_update_cursor()
 
 	if GlobalEvents:
@@ -39,6 +33,7 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	_fsm.update(delta)
 	_update_cursor()
+	_modern_tick(delta)
 
 
 # ==========================================
@@ -133,7 +128,305 @@ func _restore_state() -> void:
 		set_state(CursorStateMachine.CursorState.NEUTRAL)
 
 
+var _last_shape := -1
+
 func _update_cursor() -> void:
 	var final_size = _fsm.current_size * _fsm.pulse_factor
-	Input.set_default_cursor_shape(_fsm.animation_to_cursor_shape())
+	var shp := _fsm.animation_to_cursor_shape()
+	if shp != _last_shape:
+		_last_shape = shp
+		Input.set_default_cursor_shape(shp)
 	cursor_changed.emit(_fsm.current_shape, _fsm.current_color, _fsm.current_animation, final_size)
+
+
+# =============================================================================
+# CURSOR MODERNO (cursor_kit.gd): triángulo con borde y sombra, como cursor del
+# SISTEMA (sin retraso). Estados automáticos:
+#   normal · rojo = no permitido (CURSOR_FORBIDDEN) o Esc · gris = sobre un
+#   control desactivado · verde = destello al confirmar una acción (historial)
+#   · espera = exportando / importando (degradado que gira).
+# Gota de color: etiqueta pegada al cursor con el modo y la muestra.
+# Preferencias en user://vectopen_files.cfg [ui] modern_cursor, cursor_scale.
+# =============================================================================
+const _Kit = preload("res://script_gdscript/ui/cursor/cursor_kit.gd")
+const PREFS_PATH := "user://vectopen_files.cfg"
+const FLASH_S := 0.35
+const WAIT_STEP_S := 0.08
+const BUSY_TIMEOUT_S := 60.0
+
+signal modern_cursor_changed
+
+var modern_enabled := true
+var cursor_scale := 1.0          # 1 normal · 1.5 grande · 2 muy grande
+var _arrow_state := ""           # estado aplicado ahora a CURSOR_ARROW
+var _flash_state := ""
+var _flash_left := 0.0
+var _busy := 0
+var _busy_left := 0.0
+var _wait_t := 0.0
+var _wait_frame := 0
+var _hover_check_t := 0.0
+var _hover_disabled := false
+var _eyedrop: Callable = Callable()
+var _eyedrop_label: String = "RGB"
+var _overlay: CanvasLayer
+var _pill: PanelContainer
+var _pill_text: Label
+var _pill_swatch: Panel
+
+func _modern_setup() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(PREFS_PATH) == OK:
+		modern_enabled = bool(cfg.get_value("ui", "modern_cursor", true))
+		cursor_scale = clampf(float(cfg.get_value("ui", "cursor_scale", 1.0)), 1.0, 3.0)
+	if not OS.has_feature("headless") and DisplayServer.get_name() != "headless":
+		_build_overlay()
+	_connect_modern_signals.call_deferred()
+	apply_modern()
+
+## Diferido: HistoryManager se carga después que este autoload.
+func _connect_modern_signals() -> void:
+	var hm := get_node_or_null("/root/HistoryManager")
+	if hm and hm.has_signal("action_committed"):
+		hm.action_committed.connect(func(_n: String) -> void: flash("confirm"))
+	var ge := get_node_or_null("/root/GlobalEvents")
+	if ge:
+		for sg in ["export_started", "import_started"]:
+			if ge.has_signal(sg):
+				ge.connect(sg, func(_a = null, _b = null) -> void: set_busy(true))
+		for sg in ["export_finished", "export_error", "import_finished", "import_error"]:
+			if ge.has_signal(sg):
+				ge.connect(sg, func(_a = null, _b = null) -> void: set_busy(false))
+
+## Escala total: preferencia × escala de la pantalla.
+func _total_scale() -> float:
+	var ds := 1.0
+	if DisplayServer.get_name() != "headless":
+		ds = maxf(1.0, DisplayServer.screen_get_scale())
+	return cursor_scale * ds
+
+func set_modern_enabled(on: bool) -> void:
+	modern_enabled = on
+	_save_pref("modern_cursor", on)
+	apply_modern()
+
+func set_cursor_scale(sc: float) -> void:
+	cursor_scale = clampf(sc, 1.0, 3.0)
+	_save_pref("cursor_scale", cursor_scale)
+	apply_modern()
+
+func _save_pref(key: String, v) -> void:
+	var cfg := ConfigFile.new()
+	cfg.load(PREFS_PATH)
+	cfg.set_value("ui", key, v)
+	cfg.save(PREFS_PATH)
+
+## Instala (o quita) los cursores modernos en las formas del sistema.
+func apply_modern() -> void:
+	_arrow_state = ""
+	if not modern_enabled:
+		for shp in [Input.CURSOR_ARROW, Input.CURSOR_FORBIDDEN, Input.CURSOR_WAIT, Input.CURSOR_BUSY]:
+			Input.set_custom_mouse_cursor(null, shp)
+		modern_cursor_changed.emit()
+		return
+	var sc := _total_scale()
+	var hs := _Kit.hotspot(sc)
+	Input.set_custom_mouse_cursor(_Kit.texture("cancel", sc), Input.CURSOR_FORBIDDEN, hs)
+	_apply_wait_frame()
+	_refresh_arrow(true)
+	modern_cursor_changed.emit()
+
+## Vuelve a poner el cursor moderno en esas formas (para quien las cambió un
+## momento, p. ej. el cuentagotas, y quiere dejarlas como estaban).
+func restore_shapes(shapes: Array) -> void:
+	for shp in shapes:
+		Input.set_custom_mouse_cursor(null, shp)
+	if modern_enabled:
+		apply_modern()
+
+func arrow_texture() -> Texture2D:
+	return _Kit.texture("normal", _total_scale()) if modern_enabled else null
+
+func arrow_hotspot() -> Vector2:
+	return _Kit.hotspot(_total_scale())
+
+## Estado que debe llevar la flecha ahora mismo.
+func current_arrow_state() -> String:
+	if _flash_left > 0.0 and _flash_state != "":
+		return _flash_state
+	if _busy > 0:
+		return "wait"
+	if _hover_disabled:
+		return "disabled"
+	return "normal"
+
+func _refresh_arrow(force := false) -> void:
+	if not modern_enabled:
+		return
+	var st := current_arrow_state()
+	if st == _arrow_state and not force and st != "wait":
+		return
+	var sc := _total_scale()
+	var tex: Texture2D = _Kit.texture(st, sc, _wait_frame if st == "wait" else 0)
+	_arrow_state = st
+	if tex:
+		Input.set_custom_mouse_cursor(tex, Input.CURSOR_ARROW, _Kit.hotspot(sc))
+
+func _apply_wait_frame() -> void:
+	var sc := _total_scale()
+	var tex := _Kit.texture("wait", sc, _wait_frame)
+	if tex:
+		Input.set_custom_mouse_cursor(tex, Input.CURSOR_WAIT, _Kit.hotspot(sc))
+		Input.set_custom_mouse_cursor(tex, Input.CURSOR_BUSY, _Kit.hotspot(sc))
+
+## Destello breve: "confirm" (verde) o "cancel" (rojo).
+func flash(state: String) -> void:
+	if not modern_enabled:
+		return
+	_flash_state = state
+	_flash_left = FLASH_S
+	_refresh_arrow()
+
+func set_busy(on: bool) -> void:
+	_busy = maxi(0, _busy + (1 if on else -1))
+	_busy_left = BUSY_TIMEOUT_S if _busy > 0 else 0.0
+	_refresh_arrow()
+
+func is_busy() -> bool:
+	return _busy > 0
+
+## Gota de color: `sampler(viewport_pos) -> Color`; vacío = apagar.
+func set_eyedropper(sampler: Callable, mode_label: String = "RGB") -> void:
+	_eyedrop = sampler
+	_eyedrop_label = mode_label
+	if is_instance_valid(_pill) and not sampler.is_valid():
+		_pill.visible = false
+
+func _input(event: InputEvent) -> void:
+	if modern_enabled and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+		flash("cancel")
+
+func _modern_tick(delta: float) -> void:
+	if not modern_enabled:
+		return
+	var need := false
+	if _flash_left > 0.0:
+		_flash_left -= delta
+		if _flash_left <= 0.0:
+			_flash_state = ""
+			need = true
+	if _busy > 0:
+		_busy_left -= delta
+		if _busy_left <= 0.0:     # nadie avisó del final: no dejarlo atascado
+			_busy = 0
+			need = true
+		_wait_t += delta
+		if _wait_t >= WAIT_STEP_S:
+			_wait_t = 0.0
+			_wait_frame = (_wait_frame + 1) % _Kit.WAIT_FRAMES
+			_apply_wait_frame()
+			need = true
+	_hover_check_t -= delta
+	if _hover_check_t <= 0.0:
+		_hover_check_t = 0.05
+		var dis := _hovered_is_disabled()
+		if dis != _hover_disabled:
+			_hover_disabled = dis
+			need = true
+	if need:
+		_refresh_arrow(true)
+	_tick_eyedropper()
+
+func _hovered_is_disabled() -> bool:
+	var vp := get_viewport()
+	if vp == null:
+		return false
+	var c := vp.gui_get_hovered_control()
+	if c == null:
+		return false
+	if c is BaseButton:
+		return (c as BaseButton).disabled
+	if c is LineEdit:
+		return not (c as LineEdit).editable
+	if c is Range and c.get("editable") == false:
+		return true
+	return false
+
+# ── etiqueta de la gota de color ─────────────────────────────────────────────
+func _build_overlay() -> void:
+	_overlay = CanvasLayer.new()
+	_overlay.name = "ModernCursorOverlay"
+	_overlay.layer = 128
+	add_child(_overlay)
+	_pill = PanelContainer.new()
+	_pill.name = "EyedropperPill"
+	_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pill.visible = false
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.03, 0.03, 0.04, 0.96)
+	sb.set_corner_radius_all(12)
+	sb.border_color = Color(1, 1, 1, 0.95)
+	sb.set_border_width_all(2)
+	sb.content_margin_left = 14
+	sb.content_margin_right = 6
+	sb.content_margin_top = 5
+	sb.content_margin_bottom = 5
+	sb.shadow_color = Color(0, 0, 0, 0.35)
+	sb.shadow_size = 6
+	sb.shadow_offset = Vector2(1, 2)
+	_pill.add_theme_stylebox_override("panel", sb)
+	_overlay.add_child(_pill)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pill.add_child(row)
+	_pill_text = Label.new()
+	_pill_text.add_theme_color_override("font_color", Color.WHITE)
+	var bold := load("res://assets/fonts/Inter-Bold.ttf")
+	if bold:
+		_pill_text.add_theme_font_override("font", bold)
+	_pill_text.add_theme_font_size_override("font_size", 13)
+	_pill_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(_pill_text)
+	_pill_swatch = Panel.new()
+	_pill_swatch.custom_minimum_size = Vector2(26, 26)
+	_pill_swatch.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(_pill_swatch)
+
+var _eyedrop_last_pos := Vector2(-1, -1)
+
+func _tick_eyedropper() -> void:
+	if not is_instance_valid(_pill):
+		return
+	if not _eyedrop.is_valid():
+		if _pill.visible:
+			_pill.visible = false
+		return
+	var vp := get_viewport()
+	var mp := vp.get_mouse_position()
+	var inside := vp.get_visible_rect().has_point(mp)
+	_pill.visible = inside
+	if not inside or mp == _eyedrop_last_pos:
+		return
+	_eyedrop_last_pos = mp
+	var sc := cursor_scale
+	_pill.scale = Vector2(sc, sc)
+	var c: Color = _eyedrop.call(mp)
+	_pill_text.text = "%s  #%s" % [_eyedrop_label, c.to_html(false).to_upper()]
+	var ssb := StyleBoxFlat.new()
+	ssb.bg_color = c
+	ssb.set_corner_radius_all(7)
+	ssb.border_color = Color(1, 1, 1, 0.9)
+	ssb.set_border_width_all(1)
+	_pill_swatch.add_theme_stylebox_override("panel", ssb)
+	# a la derecha de la punta, centrada con el triángulo; dentro de la ventana
+	var pos := mp + Vector2(26, 2) * _total_scale()
+	var sz := _pill.get_combined_minimum_size() * sc
+	var vis := vp.get_visible_rect().size
+	if pos.x + sz.x > vis.x - 4:
+		pos.x = mp.x - sz.x - 8
+	pos.y = clampf(pos.y, 4, vis.y - sz.y - 4)
+	_pill.position = pos
+
+func is_eyedropper_active() -> bool:
+	return _eyedrop.is_valid()

@@ -55,7 +55,7 @@ const BASE_FONT_SIZE := 11
 ## lateral (Modern/Pro) define "Button/font_size" = 16 y eso gana a un simple
 ## default_font_size del panel ("+ Crear en el centro" salía enorme).
 const _FONT_TYPES := ["Label", "Button", "CheckBox", "CheckButton", "OptionButton",
-	"MenuButton", "LineEdit", "SpinBox", "PopupMenu", "TooltipLabel"]
+	"MenuButton", "LineEdit", "SpinBox", "PopupMenu"]
 
 static func normalize_fonts(panel: Control) -> void:
 	if not is_instance_valid(panel):

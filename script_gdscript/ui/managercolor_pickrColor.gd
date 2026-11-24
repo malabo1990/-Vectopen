@@ -664,18 +664,27 @@ func _set_eyedropper_active(on: bool) -> void:
 	_eyedropper_active = on
 	if is_instance_valid(_btn_eyedropper) and _btn_eyedropper.button_pressed != on:
 		_btn_eyedropper.set_pressed_no_signal(on)
+	var sc := get_node_or_null("/root/SmartCursor")
+	var modern: bool = sc != null and bool(sc.get("modern_enabled"))
 	if on:
-		Input.set_custom_mouse_cursor(_EYEDROPPER_CURSOR, Input.CURSOR_ARROW, Vector2(3, 21))
-		Input.set_custom_mouse_cursor(_EYEDROPPER_CURSOR, Input.CURSOR_MOVE, Vector2(3, 21))
-		Input.set_custom_mouse_cursor(_EYEDROPPER_CURSOR, Input.CURSOR_POINTING_HAND, Vector2(3, 21))
+		if modern:
+			# cursor moderno: el triángulo + etiqueta con el color de debajo
+			sc.set_eyedropper(sample_screen_color, "RGB")
+			for shp in [Input.CURSOR_MOVE, Input.CURSOR_POINTING_HAND]:
+				Input.set_custom_mouse_cursor(sc.arrow_texture(), shp, sc.arrow_hotspot())
+		else:
+			Input.set_custom_mouse_cursor(_EYEDROPPER_CURSOR, Input.CURSOR_ARROW, Vector2(3, 21))
+			Input.set_custom_mouse_cursor(_EYEDROPPER_CURSOR, Input.CURSOR_MOVE, Vector2(3, 21))
+			Input.set_custom_mouse_cursor(_EYEDROPPER_CURSOR, Input.CURSOR_POINTING_HAND, Vector2(3, 21))
 	else:
-		Input.set_custom_mouse_cursor(null, Input.CURSOR_ARROW)
-		Input.set_custom_mouse_cursor(null, Input.CURSOR_MOVE)
-		Input.set_custom_mouse_cursor(null, Input.CURSOR_POINTING_HAND)
-		# Let SmartCursor restore its own arrow if it uses one
-		var sc := get_node_or_null("/root/SmartCursor")
-		if sc and sc.has_method("_update_cursor"):
-			sc._update_cursor()
+		if sc and sc.has_method("set_eyedropper"):
+			sc.set_eyedropper(Callable())
+		if sc and sc.has_method("restore_shapes"):
+			sc.restore_shapes([Input.CURSOR_ARROW, Input.CURSOR_MOVE, Input.CURSOR_POINTING_HAND])
+		else:
+			Input.set_custom_mouse_cursor(null, Input.CURSOR_ARROW)
+			Input.set_custom_mouse_cursor(null, Input.CURSOR_MOVE)
+			Input.set_custom_mouse_cursor(null, Input.CURSOR_POINTING_HAND)
 	_update_mode_styles()
 
 ## Color of the rendered window at a viewport position (whatever is on screen:
@@ -704,6 +713,9 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 		_set_eyedropper_active(false)
+		var sc := get_node_or_null("/root/SmartCursor")
+		if sc and sc.has_method("flash"):
+			sc.flash("cancel")      # Esc no le llega: lo consumimos aquí
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventMouseButton and event.pressed:

@@ -77,6 +77,15 @@ func _input(event: InputEvent) -> void:
 
 func _begin() -> void:
 	active = true
+	# el mismo dibujo que el cursor moderno (si está activo)
+	var sc := get_node_or_null("/root/SmartCursor")
+	var tex: Texture2D = sc.arrow_texture() if sc and sc.has_method("arrow_texture") else null
+	if tex:
+		_sprite.texture = tex
+		_sprite.offset = -sc.arrow_hotspot()
+	else:
+		_sprite.texture = load(CURSOR_TEX)
+		_sprite.offset = -HOTSPOT
 	_sprite.visible = true
 	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
 

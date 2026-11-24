@@ -426,6 +426,20 @@ func _reapply_current() -> void:
 const UI_THEME_GROUP := "vectopen_ui_theme_root"
 var ui_theme: Theme = null
 
+## Los tooltips de controles dentro de un CanvasLayer no heredan el tema de la
+## raíz (la capa corta la cadena) y salían con el gris por defecto de Godot:
+## el estilo del tooltip va también al tema por defecto (último recurso).
+func _apply_tooltip_fallback(theme: Theme) -> void:
+	var d := ThemeDB.get_default_theme()
+	if d == null:
+		return
+	d.set_stylebox("panel", "TooltipPanel", theme.get_stylebox("panel", "TooltipPanel"))
+	for k in ["font_color", "font_shadow_color"]:
+		d.set_color(k, "TooltipLabel", theme.get_color(k, "TooltipLabel"))
+	d.set_font_size("font_size", "TooltipLabel", theme.get_font_size("font_size", "TooltipLabel"))
+	if theme.has_font("font", "TooltipLabel"):
+		d.set_font("font", "TooltipLabel", theme.get_font("font", "TooltipLabel"))
+
 func adopt(c: Control) -> void:
 	if not is_instance_valid(c):
 		return
@@ -441,6 +455,7 @@ func _apply_theme_resource() -> void:
 		return
 	ui_theme = theme
 	get_tree().root.theme = theme
+	_apply_tooltip_fallback(theme)
 	for n in get_tree().get_nodes_in_group(UI_THEME_GROUP):
 		if n is Control and is_instance_valid(n):
 			(n as Control).theme = theme
@@ -597,6 +612,28 @@ func _build_theme() -> Theme:
 	theme.set_stylebox("scroll_focus", "ScrollBar", _flat(Color(0, 0, 0, 0), 0, Color(0, 0, 0, 0)))
 	theme.set_stylebox("grab", "ScrollBar", grab_sb)
 	theme.set_stylebox("grab_highlight", "ScrollBar", grab_hover)
+
+	# --- Tooltips (todos los modos): cápsula negra, texto blanco en negrita y
+	# borde fino blanco (se distingue igual en tema claro y oscuro) ---
+	var tip := StyleBoxFlat.new()
+	tip.bg_color = Color(0.03, 0.03, 0.04, 0.97)
+	tip.set_corner_radius_all(10)
+	tip.border_color = Color(1, 1, 1, 0.9)
+	tip.set_border_width_all(1)
+	tip.content_margin_left = 12
+	tip.content_margin_right = 12
+	tip.content_margin_top = 6
+	tip.content_margin_bottom = 7
+	tip.shadow_color = Color(0, 0, 0, 0.35)
+	tip.shadow_size = 8
+	tip.shadow_offset = Vector2(1, 3)
+	theme.set_stylebox("panel", "TooltipPanel", tip)
+	theme.set_color("font_color", "TooltipLabel", Color.WHITE)
+	theme.set_color("font_shadow_color", "TooltipLabel", Color(0, 0, 0, 0))
+	theme.set_font_size("font_size", "TooltipLabel", 14)
+	var tip_font := load("res://assets/fonts/Inter-Bold.ttf") as Font
+	if tip_font:
+		theme.set_font("font", "TooltipLabel", tip_font)
 
 	# --- CheckButton / CheckBox: toggle elegante ---
 	var toggle_on := _load_sized("res://assets/icons/toggle_on.png", 34, 20)
