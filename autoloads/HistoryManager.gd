@@ -36,6 +36,7 @@ func commit() -> void:
 	_NestedMasks.on_history_step(get_tree())
 	_AutoLayout.on_history_step(get_tree())
 	_MasterPages.on_history_step(get_tree())
+	_PageFields.on_history_step(get_tree())
 
 ## Componentes vinculados (VAL-23): tras cada paso se propagan los cambios.
 const _Symbols = preload("res://script_gdscript/shapes/symbols.gd")
@@ -49,6 +50,8 @@ const _NestedMasks = preload("res://script_gdscript/shapes/nested_masks.gd")
 const _AutoLayout = preload("res://script_gdscript/shapes/auto_layout.gd")
 ## Páginas maestras (informe §5): sus capas siguen a la maestra.
 const _MasterPages = preload("res://script_gdscript/shapes/master_pages.gd")
+## Índices de páginas: se rehacen al renombrar / añadir / quitar páginas.
+const _PageFields = preload("res://script_gdscript/text/page_fields.gd")
 
 ## Ver UndoRedoManager.merge_last_two.
 func merge_last_two(first_name: String, new_name: String = "") -> bool:
@@ -63,6 +66,7 @@ func undo() -> void:
 		_NestedMasks.on_history_step(get_tree())
 		_AutoLayout.on_history_step(get_tree())
 		_MasterPages.on_history_step(get_tree())
+		_PageFields.on_history_step(get_tree())
 		undo_performed.emit(_undo_redo.get_undo_name())
 		if DataRepository:
 			DataRepository.is_project_modified = true
@@ -76,6 +80,7 @@ func redo() -> void:
 		_NestedMasks.on_history_step(get_tree())
 		_AutoLayout.on_history_step(get_tree())
 		_MasterPages.on_history_step(get_tree())
+		_PageFields.on_history_step(get_tree())
 		redo_performed.emit(_undo_redo.get_redo_name())
 		if DataRepository:
 			DataRepository.is_project_modified = true

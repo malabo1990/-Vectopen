@@ -12,6 +12,11 @@ var _title: Label
 var chk_master: CheckBox
 var opt_use: OptionButton
 var chk_all: CheckBox
+var chk_parity: CheckBox
+var opt_even: OptionButton
+var opt_odd: OptionButton
+var btn_spreads: Button
+var _parity_box: GridContainer
 var _guard := false
 var _tick := 0
 
@@ -55,7 +60,47 @@ func _ready() -> void:
 	chk_all.text = tr("Todas las páginas")
 	chk_all.add_theme_font_size_override("font_size", 11)
 	add_child(chk_all)
-	_labels = [l]
+	# Maestras distintas para pares (izquierda) e impares (derecha)
+	chk_parity = CheckBox.new()
+	chk_parity.name = "MasterParity"
+	chk_parity.text = tr("Distinta para pares e impares")
+	chk_parity.tooltip_text = tr("Como un libro: una maestra para las páginas de la izquierda (pares) y otra para las de la derecha (impares)")
+	chk_parity.add_theme_font_size_override("font_size", 11)
+	chk_parity.toggled.connect(func(_on: bool) -> void: refresh())
+	add_child(chk_parity)
+	_parity_box = GridContainer.new()
+	_parity_box.columns = 2
+	add_child(_parity_box)
+	var le := Label.new()
+	le.text = tr("Pares (izquierda)")
+	le.add_theme_font_size_override("font_size", 11)
+	_parity_box.add_child(le)
+	opt_even = OptionButton.new()
+	opt_even.name = "MasterEven"
+	opt_even.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_parity_box.add_child(opt_even)
+	var lo := Label.new()
+	lo.text = tr("Impares (derecha)")
+	lo.add_theme_font_size_override("font_size", 11)
+	_parity_box.add_child(lo)
+	opt_odd = OptionButton.new()
+	opt_odd.name = "MasterOdd"
+	opt_odd.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_parity_box.add_child(opt_odd)
+	for ob in [opt_even, opt_odd]:
+		(ob as OptionButton).item_selected.connect(func(_i: int) -> void:
+			if _guard: return
+			MP.set_master_parity(load("res://script_gdscript/text/page_fields.gd").pages(get_tree()),
+				String(opt_even.get_item_metadata(opt_even.selected)), String(opt_odd.get_item_metadata(opt_odd.selected)))
+			refresh())
+	btn_spreads = Button.new()
+	btn_spreads.name = "ArrangeSpreads"
+	btn_spreads.text = tr("Organizar en pliegos")
+	btn_spreads.tooltip_text = tr("Coloca las páginas como un libro abierto: la 1 sola a la derecha y después 2-3, 4-5…")
+	btn_spreads.add_theme_font_size_override("font_size", 11)
+	btn_spreads.pressed.connect(func() -> void: MP.arrange_spreads(get_tree()))
+	add_child(btn_spreads)
+	_labels = [l, le, lo]
 	var tm := get_node_or_null("/root/ThemeManager")
 	if tm and tm.has_signal("theme_changed"):
 		tm.theme_changed.connect(func(_m) -> void: _restyle())
@@ -70,9 +115,10 @@ func _restyle() -> void:
 	_title.add_theme_color_override("font_color", ProUIStyle.col("TEXT_SECONDARY"))
 	for lb in _labels:
 		(lb as Label).add_theme_color_override("font_color", ProUIStyle.col("PANEL_TEXT"))
-	ProUIStyle.style_option(opt_use)   # como el resto de desplegables (antes gris oscuro y grande)
-	opt_use.add_theme_font_size_override("font_size", 11)
-	for cb in [chk_master, chk_all]:
+	for ob in [opt_use, opt_even, opt_odd]:
+		ProUIStyle.style_option(ob)   # como el resto de desplegables (antes gris oscuro y grande)
+		ob.add_theme_font_size_override("font_size", 11)
+	for cb in [chk_master, chk_all, chk_parity]:
 		for k in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
 			(cb as CheckBox).add_theme_color_override(k, ProUIStyle.col("PANEL_TEXT"))
 
@@ -105,6 +151,22 @@ func refresh() -> void:
 	if cur == "":
 		opt_use.select(0)
 	opt_use.disabled = a == null or MP.is_master(a)
+	# pares / impares
+	_parity_box.visible = chk_parity.button_pressed
+	var plist: Array = load("res://script_gdscript/text/page_fields.gd").pages(get_tree())
+	var cur_odd := String(plist[0].get_meta(MP.USE_META, "")) if plist.size() > 0 else ""
+	var cur_even := String(plist[1].get_meta(MP.USE_META, "")) if plist.size() > 1 else ""
+	for pair in [[opt_even, cur_even], [opt_odd, cur_odd]]:
+		var ob: OptionButton = pair[0]
+		ob.clear()
+		ob.add_item(tr("Ninguna"))
+		ob.set_item_metadata(0, "")
+		ob.select(0)
+		for m in MP.masters(get_tree()):
+			ob.add_item(String(m.name))
+			ob.set_item_metadata(ob.item_count - 1, String(m.name))
+			if String(m.name) == String(pair[1]):
+				ob.select(ob.item_count - 1)
 	_guard = false
 
 func _process(_d: float) -> void:

@@ -151,10 +151,11 @@ selección ▸ «Insertar índice de páginas»; API `make_toc`)
 (`master_pages_e2e` 16/0, `data_merge_e2e` 9/0, `DataMerge_test` 3/0).
 Falta:
 
-- Imágenes en la combinación de datos (campo con la ruta de una foto).
-- Índice que se actualice solo al renombrar / añadir páginas.
-- Pliegos enfrentados (páginas izquierda / derecha) y maestras distintas
-  para pares e impares.
+- Hecho 2026-11-24: imágenes en la combinación de datos (marcador
+  «{campo}» → la foto de la fila, encajada en su marco; rutas relativas al
+  CSV), índice que se actualiza solo (también tras guardar y abrir),
+  maestras para pares (izquierda) / impares (derecha) y «Organizar en
+  pliegos» (`editorial_e2e` 15/0).
 
 #### 7. Conclusión y visión técnica
 
@@ -190,6 +191,9 @@ sola app, sin perder el control preciso del objeto ni la salida a imprenta.
 > antiguas). **Fase 4 hecha**: árbol de capas de la página y datos del objeto
 > (clic en el lienzo o en el árbol: tipo, posición respecto a la página,
 > tamaño, relleno, trazo, grosor, opacidad) (`vtp_preview_e2e` 27/0).
+> **Seguridad del lector hecha (2026-11-24)**: versión futura rechazada con
+> aviso, manifest que no cabe en el archivo, descompresión con tope (256 MB
+> manifest / 1 GB página) y bloques fuera del archivo (`VtcSecurity_test` 4/0).
 > **Queda** la separación «modelo de documento / nodos» del lector (criterio
 > 9: núcleo común editor / visor / futuro runtime web): decisión
 > arquitectónica de fondo, conviene acordarla antes.

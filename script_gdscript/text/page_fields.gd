@@ -101,3 +101,48 @@ static func signature(tree: SceneTree) -> String:
 	for p in pages(tree):
 		ids.append(str((p as Object).get_instance_id()))
 	return ",".join(ids)
+
+# ── índice de páginas que se actualiza solo ──────────────────────────────────
+## Un texto con la meta TOC_META es un ÍNDICE: tras cada paso del historial
+## (renombrar, añadir, quitar o reordenar páginas) se rehace su texto.
+const TOC_META := "toc"
+static var _toc_scheduled := false
+
+static func toc_text(tree: SceneTree) -> String:
+	var list := pages(tree)
+	var lines := PackedStringArray()
+	for i in list.size():
+		lines.append("%s\t%d" % [String(list[i].name), i + 1])
+	return "\n".join(lines)
+
+## Textos-índice del documento (en el primer nivel de cada página).
+static func tocs(tree: SceneTree) -> Array:
+	var out: Array = []
+	if tree == null:
+		return out
+	for ab in tree.get_nodes_in_group("artboards"):
+		for c in ab.get_children():
+			if c.has_meta(TOC_META):
+				out.append(c)
+	return out
+
+static func refresh_tocs(tree: SceneTree) -> int:
+	var n := 0
+	var ic: Node = tree.root.get_node_or_null("InspectorCore") if tree else null
+	var txt := toc_text(tree)
+	for t in tocs(tree):
+		if String(t.get_meta("text", "")) != txt:
+			if ic and ic.has_method("_write"):
+				ic._write(t, "text", txt)
+			else:
+				t.set_meta("text", txt)
+			n += 1
+	return n
+
+static func on_history_step(tree: SceneTree) -> void:
+	if tree == null or _toc_scheduled:
+		return
+	_toc_scheduled = true
+	(func() -> void:
+		_toc_scheduled = false
+		refresh_tocs(tree)).call_deferred()

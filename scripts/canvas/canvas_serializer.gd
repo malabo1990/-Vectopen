@@ -62,6 +62,14 @@ const V := 2  # v2: + material/shader/clip/máscara/metas de efecto (lee v1)
 ## Guardar = copiar byte a byte (ya comprimidos) los chunks de páginas intactas.
 const _MAGIC := "VTC2"
 const _COMP := FileAccess.COMPRESSION_GZIP
+## Límites de lectura (un .vtc es contenido NO confiable, VTP Preview §8):
+## un manifest o una página no pueden descomprimirse a más de esto (una
+## «bomba» de compresión no agota la memoria) y sus bloques deben caber en
+## el archivo.
+const MAX_MANIFEST_BYTES := 256 * 1024 * 1024
+const MAX_CHUNK_BYTES := 1024 * 1024 * 1024
+## El último aviso de lectura (para la interfaz: versión nueva, dañado…).
+static var last_read_error := ""
 
 ## FileAccess de lectura cacheado por documento (evita reabrir el .vtc en cada
 ## despertar de página).
@@ -100,6 +108,10 @@ static func close_reader_cache() -> void:
 static func read_vtc_chunk_raw(path: String, off: int, clen: int, rlen: int) -> PackedByteArray:
 	var f := _reader_for(path)
 	if f == null or clen <= 0:
+		return PackedByteArray()
+	# el bloque debe caer DENTRO del archivo y no descomprimirse a algo enorme
+	if off < 0 or _rd_data_start + off + clen > f.get_length() or rlen > MAX_CHUNK_BYTES:
+		last_read_error = "corrupt"
 		return PackedByteArray()
 	f.seek(_rd_data_start + off)
 	var comp := f.get_buffer(clen)
@@ -756,12 +768,28 @@ static func read_vtc_manifest(path: String) -> Dictionary:
 	if f.get_buffer(4).get_string_from_ascii() != _MAGIC:
 		f.close()
 		return {}
+	last_read_error = ""
 	var mlen := f.get_32()
+	if mlen <= 0 or 8 + mlen > f.get_length():
+		f.close()
+		last_read_error = "corrupt"
+		return {}
 	var mbytes := f.get_buffer(mlen)
 	f.close()
-	var json := mbytes.decompress_dynamic(-1, _COMP).get_string_from_utf8()
-	var m = JSON.parse_string(json)
-	return m if m is Dictionary else {}
+	var raw := mbytes.decompress_dynamic(MAX_MANIFEST_BYTES, _COMP)
+	if raw.is_empty():
+		last_read_error = "corrupt"
+		return {}
+	var m = JSON.parse_string(raw.get_string_from_utf8())
+	if not (m is Dictionary):
+		last_read_error = "corrupt"
+		return {}
+	# versión de un Vectopen más NUEVO: no se adivina su contenido
+	if int(m.get("v", V)) > V:
+		last_read_error = "future"
+		_notice("error", "Este documento es de una versión más nueva de Vectopen (formato %d). Actualiza Vectopen para abrirlo." % int(m.get("v", V)))
+		return {}
+	return m
 
 
 ## Contenido (Array de figuras) del chunk de un artboard, dado su header del
@@ -890,6 +918,10 @@ static func _add_visual_state(d: Dictionary, node: CanvasItem) -> void:
 		d["layout"] = node.get_meta(_AutoLayout.META)
 	if node.has_meta(_AutoLayout.BG_META):
 		d["layout_bg"] = true
+	if node.has_meta(_AutoLayout.ITEM_META):
+		d["layout_item"] = node.get_meta(_AutoLayout.ITEM_META)   # ajustes del hijo
+	if node.has_meta("toc"):
+		d["toc"] = true   # índice de páginas que se actualiza solo
 	# Fusión (Blend): parámetros del grupo y papel de cada hijo.
 	if node.has_meta(_Blend.META):
 		d["blend"] = node.get_meta(_Blend.META)
@@ -997,6 +1029,10 @@ static func _read_visual_state(node: CanvasItem, d: Dictionary) -> void:
 		_AutoLayout.adopt(node)
 	if bool(d.get("layout_bg", false)):
 		node.set_meta(_AutoLayout.BG_META, true)
+	if d.get("layout_item") is Dictionary:
+		node.set_meta(_AutoLayout.ITEM_META, d["layout_item"])
+	if bool(d.get("toc", false)):
+		node.set_meta("toc", true)
 	if d.get("blend") is Dictionary:
 		node.set_meta(_Blend.META, d["blend"])
 		_Blend.adopt(node)

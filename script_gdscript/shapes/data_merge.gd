@@ -82,3 +82,53 @@ static func fields_in(t: String) -> PackedStringArray:
 		if not (f in ["pág", "pag", "#", "total"]) and not out.has(f):
 			out.append(f)
 	return out
+
+# ── imágenes ─────────────────────────────────────────────────────────────────
+## Campo de IMAGEN de un objeto de la plantilla: su nombre es «{campo}» (una
+## imagen o una figura que hace de marco) o tiene la meta "merge_field".
+static func image_field(n: Node) -> String:
+	if n.has_meta("merge_field"):
+		return String(n.get_meta("merge_field"))
+	var nm := String(n.name).strip_edges()
+	if nm.begins_with("{") and nm.ends_with("}") and nm.length() > 2:
+		return nm.substr(1, nm.length() - 2).strip_edges()
+	return ""
+
+## Ruta de la foto (relativa a la carpeta del CSV si no es absoluta).
+static func resolve_path(value: String, base_dir: String) -> String:
+	var v := value.strip_edges()
+	if v == "" or v.is_absolute_path() or base_dir == "":
+		return v
+	return base_dir.path_join(v)
+
+static func load_image(path: String) -> Image:
+	if path == "" or not FileAccess.file_exists(path):
+		return null
+	var img := Image.new()
+	if img.load(path) != OK:
+		img = load("res://script_gdscript/system/native_io.gd").load_image(path)
+	return img
+
+## Pone la foto en el marcador `n` (dentro de `box`, coordenadas del padre):
+## una imagen cambia de textura; una figura se sustituye por la imagen. La
+## foto CABE entera en el marco, centrada. Devuelve el nodo con la imagen.
+static func place_image(n: Node2D, img: Image, box: Rect2) -> Node2D:
+	if img == null or img.is_empty():
+		return n
+	var tex := ImageTexture.create_from_image(img)
+	var sp: Sprite2D = n as Sprite2D
+	if sp == null:
+		sp = Sprite2D.new()
+		sp.name = String(n.name).trim_prefix("{").trim_suffix("}")
+		var par := n.get_parent()
+		par.add_child(sp)
+		par.move_child(sp, n.get_index())
+		par.remove_child(n)
+		n.queue_free()
+	sp.texture = tex
+	sp.centered = true
+	var k: float = minf(box.size.x / maxf(tex.get_width(), 1), box.size.y / maxf(tex.get_height(), 1))
+	sp.rotation = 0.0
+	sp.scale = Vector2(k, k)
+	sp.position = box.get_center()
+	return sp

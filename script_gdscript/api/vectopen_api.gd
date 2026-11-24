@@ -93,9 +93,11 @@ const REFERENCE := [
 	["Fusión", "blend_set(fusion, opciones) -> void", "Cambia pasos / modo / separación / orientación de una fusión (un paso de deshacer)"],
 	["Fusión", "expand_blend(fusion) -> void", "Expandir: los intermedios pasan a ser figuras independientes"],
 	["Páginas", "data_merge(plantilla, csv, opciones = {}) -> Array", "Combinación de datos (catálogos): una ficha por fila del CSV (ruta o texto) a partir de la plantilla (grupo o texto con {campo}), en rejilla en páginas nuevas «Catálogo». Opciones: gap, margin. Devuelve las páginas; un paso de deshacer"],
-	["Páginas", "make_toc(posicion = Vector2(60, 60)) -> Node2D", "Índice: un texto con el nombre y el número de cada página (sin las maestras)"],
+	["Páginas", "make_toc(posicion = Vector2(60, 60)) -> Node2D", "Índice: un texto con el nombre y el número de cada página (sin las maestras); se actualiza solo al renombrar / añadir páginas"],
 	["Páginas", "set_master_page(pagina, es_maestra = true) -> void", "Marca una página como MAESTRA (cabecera, pie, número de página…): lo suyo aparece debajo de las páginas que la usan"],
 	["Páginas", "use_master(paginas, maestra) -> void", "Las páginas (una o lista) usan esa maestra (nombre o nodo; \"\" = ninguna)"],
+	["Páginas", "use_master_parity(maestra_pares, maestra_impares) -> void", "Maestras distintas para las páginas pares (izquierda) e impares (derecha), como un libro"],
+	["Páginas", "arrange_spreads() -> void", "Pliegos enfrentados: coloca las páginas como un libro abierto (la 1 sola a la derecha, luego 2-3, 4-5…)"],
 	["Contenedores", "make_layout(objetos, opciones = {}) -> Node2D", "Auto Layout: hace contenedor un grupo (o agrupa la selección; un rectángulo solo se convierte en contenedor con ese fondo). Opciones: mode \"row\"|\"column\"|\"grid\"|\"wrap\", gap, padding, align \"start\"|\"center\"|\"end\"|\"space-between\", cross, columns, wrap_width, auto (fondo a la medida)"],
 	["Contenedores", "release_layout(contenedor) -> void", "Quita el Auto Layout: los objetos quedan donde están"],
 	["Luces", "add_light(posicion, tipo = \"point\", opciones = {}) -> Node2D", "Luz 2D: tipo \"point\" (radial) o \"directional\" (sol); opciones: color, energy, radius, angle, falloff (0–1), mode \"add\"|\"mix\"|\"sub\", shadows (las figuras de la página proyectan sombra). Sale en PNG/JPEG/WEBP"],
@@ -1953,6 +1955,7 @@ func data_merge(template: Node, csv: String, options: Dictionary = {}) -> Array:
 		error("data_merge: hace falta una plantilla (grupo o texto)")
 		return []
 	var text := FileAccess.get_file_as_string(csv) if FileAccess.file_exists(csv) else csv
+	var base_dir: String = String(options.get("base_dir", csv.get_base_dir() if FileAccess.file_exists(csv) else ""))
 	var rows := DataMerge.parse_csv(text)
 	if rows.is_empty():
 		error("data_merge: el CSV no tiene filas de datos")
@@ -1997,6 +2000,15 @@ func data_merge(template: Node, csv: String, options: Dictionary = {}) -> Array:
 		var row: Dictionary = rows[i]
 		var texts: Array = [placed] + placed.find_children("*", "Node2D", true, false)
 		for t in texts:
+			if not is_instance_valid(t):
+				continue
+			# imágenes: marcador «{campo}» → la foto de esa fila
+			var f := DataMerge.image_field(t)
+			if f != "" and row.has(f) and t != placed:
+				var img := DataMerge.load_image(DataMerge.resolve_path(String(row[f]), base_dir))
+				if img:
+					DataMerge.place_image(t, img, AutoLayout.box(t))
+				continue
 			if t.has_meta("text") and String(t.get_meta("shape_type", "")).begins_with("text"):
 				var old := String(t.get_meta("text"))
 				var nv := DataMerge.fill(old, row)
@@ -2014,7 +2026,25 @@ func make_toc(pos: Vector2 = Vector2(60, 60)) -> Node2D:
 		lines.append("%s\t%d" % [String(list[i].name), i + 1])
 	var ab := artboard()
 	var w: float = (ab.artboard_size.x if ab else 600.0) - pos.x * 2.0
-	return add_text_box(Rect2(pos, Vector2(maxf(w, 200.0), 30.0 * maxf(list.size(), 1))), "\n".join(lines), 16)
+	var t := add_text_box(Rect2(pos, Vector2(maxf(w, 200.0), 30.0 * maxf(list.size(), 1))), "\n".join(lines), 16)
+	if t:
+		t.set_meta(PF.TOC_META, true)   # se actualiza solo (page_fields.refresh_tocs)
+	return t
+
+## Maestras distintas para páginas pares (izquierda) e impares (derecha).
+func use_master_parity(even_master: Variant, odd_master: Variant) -> void:
+	var PF = load("res://script_gdscript/text/page_fields.gd")
+	var en := String(even_master.name) if even_master is Node else String(even_master)
+	var on := String(odd_master.name) if odd_master is Node else String(odd_master)
+	MasterPages.recorder = _mp_rec()
+	MasterPages.set_master_parity(PF.pages(_host.get_tree() if _host else null), en, on)
+	MasterPages.recorder = Callable()
+
+## Pliegos enfrentados: las páginas como un libro abierto (1 sola, luego 2-3…).
+func arrange_spreads() -> void:
+	MasterPages.recorder = _mp_rec()
+	MasterPages.arrange_spreads(_host.get_tree() if _host else null)
+	MasterPages.recorder = Callable()
 
 func set_master_page(page: Node, on: bool = true) -> void:
 	if not (is_instance_valid(page) and "artboard_size" in page):

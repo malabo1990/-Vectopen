@@ -130,6 +130,75 @@ static func set_master(pages_list: Array, master_name: String) -> void:
 	_commit("Página · usar maestra", func() -> void: apply_names.call(after),
 		func() -> void: apply_names.call(befores))
 
+## Maestras distintas para PARES (izquierda) e IMPARES (derecha), como los
+## libros: la página 1 es impar (a la derecha). "" = ninguna.
+static func set_master_parity(pages_list: Array, even_master: String, odd_master: String) -> void:
+	var befores: Array = pages_list.map(func(p) -> String: return String(p.get_meta(USE_META, "")))
+	var after: Array = []
+	for i in pages_list.size():
+		after.append(odd_master if i % 2 == 0 else even_master)   # i = 0 → página 1 (impar)
+	var apply_names := func(names: Array) -> void:
+		for i in pages_list.size():
+			var p: Node = pages_list[i]
+			if not is_instance_valid(p):
+				continue
+			if String(names[i]) == "":
+				if p.has_meta(USE_META): p.remove_meta(USE_META)
+			else:
+				p.set_meta(USE_META, String(names[i]))
+			refresh_page(p)
+	_commit("Página · maestras pares / impares", func() -> void: apply_names.call(after),
+		func() -> void: apply_names.call(befores))
+
+## PLIEGOS ENFRENTADOS: coloca las páginas como un libro abierto: la 1 sola a
+## la derecha y después parejas (2-3, 4-5…) juntas, una fila por pliego. Las
+## maestras van aparte, debajo. Con deshacer.
+const SPREAD_GAP := 80.0
+
+static func arrange_spreads(tree: SceneTree) -> void:
+	# orden del DOCUMENTO (el del grupo puede ser otro)
+	var list: Array = load("res://script_gdscript/text/page_fields.gd").pages(tree)
+	if list.is_empty():
+		return
+	var w: float = float((list[0] as Node).artboard_size.x)
+	var befores: Array = list.map(func(p) -> Vector2: return (p as Node2D).position)
+	var afters: Array = []
+	var y := 0.0
+	var row_h := 0.0
+	var origin: Vector2 = (list[0] as Node2D).position
+	for i in list.size():
+		var sz: Vector2 = (list[i] as Node).artboard_size
+		var slot := 0   # 0 = izquierda, 1 = derecha
+		var row := 0
+		if i == 0:
+			slot = 1
+			row = 0
+		else:
+			@warning_ignore("integer_division")
+			row = (i + 1) / 2
+			slot = 1 if i % 2 == 0 else 0
+		afters.append(Vector2(origin.x + slot * w, origin.y + row * 0.0))
+		row_h = maxf(row_h, sz.y)
+	# filas a la altura de la página más alta + separación
+	for i in afters.size():
+		var row := 0 if i == 0 else int(floor((i + 1) / 2.0))
+		afters[i] = Vector2(afters[i].x, origin.y + row * (row_h + SPREAD_GAP))
+	var masters_list: Array = masters(tree)
+	var m_before: Array = masters_list.map(func(p) -> Vector2: return (p as Node2D).position)
+	var m_after: Array = []
+	var last_row := int(floor(list.size() / 2.0)) + 1
+	for k in masters_list.size():
+		m_after.append(Vector2(origin.x + k * (w + SPREAD_GAP), origin.y + last_row * (row_h + SPREAD_GAP)))
+	var put := func(nodes: Array, pos: Array) -> void:
+		for i in nodes.size():
+			if is_instance_valid(nodes[i]):
+				(nodes[i] as Node2D).position = pos[i]
+	_commit("Páginas · pliegos enfrentados", func() -> void:
+		put.call(list, afters)
+		put.call(masters_list, m_after), func() -> void:
+		put.call(list, befores)
+		put.call(masters_list, m_before))
+
 static func _commit(action: String, do_fn: Callable, undo_fn: Callable) -> void:
 	if recorder.is_valid():
 		recorder.call(action, do_fn, undo_fn)

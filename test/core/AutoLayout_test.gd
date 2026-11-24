@@ -127,3 +127,18 @@ func test_margen_exterior_minimo_maximo_y_rellenar() -> void:
 	assert_bool(AL.read_prop(a, "layout_item_fill")).is_true()
 	# fuera de un contenedor no hay ajustes de pieza
 	assert_object(AL.read_prop(_g, "layout_item_fill")).is_null()
+
+## Los ajustes de cada hijo se guardan y se abren.
+func test_ajustes_de_hijo_se_guardan() -> void:
+	var a := _rect(Vector2(100, 50), Vector2(0, 0))
+	var b := _rect(Vector2(60, 50), Vector2(200, 0))
+	AL.make(_g, {"mode": "row"})
+	AL.write_prop(b, "layout_item_margin", 9.0)
+	AL.write_prop(b, "layout_item_fill", true)
+	var d: Dictionary = CS._serialize_element(b)
+	var holder: Node2D = auto_free(Node2D.new())
+	CS.instantiate_elements(holder, [d])
+	var copy: Node = holder.get_child(0)
+	assert_float(float((copy.get_meta(AL.ITEM_META) as Dictionary)["margin"])).is_equal(9.0)
+	assert_bool(bool((copy.get_meta(AL.ITEM_META) as Dictionary)["fill"])).is_true()
+	assert_object(a).is_not_null()
