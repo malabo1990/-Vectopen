@@ -28,20 +28,37 @@ const CACHES := {
 	# extensiones antes de revisar los objetos vivos y uno que quede se
 	# avisaba como «1 ObjectDB instance leaked» de clase «RefCounted».
 	"res://script_gdscript/system/native_io.gd": ["_io"],
-	"res://script_gdscript/shapes/stroke_geom.gd": ["_geom_io"],
+	"res://script_gdscript/shapes/stroke_geom.gd": ["_geom_io", "_seg"],
+	# Llamadas guardadas (Callable a lambdas que retienen objetos), listas y
+	# diccionarios de objetos: se vacían también.
+	"res://script_gdscript/shapes/blend.gd": ["recorder"],
+	"res://script_gdscript/shapes/master_pages.gd": ["recorder"],
+	"res://script_gdscript/shapes/symbols.gd": ["recorder", "_dirty"],
+	"res://script_gdscript/shapes/global_colors.gd": ["recorder"],
+	"res://script_gdscript/shapes/auto_layout.gd": ["recorder"],
+	"res://script_gdscript/shapes/vector_light.gd#2": ["_poly_cache"],
+	"res://script_gdscript/ui/components/stroke_width_field.gd": ["_all"],
+	"res://script_gdscript/system/bug_report.gd": ["errors"],
+	"res://script_gdscript/ui/panel_polygon.gd": ["shared"],
+	"res://script_gdscript/ui/components/inspector_fx_sections.gd": ["_pinned"],
 }
 
 static func clear_all() -> void:
-	for path in CACHES:
+	for key in CACHES:
+		var path := String(key).get_slice("#", 0)
 		if not ResourceLoader.has_cached(path):
 			continue
 		var sc: Script = load(path)
 		if sc == null:
 			continue
-		for prop in CACHES[path]:
+		for prop in CACHES[key]:
 			var v = sc.get(prop)
 			if v is Dictionary:
 				(v as Dictionary).clear()
+			elif v is Array:
+				(v as Array).clear()
+			elif v is Callable:
+				sc.set(prop, Callable())
 			elif v is Object:
 				sc.set(prop, null)
 	if ResourceLoader.has_cached("res://scripts/canvas/world_text_label.gd"):

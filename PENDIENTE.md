@@ -25,21 +25,21 @@ arrastrar 184 ms por fotograma (manejador 54 ms); soltar ~4 s.
 
 | ID | Punto | Estado |
 |---|---|---|
-| VAL-39 | 50 000 elementos en modo débil: hasta 3 GB (≈ 31 KB por elemento: nodo de Godot 2,6 KB, variables del script 5,7 KB, borde 2 KB, historial 2 KB) | Abierto |
-| MEM-06 | Texto: ~35 KB por texto (nodo + Label oculto + texto nativo); el Label oculto lo usan 85 sitios | Abierto |
+| VAL-39 | Memoria por figura (`memory_per_item_e2e`): rectángulo 19,5 → 12,8 KB (borde en bandas rellenas, DVec2 al pedirlos). Queda: nodo + script de Godot (~7 KB; ~75 B por variable del script) y las listas de triángulos de relleno y trazo (~3 KB cada una) en estrellas y polígonos (~23 KB) | Mejorado; el resto es del motor |
+| MEM-06 | Texto: ~48 KB (Label 22 KB, texto nativo 13 KB, contenedor 2,5 KB). La Label NO se puede ocultar: dibuja los contornos vectoriales con mucho zoom (probado: text_render / text_consistency fallan). Bajar exige sustituir la Label (85 sitios) | Abierto |
 
 ## 2. Funciones
 
-- VTP Preview: separar «decodificar a modelo de documento» de «instanciar
-  nodos» (núcleo común editor / visor / futuro runtime web). Decisión de
-  arquitectura: **acordar con el usuario** antes de empezar.
+- **[usuario 2026-11-29]** La sombra y el desenfoque se ven OPACOS: deben verse
+  transparentes (dejar ver lo de detrás). Hacer después de la lista 1–6.
+
 
 ## 3. Defectos y pruebas abiertos
 
 | ID | Fallo | Estado |
 |---|---|---|
-| — | Al cerrar queda 1 `RefCounted` sin liberar, creado DURANTE el cierre; descartados todos los scripts del proyecto y sus clases internas. Falta probar quitando autoloads (MCPRuntime, VectopenMCPServer) con el editor CERRADO (`project.godot`) | Abierto (menor) |
-| — | `blur_quality_e2e` falla (también en la 0.2.3) | Abierto |
+| — | Al cerrar queda 1 `RefCounted` (referencias 0). Acotado (clean_exit_e2e con QUIT_AT_FRAME, QUIT_DIRECT, FREE_AUTOLOADS, FREE_NODES): nace al TERMINAR las fases de arranque (fotograma 40–50); no es ningún autoload, ni los paneles de las fases, ni el camino de cierre, ni las clases nativas sueltas. Inofensivo | Abierto (menor) |
+| — | `text_format_e2e` falla (3: Escape sale de edición, Ctrl+Alt+. grosor, Ctrl+arrastre de esquina) también SIN los cambios de hoy | Abierto |
 | — | Batería de regresión con ventana: quedan 135 de 196 pruebas por pasar (se paró por falta de memoria; cerrar Firefox antes) | Pendiente |
 
 ## 4. Solo el usuario

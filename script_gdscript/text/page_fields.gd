@@ -128,7 +128,10 @@ static func tocs(tree: SceneTree) -> Array:
 
 static func refresh_tocs(tree: SceneTree) -> int:
 	var n := 0
-	var ic: Node = tree.root.get_node_or_null("InspectorCore") if tree else null
+	# (al cerrar la app el árbol ya no tiene raíz: nada que refrescar)
+	if tree == null or tree.root == null:
+		return n
+	var ic: Node = tree.root.get_node_or_null("InspectorCore")
 	var txt := toc_text(tree)
 	for t in tocs(tree):
 		if String(t.get_meta("text", "")) != txt:
