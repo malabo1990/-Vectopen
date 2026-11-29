@@ -960,7 +960,8 @@ static func _add_visual_state(d: Dictionary, node: CanvasItem) -> void:
 	# MÁSCARAS de luz / capa de visibilidad
 	if node.light_mask != 1:
 		d["light_mask"] = node.light_mask
-	if "visibility_layer" in node and node.visibility_layer != 1:
+	# (el bit 10 es la caché de dibujo al alejar, page_snapshots.gd: temporal)
+	if "visibility_layer" in node and node.visibility_layer != 1 and not (node.visibility_layer & (1 << 9)):
 		d["vis_layer"] = node.visibility_layer
 	# SHADER / material
 	var mat := node.material

@@ -25,7 +25,6 @@ arrastrar 184 ms por fotograma (manejador 54 ms); soltar ~4 s.
 
 | ID | Punto | Estado |
 |---|---|---|
-| — | **Dibujar con todo a la vista.** 2 llamadas de dibujo por figura (relleno + trazo); Godot no agrupa polígonos de figuras distintas. Propuesta: con zoom pequeño y miles de figuras, dibujar cada página en una textura (SubViewport con el mismo world_2d) y mostrarla mientras no cambie; exige ocultar el contenido real (visibility_layer) | En curso |
 | VAL-39 | 50 000 elementos en modo débil: hasta 3 GB (≈ 31 KB por elemento: nodo de Godot 2,6 KB, variables del script 5,7 KB, borde 2 KB, historial 2 KB) | Abierto |
 | MEM-06 | Texto: ~35 KB por texto (nodo + Label oculto + texto nativo); el Label oculto lo usan 85 sitios | Abierto |
 

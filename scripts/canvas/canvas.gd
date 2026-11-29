@@ -118,6 +118,13 @@ func _ready() -> void:
 	var old_dc := get_tree().root.get_node_or_null("DragCursor")
 	if old_dc:
 		old_dc.queue_free()
+	# Caché de dibujo al alejar (páginas con miles de figuras)
+	var old_ps := get_node_or_null("PageSnapshots")
+	if old_ps:
+		old_ps.queue_free()
+	var ps: Node2D = load("res://script_gdscript/canvas/page_snapshots.gd").new()
+	ps.canvas = self
+	add_child.call_deferred(ps)
 	_drag_cursor = load("res://script_gdscript/tools/move/drag_cursor.gd").new()
 	_drag_cursor.canvas = self
 	get_tree().root.add_child.call_deferred(_drag_cursor)
