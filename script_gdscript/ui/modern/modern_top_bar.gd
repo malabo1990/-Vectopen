@@ -94,14 +94,15 @@ func _setup_styles() -> void:
 		lbl_title.add_theme_color_override("font_color", text_col)
 	if is_instance_valid(lbl_doc_name):
 		lbl_doc_name.add_theme_color_override("font_color", muted_col)
-	if is_instance_valid(btn_undo):
-		_style_chip_button(btn_undo)
-	if is_instance_valid(btn_redo):
-		_style_chip_button(btn_redo)
-	if is_instance_valid(btn_export):
-		_style_chip_button(btn_export)
+	# TODOS los botones de la barra con los colores del tema actual (antes
+	# solo estos cuatro: Vista previa, Shader, Script, Vectorizar y
+	# Complementos se quedaban con el fondo claro en el tema oscuro)
+	for b in _chips:
+		if is_instance_valid(b):
+			_style_chip_button(b)
+			if b.has_meta("fx_chip"):
+				_style_fx_active(b)
 	if is_instance_valid(btn_settings):
-		_style_chip_button(btn_settings)
 		# White stencil: style_button tints it through icon_*_color per theme
 		btn_settings.icon = ProUIStyle.icon("res://icon/UI/settings.svg", Color.WHITE, 16)
 
@@ -200,16 +201,8 @@ func _build_ui() -> void:
 		b.icon = ModernBottomToolbar._icon_blanco(icon_path)
 		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		b.expand_icon = false
-		# Activo = borde e icono de acento (antes, con el ratón encima, el
-		# estado «pulsado + encima» no tenía estilo: icono blanco sobre gris).
-		var tm = get_node_or_null("/root/ThemeManager")
-		var accent: Color = tm.get_color(tm.Slot.ACCENT) if tm and tm.get("Slot") else Color(0.2, 0.5, 0.95)
-		var on := (b.get_theme_stylebox("pressed") as StyleBoxFlat).duplicate() as StyleBoxFlat
-		on.border_color = accent
-		b.add_theme_stylebox_override("pressed", on)
-		b.add_theme_stylebox_override("hover_pressed", on)
-		b.add_theme_color_override("icon_pressed_color", accent)
-		b.add_theme_color_override("icon_hover_pressed_color", accent)
+		b.set_meta("fx_chip", true)
+		_style_fx_active(b)
 		return b)
 	right_box.add_child(fx_icons)
 
@@ -283,8 +276,23 @@ func _style_chip_button(btn: Button) -> void:
 	btn.add_theme_color_override("icon_hover_color", text_col)
 	btn.add_theme_color_override("icon_pressed_color", text_col)
 
+## Activo = borde e icono de acento (con el ratón encima, el estado «pulsado
+## + encima» también: antes icono blanco sobre gris).
+func _style_fx_active(b: Button) -> void:
+	var tm = get_node_or_null("/root/ThemeManager")
+	var accent: Color = tm.get_interactive_color() if tm and tm.has_method("get_interactive_color") else Color(0.2, 0.5, 0.95)
+	var on := (b.get_theme_stylebox("pressed") as StyleBoxFlat).duplicate() as StyleBoxFlat
+	on.border_color = accent
+	b.add_theme_stylebox_override("pressed", on)
+	b.add_theme_stylebox_override("hover_pressed", on)
+	b.add_theme_color_override("icon_pressed_color", accent)
+	b.add_theme_color_override("icon_hover_pressed_color", accent)
+
+var _chips: Array[Button] = []
+
 func _create_chip_button(btn_text: String, tooltip: String, min_size: Vector2) -> Button:
 	var btn := Button.new()
+	_chips.append(btn)
 	btn.text = btn_text
 	btn.tooltip_text = tooltip
 	btn.custom_minimum_size = min_size
