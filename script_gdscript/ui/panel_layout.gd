@@ -34,6 +34,8 @@ var _rows := {}         # prop → [controles]
 var _auto: CheckButton
 var _fill: CheckButton
 var _item_card: VBoxContainer
+var _look_card: VBoxContainer
+var _colors := {}   # prop → ColorPickerButton
 var _release: Button
 var _syncing := false
 var _live_orig := {}
@@ -136,6 +138,33 @@ func _build() -> void:
 	abox.add_child(lc)
 	_labels.append(lc)
 	abox.add_child(_toggle_row("layout_cross", CROSS_ITEMS, false))
+	# Apariencia: relleno y trazo del contenedor (su caja de fondo), como un polígono
+	_look_card = _card(vb, tr("APARIENCIA"))
+	var lg := GridContainer.new()
+	lg.columns = 2
+	lg.add_theme_constant_override("h_separation", 8)
+	lg.add_theme_constant_override("v_separation", 4)
+	_look_card.add_child(lg)
+	for spec in [["fill_color", "Relleno"], ["stroke_color", "Trazo"]]:
+		var cl := Label.new()
+		cl.text = tr(String(spec[1]))
+		cl.add_theme_font_size_override("font_size", 11)
+		lg.add_child(cl)
+		_labels.append(cl)
+		var cp := ColorPickerButton.new()
+		cp.name = "Layout_" + String(spec[0])
+		cp.edit_alpha = true
+		cp.custom_minimum_size = Vector2(90, 22)
+		cp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var key := String(spec[0])
+		cp.color_changed.connect(func(c: Color) -> void:
+			if not _syncing:
+				var ic2 := get_node_or_null("/root/InspectorCore")
+				if ic2: ic2.apply(key, c))
+		lg.add_child(cp)
+		_colors[key] = cp
+	_num(lg, "stroke_width", "Grosor", 0, 500, 0.5, " px")
+	_num(lg, "corner_radius", "Redondeo", 0, 2000, 1, " px")
 	# La pieza seleccionada dentro del contenedor
 	_item_card = _card(vb, tr("ELEMENTO"))
 	var ig := GridContainer.new()
@@ -232,7 +261,7 @@ func _num(grid: GridContainer, prop: String, text: String, lo: float, hi: float,
 	_labels.append(l)
 	var nf := NF.new("", suffix, lo, hi, step)
 	nf.name = "Layout_" + prop.trim_prefix("layout_")
-	nf.decimals = 0
+	nf.decimals = 1 if prop == "stroke_width" else 0
 	nf.custom_minimum_size = Vector2(90, 22)
 	nf.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	nf.value_changed.connect(func(v: float) -> void:
@@ -251,13 +280,23 @@ func _num(grid: GridContainer, prop: String, text: String, lo: float, hi: float,
 func _target(prop: String) -> Node2D:
 	return item() if prop.begins_with("layout_item_") else container()
 
+## Valor actual (las de apariencia, por el inspector: van al fondo).
+func _read(n: Node, prop: String) -> Variant:
+	if AL.bg_prop(prop):
+		var ic := get_node_or_null("/root/InspectorCore")
+		return ic._read(n, prop) if ic else null
+	return AL.read_prop(n, prop)
+
 func _preview(prop: String, value) -> void:
 	var g := _target(prop)
 	if g == null or _syncing:
 		return
 	if not _live_orig.has(prop):
-		_live_orig[prop] = AL.read_prop(g, prop)
-	AL.write_prop(g, prop, value)   # sin historial: se recoloca al momento
+		_live_orig[prop] = _read(g, prop)
+	if AL.bg_prop(prop):
+		get_node_or_null("/root/InspectorCore")._write(g, prop, value)
+	else:
+		AL.write_prop(g, prop, value)   # sin historial: se recoloca al momento
 
 func _commit(prop: String, value) -> void:
 	if _syncing:
@@ -266,9 +305,12 @@ func _commit(prop: String, value) -> void:
 	if g == null:
 		return
 	if _live_orig.has(prop):
-		AL.write_prop(g, prop, _live_orig[prop])   # el deshacer parte de aquí
+		if AL.bg_prop(prop):
+			get_node_or_null("/root/InspectorCore")._write(g, prop, _live_orig[prop])
+		else:
+			AL.write_prop(g, prop, _live_orig[prop])   # el deshacer parte de aquí
 		_live_orig.erase(prop)
-	var cur = AL.read_prop(g, prop)
+	var cur = _read(g, prop)
 	if cur == value or (cur is float and value is float and is_equal_approx(cur, value)):
 		AL.apply(container())
 		sync()
@@ -320,11 +362,18 @@ func sync() -> void:
 			(_toggles[prop][v] as Button).set_pressed_no_signal(v == cur)
 	var it := item()
 	_item_card.get_parent().get_parent().visible = it != null
+	_look_card.get_parent().get_parent().visible = it == null
 	for prop in _nums:
 		var src: Node = it if String(prop).begins_with("layout_item_") else g
 		if src == null:
 			continue
-		(_nums[prop] as NF).set_value_silent(float(AL.read_prop(src, prop)))
+		var v = _read(src, prop)
+		if v != null:
+			(_nums[prop] as NF).set_value_silent(float(v))
+	for prop in _colors:
+		var cv = _read(g, prop)
+		if cv is Color:
+			(_colors[prop] as ColorPickerButton).color = cv
 	if it:
 		_fill.set_pressed_no_signal(AL.read_prop(it, "layout_item_fill") == true)
 	_auto.set_pressed_no_signal(bool(AL.read_prop(g, "layout_auto")))

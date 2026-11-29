@@ -246,6 +246,10 @@ func _read(shape, prop):
 	var ptxt := _path_text_redirect(shape, prop)
 	if ptxt != null:
 		return _read(ptxt, prop)
+	# Contenedor (Auto Layout): relleno / trazo / redondeo son los de su fondo
+	if _AutoLayoutRef.is_layout(shape) and _AutoLayoutRef.bg_prop(String(prop)):
+		var lbg = _AutoLayoutRef.background(shape)
+		return _read(lbg, prop) if lbg else _AutoLayoutRef.bg_default(String(prop))
 	if _TableProps.handles(String(prop)):
 		return _TableProps.read(shape, String(prop))
 	if _BlendRef.handles(String(prop)):
@@ -1376,6 +1380,9 @@ func _take_live_geom(s) -> Variant:
 ## _sync_vrt_runs lea de vuelta no hornee los efectos, y después se repintan.
 func _write(shape, prop, value) -> void:
 	if not is_instance_valid(shape):
+		return
+	if _AutoLayoutRef.is_layout(shape) and _AutoLayoutRef.bg_prop(String(prop)):
+		_write(_AutoLayoutRef.ensure_background(shape), prop, value)
 		return
 	var ptxt := _path_text_redirect(shape, prop)
 	if ptxt != null:

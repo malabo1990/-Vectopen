@@ -59,6 +59,51 @@ static func _resize_main(n: Node2D, axis: int, cur: float, s: float) -> void:
 	if n.has_method("set_doc_extent"):
 		n.set_doc_extent(DVec2.from_v2(sz))
 
+# ── relleno y trazo del contenedor (en su caja de fondo) ─────────────────────
+## Propiedades de «polígono» que tiene el contenedor: van a su caja de fondo
+## (se crea al darle color si no tenía), como un marco de Figma.
+const BG_PROPS := ["fill_color", "fill_paint", "stroke_color", "stroke_paint", "stroke_width",
+	"stroke_align", "stroke_style", "corner_radius", "corner_tl", "corner_tr", "corner_br", "corner_bl"]
+const _BG_DEFAULTS := {"fill_color": Color(1, 1, 1, 0), "stroke_color": Color(0, 0, 0, 1),
+	"stroke_width": 0.0, "corner_radius": 0.0}
+
+static func bg_prop(prop: String) -> bool:
+	return prop in BG_PROPS
+
+## Valor de `prop` del contenedor sin caja de fondo (lo que se ve: nada).
+static func bg_default(prop: String) -> Variant:
+	match prop:
+		"fill_paint": return {"type": "solid", "color": Color(1, 1, 1, 0)}
+		"stroke_paint": return {"type": "solid", "color": Color(0, 0, 0, 1)}
+	return _BG_DEFAULTS.get(prop, null)
+
+## Caja de fondo del contenedor; si no tiene, crea una transparente a la
+## medida del contenido (más el margen interior).
+static func ensure_background(g: Node2D) -> Node2D:
+	var bg := background(g)
+	if bg:
+		return bg
+	var its := items(g)
+	var r := Rect2()
+	for i in its.size():
+		var b: Rect2 = box(its[i])
+		r = b if i == 0 else r.merge(b)
+	var pad := float(params(g)["padding"])
+	r = r.grow(pad)
+	var rect := VectorRectangle.new()
+	rect.name = "Fondo"
+	rect.size = r.size.max(Vector2(1, 1))
+	rect.position = r.get_center()
+	rect.fill_color = Color(1, 1, 1, 0)
+	rect.stroke_width = 0.0
+	rect.set_meta(BG_META, true)
+	g.add_child(rect)
+	g.move_child(rect, 0)
+	if rect.has_method("set_doc_position"):
+		rect.set_doc_position(DVec2.from_v2(rect.position))
+	apply(g)
+	return rect
+
 static func _tree() -> SceneTree:
 	return Engine.get_main_loop() as SceneTree
 
