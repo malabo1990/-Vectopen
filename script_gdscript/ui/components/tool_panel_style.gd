@@ -79,7 +79,8 @@ static func style_action(b: Button, icon_path: String = "") -> void:
 		b.expand_icon = false
 	for st in ["normal", "hover", "pressed", "disabled"]:
 		var bg: String = {"normal": "BUTTON_BG", "hover": "BUTTON_HOVER", "pressed": "BUTTON_PRESSED", "disabled": "BUTTON_BG"}[st]
-		var border: String = "ACCENT" if st == "pressed" else ("BORDER_STRONG" if st == "hover" else "BORDER")
+		# sin azul al pulsar (UI_DESIGN regla 5): borde gris fuerte
+		var border: String = "BORDER_STRONG" if st in ["pressed", "hover"] else "BORDER"
 		var sb := ProUIStyle.flat(ProUIStyle.col(bg), 6, ProUIStyle.col(border), 8, 4)
 		sb.set_border_width_all(1)
 		b.add_theme_stylebox_override(st, sb)
@@ -88,7 +89,7 @@ static func style_action(b: Button, icon_path: String = "") -> void:
 		b.add_theme_color_override(k, ProUIStyle.col("BUTTON_TEXT"))
 	b.add_theme_color_override("font_disabled_color", ProUIStyle.col("TEXT_DISABLED"))
 
-## Interruptor (uno de un grupo): activo = acento, como en Pro y Capas.
+## Interruptor (uno de un grupo): activo = gris elevado con borde fino, como Capas.
 static func style_toggle(b: Button, active: bool) -> void:
 	if is_instance_valid(b):
 		ProUIStyle.style_toggle(b, active)

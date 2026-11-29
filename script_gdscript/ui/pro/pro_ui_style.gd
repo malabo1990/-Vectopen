@@ -106,13 +106,23 @@ static func toggle_button(text: String, icon_path: String = "", tooltip: String 
 	style_toggle(b, false)
 	return b
 
+## Color «interactivo» del tema (el borde de la pestaña activa de Capas).
+static func interactive() -> Color:
+	var t := tm()
+	if t and t.has_method("get_interactive_color"):
+		return t.get_interactive_color()
+	return col("ACCENT")
+
 static func style_toggle(b: Button, active: bool) -> void:
 	if not is_instance_valid(b):
 		return
 	b.set_meta("pro_active", active)
+	# Activo como las pestañas de Capas (UI_DESIGN regla 5): gris elevado y
+	# borde fino del color interactivo (blanco en oscuro, azul fino en claro).
+	var edge := interactive()
 	var normal := flat(col("SURFACE_RAISED") if active else Color(0, 0, 0, 0), 3,
-		col("ACCENT") if active else Color(0, 0, 0, 0), 4, 1)
-	var hover := flat(col("BUTTON_HOVER"), 3, col("ACCENT") if active else Color(0, 0, 0, 0), 4, 1)
+		edge if active else Color(0, 0, 0, 0), 4, 1)
+	var hover := flat(col("BUTTON_HOVER"), 3, edge if active else Color(0, 0, 0, 0), 4, 1)
 	var pressed := flat(col("BUTTON_PRESSED"), 3, Color(0, 0, 0, 0), 4, 1)
 	b.add_theme_stylebox_override("normal", normal)
 	b.add_theme_stylebox_override("hover", hover)

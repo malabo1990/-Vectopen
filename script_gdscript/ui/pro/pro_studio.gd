@@ -1592,12 +1592,13 @@ func _set_active_ref_point(idx: int) -> void:
 		_style_ref_point_button(_ref_points[i], i == idx)
 
 func _style_ref_point_button(btn: Button, active: bool) -> void:
-	var accent := ProUIStyle.col("ACCENT")
-	var sb := ProUIStyle.flat(accent if active else ProUIStyle.col("INPUT_BG"), 2,
-		accent if active else ProUIStyle.col("BORDER_STRONG"))
+	# punto activo monocromo (sin azul, UI_DESIGN regla 5)
+	var on := ProUIStyle.col("ICON_PRIMARY")
+	var sb := ProUIStyle.flat(on if active else ProUIStyle.col("INPUT_BG"), 2,
+		on if active else ProUIStyle.col("BORDER_STRONG"))
 	btn.add_theme_stylebox_override("normal", sb)
 	var hov := sb.duplicate() as StyleBoxFlat
-	hov.border_color = accent
+	hov.border_color = on
 	btn.add_theme_stylebox_override("hover", hov)
 	btn.add_theme_stylebox_override("pressed", hov)
 	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())

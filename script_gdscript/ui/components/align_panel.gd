@@ -273,12 +273,14 @@ func _restyle() -> void:
 	var sb_h := StyleBoxFlat.new()
 	sb_h.bg_color = hov
 	sb_h.set_corner_radius_all(5)
+	# «Alinear a» activo como las pestañas de Capas: gris elevado y borde fino
+	# del color interactivo (UI_DESIGN regla 5: cero azul de relleno)
 	var sb_on := StyleBoxFlat.new()
-	sb_on.bg_color = acc
-	# texto sobre el acento: blanco o negro, el que mejor contraste (con el acento claro del tema oscuro, el blanco no
-	# llegaba a 4,5:1)
-	var on_txt := Color.WHITE if _contrast(Color.WHITE, acc) >= _contrast(Color.BLACK, acc) else Color.BLACK
+	sb_on.bg_color = tm.get_color(S.SURFACE_RAISED)
 	sb_on.set_corner_radius_all(5)
+	sb_on.set_border_width_all(1)
+	sb_on.border_color = tm.get_interactive_color() if tm.has_method("get_interactive_color") else acc
+	var on_txt: Color = txt
 	var empty := StyleBoxEmpty.new()
 	var all_btns: Array = _align_btns + _dist_btns.values() + _space_btns.values()
 	for b in all_btns:
@@ -307,11 +309,3 @@ func _restyle() -> void:
 		b.add_theme_stylebox_override("focus", empty)
 	if _gap and _gap.has_method("apply_theme"):
 		_gap.apply_theme()
-
-static func _lum(c: Color) -> float:
-	return 0.2126 * pow(c.r, 2.2) + 0.7152 * pow(c.g, 2.2) + 0.0722 * pow(c.b, 2.2)
-
-static func _contrast(a: Color, b: Color) -> float:
-	var la := _lum(a)
-	var lb := _lum(b)
-	return (maxf(la, lb) + 0.05) / (minf(la, lb) + 0.05)
