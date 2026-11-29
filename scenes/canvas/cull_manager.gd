@@ -33,11 +33,16 @@ class_name CullManager
 ## Nunca duerme la página activa, la de lo seleccionado ni una editada con
 ## deshacer pendiente (artboard.sleep).
 @export var stream_artboards: bool = false
-## Automático en documentos GRANDES (probado con 24 páginas × 200 figuras,
-## `page_streaming_e2e`): con AUTO_STREAM_PAGES páginas o más se duermen las
-## lejanas aunque stream_artboards esté apagado. Los pequeños no cambian.
+## Automático solo en documentos MUY GRANDES (`page_streaming_e2e`): con
+## AUTO_STREAM_PAGES páginas o más Y auto_stream_min_items elementos o más se
+## duermen las lejanas aunque stream_artboards esté apagado. Los demás no
+## cambian (una página despierta sigue despierta: las funciones que recorren
+## todas las páginas ven sus nodos).
 @export var auto_stream: bool = true
+@export var auto_stream_min_items: int = 20000
 const AUTO_STREAM_PAGES := 8
+var _items_cache := 0
+var _items_tick := -1000
 @export var wake_margin: float = 1200.0
 @export var sleep_margin: float = 3500.0
 
@@ -173,7 +178,20 @@ func _stream_artboards(raw_view: Rect2) -> void:
 
 
 func _big_document() -> bool:
-	return get_tree().get_nodes_in_group("artboards").size() >= AUTO_STREAM_PAGES
+	var abs_: Array = get_tree().get_nodes_in_group("artboards")
+	if abs_.size() < AUTO_STREAM_PAGES:
+		return false
+	# total de elementos (despiertos + dormidos), recontado cada ~2 s
+	if _tick - _items_tick > 120:
+		_items_tick = _tick
+		var n := 0
+		for ab in abs_:
+			if bool(ab.get("is_dormant")) and ab.has_method("dormant_count"):
+				n += int(ab.dormant_count())
+			else:
+				n += ab.get_child_count()
+		_items_cache = n
+	return _items_cache >= auto_stream_min_items
 
 func _hay_undo() -> bool:
 	var h := get_node_or_null("/root/HistoryManager")

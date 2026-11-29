@@ -39,8 +39,9 @@ arrastrar 184 ms por fotograma (manejador 54 ms); soltar ~4 s.
 | ID | Fallo | Estado |
 |---|---|---|
 | — | Al cerrar queda 1 `RefCounted` (referencias 0). Acotado (clean_exit_e2e con QUIT_AT_FRAME, QUIT_DIRECT, FREE_AUTOLOADS, FREE_NODES): nace al TERMINAR las fases de arranque (fotograma 40–50); no es ningún autoload, ni los paneles de las fases, ni el camino de cierre, ni las clases nativas sueltas. Inofensivo | Abierto (menor) |
-| — | `text_format_e2e` falla (3: Escape sale de edición, Ctrl+Alt+. grosor, Ctrl+arrastre de esquina) también SIN los cambios de hoy | Abierto |
-| — | Batería de regresión con ventana: quedan 135 de 196 pruebas por pasar (se paró por falta de memoria; cerrar Firefox antes) | Pendiente |
+| VAL-40 | `letter_fx_e2e`: Esc no sale de la edición y la caja del texto cambia al salir (3 fallos; abierto desde antes) | Abierto |
+| — | Inspector **Pro**: campos bajos fuera de la ventana sin desplazamiento (`paragraph_panel_e2e`: el campo de tamaño en y = 945 queda fuera; `inspector_keyboard_focus_e2e`: «Esquina ↗» → la «p» cambia a Párrafo). El panel Pro no tiene barra de desplazamiento | Abierto |
+| — | `text_format_e2e`: falló en la batería y al repetirla una vez; pasa sola con el entorno limpio (sin otra ventana de Vectopen ni la tecla Esc atascada de ydotool) | Vigilar |
 
 ## 4. Solo el usuario
 

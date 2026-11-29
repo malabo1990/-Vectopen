@@ -127,7 +127,9 @@ func _run() -> void:
 	K.note("nodos_antes", nodes0)
 	K.note("nodos_despues", nodes1)
 	K.note("simplificar_ms", ms_s)
-	K.check("simplificar quita al menos un 30 % de nodos", nodes1 < nodes_mid * 0.7, "%d → %d" % [nodes_mid, nodes1])
+	# (desde la 0.2.5 el vectorizador ya sale con −50 % a −77 % de nodos: a
+	# Simplificar le queda menos que quitar; antes se pedía un 30 %)
+	K.check("simplificar quita al menos un 25 % de nodos", nodes1 < nodes_mid * 0.75, "%d → %d" % [nodes_mid, nodes1])
 	K.check("y en menos de 10 s", ms_s < 10000, "%d ms" % ms_s)
 	api.undo()
 	K.check("deshacer la simplificación (un paso)", api.count_nodes(g2) == nodes_mid, "%d vs %d" % [api.count_nodes(g2), nodes_mid])

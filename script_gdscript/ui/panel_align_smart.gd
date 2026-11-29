@@ -62,7 +62,12 @@ func _on_props(_p = null) -> void:
 		return
 	var ic := get_node_or_null("/root/InspectorCore")
 	var n: int = ic.selection().size() if ic else 0
-	if n >= 2 and not visible:
+	# solo con la herramienta Mover: con otra (pincel, texto…) su panel manda y
+	# no se tapa al seleccionar varias figuras desde ella
+	var cv := get_tree().get_first_node_in_group("_vectopen_canvas")
+	var tool = cv.get("current_tool") if cv else null
+	var moving: bool = tool == null or (tool.has_method("get_class_name") and String(tool.get_class_name()) == "MoveTool")
+	if n >= 2 and not visible and moving:
 		var ge := get_node_or_null("/root/GlobalEvents")
 		if ge and ge.has_method("emit_safe"):
 			ge.emit_safe("request_tool_panel", "Selector")

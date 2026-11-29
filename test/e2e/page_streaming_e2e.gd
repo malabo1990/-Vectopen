@@ -51,7 +51,10 @@ func _run() -> void:
 	var mem0: float = K.memory_mb()
 	# automático con 8 páginas o más (no hace falta encenderlo)
 	cull.auto_stream = true
-	K.check("automático en documentos grandes", cull.auto_stream and cull._big_document())
+	K.check("documento normal (4800 elementos): no se duerme nada", not cull._big_document())
+	cull.auto_stream_min_items = 4000   # como si fuera muy grande
+	cull._items_tick = -1000
+	K.check("automático en documentos muy grandes", cull.auto_stream and cull._big_document())
 	var t0 := Time.get_ticks_msec()
 	for f in 150:
 		await process_frame

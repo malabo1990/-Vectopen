@@ -94,11 +94,24 @@ func item() -> Node2D:
 		return sel[0]
 	return null
 
+## Contenido con desplazamiento: con las tarjetas de Apariencia y Elemento el
+## panel podía salirse por abajo; su alto se limita al hueco de la ventana.
+var _scroll: ScrollContainer
+var _content: Control
+
 func _build() -> void:
+	_scroll = ScrollContainer.new()
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	add_child(_scroll)
 	var m := MarginContainer.new()
+	m.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for k in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
 		m.add_theme_constant_override(k, 8)
-	add_child(m)
+	_scroll.add_child(m)
+	_content = m
+	m.minimum_size_changed.connect(_fit_height)
+	resized.connect(_fit_height)
+	get_viewport().size_changed.connect(_fit_height)
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 6)
 	m.add_child(vb)
@@ -345,9 +358,20 @@ func _sync_soon() -> void:
 		if is_inside_tree() and is_visible_in_tree():
 			sync()).call_deferred()
 
+func _fit_height() -> void:
+	if not is_instance_valid(_scroll) or not is_inside_tree():
+		return
+	var want: float = _content.get_combined_minimum_size().y
+	var room: float = get_viewport_rect().size.y - global_position.y - 16.0
+	_scroll.custom_minimum_size.y = clampf(want, 60.0, maxf(room, 60.0))
+	_scroll.custom_minimum_size.x = _content.get_combined_minimum_size().x
+	if size.y > _scroll.custom_minimum_size.y + 4.0:
+		size.y = 0.0   # encoger si sobra
+
 func sync() -> void:
 	if not is_inside_tree():
 		return
+	_fit_height.call_deferred()
 	var g := container()
 	_syncing = true
 	_release.disabled = g == null

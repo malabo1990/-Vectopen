@@ -143,6 +143,11 @@ func dormant_content() -> Array:
 		_resolve_lazy()
 	return _dormant
 
+## Elementos guardados de una página dormida (sin leer el archivo: una página
+## aún sin cargar cuenta 0 hasta que se lee).
+func dormant_count() -> int:
+	return _dormant.size() + _waking_queue.size()
+
 func has_pending_wake() -> bool:
 	return not _waking_queue.is_empty()
 
