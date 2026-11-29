@@ -161,7 +161,7 @@ func is_active(id: String) -> bool:
 			return false
 		return _module_matches(_smart_content(host) if id in ["script", "plugins"] else null, id)
 	var h := _host()
-	var sec := h.find_child(SECTION_NODE[id], true, false) as Control if h else null
+	var sec := _section(h, SECTION_NODE[id]) if h else null
 	if sec == null or not sec.is_visible_in_tree() or not sec.is_open():
 		return false
 	return _module_matches(sec.get("_content"), id)
@@ -189,13 +189,35 @@ func _module_matches(content: Variant, id: String) -> bool:
 
 # ── dónde está cada cosa ────────────────────────────────────────────────────
 ## Panel del modo: el Inspector (Modern) o el estudio lateral (Pro).
+## El panel del modo (en caché: antes se recorría TODA la interfaz —miles de
+## nodos— 4 veces cada 12 fotogramas: ~12 ms periódicos en Modern y Pro).
+var _host_cache: Control = null
+var _host_mode := ""
+var _sec_cache: Dictionary = {}   # nombre de sección → Control
+
 func _host() -> Control:
-	var want := "docked_inspector.gd" if _mode() == "modern" else "pro_studio.gd"
+	var m := _mode()
+	if m == _host_mode and is_instance_valid(_host_cache) and _host_cache.is_inside_tree():
+		return _host_cache
+	_host_mode = m
+	_host_cache = null
+	_sec_cache.clear()
+	var want := "docked_inspector.gd" if m == "modern" else "pro_studio.gd"
 	for c in get_tree().root.find_children("*", "Control", true, false):
 		var s = c.get_script()
 		if s and String(s.resource_path).get_file() == want:
-			return c
-	return null
+			_host_cache = c
+			break
+	return _host_cache
+
+func _section(h: Control, nm: String) -> Control:
+	var c = _sec_cache.get(nm)
+	if is_instance_valid(c) and (c as Node).is_inside_tree() and h.is_ancestor_of(c):
+		return c
+	var f := h.find_child(nm, true, false) as Control
+	if f:
+		_sec_cache[nm] = f
+	return f
 
 func _scroll_to(c: Control) -> void:
 	var p := c.get_parent()
@@ -209,8 +231,13 @@ func _scroll_to(c: Control) -> void:
 			return
 		p = p.get_parent()
 
+var _smart_cache: Control = null
+
 func _smart_window() -> Control:
-	return get_tree().root.find_child("panel__effects", true, false) as Control
+	if is_instance_valid(_smart_cache) and _smart_cache.is_inside_tree():
+		return _smart_cache
+	_smart_cache = get_tree().root.find_child("panel__effects", true, false) as Control
+	return _smart_cache
 
 func _smart_host(id: String) -> String:
 	return {"shader": "Shader", "script": "Script", "plugins": "Script", "vectorize": "Vectorizar"}[id]

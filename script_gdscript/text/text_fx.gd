@@ -46,13 +46,17 @@ static func sync(s: Node2D) -> void:
 			s.remove_child(node)
 			node.queue_free()
 		return
+	var fresh: bool = node == null
 	if node == null:
 		node = load("res://script_gdscript/text/text_fx.gd").new()
 		node.name = NAME
 		node.shape = s
 		s.add_child(node)
 	node.shape = s
-	node.refresh(true)
+	# Ya existente: refresco normal (rehace capas solo si cambian los efectos de
+	# apariencia; si solo cambia la forma, repinta). Antes cada cambio en vivo
+	# destruía y rehacía todas las capas (y el horneado).
+	node.refresh(fresh)
 
 ## ¿Texto con efectos de FORMA (propios o de su grupo)? Se pintan sus letras
 ## deformadas (text_shape_fx.gd) en lugar del texto original.
@@ -210,7 +214,7 @@ func _build_layers(fx: Array) -> void:
 	var hide_label := false
 	if _has_shape(shape):
 		# las letras DEFORMADAS sustituyen al texto original
-		_drawer(_front, "glyphs_color", {})
+		_drawer(_front, "shape_glyphs", {})
 		hide_label = true
 	for e in fx:
 		var t := canonical(String(e.get("type", "")))
@@ -610,6 +614,30 @@ func _draw_kind(d: Node2D) -> void:
 			d.draw_set_transform_matrix(Transform2D(0.0, off2) * xf)
 			for p in polys:
 				d.draw_colored_polygon(p["poly"], Color(0, 1, 0, 1))
+		"shape_glyphs":    # efectos de forma: malla ya triangulada (en caché)
+			if not dl.has_method("mesh"):
+				return
+			var m: Dictionary = dl.mesh()
+			var mi: PackedInt32Array = m["indices"]
+			if mi.is_empty():
+				return
+			var runs2: Array = dl._effective_runs()
+			var base2 := _text_color(dl)
+			var mr: PackedInt32Array = m["runs"]
+			var cols := PackedColorArray()
+			cols.resize(mr.size())
+			var last_r := -2
+			var last_c := base2
+			for i in mr.size():
+				var ri2 := mr[i]
+				if ri2 != last_r:
+					last_r = ri2
+					last_c = base2
+					if ri2 >= 0 and ri2 < runs2.size() and runs2[ri2] is Dictionary and runs2[ri2].has("color"):
+						last_c = runs2[ri2]["color"]
+				cols[i] = last_c
+			d.draw_set_transform_matrix(xf)
+			RenderingServer.canvas_item_add_triangle_array(d.get_canvas_item(), mi, m["points"], cols)
 		"glyphs_color":    # desenfoque: el texto con sus colores
 			d.draw_set_transform_matrix(xf)
 			var runs: Array = dl._effective_runs() if dl.has_method("_effective_runs") else []

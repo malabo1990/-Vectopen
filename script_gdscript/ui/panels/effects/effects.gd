@@ -197,18 +197,25 @@ func _on_add_pressed() -> void:
 	_add_popup.position = Vector2i(_add_button.global_position + Vector2(0, _add_button.size.y))
 	_add_popup.popup()
 
-## En un TEXTO, Zigzag y Aspereza empiezan a escala de la letra (el valor de
-## las figuras, 8 px, destroza trazos de letra de ese mismo grosor).
+## En un TEXTO, Zigzag, Aspereza, Desplazar y Redondear empiezan a escala de
+## la letra (los valores de las figuras —8–20 px— destrozan trazos de letra de
+## ese mismo grosor y salen contornos de miles de puntos).
 static func fit_to_text(fx: Dictionary, n: Node) -> void:
 	if not (is_instance_valid(n) and n.has_meta("shape_type") and String(n.get_meta("shape_type")).begins_with("text")):
 		return
 	var t := String(fx.get("type", ""))
-	if not (t in ["Zig Zag", "Roughen"]):
-		return
 	var fs := float(n.get_meta("font_size", 24))
-	fx["size"] = snappedf(maxf(fs * 0.035, 0.5), 0.5)
-	if t == "Zig Zag":
-		fx["ridges"] = 1
+	match t:
+		"Zig Zag", "Roughen":
+			fx["size"] = snappedf(maxf(fs * 0.035, 0.5), 0.5)
+			if t == "Zig Zag":
+				fx["ridges"] = 1
+			else:
+				fx["detail"] = snappedf(100.0 / maxf(fs * 0.08, 1.0), 1.0)
+		"Offset Path":
+			fx["distance"] = snappedf(maxf(fs * 0.04, 0.5), 0.5)
+		"Round Corners":
+			fx["radius"] = snappedf(maxf(fs * 0.06, 0.5), 0.5)
 
 ## ¿Admite efectos de FORMA? Figuras, trazados, trazos de pincel, textos y
 ## grupos (el grupo los aplica a todo su contenido); no imágenes sueltas.
@@ -441,7 +448,10 @@ func _apply_live(effects_array: Array) -> void:
 		if is_instance_valid(s):
 			ic._write(s, "effects", effects_array.duplicate(true))
 	if ic.has_method("post_write_live"):
-		ic.post_write_live()
+		# Un efecto no cambia ninguna otra propiedad: sin re-sincronizar todo el
+		# inspector en cada fotograma (Modern / Pro: +8 ms por paso) y sin
+		# borrador del texto (no toca su contorno).
+		ic.post_write_live(false, false)
 	_commit_timer.start(0.45)
 
 func _commit_live() -> void:

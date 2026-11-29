@@ -77,6 +77,8 @@ func _get_triangle_polys() -> Array:
 
 func _get_stroke_polys() -> Array:
 	_update()
+	if not _strokes_lazy.is_empty():
+		_fast_strokes()
 	return _strokes
 
 func _effective_runs() -> Array:
@@ -97,13 +99,85 @@ func bounds() -> Rect2:
 	_update()
 	return _bounds
 
+## Malla ya triangulada de las letras deformadas: {points, indices, runs}
+## (run de cada vértice). Se triangula UNA vez por forma; repintar (zoom,
+## mover, capas) no vuelve a triangular.
+func mesh() -> Dictionary:
+	_update()
+	if not _mesh.is_empty() and is_same(_mesh_src, _tris):
+		return _mesh
+	var pts := PackedVector2Array()
+	var idx := PackedInt32Array()
+	var runs := PackedInt32Array()
+	# triangulación del polígono ORIGINAL de cada letra (una vez por texto):
+	# las copias (repeticiones, espejo) tienen los mismos puntos en el mismo
+	# orden → mismos triángulos, sin volver a triangular
+	var nsrc := _fast_src.size()
+	if nsrc > 0 and not is_same(_src_idx_ref, _fast_src):
+		_src_idx.clear()
+		for sp in _fast_src:
+			_src_idx.append(Geometry2D.triangulate_polygon(sp))
+		_src_idx_ref = _fast_src
+	for k in _tris.size():
+		var e: Dictionary = _tris[k]
+		var poly: PackedVector2Array = e["poly"]
+		var t := PackedInt32Array()
+		if nsrc > 0 and _tris.size() % nsrc == 0:
+			var si := k % nsrc
+			if (_fast_src[si] as PackedVector2Array).size() == poly.size():
+				t = _src_idx[si]
+		if t.is_empty():
+			t = Geometry2D.triangulate_polygon(poly)
+		var r := int(e.get("run", 0))
+		if t.is_empty():
+			# contorno cruzado (Aspereza fuerte): se limpia SOLO este polígono
+			for part in Geometry2D.merge_polygons(poly, poly):
+				if Geometry2D.is_polygon_clockwise(part):
+					continue
+				var tp := Geometry2D.triangulate_polygon(part)
+				if tp.is_empty():
+					continue
+				var off2 := pts.size()
+				pts.append_array(part)
+				for _i in part.size():
+					runs.append(r)
+				for i in tp:
+					idx.append(i + off2)
+			continue
+		var off := pts.size()
+		pts.append_array(poly)
+		for _i in poly.size():
+			runs.append(r)
+		for i in t:
+			idx.append(i + off)
+	_mesh = {"points": pts, "indices": idx, "runs": runs}
+	_mesh_src = _tris
+	return _mesh
+
+var _mesh: Dictionary = {}
+var _mesh_src = null
+var _fast_src: Array = []
+var _dense: Array = []
+var _dense_ref = null
+var _dense_key := 0
+var _src_idx: Array = []
+var _src_idx_ref = null
+
 ## Glifos deformados por separado: [{outers, holes, run}] en el espacio del texto
 ## (lo usa «Expandir»).
 func glyph_shapes() -> Array:
 	_update()
+	_finish_job()
+	if not _lazy.is_empty():
+		_glyphs = []
+		_robust(_lazy[0], _lazy[1], _lazy[2], _lazy[3], _lazy[4], false)
+		_lazy = []
 	return _glyphs
 
 var _glyphs: Array = []
+## Veces que se ha recalculado la deformación (pruebas de rendimiento).
+var rebuilds := 0
+var _last_cost_ms := 0.0   # (compatibilidad con las sondas de rendimiento)
 
 # ── deformación ──────────────────────────────────────────────────────────────
 func _update() -> void:
@@ -116,32 +190,217 @@ func _update() -> void:
 	var chain := PathFx.group_chain(shape)
 	var k := float(maxi(1, dl.get_theme_font_size("font_size"))) / float(maxi(1, int(dl.get("_outline_fs"))))
 	var xf: Transform2D = dl.get_transform() * Transform2D(0.0, Vector2(k, k), 0.0, Vector2.ZERO)
-	var key := hash([var_to_str(own), PathFx.chain_key(shape, chain), xf])
+	# (redondeada: con el zoom la etiqueta cambia su escala y su tamaño de
+	# fuente a la vez; el producto es el mismo salvo decimales y antes eso
+	# recalculaba y repintaba el texto en cada paso de zoom)
+	var key := hash([own.hash(), PathFx.chain_key(shape, chain), _snap_xf(xf)])
 	if key == _key and is_same(src, _src_ref):
 		return
+	var all_rect := _text_rect(src, xf)
+	if _pointwise(own, chain):
+		_job = {}
+		_publish_begin(key, src)
+		_fast(dl, src, xf, own, chain, all_rect)
+		_lazy = [src, xf, own, chain, all_rect]
+		return
+	# CAMINO ROBUSTO POR TANDAS: las letras se procesan con un presupuesto por
+	# fotograma; mientras, se sigue viendo la forma anterior COMPLETA y al
+	# terminar se cambia de golpe (sin parpadeo). Ningún ajuste, por extremo
+	# que sea (Zigzag enorme…), congela la interfaz. La primera vez (sin forma
+	# previa que enseñar) se calcula de una vez.
+	# Un cálculo en marcha se TERMINA (y se publica) aunque el valor ya haya
+	# cambiado: al arrastrar llega un valor nuevo cada fotograma y reiniciar
+	# no dejaba ver nada hasta soltar. Al publicarlo, la clave no coincide y
+	# el siguiente fotograma empieza con el valor más reciente.
+	if _job.is_empty() or not is_same(_job["src"], src):
+		_job = _robust_start(src, xf, own, chain, all_rect, true)
+		_job["key"] = key
+		_job["src"] = src
+	var incremental := _published and not _tris.is_empty()
+	# UNA tanda por fotograma: el panel, TextFx, el recuadro de selección y el
+	# dibujo piden la forma en el mismo fotograma; antes cada petición hacía
+	# otra tanda (4–5 × 6 ms)
+	var fr := Engine.get_process_frames()
+	if incremental and fr == _job_frame:
+		return
+	_job_frame = fr
+	_robust_step(_job, JOB_BUDGET_US if incremental else 1 << 40)
+	if _job_done(_job):
+		_publish_job(_job)
+
+## Presupuesto por fotograma del cálculo por tandas (µs).
+const JOB_BUDGET_US := 6000
+var _job: Dictionary = {}
+var _published := false
+var _job_frame := -1
+
+## ¿Hay un cálculo por tandas sin terminar? (pruebas)
+func busy() -> bool:
+	return not _job.is_empty()
+
+func _finish_job() -> void:
+	if _job.is_empty():
+		return
+	_robust_step(_job, 1 << 40)
+	_publish_job(_job)
+
+func _publish_begin(key: int, src: Array) -> void:
 	_key = key
 	_src_ref = src
+	_published = true
+	rebuilds += 1
 	# Arrays NUEVOS: TextFx detecta el cambio por identidad.
 	_tris = []
 	_strokes = []
+	_strokes_lazy = []
 	_glyphs = []
+	_fast_src = []
 	_bounds = Rect2()
-	# 1) contornos en el espacio del texto, exteriores / huecos por letra
+
+func _publish_job(job: Dictionary) -> void:
+	_publish_begin(int(job["key"]), job["src"])
+	_tris = job["tris"]
+	_strokes = job["strokes"]
+	_glyphs = job["glyphs_out"]
+	_bounds = job["bounds"]
+	_mesh = {"points": job["mp"], "indices": job["mi"], "runs": job["mr"]}
+	_mesh_src = _tris
+	_lazy = []
+	_job = {}
+
+static func _text_rect(src: Array, xf: Transform2D) -> Rect2:
+	var mn := Vector2(INF, INF)
+	var mx := Vector2(-INF, -INF)
+	for g in src:
+		for c in g.get("contours", []):
+			for p in xf * (c as PackedVector2Array):
+				mn = mn.min(p)
+				mx = mx.max(p)
+	return Rect2(mn, mx - mn) if mn.x <= mx.x else Rect2()
+
+## Efectos que solo MUEVEN puntos de forma continua (sin cruzar el contorno):
+## se deforman directamente los polígonos ya triangulados de las letras, sin
+## uniones ni recortes (31 letras: ~13 ms → ~1 ms por cambio).
+const _POINTWISE := ["Arc", "Wave", "Twist", "Transform", "Grid Repeat", "Radial Repeat", "Mirror", "Roughen"]
+
+static func _pointwise(own: Array, chain: Array) -> bool:
+	for f in own:
+		if not (String(f.get("type", "")) in _POINTWISE):
+			return false
+	for e in chain:
+		for f in e[1]:
+			if not (String(f.get("type", "")) in _POINTWISE):
+				return false
+	return true
+
+var _lazy: Array = []
+
+func _map(rings: Array, own: Array, chain: Array, all_rect: Rect2) -> Array:
+	var out := rings
+	if not own.is_empty():
+		out = PathFx.apply_ref(out, true, own, all_rect)
+	if not chain.is_empty():
+		out = PathFx.apply_chain(shape, out, true, chain)
+	return out
+
+func _fast(dl, src: Array, xf: Transform2D, own: Array, chain: Array, all_rect: Rect2) -> void:
+	# UNA sola pasada con todas las letras: los efectos puntuales devuelven
+	# las piezas en bloques del mismo orden (copia 1: todas, copia 2: todas…),
+	# así que la pieza k es de la letra k % n.
+	var tri_src: Array = dl._get_triangle_polys()
+	var rings: Array = []
+	var runs := PackedInt32Array()
+	# contornos SUBDIVIDIDOS una vez por texto (paso ~3 % de la altura): Arco,
+	# Onda o Torcer ya no añaden puntos → misma triangulación en cada cambio
+	var dkey := hash([_snap_xf(xf), all_rect.size.y])
+	if not is_same(_dense_ref, tri_src) or _dense_key != dkey:
+		_dense.clear()
+		var step := maxf(all_rect.size.y * 0.03, 1.0)
+		for e in tri_src:
+			_dense.append(PathFx._densify(xf * (e["poly"] as PackedVector2Array), true, step))
+		_dense_ref = tri_src
+		_dense_key = dkey
+	for i in tri_src.size():
+		rings.append(_dense[i])
+		runs.append(int(tri_src[i].get("run", 0)))
+	var n := rings.size()
+	if n == 0:
+		return
+	_fast_src = _dense   # la MISMA lista mientras no cambie el texto → triangulación reutilizada
+	var out := _map(rings, own, chain, all_rect)
+	var mn := Vector2(INF, INF)
+	var mx := Vector2(-INF, -INF)
+	for k in out.size():
+		var poly: PackedVector2Array = out[k]
+		if poly.size() < 3:
+			continue
+		_tris.append({"poly": poly, "run": runs[k % n]})
+		for p in poly:
+			mn = mn.min(p)
+			mx = mx.max(p)
+	if mn.x <= mx.x:
+		_bounds = Rect2(mn, mx - mn)
+	# bordes: solo si alguien los pide (contorno, extensión de la sombra)
+	_strokes_lazy = [src, xf]
+	_ctx = [own, chain, all_rect]
+
+var _strokes_lazy: Array = []
+var _ctx: Array = []
+
+func _lazy_own() -> Array:
+	return _ctx[0]
+
+func _lazy_chain() -> Array:
+	return _ctx[1]
+
+func _lazy_rect() -> Rect2:
+	return _ctx[2]
+
+func _fast_strokes() -> void:
+	var src: Array = _strokes_lazy[0]
+	var xf: Transform2D = _strokes_lazy[1]
+	_strokes_lazy = []
+	var rings: Array = []
+	var owner_of := PackedInt32Array()
+	for gi in src.size():
+		for c in src[gi].get("contours", []):
+			rings.append(xf * (c as PackedVector2Array))
+			owner_of.append(gi)
+	var n := rings.size()
+	var per: Array = []
+	for gi in src.size():
+		per.append([])
+	if n > 0:
+		var out := _map(rings, _lazy_own(), _lazy_chain(), _lazy_rect())
+		for k in out.size():
+			(per[owner_of[k % n]] as Array).append(out[k])
+	var res: Array = []
+	for gi in src.size():
+		res.append({"contours": per[gi], "run": int(src[gi].get("run", 0))})
+	_strokes = res
+
+## Exteriores y huecos de cada letra deformados con uniones y recortes (para
+## los efectos que cruzan el contorno). De una vez: lo usan «Expandir» y
+## exportar (`fill_too` false: solo las letras, sin relleno).
+func _robust(src: Array, xf: Transform2D, own: Array, chain: Array, all_rect: Rect2, fill_too: bool) -> void:
+	var job := _robust_start(src, xf, own, chain, all_rect, fill_too)
+	_robust_step(job, 1 << 40)
+	_glyphs = job["glyphs_out"]
+	if fill_too:
+		_tris = job["tris"]
+		_strokes = job["strokes"]
+		_bounds = job["bounds"]
+
+## Prepara el cálculo por tandas: contornos por letra (exteriores / huecos),
+## simplificados si hay efectos por vértice.
+func _robust_start(src: Array, xf: Transform2D, own: Array, chain: Array, all_rect: Rect2, fill_too: bool) -> Dictionary:
 	var glyphs: Array = []
-	var all_rect := Rect2()
-	var first := true
 	for g in src:
 		var cs: Array = []
 		for c in g.get("contours", []):
 			var ring: PackedVector2Array = xf * (c as PackedVector2Array)
 			if ring.size() >= 3:
 				cs.append(ring)
-				for p in ring:
-					if first:
-						all_rect = Rect2(p, Vector2.ZERO)
-						first = false
-					else:
-						all_rect = all_rect.expand(p)
 		var outers: Array = []
 		var holes: Array = []
 		for i in cs.size():
@@ -157,61 +416,136 @@ func _update() -> void:
 	# efectos POR VÉRTICE (Zigzag, Fruncir, Redondear): sobre el contorno
 	# simplificado; las curvas de las letras tienen muchos puntos juntos y
 	# cada uno sería una esquina (salía ruido o nada).
-	var vertex := false
-	for f in own:
-		vertex = vertex or String(f.get("type", "")) in _BrushR._VERTEX_FX
+	var all_fx: Array = own.duplicate()
 	for e in chain:
-		for f in e[1]:
-			vertex = vertex or String(f.get("type", "")) in _BrushR._VERTEX_FX
+		all_fx.append_array(e[1])
+	var vertex := false
+	for f in all_fx:
+		vertex = vertex or String(f.get("type", "")) in _BrushR._VERTEX_FX
 	if vertex:
 		var eps := maxf(all_rect.size.y * 0.025, 0.5)
 		for g in glyphs:
 			g["outers"] = (g["outers"] as Array).map(func(r): return _simplify_closed(r, eps))
 			g["holes"] = (g["holes"] as Array).map(func(r): return _simplify_closed(r, eps))
-	# 2) efectos (propios con la caja del texto; luego los de los grupos)
-	var own_h := _negate_offset(own)
 	var chain_h: Array = []
 	for e in chain:
 		chain_h.append([e[0], _negate_offset(e[1])])
-	var bfirst := true
-	for g in glyphs:
+	return {"glyphs": glyphs, "i": 0, "own": own, "own_h": _negate_offset(own), "chain": chain, "chain_h": chain_h,
+		"all_rect": all_rect, "fill": fill_too,
+		"min_hole": pow(maxf(all_rect.size.y * 0.04, 0.5), 2.0),
+		"clean_out": not all_fx.is_empty() and String(all_fx[all_fx.size() - 1].get("type", "")) == "Offset Path",
+		"tris": [], "strokes": [], "glyphs_out": [], "bounds": Rect2(), "bfirst": true,
+		"mp": PackedVector2Array(), "mi": PackedInt32Array(), "mr": PackedInt32Array()}
+
+static func _job_done(job: Dictionary) -> bool:
+	return int(job["i"]) >= (job["glyphs"] as Array).size()
+
+## Procesa letras hasta agotar `budget_us` (al menos una por llamada).
+func _robust_step(job: Dictionary, budget_us: int) -> void:
+	var t0 := Time.get_ticks_usec()
+	var glyphs: Array = job["glyphs"]
+	var own: Array = job["own"]
+	var chain: Array = job["chain"]
+	var all_rect: Rect2 = job["all_rect"]
+	var fill_too: bool = job["fill"]
+	var mp: PackedVector2Array = job["mp"]
+	var mi: PackedInt32Array = job["mi"]
+	var mr: PackedInt32Array = job["mr"]
+	var bounds: Rect2 = job["bounds"]
+	var bfirst: bool = job["bfirst"]
+	while int(job["i"]) < glyphs.size():
+		var g: Dictionary = glyphs[int(job["i"])]
+		job["i"] = int(job["i"]) + 1
 		var outs: Array = g["outers"]
 		var hs: Array = g["holes"]
 		if not own.is_empty():
 			outs = _apply_own(outs, own, all_rect, outs)
-			hs = _apply_own(hs, own_h, all_rect, g["outers"]) if not hs.is_empty() else hs
+			hs = _apply_own(hs, job["own_h"], all_rect, g["outers"]) if not hs.is_empty() else hs
 		if not chain.is_empty():
 			outs = PathFx.apply_chain(shape, outs, true, chain)
-			hs = PathFx.apply_chain(shape, hs, true, chain_h) if not hs.is_empty() else hs
+			hs = PathFx.apply_chain(shape, hs, true, job["chain_h"]) if not hs.is_empty() else hs
 		outs = outs.filter(func(r) -> bool: return (r as PackedVector2Array).size() >= 3).map(func(r): return _orient(r, false))
 		hs = hs.filter(func(r) -> bool: return (r as PackedVector2Array).size() >= 3).map(func(r): return _orient(r, true))
 		var run: int = g["run"]
-		_glyphs.append({"outers": outs, "holes": hs, "run": run})
-		_strokes.append({"contours": outs + hs, "run": run})
-		# relleno robusto: cada exterior sin cruces (unión consigo mismo) y
-		# los huecos restados; par-impar para triangular
-		var fill: Array = []
-		for o in outs:
-			fill.append_array(Geometry2D.merge_polygons(o, o))
-		for h in hs:
-			var hole_ccw := _orient(h, false)
-			var nxt: Array = []
-			for f in fill:
-				if Geometry2D.is_polygon_clockwise(f):
-					nxt.append(f)
-				else:
-					nxt.append_array(Geometry2D.clip_polygons(f, hole_ccw))
-			fill = nxt
-		for poly in _StrokeGeom.evenodd_fill(fill):
-			if (poly as PackedVector2Array).size() >= 3:
-				_tris.append({"poly": poly, "run": run})
-		for o in outs:
-			for p in o:
-				if bfirst:
-					_bounds = Rect2(p, Vector2.ZERO)
-					bfirst = false
-				else:
-					_bounds = _bounds.expand(p)
+		(job["glyphs_out"] as Array).append({"outers": outs, "holes": hs, "run": run})
+		if fill_too:
+			(job["strokes"] as Array).append({"contours": outs + hs, "run": run})
+			# relleno robusto: cada exterior sin cruces (unión consigo mismo) y
+			# los huecos restados; luego triangulado AQUÍ (por tandas también)
+			var fill: Array = []
+			if bool(job["clean_out"]):
+				fill = outs.duplicate()   # salida de «Desplazar»: ya sin cruces
+			else:
+				for o in outs:
+					fill.append_array(Geometry2D.merge_polygons(o, o))
+			for h in hs:
+				var hole_ccw := _orient(h, false)
+				var nxt: Array = []
+				for f in fill:
+					if Geometry2D.is_polygon_clockwise(f):
+						nxt.append(f)
+					else:
+						nxt.append_array(Geometry2D.clip_polygons(f, hole_ccw))
+				fill = nxt
+			for poly in _fill_polys(fill, float(job["min_hole"])):
+				var pp: PackedVector2Array = poly
+				if pp.size() < 3:
+					continue
+				(job["tris"] as Array).append({"poly": pp, "run": run})
+				var tri := Geometry2D.triangulate_polygon(pp)
+				if tri.is_empty():
+					continue
+				var off := mp.size()
+				mp.append_array(pp)
+				for _k in pp.size():
+					mr.append(run)
+				for ti in tri:
+					mi.append(ti + off)
+			for o in outs:
+				for p in o:
+					if bfirst:
+						bounds = Rect2(p, Vector2.ZERO)
+						bfirst = false
+					else:
+						bounds = bounds.expand(p)
+		if Time.get_ticks_usec() - t0 >= budget_us:
+			break
+	job["mp"] = mp
+	job["mi"] = mi
+	job["mr"] = mr
+	job["bounds"] = bounds
+	job["bfirst"] = bfirst
+
+## Polígonos rellenables a partir de la salida de Clipper: los exteriores
+## (antihorarios) con sus huecos (horarios) unidos por un puente. Cada hueco
+## busca su exterior filtrando por caja (antes, par-impar comparaba todos con
+## todos: un Zigzag fuerte, 435 trozos → ~45 ms).
+static func _fill_polys(fill: Array, min_hole_area: float = 0.0) -> Array:
+	var outs: Array = []
+	var holes: Array = []
+	for f in fill:
+		var q: PackedVector2Array = f
+		if q.size() < 3:
+			continue
+		if Geometry2D.is_polygon_clockwise(q):
+			# huecos MINÚSCULOS (cruces del contorno: Zigzag grande hace miles)
+			# se rellenan: no se ven y unir cada uno costaba O(n²) (hasta 1,7 s)
+			if min_hole_area <= 0.0 or absf(_area(q)) >= min_hole_area:
+				holes.append(q)
+		else:
+			outs.append(q)
+	if holes.is_empty():
+		return outs
+	var hb: Array = holes.map(func(h): return PathFx._bounds([h]))
+	var res: Array = []
+	for o in outs:
+		var poly: PackedVector2Array = o
+		var ob := PathFx._bounds([o])
+		for i in holes.size():
+			if ob.encloses(hb[i]) and Geometry2D.is_point_in_polygon((holes[i] as PackedVector2Array)[0], o):
+				poly = TextFx._bridge(poly, holes[i])
+		res.append(poly)
+	return res
 
 ## Efectos propios del texto: con la caja del texto entero, salvo «Fruncir y
 ## engordar», que va LETRA A LETRA (con el centro de toda la frase las letras
@@ -248,6 +582,17 @@ static func _negate_offset(fxs: Array) -> Array:
 		else:
 			out.append(f)
 	return out
+
+static func _snap_xf(x: Transform2D) -> Array:
+	return [snappedf(x.x.x, 0.0001), snappedf(x.x.y, 0.0001), snappedf(x.y.x, 0.0001), snappedf(x.y.y, 0.0001),
+		snappedf(x.origin.x, 0.01), snappedf(x.origin.y, 0.01)]
+
+static func _area(r: PackedVector2Array) -> float:
+	var a := 0.0
+	var n := r.size()
+	for i in n:
+		a += r[i].cross(r[(i + 1) % n])
+	return a * 0.5
 
 static func _simplify_closed(r: PackedVector2Array, eps: float) -> PackedVector2Array:
 	if r.size() < 8:

@@ -92,21 +92,38 @@ static func apply(rings: Array, closed: bool, fx_list: Array) -> Array:
 		if r is PackedVector2Array and r.size() >= 2:
 			cur.append(r)
 	var ref0 := _ref
-	for fx in fx_list:
+	var refs: Array = _ref_chain(fx_list, _ref) if _ref.has_area() else []
+	for i in fx_list.size():
 		if cur.is_empty():
 			break
-		var ref_before := _ref
-		cur = _apply_one(cur, closed, fx)
-		if ref_before.has_area():
-			# la caja de referencia también pasa por el efecto (Cuadrícula →
-			# Arco dobla la cuadrícula entera)
-			var box := PackedVector2Array([ref_before.position, Vector2(ref_before.end.x, ref_before.position.y),
-				ref_before.end, Vector2(ref_before.position.x, ref_before.end.y)])
-			_ref = ref_before
-			var moved := _bounds(_apply_one([box], true, fx))
-			_ref = moved if moved.has_area() else ref_before
+		if not refs.is_empty():
+			_ref = refs[i]
+		cur = _apply_one(cur, closed, fx_list[i])
 	_ref = ref0
 	return cur
+
+## Caja de referencia ANTES de cada efecto: la caja también pasa por cada
+## efecto (Cuadrícula → Arco dobla la cuadrícula entera). Es la misma para
+## todo el contenido de un grupo: se calcula una vez y se guarda.
+static var _ref_cache: Dictionary = {}
+
+static func _ref_chain(fx_list: Array, ref: Rect2) -> Array:
+	var ck := hash([fx_list.hash(), ref])
+	if _ref_cache.has(ck):
+		return _ref_cache[ck]
+	var out: Array = []
+	var cur := ref
+	for fx in fx_list:
+		out.append(cur)
+		var box := PackedVector2Array([cur.position, Vector2(cur.end.x, cur.position.y),
+			cur.end, Vector2(cur.position.x, cur.end.y)])
+		_ref = cur
+		var moved := _bounds(_apply_one([box], true, fx))
+		cur = moved if moved.has_area() else cur
+	if _ref_cache.size() > 256:
+		_ref_cache.clear()
+	_ref_cache[ck] = out
+	return out
 
 static func _num(fx: Dictionary, k: String, t: String) -> float:
 	return float(fx.get(k, (KINDS.get(t, {}) as Dictionary).get(k, 0.0)))
@@ -310,6 +327,40 @@ static func _mirror(rings: Array, axis: int, gap: float, keep: bool) -> Array:
 	return out
 
 ## Generador pseudoaleatorio estable (misma semilla → misma forma siempre).
+## Generador de ruido NATIVO (FastNoiseLite, C++) para Aspereza: ruido de
+## valor sin fractal, una celda = `cell` unidades. Unas 10× más rápido que el
+## ruido en GDScript (6000 puntos de un texto: 10 ms → ~1 ms).
+static var _fnl: FastNoiseLite = null
+
+static func _noise_gen(seed_v: int, cell: float) -> FastNoiseLite:
+	if _fnl == null:
+		_fnl = FastNoiseLite.new()
+		_fnl.noise_type = FastNoiseLite.TYPE_VALUE
+		_fnl.fractal_type = FastNoiseLite.FRACTAL_NONE
+	_fnl.seed = seed_v
+	_fnl.frequency = 1.0 / maxf(cell, 0.01)
+	return _fnl
+
+## Ruido CONTINUO por posición (valor en una rejilla de `cell`, interpolado):
+## puntos cercanos se mueven casi igual (un contorno denso, como el de una
+## letra, no se llena de picos que se cruzan) y la aspereza sale a la escala
+## del «Detalle». El mismo punto da siempre lo mismo.
+static func _noise(seed_v: int, p: Vector2, axis: int, cell: float) -> float:
+	var g := p / maxf(cell, 0.01)
+	var ix := floori(g.x)
+	var iy := floori(g.y)
+	var fx := g.x - ix
+	var fy := g.y - iy
+	var a := _lat(seed_v, ix, iy, axis)
+	var b := _lat(seed_v, ix + 1, iy, axis)
+	var c := _lat(seed_v, ix, iy + 1, axis)
+	var d := _lat(seed_v, ix + 1, iy + 1, axis)
+	return lerpf(lerpf(a, b, fx), lerpf(c, d, fx), fy)
+
+static func _lat(seed_v: int, x: int, y: int, axis: int) -> float:
+	var h := hash(Vector3i(x, y, seed_v * 2 + axis))
+	return float(absi(h) % 20001) / 10000.0 - 1.0
+
 static func _rnd(seed_v: int, i: int) -> float:
 	var h := hash(Vector2i(seed_v, i))
 	return float(h % 20001) / 10000.0 - 1.0
@@ -323,9 +374,15 @@ static func _roughen(rings: Array, closed: bool, size: float, detail: float, see
 	for ring in rings:
 		var d := _densify(ring, closed, step)
 		var res := PackedVector2Array()
+		var fnl := _noise_gen(seed_v, step)
 		for i in d.size():
 			k += 1
-			res.append(d[i] + Vector2(_rnd(seed_v, k * 2), _rnd(seed_v, k * 2 + 1)) * size)
+			# según la POSICIÓN del punto (no su número): el mismo punto se mueve
+			# siempre igual → las costuras de los polígonos de las letras no se
+			# abren y se puede deformar sin uniones ni recortes (antes, un texto
+			# con Aspereza tardaba hasta 2 s por cambio)
+			var q: Vector2 = d[i]
+			res.append(q + Vector2(fnl.get_noise_2d(q.x, q.y), fnl.get_noise_2d(q.x + 7919.3, q.y - 4513.7)) * size)
 		out.append(_smooth(res, closed) if smooth else res)
 	return out
 
@@ -473,10 +530,17 @@ static func rings_of(node: Node, base: Array, closed: bool, slot: String = "d") 
 	var chain := group_chain(node)
 	if fxs.is_empty() and chain.is_empty():
 		return base
-	var key := hash([var_to_str(fxs), base, closed, chain_key(node, chain)])
+	var key := hash([fxs.hash(), base, closed, chain_key(node, chain)])
 	var mk := "_pfx_key_" + slot
 	if node.has_meta(mk) and int(node.get_meta(mk)) == key:
 		return node.get_meta("_pfx_rings_" + slot)
+	# el otro hueco (dibujo / caja) con el MISMO contorno base: se comparte
+	var other := "g" if slot == "d" else "d"
+	if node.has_meta("_pfx_key_" + other) and int(node.get_meta("_pfx_key_" + other)) == key:
+		var shared = node.get_meta("_pfx_rings_" + other)
+		node.set_meta(mk, key)
+		node.set_meta("_pfx_rings_" + slot, shared)
+		return shared
 	var rings := apply(base, closed, fxs) if not fxs.is_empty() else base
 	if not chain.is_empty():
 		rings = apply_chain(node, rings, closed or _own_offset(fxs), chain)
@@ -498,7 +562,16 @@ static func effective_geometry(node: Node) -> Array:
 
 ## Caja local de la geometría efectiva.
 static func local_bounds(node: Node) -> Rect2:
-	return _bounds(effective_geometry(node))
+	var rings := effective_geometry(node)
+	# caja en caché junto a la forma (el recuadro la pide en cada cambio)
+	var k = node.get_meta("_pfx_key_g") if node.has_meta("_pfx_key_g") else null
+	if k != null and node.has_meta("_pfx_lb_k") and int(node.get_meta("_pfx_lb_k")) == int(k):
+		return node.get_meta("_pfx_lb")
+	var b := _bounds(rings)
+	if k != null:
+		node.set_meta("_pfx_lb_k", int(k))
+		node.set_meta("_pfx_lb", b)
+	return b
 
 ## ¿`lp` (local) cae dentro de la forma efectiva (o cerca de su borde)?
 static func hit(node: Node, lp: Vector2, tol: float) -> bool:
@@ -535,7 +608,33 @@ static func draw_node(node: CanvasItem, base: Array, closed: bool) -> bool:
 			elif fill_col.a > 0.0:
 				for poly in _FlatFill.triangulable_polys(r):
 					_FlatFill.draw(node, poly, fill_col)
-	if sw > 0.0:
+	if sw > 0.0 and out_closed and _solid_stroke(node):
+		# Borde liso: mallas en caché mientras la forma sea LA MISMA (misma
+		# lista de anillos de rings_of, comprobación por identidad: gratis).
+		# Repintar sin cambiar la forma (zoom, mover, el grupo) no las rehace.
+		var sp: Array = node._get_rendered_stroke_params()
+		var cache = node.get_meta("_pfx_sc") if node.has_meta("_pfx_sc") else null
+		var meshes: Array
+		if cache is Array and is_same(cache[0], rings) and is_equal_approx(float(cache[1]), float(sp[0])) \
+				and int(cache[2]) == int(node.get("stroke_join")):
+			meshes = cache[3]
+		else:
+			meshes = []
+			for r in rings:
+				var ring: PackedVector2Array = r
+				if ring.size() < 2:
+					continue
+				if not ring[0].is_equal_approx(ring[ring.size() - 1]):
+					ring = ring.duplicate()
+					ring.append(ring[0])
+				meshes.append(_StrokeGeom.build(ring, true, 0, float(sp[0]), 0, 0, PackedVector2Array(), 1.0, 1.0,
+					int(node.get("stroke_join")), float(node.get("stroke_miter_limit"))))
+			node.set_meta("_pfx_sc", [rings, float(sp[0]), int(node.get("stroke_join")), meshes])
+		var cols := PackedColorArray([sp[1]])
+		for m in meshes:
+			if not (m["indices"] as PackedInt32Array).is_empty():
+				RenderingServer.canvas_item_add_triangle_array(node.get_canvas_item(), m["indices"], m["points"], cols)
+	elif sw > 0.0:
 		for r in rings:
 			if node.has_method("draw_stroke_ring") and out_closed:
 				node.draw_stroke_ring(r)
@@ -546,6 +645,14 @@ static func draw_node(node: CanvasItem, base: Array, closed: bool) -> bool:
 	if node.has_method("draw_effects_overlays") and main.size() >= 3:
 		node.draw_effects_overlays(main)
 	return true
+
+## ¿Borde liso de color único? (el caso que se puede cachear en draw_node)
+static func _solid_stroke(node: Node) -> bool:
+	if not (node is VectorShape) or not node.has_method("_get_rendered_stroke_params"):
+		return false
+	if int(node.get("stroke_style")) != 0 or bool(node.get("stroke_behind_fill")):
+		return false
+	return not (node.has_method("has_gradient_stroke") and node.has_gradient_stroke())
 
 static func _offset_closes(node: Node) -> bool:
 	if _own_offset(active(node.get("effects") if "effects" in node else [])):
@@ -635,7 +742,7 @@ static func chain_key(node: Node2D, chain: Array) -> int:
 		return 0
 	var parts: Array = []
 	for e in chain:
-		parts.append([var_to_str(e[1]), to_group(node, e[0]), group_ref(e[0])])
+		parts.append([(e[1] as Array).hash(), to_group(node, e[0]), group_ref(e[0])])
 	return hash(parts)
 
 ## Caja del contenido de un grupo (en su espacio), SIN sus efectos de forma

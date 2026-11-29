@@ -58,23 +58,37 @@ func _ready() -> void:
 	if group == null:
 		group = get_parent() as Node2D
 
+var _xfs: Dictionary = {}   # objeto → su transform la última vez
+
 func _process(_dt: float) -> void:
 	if not is_instance_valid(group):
 		return
 	var k := _signature()
+	var moved: Array = []
+	_collect_moved(group, moved)
 	if k != _key:
+		# cambian los efectos o la caja del grupo: todo cambia de forma
 		_key = k
 		redraw_all(group)
+	else:
+		# solo se movieron algunos: se repintan esos (antes, mover un objeto
+		# repintaba el grupo entero cada fotograma)
+		for c in moved:
+			_redraw_one(c)
+			if PathFx.is_group(c):
+				redraw_all(c)
 
-## Efectos + caja del grupo + transformación de cada objeto dentro de él.
+## Efectos + caja del grupo (lo que cambia la forma de TODO el contenido).
 func _signature() -> int:
-	var parts: Array = [var_to_str(PathFx.group_fx(group)), PathFx.group_ref(group)]
-	_collect(group, parts)
-	return hash(parts)
+	return hash([PathFx.group_fx(group).hash(), PathFx.group_ref(group)])
 
-func _collect(n: Node, parts: Array) -> void:
+func _collect_moved(n: Node, out: Array) -> void:
 	for c in n.get_children():
 		if c is Node2D and not c.has_meta(&"_vectopen_internal"):
-			parts.append((c as Node2D).transform)
+			var xf := (c as Node2D).transform
+			if not _xfs.has(c) or not (_xfs[c] as Transform2D).is_equal_approx(xf):
+				if _xfs.has(c):
+					out.append(c)
+				_xfs[c] = xf
 			if PathFx.is_group(c):
-				_collect(c, parts)
+				_collect_moved(c, out)

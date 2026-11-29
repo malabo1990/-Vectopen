@@ -575,7 +575,7 @@ static func shape_fx_key(l: Node) -> int:
 	var chain := PathFx.group_chain(l)
 	if fx.is_empty() and chain.is_empty():
 		return 0
-	return hash([var_to_str(fx), PathFx.chain_key(l, chain)])
+	return hash([fx.hash(), PathFx.chain_key(l, chain)])
 
 ## Efectos que trabajan POR VÉRTICE (cada vértice es una esquina): en un trazo
 ## a mano alzada (cientos de puntos juntos) se aplican sobre el eje
@@ -589,7 +589,7 @@ static func fx_axes(l: Line2D) -> Array:
 	var chain := PathFx.group_chain(l)
 	if (fxs.is_empty() and chain.is_empty()) or l.points.size() < 2:
 		return [l.points]
-	var key := hash([var_to_str(fxs), l.points, l.width, PathFx.chain_key(l, chain)])
+	var key := hash([fxs.hash(), l.points, l.width, PathFx.chain_key(l, chain)])
 	if l.has_meta("_pfx_axes_key") and int(l.get_meta("_pfx_axes_key")) == key:
 		return l.get_meta("_pfx_axes")
 	var base := l.points

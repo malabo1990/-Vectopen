@@ -5,6 +5,9 @@ extends GdUnitTestSuite
 
 func test_user_notice_y_errores_de_exportar_importar_se_muestran() -> void:
 	var un = get_tree().root.get_node("UserNotices")
+	# la historia tiene tope (50): en la batería completa llegaba casi llena
+	# por las pruebas anteriores y la diferencia de tamaño fallaba
+	un.history.clear()
 	var before: int = un.history.size()
 	GlobalEvents.user_notice.emit("error", "prueba de aviso")
 	GlobalEvents.emit_safe("export_error", "PDF", "disco lleno")

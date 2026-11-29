@@ -2614,8 +2614,13 @@ var _draft_shapes: Array = []
 ## `sync_panels = false` (arrastre en un selector de color): ni siquiera
 ## sincroniza los paneles (~35 oyentes, ~15 ms por fotograma); al soltar,
 ## el paso de deshacer hace el aviso completo.
-func post_write_live(sync_panels: bool = true) -> void:
-	_set_draft(true)
+## `draft`: contorno del texto en baja resolución durante el gesto (solo
+## para lo que rehace el contorno: tamaño, letras avanzadas…). Los efectos no
+## lo tocan: con borrador el texto cambiaba de calidad al arrastrar y al soltar
+## (parpadeo) y se rehacía el contorno dos veces.
+func post_write_live(sync_panels: bool = true, draft: bool = true) -> void:
+	if draft:
+		_set_draft(true)
 	_live_sync = _live_sync or sync_panels
 	if _live_pending:
 		return
