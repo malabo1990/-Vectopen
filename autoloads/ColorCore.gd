@@ -18,6 +18,9 @@ extends Node
 signal changed(fill: Color, stroke: Color, target: String)
 signal paint_changed(paint: Dictionary)   # paint del objetivo activo
 signal recents_changed()
+## El USUARIO eligió un color (selector, muestra, cuentagotas): no se emite al
+## leer los colores de la selección. El pincel lo usa para recordar su color.
+signal color_picked(c: Color, target: String)
 signal palette_changed()
 
 const _STATE_PATH := "user://color_state.cfg"
@@ -172,13 +175,17 @@ static func is_open_line(n: Node) -> bool:
 		return not bool(n.closed)
 	return false
 
+## Objetivo que impone la herramienta activa ("" = ninguno): el pincel trabaja
+## siempre con el TRAZO, haya o no algo seleccionado.
+var tool_target := ""
+
 func _auto_target(sel: Array) -> void:
 	var all_open := not sel.is_empty()
 	for n in sel:
 		if not (is_instance_valid(n) and is_open_line(n)):
 			all_open = false
 			break
-	var want := "stroke" if all_open else _user_target
+	var want := "stroke" if all_open else (tool_target if tool_target != "" else _user_target)
 	if want != active_target:
 		active_target = want
 
@@ -208,7 +215,23 @@ func set_color(c: Color, target: String = "") -> void:
 	_notifying = true
 	changed.emit(fill_color, stroke_color, active_target)
 	paint_changed.emit(active_paint())
+	color_picked.emit(c, tgt)
 	_notifying = false
+
+## Muestra `c` en el selector como color del objetivo `target` SIN aplicarlo a
+## la selección ni a recientes (p. ej. el color propio del pincel al elegirlo).
+func show_color(c: Color, target: String = "stroke") -> void:
+	_sync_guard = true
+	if target == "fill":
+		fill_color = c
+		_fill_paint = {"type": "solid", "color": c}
+	else:
+		stroke_color = c
+		_stroke_paint = {"type": "solid", "color": c}
+	active_target = target
+	_sync_guard = false
+	changed.emit(fill_color, stroke_color, active_target)
+	paint_changed.emit(active_paint())
 
 ## Fija un paint completo (sólido o degradado) sobre el relleno de la selección.
 func set_paint(paint: Dictionary, target: String = "") -> void:

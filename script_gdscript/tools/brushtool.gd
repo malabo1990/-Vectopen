@@ -81,14 +81,14 @@ var _last_stroke_artboard: Node2D = null
 
 const _ColorCoreScript = preload("res://autoloads/ColorCore.gd")
 
+## Color PROPIO del pincel: negro la primera vez; cambia solo cuando el usuario
+## elige un color con el pincel activo y se recuerda entre sesiones. Antes
+## tomaba el del selector, que sigue a lo último seleccionado (figuras grises
+## → «el pincel siempre sale gris»).
+static var brush_color := Color.BLACK
+
 func _get_brush_color() -> Color:
-	var col := BRUSH_STROKE_COLOR
-	var cc := get_node_or_null("/root/ColorCore")
-	if is_instance_valid(cc):
-		if cc.active_target == "stroke":
-			col = cc.stroke_color
-		else:
-			col = cc.fill_color
+	var col := brush_color
 	# UX-11: nunca un trazo invisible sobre la página (p. ej. blanco heredado
 	# de una figura con relleno blanco).
 	if is_instance_valid(target_artboard) and "fill_color" in target_artboard:
@@ -310,6 +310,16 @@ const BRUSH_CURSOR_HOTSPOT := Vector2(16, 16)
 
 func activate() -> void:
 	_load_pressure_settings()
+	# El selector muestra el color del pincel (sin aplicarlo a lo seleccionado)
+	# y lo que el usuario elija mientras dibuja pasa a ser el color del pincel.
+	var cc := get_node_or_null("/root/ColorCore")
+	if cc:
+		if "tool_target" in cc:
+			cc.tool_target = "stroke"
+		if cc.has_method("show_color"):
+			cc.show_color(brush_color, "stroke")
+		if cc.has_signal("color_picked") and not cc.color_picked.is_connected(_on_color_picked):
+			cc.color_picked.connect(_on_color_picked)
 	# El panel puede haberse mostrado ANTES de que esta herramienta cargara
 	# los ajustes (estilo, grosor…): que vuelva a leerlos.
 	_sync_panels.call_deferred()
@@ -329,7 +339,18 @@ func _sync_panels() -> void:
 	if is_inside_tree():
 		get_tree().call_group("brush_panel", "_sync_from_tool")
 
+func _on_color_picked(c: Color, _target: String) -> void:
+	if brush_color.is_equal_approx(Color(c, 1.0)):
+		return
+	brush_color = Color(c, 1.0)
+	save_pressure_settings()
+
 func deactivate() -> void:
+	var cc := get_node_or_null("/root/ColorCore")
+	if cc and cc.has_signal("color_picked") and cc.color_picked.is_connected(_on_color_picked):
+		cc.color_picked.disconnect(_on_color_picked)
+	if cc and "tool_target" in cc:
+		cc.tool_target = ""
 	if _settings_dirty:
 		save_pressure_settings()
 	Input.use_accumulated_input = _prev_accumulated
@@ -1054,6 +1075,7 @@ func save_pressure_settings() -> void:
 	# El pincel recuerda grosor, estilo y dureza (antes, al volver a elegir el
 	# pincel, todo volvía a los valores de fábrica).
 	cfg.set_value("brush", "width", brush_width)
+	cfg.set_value("brush", "color", brush_color)
 	cfg.set_value("brush", "style", brush_style)
 	cfg.set_value("brush", "grade", pencil_grade)
 	cfg.set_value("brush", "object", JSON.stringify(ObjectBrush.to_data(object_source)))
@@ -1080,6 +1102,9 @@ func _load_pressure_settings() -> void:
 		if op is Dictionary:
 			object_params.merge(op, true)
 		brush_width = clampf(float(cfg.get_value("brush", "width", brush_width)), MIN_BRUSH_WIDTH, MAX_BRUSH_WIDTH)
+		var bc = cfg.get_value("brush", "color", brush_color)
+		if bc is Color:
+			brush_color = bc
 		_settings_dirty = false
 
 func _thin_points(points: PackedVector2Array, min_spacing: float) -> PackedVector2Array:
