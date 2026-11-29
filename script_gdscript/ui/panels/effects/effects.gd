@@ -13,6 +13,10 @@ const EFFECT_ORDER := [
 const CODE_CARD := preload("res://script_gdscript/ui/panels/effects/fx/fx_code_card.gd")
 const CODE_CARDS := ["3D", "Bevel Emboss", "Extrusion"]
 const FxLight = preload("res://script_gdscript/shapes/fx_light.gd")
+const PathFx = preload("res://script_gdscript/shapes/path_fx.gd")
+const FxIcons = preload("res://script_gdscript/ui/panels/effects/fx_icons.gd")
+## Ids del menú: los efectos de FORMA van a partir de aquí
+const SHAPE_ID0 := 100
 
 const EFFECT_SCENES := {
 	"Blur": preload(FX_DIR + "blur.tscn"),
@@ -52,6 +56,7 @@ func _ready() -> void:
 			ic.changed.connect(_on_inspector_changed)
 
 	_sync_from_inspector()
+	_fit_when_embedded.call_deferred()
 	# Sin botón ✕ en la cabecera: ocultaba el panel y su botón de la barra no
 	# siempre lo volvía a mostrar. Se abre y cierra con ese botón.
 	var header := get_parent().get_parent().get_node_or_null("MarginContainer/HBoxContainer") if get_parent() and get_parent().get_parent() else null
@@ -163,18 +168,38 @@ func _setup_empty_label() -> void:
 func _get_inspector_core() -> Node:
 	return get_node_or_null("/root/InspectorCore")
 
+## Menú «+ Añadir efecto» en dos grupos, cada efecto con su icono:
+## FORMA (cambian el contorno: efectos de trazado en vivo) y APARIENCIA.
 func _setup_popup() -> void:
 	_add_popup.clear()
 	var ui = load("res://script_gdscript/ui/panels/effects/fx_ui.gd")
+	var ic_col: Color = ProUIStyle.col("ICON_PRIMARY")
+	_add_popup.add_separator(ui.t("Shape"))
+	for i in range(PathFx.ORDER.size()):
+		var nm: String = PathFx.ORDER[i]
+		var tex := FxIcons.icon(nm, ic_col, 16)
+		if tex:
+			_add_popup.add_icon_item(tex, ui.t(nm), SHAPE_ID0 + i)
+		else:
+			_add_popup.add_item(ui.t(nm), SHAPE_ID0 + i)
+	_add_popup.add_separator(ui.t("Appearance"))
 	for i in range(EFFECT_ORDER.size()):
 		var nm: String = EFFECT_ORDER[i]
-		_add_popup.add_item(ui.t(nm) if nm in CODE_CARDS else nm, i)
+		var label: String = ui.t(nm)
+		var tex2 := FxIcons.icon(nm, ic_col, 16)
+		if tex2:
+			_add_popup.add_icon_item(tex2, label, i)
+		else:
+			_add_popup.add_item(label, i)
 
 func _on_add_pressed() -> void:
 	_add_popup.position = Vector2i(_add_button.global_position + Vector2(0, _add_button.size.y))
 	_add_popup.popup()
 
 func _on_popup_id_pressed(id: int) -> void:
+	if id >= SHAPE_ID0 and id - SHAPE_ID0 < PathFx.ORDER.size():
+		_add_new_effect(PathFx.ORDER[id - SHAPE_ID0])
+		return
 	if id < 0 or id >= EFFECT_ORDER.size():
 		return
 	var effect_name: String = EFFECT_ORDER[id]
@@ -221,12 +246,23 @@ static func default_effect(effect_name: String) -> Dictionary:
 			new_fx["opacity"] = 1.0
 		"3D", "Bevel Emboss", "Extrusion":
 			new_fx.merge(FxLight.defaults(FxLight.canonical(effect_name)), true)
+		_:
+			if PathFx.is_shape_fx(effect_name):
+				new_fx.merge(PathFx.defaults(effect_name), true)
 	return new_fx
 
 func _add_new_effect(effect_name: String) -> void:
 	var new_fx := default_effect(effect_name)
 	var list := _collect_effects_from_ui()
-	list.append(new_fx)
+	if PathFx.is_shape_fx(effect_name):
+		# los de forma, juntos arriba (se aplican antes que la apariencia)
+		var at := 0
+		for i in list.size():
+			if list[i] is Dictionary and PathFx.is_shape_fx(String(list[i].get("type", ""))):
+				at = i + 1
+		list.insert(at, new_fx)
+	else:
+		list.append(new_fx)
 	_apply_effects_to_selection(list)
 
 func _on_inspector_changed(_props: Dictionary = {}) -> void:
@@ -304,7 +340,7 @@ func _rebuild_or_update_ui(fx_list: Array) -> void:
 				continue
 			var type_name: String = _canonical_type(fx.get("type", ""))
 			var instance: EffectFxBase = null
-			if type_name in CODE_CARDS:
+			if type_name in CODE_CARDS or PathFx.is_shape_fx(type_name):
 				instance = CODE_CARD.new(type_name)
 			elif EFFECT_SCENES.has(type_name):
 				instance = EFFECT_SCENES[type_name].instantiate()
@@ -317,8 +353,11 @@ func _rebuild_or_update_ui(fx_list: Array) -> void:
 				instance.move_down_requested.connect(_on_effect_move_down)
 			if instance.has_signal("param_changed"):
 				instance.param_changed.connect(_on_fx_param_changed)
+			if instance.has_signal("expand_requested"):
+				instance.expand_requested.connect(_on_expand_requested)
 			_effects_list.add_child(instance)
 			instance.set_params(fx)
+			_dress_icon(instance, type_name)
 	else:
 		for i in range(fx_list.size()):
 			var child = children[i]
@@ -404,3 +443,53 @@ func _apply_effects_to_selection(effects_array: Array) -> void:
 				s.effects = effects_array.duplicate(true)
 			if s.has_method("queue_redraw"):
 				s.queue_redraw()
+
+## Icono propio del efecto junto a su nombre, en la cabecera de la tarjeta.
+func _dress_icon(card: Node, type_name: String) -> void:
+	var en := card.get_node_or_null("%Enabled") as Button
+	if en == null:
+		en = card.find_child("Enabled", true, false) as Button
+	if en == null:
+		return
+	var tex := FxIcons.icon(type_name, ProUIStyle.col("ICON_PRIMARY"), 16)
+	if tex:
+		en.icon = tex
+		en.expand_icon = false
+	if PathFx.is_shape_fx(type_name):
+		var ui = load("res://script_gdscript/ui/panels/effects/fx_ui.gd")
+		en.text = ui.t(type_name)
+	en.tooltip_text = en.text
+
+## «Expandir»: los efectos de FORMA de la selección pasan a ser su trazado
+## normal (como «Expandir apariencia» de Illustrator). Un paso de deshacer.
+func _on_expand_requested(_card: Node) -> void:
+	if not _live_before.is_empty():
+		_commit_timer.stop()
+		_commit_live()
+	var pm := get_node_or_null("/root/PluginManager")
+	var api = pm.api if pm else null
+	var ic = _get_inspector_core()
+	if api == null or ic == null:
+		return
+	var out: Array = []
+	for s in ic.selection():
+		var n = api.expand_shape_fx(s)
+		if n:
+			out.append(n)
+	if not out.is_empty():
+		api.select(out)
+
+## EMBEBIDO en el inspector lateral (Modern / Pro): la lista no puede tener su
+## propio desplazamiento (dentro del inspector, que ya se desplaza, quedaba con
+## alto 0 y las tarjetas de efectos NO se veían). Así toma el alto de su
+## contenido; en la ventana flotante (Smart) sigue con desplazamiento.
+func _fit_when_embedded() -> void:
+	var n: Node = self
+	while n:
+		if n is Control and String(n.name) == "panel__effects":
+			return
+		n = n.get_parent()
+	var sc := _effects_list.get_parent() as ScrollContainer
+	if sc:
+		sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED

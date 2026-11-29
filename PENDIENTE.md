@@ -31,48 +31,22 @@ arrastrar 184 ms por fotograma (manejador 54 ms); soltar ~4 s.
 ## 2. Funciones
 
 Pedido del usuario (2026-11-29): herramientas de editor vectorial profesional.
-Orden propuesto: A (base) → B → C → resto.
+HECHO (2026-11-29): efectos de forma en el panel Efectos con iconos (12),
+impresión (Ctrl+P), Cuchillo / Tijeras / Borrador vectorial, Contornear
+trazo, Recolorear ilustración, sectores de exportación. Queda:
 
-### A. Efectos de trazado en vivo (como los LPE de Inkscape)
-Pila NO destructiva por objeto (se guardan en el .vtc, se reordenan, se
-apagan y «Aplicar» los convierte en trazado normal). Muchas herramientas de B
-y D salen de aquí como un efecto más:
-- Desplazar (offset) · Esquinas (redondear / biselar por nodo) · Afilar
-  (taper) / trazo de potencia (anchura variable editable en el lienzo)
-- Patrón a lo largo del trazado · Doblar (bend) · Envolvente / deformar
-  (arco, onda, bandera, malla) · Perspectiva
-- Rotar copias · Simetría / espejo · Repetición (radial, cuadrícula)
-- Aspereza (roughen) · Boceto (sketch) · Tramado (hatches) · Interpolar
-  subtrazados · Nudo (knot) · Medir segmentos
-- Panel «Efectos de trazado» con la lista; tiradores en el lienzo
-
-### B. Sistema de impresión (no existe)
-- Diálogo propio: impresora, copias, páginas (todas / rango / actual),
-  tamaño y orientación, ajustar / escala 100 % / mosaico para carteles,
-  marcas de corte y sangrado, vista previa
-- Por debajo: el documento se exporta a PDF (ya existe) y se manda al
-  sistema: Linux y macOS con CUPS (`lpstat` para la lista, `lp -d` para
-  imprimir); Windows con su cola de impresión (PowerShell o una pequeña
-  función nativa)
-- Ctrl+P; recordar la última impresora y ajustes
-
-### C. Edición de trazados (destructivas, del día a día)
-- Contornear trazo (cualquier borde → figura; hoy solo trazos de pincel)
-- Cuchillo y Tijeras · Borrador vectorial para figuras
-- Herramienta Anchura (si no sale ya de A)
-
-### D. Color profesional
-- Degradado de malla / libre · Recolorear ilustración (todos los colores de
-  la selección a la vez, armonías)
-- CMYK real, tintas planas, sobreimpresión y PDF/X para imprenta (enlaza con B)
-
-### E. Tipografía
-- Texto que rodea objetos · Funciones OpenType en el panel (ligaduras,
-  versalitas, numerales, alternativas)
-
-### F. Flujo de trabajo
-- Componentes con variantes (sobre Símbolos) · Sectores de exportación
-
+- **Efectos de forma**, mejoras: la sombra / apariencia se dibuja sobre la
+  PRIMERA pieza cuando hay copias (repetición, espejo); los booleanos y el
+  Constructor de formas usan el contorno base (como Illustrator sin expandir);
+  faltan Afilar / trazo de potencia, Patrón a lo largo del trazado, Doblar,
+  Envolvente con malla, Perspectiva, Boceto, Tramado, Interpolar subtrazados.
+- **Color profesional**: degradado de malla / libre; CMYK real, tintas planas,
+  sobreimpresión y PDF/X para imprenta.
+- **Tipografía**: texto que rodea objetos; funciones OpenType en el panel
+  (ligaduras, versalitas, numerales, alternativas) — tocan el texto nativo.
+- **Componentes con variantes** (sobre Símbolos).
+- Impresión: la vista previa del mosaico dibuja una hoja (sin la rejilla de
+  piezas); probar con una impresora real (en este PC no hay ninguna).
 
 ## 3. Defectos y pruebas abiertos
 

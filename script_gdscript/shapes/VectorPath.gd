@@ -15,6 +15,11 @@ const _FlatFill = preload("res://script_gdscript/shapes/flat_fill.gd")
 const StrokeProfile = preload("res://script_gdscript/shapes/stroke_profile.gd")
 const StrokeMarkers = preload("res://script_gdscript/shapes/stroke_markers.gd")
 const StrokeGeom = preload("res://script_gdscript/shapes/stroke_geom.gd")
+const _PathFx = preload("res://script_gdscript/shapes/path_fx.gd")
+
+## ¿Tiene efectos de forma activos?
+func has_shape_fx() -> bool:
+	return _PathFx.has_any(effects)
 
 @export var fill_color: Color = Color(0.09, 0.37, 0.65, 1.0):
 	set(v):
@@ -207,6 +212,15 @@ func _draw() -> void:
 	var pts := closed_points(curve) if closed else StrokeGeom.curve_points(curve)
 	if pts.size() < 2:
 		return
+	# EFECTOS DE FORMA (path_fx.gd): la forma resultante en lugar del trazado
+	if not effects.is_empty() and _PathFx.has_any(effects):
+		var base: Array = [pts]
+		if closed:
+			for c in subpaths:
+				if c and c.point_count >= 2:
+					base.append(closed_points(c))
+		if _PathFx.draw_node(self, base, closed):
+			return
 
 	if closed:
 		if maybe_render_blur(pts):

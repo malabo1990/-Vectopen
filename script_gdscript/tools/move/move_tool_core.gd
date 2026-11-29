@@ -8,6 +8,8 @@
 # =============================================================================
 extends ToolBase
 
+const _PathFxM = preload("res://script_gdscript/shapes/path_fx.gd")
+
 const TextCore = preload("res://script_gdscript/text/text_core.gd")
 const TextRuns = preload("res://script_gdscript/text/text_runs.gd")
 
@@ -782,6 +784,10 @@ func _node_contains_point(node: Node2D, gpos: Vector2) -> bool:
 	if not is_instance_valid(node):
 		return false
 	# Precisión de editor profesional: se comprueba la forma, no su recuadro.
+	if node.has_method("has_shape_fx") and node.has_shape_fx():
+		var sc := maxf(node.get_global_transform().get_scale().x, 0.0001)
+		var sw2: float = float(node.get("stroke_width")) if "stroke_width" in node else 0.0
+		return _PathFxM.hit(node, node.to_local(gpos), _hit_tol() / sc + sw2 * 0.5)
 	if node is Line2D:
 		return _global_rect(node).grow(_hit_tol()).has_point(gpos) and ShapeHit.line_hit(node, gpos, _hit_tol())
 	if node is Path2D:
@@ -859,6 +865,16 @@ func _global_rect(node: Node2D) -> Rect2:
 				has = true
 		if has:
 			return gr
+
+	# EFECTOS DE FORMA: la caja de la forma resultante (copias, desplazado…)
+	if node.has_method("has_shape_fx") and node.has_shape_fx():
+		var lb: Rect2 = _PathFxM.local_bounds(node)
+		var xf := node.get_global_transform()
+		var fr := Rect2(xf * lb.position, Vector2.ZERO)
+		for q in [xf * Vector2(lb.end.x, lb.position.y), xf * lb.end, xf * Vector2(lb.position.x, lb.end.y)]:
+			fr = fr.expand(q)
+		var sw: float = float(node.get("stroke_width")) if "stroke_width" in node else 0.0
+		return fr.grow(sw * 0.5 * xf.get_scale().x)
 
 	if node.has_meta("shape_type") and (node.get_meta("shape_type") in ["text_paragraph", "text_title"]):
 		var w: float = float(node.get_meta("width", 350.0))

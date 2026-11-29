@@ -41,6 +41,7 @@ const CACHES := {
 	"res://script_gdscript/system/bug_report.gd": ["errors"],
 	"res://script_gdscript/ui/panel_polygon.gd": ["shared"],
 	"res://script_gdscript/ui/components/inspector_fx_sections.gd": ["_pinned"],
+	"res://script_gdscript/ui/panels/effects/fx_icons.gd": ["_cache"],
 }
 
 static func clear_all() -> void:

@@ -917,6 +917,8 @@ static func _add_visual_state(d: Dictionary, node: CanvasItem) -> void:
 		d["layout_item"] = node.get_meta(_AutoLayout.ITEM_META)   # ajustes del hijo
 	if node.has_meta("toc"):
 		d["toc"] = true   # índice de páginas que se actualiza solo
+	if node.has_meta("export_slice"):
+		d["export_slice"] = true   # sector de exportación
 	# Fusión (Blend): parámetros del grupo y papel de cada hijo.
 	if node.has_meta(_Blend.META):
 		d["blend"] = node.get_meta(_Blend.META)
@@ -1027,6 +1029,8 @@ static func _read_visual_state(node: CanvasItem, d: Dictionary) -> void:
 		node.set_meta(_AutoLayout.BG_META, true)
 	if d.get("layout_item") is Dictionary:
 		node.set_meta(_AutoLayout.ITEM_META, d["layout_item"])
+	if bool(d.get("export_slice", false)):
+		node.set_meta("export_slice", true)
 	if bool(d.get("toc", false)):
 		node.set_meta("toc", true)
 	if d.get("blend") is Dictionary:

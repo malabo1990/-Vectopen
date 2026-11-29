@@ -127,6 +127,8 @@ func get_shape_size() -> Vector2:
 	return size
 
 func _draw() -> void:
+	if _draw_path_fx():
+		return
 	var rect: Rect2 = Rect2(-size/2, size)
 	var pts := get_effect_points()
 	draw_effects_shadows(pts)

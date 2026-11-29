@@ -97,6 +97,19 @@ const REFERENCE := [
 	["Páginas", "set_master_page(pagina, es_maestra = true) -> void", "Marca una página como MAESTRA (cabecera, pie, número de página…): lo suyo aparece debajo de las páginas que la usan"],
 	["Páginas", "use_master(paginas, maestra) -> void", "Las páginas (una o lista) usan esa maestra (nombre o nodo; \"\" = ninguna)"],
 	["Páginas", "use_master_parity(maestra_pares, maestra_impares) -> void", "Maestras distintas para las páginas pares (izquierda) e impares (derecha), como un libro"],
+	["Archivo", "print_dialog() -> Window", "Abre el diálogo Imprimir (impresora o PDF, copias, páginas, papel, mosaico, marcas de corte)"],
+	["Archivo", "printers() -> Dictionary", "Impresoras del sistema: {list, default, error} (CUPS en Linux / macOS, cola de Windows)"],
+	["Archivo", "print_pages(impresora, ajustes = {}) -> Dictionary", "Imprime sin diálogo. ajustes: copies, pages (all/current/range), range, paper (A4…), orientation, scale (fit/actual/tile), marks, bleed, duplex"],
+	["Exportar", "add_slice(rect, nombre) -> Node2D", "Sector de exportación: una zona con nombre de la página (no se imprime ni sale al exportar la página)"],
+	["Exportar", "export_slices(carpeta, formatos = [\"png\"], escalas = [1, 2]) -> Array", "Exporta todos los sectores de la página activa (PNG a 1×, 2×…, SVG o PDF). Devuelve las rutas"],
+	["Color", "artwork_colors(objetos) -> Array", "Recolorear: colores únicos de la selección (rellenos, bordes, degradados, textos) con cuántas veces salen"],
+	["Color", "recolor(objetos, mapa = {}, ajuste = {}) -> int", "Recolorear ilustración: mapa {\"#rrggbb\": Color} y/o ajuste {hue, saturation, lightness}; un deshacer. Devuelve cuántos cambios"],
+	["Edición de trazados", "knife(objetos, linea_global) -> Array", "Cuchillo: parte las figuras y trazados que cruza la línea (coordenadas globales). Devuelve las piezas"],
+	["Edición de trazados", "erase_vector(objetos, trazo_global, grosor) -> Array", "Borrador vectorial: quita de las figuras la zona del trazo con ese grosor"],
+	["Edición de trazados", "scissors(objeto, punto_global, tolerancia = 6) -> Array", "Tijeras: corta el contorno en el punto (un cerrado pasa a abierto; un abierto, en dos)"],
+	["Edición de trazados", "outline_stroke(objeto) -> Node2D", "Contornear trazo: el borde pasa a ser una figura rellena del color del trazo (con el relleno aparte, en un grupo)"],
+	["Efectos de forma", "add_path_effect(node, tipo, params = {}) -> bool", "Añade un efecto de forma en vivo (Desplazar trazado, Redondear esquinas, Espejo, Repetición radial / en cuadrícula, Transformar, Aspereza, Zigzag, Fruncir y engordar, Torcer, Arco, Onda). tipo en inglés: \"Offset Path\", \"Mirror\"…"],
+	["Efectos de forma", "expand_shape_fx(node) -> Node2D", "Expandir: convierte los efectos de forma en trazados normales (uno o un grupo) con el mismo estilo; un paso de deshacer"],
 	["Páginas", "arrange_spreads() -> void", "Pliegos enfrentados: coloca las páginas como un libro abierto (la 1 sola a la derecha, luego 2-3, 4-5…)"],
 	["Contenedores", "make_layout(objetos, opciones = {}) -> Node2D", "Auto Layout: hace contenedor un grupo (o agrupa la selección; un rectángulo solo se convierte en contenedor con ese fondo). Opciones: mode \"row\"|\"column\"|\"grid\"|\"wrap\", gap, padding, align \"start\"|\"center\"|\"end\"|\"space-between\", cross, columns, wrap_width, auto (fondo a la medida)"],
 	["Contenedores", "release_layout(contenedor) -> void", "Quita el Auto Layout: los objetos quedan donde están"],
@@ -127,7 +140,7 @@ const REFERENCE := [
 	["Organizar", "align(lista, modo)", "left, center_h, right, top, middle, bottom ([] = selección)"],
 	["Organizar", "distribute(lista, eje)", "Reparte 3+ objetos: \"h\" o \"v\""],
 	["Organizar", "boolean(op, lista) -> Node", "union, subtract, intersect, exclude, flatten, release"],
-	["Efectos", "effect_types() -> Array", "Tipos de efecto (Drop Shadow, Blur, 3D…)"],
+	["Efectos", "effect_types() -> Array", "Tipos de efecto: de forma (Offset Path, Mirror…) y de apariencia (Drop Shadow, Blur, 3D…)"],
 	["Efectos", "add_effect(objeto, tipo, params = {}) -> Dictionary", "Añade un efecto"],
 	["Efectos", "clear_effects(objeto, tipo = \"\")", "Quita efectos"],
 	["Efectos", "filter_types() -> Array", "Tipos de filtro (glass, grain, neon…)"],
@@ -1216,11 +1229,11 @@ func _absorb(action_name: String, fn: Callable) -> void:
 ## Tipos de efecto: Drop Shadow, Inner Shadow, Outline, Blur, Color Overlay,
 ## Gradient Overlay, Inner Glow, 3D, Bevel Emboss, Extrusion.
 func effect_types() -> Array:
-	return Array(EffectsPanel.EFFECT_ORDER)
+	return Array(_PathFxA.ORDER) + Array(EffectsPanel.EFFECT_ORDER)
 
 ## Añade un efecto con sus valores por defecto + `params`. Devuelve el efecto.
 func add_effect(node: Node, type: String, params: Dictionary = {}) -> Dictionary:
-	if not (type in EffectsPanel.EFFECT_ORDER):
+	if not (type in EffectsPanel.EFFECT_ORDER) and not _PathFxA.is_shape_fx(type):
 		error("add_effect: tipo desconocido «%s». Usa effect_types()" % type)
 		return {}
 	var fx := EffectsPanel.default_effect(type)
@@ -2243,3 +2256,305 @@ const ShaderLib = preload("res://script_gdscript/shapes/shader_library.gd")
 const FilterFx = preload("res://script_gdscript/shapes/filter_fx.gd")
 const EffectsPanel = preload("res://script_gdscript/ui/panels/effects/effects.gd")
 const VecPanel = preload("res://script_gdscript/ui/panels/effects/vectorize_panel.gd")
+
+
+# ── EFECTOS DE FORMA (path_fx.gd) ────────────────────────────────────────────
+const _PathFxA = preload("res://script_gdscript/shapes/path_fx.gd")
+
+## Añade un efecto de forma en vivo a `node` (va antes de los de apariencia).
+func add_path_effect(node: Node, kind: String, params: Dictionary = {}) -> bool:
+	if not is_instance_valid(node) or not ("effects" in node):
+		error("add_path_effect: el objeto no admite efectos")
+		return false
+	if not _PathFxA.is_shape_fx(kind):
+		error("add_path_effect: tipo desconocido «%s» (%s)" % [kind, ", ".join(_PathFxA.ORDER)])
+		return false
+	var fx := _PathFxA.defaults(kind)
+	fx.merge(params, true)
+	fx["type"] = kind
+	fx["enabled"] = true
+	var list: Array = (node.get("effects") as Array).duplicate(true)
+	var at := 0
+	for i in list.size():
+		if list[i] is Dictionary and _PathFxA.is_shape_fx(String(list[i].get("type", ""))):
+			at = i + 1
+	list.insert(at, fx)
+	return set_prop(node, "effects", list)
+
+## «Expandir»: la forma resultante de los efectos de forma pasa a ser el
+## trazado del objeto (Illustrator: Expandir apariencia). Devuelve el nuevo
+## objeto (un trazado, o un grupo si hay varias piezas).
+func expand_shape_fx(node: Node) -> Node2D:
+	if not is_instance_valid(node) or not (node.has_method("has_shape_fx") and node.has_shape_fx()):
+		return null
+	var n2 := node as Node2D
+	var parent := n2.get_parent()
+	if parent == null:
+		return null
+	var closed_src: bool = bool(n2.get("closed")) if "closed" in n2 else true
+	var closed := closed_src or _PathFxA._offset_closes(n2)
+	var rings: Array = _PathFxA.effective_geometry(n2)
+	if rings.is_empty():
+		return null
+	var keep_fx: Array = []
+	for fx in n2.get("effects"):
+		if not (fx is Dictionary and _PathFxA.is_shape_fx(String(fx.get("type", "")))):
+			keep_fx.append(fx)
+	var pieces: Array = []
+	for r in rings:
+		var ring: PackedVector2Array = r
+		if ring.size() < 2:
+			continue
+		var path := VectorPath.new()
+		var cv := Curve2D.new()
+		for p in ring:
+			cv.add_point(p)
+		path.curve = cv
+		path.closed = closed and ring.size() >= 3
+		for k in ["fill_color", "stroke_color", "stroke_width", "stroke_join", "stroke_style", "fill_gradient", "fill_gradient_type", "fill_gradient_angle"]:
+			if k in n2 and k in path:
+				path.set(k, n2.get(k))
+		path.effects = keep_fx.duplicate(true)
+		pieces.append(path)
+	if pieces.is_empty():
+		return null
+	var result: Node2D
+	if pieces.size() == 1:
+		result = pieces[0]
+		result.transform = n2.transform
+	else:
+		result = Node2D.new()
+		result.set_meta("shape_type", "group")
+		result.transform = n2.transform
+		for i in pieces.size():
+			(pieces[i] as Node).name = "%s %d" % [n2.name, i + 1]
+			result.add_child(pieces[i])
+	result.name = String(n2.name)
+	var sm := _n("SelectionManager")
+	if sm and sm.has_method("is_selected") and sm.is_selected(n2):
+		sm.deselect(n2)
+	var swap := func(a: Node, b: Node) -> void:
+		if is_instance_valid(a) and a.get_parent() == parent:
+			var i0 := a.get_index()
+			parent.remove_child(a)
+			parent.add_child(b)
+			parent.move_child(b, i0)
+			b.owner = parent if "artboard_size" in parent else parent.owner
+			for ch in b.get_children():
+				ch.owner = b.owner
+	swap.call(n2, result)
+	_record("Expandir efectos de forma",
+		func() -> void: swap.call(n2, result),
+		func() -> void: swap.call(result, n2),
+		false)
+	return result
+
+
+# ── IMPRESIÓN (print_service.gd) ─────────────────────────────────────────────
+const _PrintS = preload("res://script_gdscript/system/print_service.gd")
+
+func print_dialog() -> Window:
+	return load("res://script_gdscript/ui/print_dialog.gd").open(_host.get_tree() if _host else Engine.get_main_loop())
+
+func printers() -> Dictionary:
+	return _PrintS.printers()
+
+func print_pages(printer_name: String, settings: Dictionary = {}) -> Dictionary:
+	var mgr := ArtboardManager.find(_host.get_tree()) if _host else null
+	var all_p: Array = mgr.all_artboards() if mgr else []
+	var cur: Node = mgr.active_artboard if mgr else null
+	return _PrintS.print_document(_PrintS.pick_pages(all_p, cur, settings), printer_name, settings)
+
+
+# ── EDICIÓN DE TRAZADOS (path_cut.gd) ────────────────────────────────────────
+const _PathCut = preload("res://script_gdscript/shapes/path_cut.gd")
+
+## Sustituye `removed` por `added` (mismo padre y sitio que cada original)
+## en UN paso de deshacer. `added` = [[original, [nodos nuevos]]…].
+func _replace_pieces(pairs: Array, action: String) -> Array:
+	var sm := _n("SelectionManager")
+	var swap := func(forward: bool) -> void:
+		for pr in pairs:
+			var src: Node = pr[0]
+			var news: Array = pr[1]
+			var parent: Node = pr[2]
+			if not is_instance_valid(parent):
+				continue
+			if forward:
+				if is_instance_valid(src) and src.get_parent() == parent:
+					var i0 := src.get_index()
+					if sm and sm.has_method("is_selected") and sm.is_selected(src):
+						sm.deselect(src)
+					parent.remove_child(src)
+					for k in news.size():
+						var nn: Node = news[k]
+						if nn.get_parent() == null:
+							parent.add_child(nn)
+							parent.move_child(nn, mini(i0 + k, parent.get_child_count() - 1))
+							nn.owner = parent if "artboard_size" in parent else parent.owner
+							for ch in nn.get_children():
+								ch.owner = nn.owner
+			else:
+				var at := -1
+				for nn in news:
+					if is_instance_valid(nn) and nn.get_parent() == parent:
+						if at < 0:
+							at = nn.get_index()
+						if sm and sm.has_method("is_selected") and sm.is_selected(nn):
+							sm.deselect(nn)
+						parent.remove_child(nn)
+				if is_instance_valid(src) and src.get_parent() == null:
+					parent.add_child(src)
+					if at >= 0:
+						parent.move_child(src, mini(at, parent.get_child_count() - 1))
+	swap.call(true)
+	_record(action, func() -> void: swap.call(true), func() -> void: swap.call(false), false)
+	var out: Array = []
+	for pr in pairs:
+		out.append_array(pr[1])
+	return out
+
+func _pieces_to_nodes(src: Node2D, pieces: Array) -> Array:
+	var news: Array = []
+	for pc in pieces:
+		var nn := _PathCut.make_piece(src, pc[0], bool(pc[1]))
+		news.append(nn)
+	for i in news.size():
+		(news[i] as Node).name = "%s %d" % [src.name, i + 1] if news.size() > 1 else String(src.name)
+	return news
+
+func knife(nodes: Array, line_global: PackedVector2Array) -> Array:
+	var pairs: Array = []
+	for n in nodes:
+		if not _PathCut.editable(n):
+			continue
+		var pcs: Array = _PathCut.knife_pieces(n, line_global)
+		if pcs.size() >= 2:
+			pairs.append([n, _pieces_to_nodes(n, pcs), n.get_parent()])
+	return _replace_pieces(pairs, "Cuchillo") if not pairs.is_empty() else []
+
+func erase_vector(nodes: Array, stroke_global: PackedVector2Array, width: float) -> Array:
+	var pairs: Array = []
+	for n in nodes:
+		if not _PathCut.editable(n):
+			continue
+		var pcs = _PathCut.erase_pieces(n, stroke_global, width)
+		if pcs == null:
+			continue
+		pairs.append([n, _pieces_to_nodes(n, pcs), n.get_parent()])
+	return _replace_pieces(pairs, "Borrador vectorial") if not pairs.is_empty() else []
+
+func scissors(node: Node, at_global: Vector2, tol: float = 6.0) -> Array:
+	if not _PathCut.editable(node):
+		return []
+	var pcs: Array = _PathCut.scissor_pieces(node, at_global, tol)
+	if pcs.is_empty():
+		return []
+	return _replace_pieces([[node, _pieces_to_nodes(node, pcs), node.get_parent()]], "Tijeras")
+
+func outline_stroke(node: Node) -> Node2D:
+	if not _PathCut.editable(node):
+		return null
+	var n2 := node as Node2D
+	var rings: Array = _PathCut.outline_pieces(n2)
+	if rings.is_empty():
+		return null
+	var parent := n2.get_parent() as Node2D
+	var inv := parent.global_transform.affine_inverse() if parent else Transform2D.IDENTITY
+	var outlines: Array = []
+	for ring in rings:
+		var path := _PathCut.make_piece(n2, ring[0], true)
+		path.fill_color = n2.get("stroke_color")
+		path.stroke_width = 0.0
+		if "fill_gradient" in path:
+			path.set("fill_gradient", null)
+		var subs: Array[Curve2D] = []
+		for hi in range(1, (ring as Array).size()):
+			var hc := Curve2D.new()
+			for p in (inv * (ring[hi] as PackedVector2Array)):
+				hc.add_point(p - path.position)
+			subs.append(hc)
+		if not subs.is_empty() and "subpaths" in path:
+			path.subpaths = subs
+		path.name = "%s · trazo" % n2.name
+		outlines.append(path)
+	var news: Array = []
+	var has_fill: bool = "fill_color" in n2 and (n2.get("fill_color") as Color).a > 0.0 and _PathCut.is_closed(n2)
+	if has_fill:
+		var fill_pieces: Array = []
+		for poly in _PathCut.global_polys(n2):
+			fill_pieces.append([poly, true])
+		for fp in _pieces_to_nodes(n2, fill_pieces):
+			(fp as VectorPath).stroke_width = 0.0
+			news.append(fp)
+	news.append_array(outlines)
+	var result: Node2D
+	if news.size() == 1:
+		result = news[0]
+	else:
+		result = Node2D.new()
+		result.set_meta("shape_type", "group")
+		result.name = String(n2.name)
+		for nn in news:
+			result.add_child(nn)
+	_replace_pieces([[n2, [result], parent]], "Contornear trazo")
+	return result
+
+
+# ── RECOLOREAR ILUSTRACIÓN (recolor.gd) ──────────────────────────────────────
+const _Recolor = preload("res://script_gdscript/shapes/recolor.gd")
+
+func artwork_colors(nodes: Array) -> Array:
+	return _Recolor.colors(nodes)
+
+func recolor(nodes: Array, mapping: Dictionary = {}, adjust: Dictionary = {}) -> int:
+	var norm := {}
+	for k in mapping:
+		var key := String(k) if k is String else (k as Color).to_html(false)
+		norm[key.trim_prefix("#").to_lower()] = mapping[k] if mapping[k] is Color else Color(String(mapping[k]))
+	var changes: Array = _Recolor.plan(nodes, norm, adjust)
+	if changes.is_empty():
+		return 0
+	begin("Recolorear ilustración")
+	for ch in changes:
+		var n: Node = ch[0]
+		var prop: String = ch[1]
+		if prop == "@text_color":
+			var before = n.get_meta("text_color")
+			var after: Color = ch[2]
+			var apply_tc := func(c: Color) -> void:
+				if is_instance_valid(n):
+					n.set_meta("text_color", c)
+					var ic := _n("InspectorCore")
+					if ic and ic.has_method("_write"):
+						ic._write(n, "text_color", c)
+			apply_tc.call(after)
+			_record("text_color", func() -> void: apply_tc.call(after), func() -> void: apply_tc.call(before), true)
+		else:
+			set_prop(n, prop, ch[2])
+	end()
+	return changes.size()
+
+
+# ── SECTORES DE EXPORTACIÓN (export_slices.gd) ───────────────────────────────
+const _Slices = preload("res://script_gdscript/system/export_slices.gd")
+
+func add_slice(rect: Rect2, slice_name: String = "Sector") -> Node2D:
+	var r := VectorRectangle.new()
+	r.name = slice_name
+	r.size = rect.size
+	r.position = rect.get_center()
+	r.fill_color = Color(0.95, 0.3, 0.55, 0.06)
+	r.stroke_color = Color(0.95, 0.3, 0.55, 0.9)
+	r.stroke_width = 1.0
+	r.stroke_style = 1
+	r.set_meta(_Slices.META, true)
+	r.visibility_layer = 2   # solo el editor lo dibuja (como las guías)
+	return add(r)
+
+func export_slices(dir: String, formats: Array = ["png"], scales: Array = [1.0, 2.0]) -> Array:
+	var ab := artboard()
+	if ab == null:
+		error("export_slices: no hay página activa")
+		return []
+	return _Slices.export_all(ab, ProjectSettings.globalize_path(dir) if dir.begins_with("user://") or dir.begins_with("res://") else dir, formats, scales)

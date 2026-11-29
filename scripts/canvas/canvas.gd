@@ -309,6 +309,13 @@ func switch_tool(tool_type: String) -> void:
 		"blend":
 			# Fusión (Blend): clic en A y en B
 			change_tool(_new_tool(load("res://script_gdscript/tools/BlendTool.gd")))
+		"knife", "scissors", "vector_eraser":
+			# edición de trazados: Cuchillo, Tijeras, Borrador vectorial
+			var pm: String = {"knife": "knife", "scissors": "scissors", "vector_eraser": "eraser"}[tool_type.to_lower()]
+			var pe = load("res://script_gdscript/tools/path_edit_tool.gd").new(pm)
+			pe.name = "PathEdit_" + pm
+			pe.canvas = self
+			change_tool(pe)
 		"shape_builder", "shapebuilder":
 			var sb_script = preload("res://script_gdscript/tools/ShapeBuilderTool.gd")
 			if sb_script: change_tool(_new_tool(sb_script))

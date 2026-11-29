@@ -64,6 +64,7 @@ const NEEDS_SELECTION: Array[String] = [
 	"bring_to_front", "bring_forward", "send_backward", "send_to_back",
 	"flip_h", "flip_v", "rotate_cw", "rotate_ccw", "group", "ungroup", "ungroup_all", "rename",
 	"make_blend", "expand_blend", "make_layout", "release_layout", "data_merge",
+	"outline_stroke", "expand_shape_fx", "recolor", "make_slice",
 	"toggle_visibility", "toggle_lock", "invert_fill_stroke",
 	"align_left", "align_center_h", "align_right", "align_top", "align_middle", "align_bottom",
 	"align_text_left", "align_text_center", "align_text_right",
@@ -111,6 +112,58 @@ static func execute(id: String, host: Node) -> void:
 				ls._desagrupar_seleccion()
 		"rename":
 			rename_active_item(host)
+		"make_slice":
+			var pms := host.get_node_or_null("/root/PluginManager")
+			var made: Array = []
+			for n in selection(host):
+				if pms and pms.api and n is VectorRectangle:
+					var r := Rect2(n.position - n.size * 0.5, n.size)
+					var sl = pms.api.add_slice(r, String(n.name))
+					pms.api.delete([n])
+					if sl:
+						made.append(sl)
+			if pms and pms.api and not made.is_empty():
+				pms.api.select(made)
+		"export_slices":
+			var fd := FileDialog.new()
+			fd.file_mode = FileDialog.FILE_MODE_OPEN_DIR
+			fd.access = FileDialog.ACCESS_FILESYSTEM
+			fd.title = "Exportar sectores (PNG 1× y 2×, SVG)"
+			host.get_tree().root.add_child(fd)
+			fd.dir_selected.connect(func(d: String) -> void:
+				var pmx2 := host.get_node_or_null("/root/PluginManager")
+				if pmx2 and pmx2.api:
+					var paths: Array = pmx2.api.export_slices(d, ["png", "svg"], [1.0, 2.0])
+					var un := host.get_node_or_null("/root/UserNotices")
+					if un and un.has_method("show_notice"):
+						un.show_notice("info", "%d archivos exportados en %s" % [paths.size(), d.get_file()])
+				fd.queue_free())
+			fd.canceled.connect(fd.queue_free)
+			fd.popup_centered(Vector2i(800, 520))
+		"recolor":
+			var selr := selection(host)
+			if not selr.is_empty():
+				load("res://script_gdscript/ui/recolor_dialog.gd").open(host.get_tree(), selr)
+		"outline_stroke":
+			var pmo := host.get_node_or_null("/root/PluginManager")
+			var outs: Array = []
+			for n in selection(host):
+				if pmo and pmo.api:
+					var o = pmo.api.outline_stroke(n)
+					if o:
+						outs.append(o)
+			if pmo and pmo.api and not outs.is_empty():
+				pmo.api.select(outs)
+		"expand_shape_fx":
+			var pmx := host.get_node_or_null("/root/PluginManager")
+			var exs: Array = []
+			for n in selection(host):
+				if pmx and pmx.api:
+					var e = pmx.api.expand_shape_fx(n)
+					if e:
+						exs.append(e)
+			if pmx and pmx.api and not exs.is_empty():
+				pmx.api.select(exs)
 		"text_to_curves":
 			text_to_curves(host)
 		"to_bezier":
@@ -625,3 +678,22 @@ static func _table_action(host: Node, id: String) -> void:
 		"table_delete_row": api.table_delete_row(t, r)
 		"table_delete_col": api.table_delete_col(t, c)
 	api.select([t])
+
+## ¿Algún objeto de la selección con borde que se pueda contornear?
+static func can_outline_stroke(host: Node) -> bool:
+	var PC = load("res://script_gdscript/shapes/path_cut.gd")
+	return selection(host).any(func(n) -> bool: return PC.editable(n) and float(n.get("stroke_width")) > 0.0)
+
+## ¿Algún objeto de la selección con efectos de forma?
+static func has_shape_fx(host: Node) -> bool:
+	return selection(host).any(func(n) -> bool: return n.has_method("has_shape_fx") and n.has_shape_fx())
+
+## ¿La página activa tiene sectores de exportación?
+static func has_slices(host: Node) -> bool:
+	var pm := host.get_node_or_null("/root/PluginManager")
+	var ab: Node = pm.api.artboard() if pm and pm.api else null
+	return ab != null and not load("res://script_gdscript/system/export_slices.gd").slices_of(ab).is_empty()
+
+## ¿Hay un rectángulo seleccionado que se pueda convertir en sector?
+static func can_make_slice(host: Node) -> bool:
+	return selection(host).any(func(n) -> bool: return n is VectorRectangle and not n.has_meta("export_slice"))

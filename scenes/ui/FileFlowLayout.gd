@@ -213,6 +213,16 @@ func _setup_quick_actions() -> void:
 		_wire_button(buttons_vbox.get_node_or_null("BtnNuevo"), _on_btn_nuevo_pressed)
 		_wire_button(buttons_vbox.get_node_or_null("BtnSave"), _on_btn_save_pressed)
 		_wire_button(buttons_vbox.get_node_or_null("BtnSaveAs"), _on_btn_save_as_pressed)
+		# «Imprimir…» (Ctrl+P): creado por código junto a «Guardar como»
+		var save_as := buttons_vbox.get_node_or_null("BtnSaveAs") as Button
+		if save_as and buttons_vbox.get_node_or_null("BtnPrint") == null:
+			var bp := save_as.duplicate(0) as Button
+			bp.name = "BtnPrint"
+			bp.text = tr("Imprimir…")
+			bp.tooltip_text = tr("Imprimir el documento (Ctrl+P)")
+			buttons_vbox.add_child(bp)
+			buttons_vbox.move_child(bp, save_as.get_index() + 1)
+			_wire_button(bp, _on_btn_print_pressed)
 	_wire_button(_get_export_node("SaveHBox/BtnSave"), _on_btn_save_pressed)
 	_wire_button(_get_export_node("SaveHBox/BtnSaveAs"), _on_btn_save_as_pressed)
 
@@ -364,6 +374,9 @@ func _on_btn_nuevo_pressed() -> void:
 func _on_btn_save_pressed() -> void:
 	if SaveManager:
 		SaveManager.save()
+
+func _on_btn_print_pressed() -> void:
+	load("res://script_gdscript/ui/print_dialog.gd").open(get_tree())
 
 func _on_btn_save_as_pressed() -> void:
 	if SaveManager:

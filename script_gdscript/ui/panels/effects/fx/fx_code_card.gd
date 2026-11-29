@@ -10,6 +10,10 @@ extends EffectFxBase
 const NumField = preload("res://script_gdscript/ui/pro/pro_num_field.gd")
 const FxLight = preload("res://script_gdscript/shapes/fx_light.gd")
 const FxUI = preload("res://script_gdscript/ui/panels/effects/fx_ui.gd")
+const PathFx = preload("res://script_gdscript/shapes/path_fx.gd")
+
+## «Expandir» (solo efectos de forma): convertirlos en trazado normal.
+signal expand_requested(card: Node)
 
 ## [clave, etiqueta, mín, máx, paso, sufijo] · [clave, etiqueta, "color"] ·
 ## [clave, etiqueta, "bool"] · [clave, etiqueta, "option", [opciones]] ·
@@ -51,7 +55,8 @@ var _values: Dictionary = {}
 
 func _init(kind: String = "3D") -> void:
 	effect_name = kind
-	_values = FxLight.defaults(KIND.get(kind, "3d"))
+	var shape_fx := PathFx.is_shape_fx(kind)
+	_values = PathFx.defaults(kind) if shape_fx else FxLight.defaults(KIND.get(kind, "3d"))
 	var sb := StyleBoxFlat.new()
 	add_theme_stylebox_override("panel", sb)
 	var margin := MarginContainer.new()
@@ -69,18 +74,29 @@ func _init(kind: String = "3D") -> void:
 	head.add_child(en)
 	en.owner = self
 	en.unique_name_in_owner = true
-	var sp := Control.new()
-	sp.name = "Spacer"
-	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(sp)
+	# el nombre se recorta en paneles estrechos: «Expandir» y ✕ siempre a la vista
+	en.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	en.clip_text = true
+	en.custom_minimum_size.x = 60
 	var rm := Button.new()
 	rm.name = "Remove"
 	rm.text = "✕"
 	head.add_child(rm)
 	rm.owner = self
 	rm.unique_name_in_owner = true
-	for spec in SPECS.get(kind, []):
+	for spec in (PathFx.SPECS.get(kind, []) if shape_fx else SPECS.get(kind, [])):
 		v.add_child(_make_row(spec))
+	if shape_fx:
+		# al pie: el nombre del efecto tiene sitio en la cabecera
+		var ex := Button.new()
+		ex.name = "Expand"
+		ex.text = FxUI.t("Expand")
+		ex.tooltip_text = FxUI.t("Convert the effect into a normal path (like Expand Appearance)")
+		ex.focus_mode = Control.FOCUS_NONE
+		ex.add_theme_font_size_override("font_size", 11)
+		ex.size_flags_horizontal = Control.SIZE_SHRINK_END
+		ex.pressed.connect(func() -> void: expand_requested.emit(self))
+		v.add_child(ex)
 
 func _make_row(spec: Array) -> Control:
 	var key: String = spec[0]

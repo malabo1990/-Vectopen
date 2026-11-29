@@ -70,6 +70,13 @@ func rebuild() -> void:
 		"shape":
 			_add(self, "invert_fill_stroke", "Intercambiar relleno y trazo", KEY_X | KEY_MASK_SHIFT)
 			_add(self, "to_bezier", "Convertir en trazado Bézier")
+			if ContextMenuActions.can_outline_stroke(self):
+				_add(self, "outline_stroke", "Contornear trazo")
+			if ContextMenuActions.has_shape_fx(self):
+				_add(self, "expand_shape_fx", "Expandir efectos de forma")
+			_add(self, "recolor", "Recolorear ilustración…")
+			if ContextMenuActions.can_make_slice(self):
+				_add(self, "make_slice", "Convertir en sector de exportación")
 			add_separator()
 		"brush":
 			_add(self, "text_to_curves", "Convertir trazo en contorno", KEY_O | KEY_MASK_CTRL | KEY_MASK_SHIFT)
@@ -88,6 +95,8 @@ func rebuild() -> void:
 				_add(self, "make_layout", "Convertir en contenedor (Auto Layout)")
 		"none":
 			_add(self, "insert_toc", "Insertar índice de páginas")
+			if ContextMenuActions.has_slices(self):
+				_add(self, "export_slices", "Exportar sectores…")
 			add_separator()
 		"group":
 			if ContextMenuActions.can_data_merge(self):
@@ -98,6 +107,7 @@ func rebuild() -> void:
 				_add(self, "release_layout", "Quitar contenedor")
 			elif ContextMenuActions.can_make_layout(self):
 				_add(self, "make_layout", "Convertir en contenedor (Auto Layout)")
+			_add(self, "recolor", "Recolorear ilustración…")
 			_add(self, "ungroup", "Desagrupar", KEY_G | KEY_MASK_CTRL | KEY_MASK_SHIFT)
 			add_separator()
 

@@ -200,6 +200,13 @@ func _build_level_2_contextual_items(kind: String) -> void:
 		"shape":
 			_add_menu_item("invert_fill_stroke", "Invertir trazo / relleno", "Shift+X")
 			_add_menu_item("to_bezier", "Convertir en trazado Bézier", "")
+			if ContextMenuActions.can_outline_stroke(self):
+				_add_menu_item("outline_stroke", "Contornear trazo", "")
+			if ContextMenuActions.has_shape_fx(self):
+				_add_menu_item("expand_shape_fx", "Expandir efectos de forma", "")
+			_add_menu_item("recolor", "Recolorear ilustración…", "")
+			if ContextMenuActions.can_make_slice(self):
+				_add_menu_item("make_slice", "Convertir en sector de exportación", "")
 			if ContextMenuActions.can_make_layout(self):
 				_add_menu_item("make_layout", "Convertir en contenedor (Auto Layout)", "")
 			_add_separator()
@@ -219,6 +226,8 @@ func _build_level_2_contextual_items(kind: String) -> void:
 			_add_separator()
 		"none":
 			_add_menu_item("insert_toc", "Insertar índice de páginas", "")
+			if ContextMenuActions.has_slices(self):
+				_add_menu_item("export_slices", "Exportar sectores…", "")
 			_add_separator()
 		"group":
 			if ContextMenuActions.can_data_merge(self):
@@ -229,6 +238,7 @@ func _build_level_2_contextual_items(kind: String) -> void:
 				_add_menu_item("release_layout", "Quitar contenedor", "")
 			elif ContextMenuActions.can_make_layout(self):
 				_add_menu_item("make_layout", "Convertir en contenedor (Auto Layout)", "")
+			_add_menu_item("recolor", "Recolorear ilustración…", "")
 			_add_menu_item("ungroup_all", "Desagrupar todo", "Ctrl+Shift+G")
 			_add_separator()
 		"multi":

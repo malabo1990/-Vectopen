@@ -106,6 +106,9 @@ func _build_ui() -> void:
 		{"name": "brush", "label": "🖌", "tooltip": "Brush (B)", "icon": "res://icon/UI/draw.svg"},
 		{"name": "light", "label": "☀", "tooltip": "Luz (iluminación 2D)", "icon": "res://icon/UI/light-sun.svg"},
 		{"name": "blend", "label": "◐", "tooltip": "Fusión (Blend): clic en un objeto y en otro", "icon": "res://icon/UI/blend-tool.svg"},
+		{"name": "knife", "label": "✂", "tooltip": "Cuchillo: arrastra una línea para partir figuras", "icon": "", "tex": "tool_knife"},
+		{"name": "scissors", "label": "✂", "tooltip": "Tijeras: clic en un contorno para cortarlo ahí", "icon": "", "tex": "tool_scissors"},
+		{"name": "vector_eraser", "label": "⌫", "tooltip": "Borrador vectorial: arrastra para borrar zonas de las figuras", "icon": "", "tex": "tool_eraser"},
 		{"name": "text", "label": "T", "tooltip": "Text (T)", "icon": "res://icon/UI/text-square.svg"},
 		{"name": "image", "label": "🖼", "tooltip": "Image", "icon": "res://icon/UI/media-image.svg"},
 		{"name": "model3d", "label": "3D", "tooltip": "Import 3D Model (.glb / .gltf)", "icon": "res://icon/UI/cube.svg"}
@@ -113,6 +116,14 @@ func _build_ui() -> void:
 
 	for t in tools:
 		var btn := _create_tool_button(t["name"], t["label"], t["tooltip"], t["icon"])
+		if t.has("tex"):
+			# icono generado (fx_icons.gd), en blanco como los demás
+			var tx: Texture2D = load("res://script_gdscript/ui/panels/effects/fx_icons.gd").icon(String(t["tex"]), Color.WHITE, 18)
+			if tx:
+				btn.icon = tx
+				btn.text = ""
+				btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				btn.expand_icon = false
 		hbox.add_child(btn)
 		_buttons[t["name"]] = btn
 

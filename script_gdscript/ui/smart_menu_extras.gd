@@ -25,6 +25,11 @@ const _ITEMS := [
 	["InsertToc", "insert_toc", "Insertar índice de páginas"],
 	["ReleaseLayout", "release_layout", "Quitar contenedor"],
 	["ExpandBlend", "expand_blend", "Expandir fusión"],
+	["OutlineStroke", "outline_stroke", "Contornear trazo"],
+	["ExpandShapeFx", "expand_shape_fx", "Expandir efectos de forma"],
+	["Recolor", "recolor", "Recolorear ilustración…"],
+	["MakeSlice", "make_slice", "Convertir en sector de exportación"],
+	["ExportSlices", "export_slices", "Exportar sectores…"],
 ]
 const _Symbols = preload("res://script_gdscript/shapes/symbols.gd")
 const _Table = preload("res://script_gdscript/shapes/table.gd")
@@ -87,6 +92,16 @@ func _applies(action: String) -> bool:
 		return not ContextMenuActions.blend_parts(_menu).is_empty()
 	if action == "expand_blend":
 		return ContextMenuActions.is_blend_selected(_menu)
+	if action == "recolor":
+		return not sel.is_empty()
+	if action == "make_slice":
+		return ContextMenuActions.can_make_slice(_menu)
+	if action == "export_slices":
+		return sel.is_empty() and ContextMenuActions.has_slices(_menu)
+	if action == "outline_stroke":
+		return ContextMenuActions.can_outline_stroke(_menu)
+	if action == "expand_shape_fx":
+		return ContextMenuActions.has_shape_fx(_menu)
 	if action == "make_symbol":
 		return not sel.is_empty() and not sel.any(func(n) -> bool: return _Symbols.instance_of(n) != null)
 	if action == "detach_symbol":

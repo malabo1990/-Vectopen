@@ -478,6 +478,18 @@ func _ensure_inner_shadow_ci() -> bool:
 
 const FxPolyGpu = preload("res://script_gdscript/shapes/fx_poly_gpu.gd")
 const _FlatFill = preload("res://script_gdscript/shapes/flat_fill.gd")
+const _PathFx = preload("res://script_gdscript/shapes/path_fx.gd")
+
+## EFECTOS DE FORMA (path_fx.gd): si los hay, dibuja la forma resultante y
+## devuelve true (el _draw de la figura termina ahí).
+func _draw_path_fx() -> bool:
+	if effects.is_empty():
+		return false
+	return _PathFx.draw_node(self, get_evaluated_geometry(), bool(get("closed")) if "closed" in self else true)
+
+## ¿Tiene efectos de forma activos?
+func has_shape_fx() -> bool:
+	return _PathFx.has_any(effects)
 const FxLight = preload("res://script_gdscript/shapes/fx_light.gd")
 ## Canvas items / materiales de 3D y Bisel y relieve (dos pasadas cada uno:
 ## sombras en multiplicar y luces en trama, como Photoshop).

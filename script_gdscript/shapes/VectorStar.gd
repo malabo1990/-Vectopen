@@ -52,6 +52,8 @@ func get_effect_points() -> PackedVector2Array:
 	return _cached_vertices()
 
 func _draw() -> void:
+	if _draw_path_fx():
+		return
 	if fill_color.a <= 0 and stroke_width <= 0 and not has_gradient_fill() and effects.is_empty():
 		return
 	var verts: PackedVector2Array = _cached_vertices()

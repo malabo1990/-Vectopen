@@ -85,6 +85,8 @@ func get_effect_points() -> PackedVector2Array:
 	return vertices
 
 func _draw() -> void:
+	if _draw_path_fx():
+		return
 	if vertices.is_empty():
 		return
 	draw_effects_shadows(vertices)

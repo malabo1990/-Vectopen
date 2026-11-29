@@ -1,0 +1,348 @@
+# =============================================================================
+# RUTA: res://script_gdscript/ui/print_dialog.gd
+# DIÁLOGO IMPRIMIR (Ctrl+P): impresora (o «Guardar como PDF»), copias,
+# páginas, papel, orientación, escala (ajustar / 100 % / mosaico), doble cara,
+# marcas de corte y sangrado, con una vista previa de cómo cae la página en
+# la hoja. Recuerda los últimos ajustes. Imprime con print_service.gd.
+# =============================================================================
+extends Window
+
+const PS = preload("res://script_gdscript/system/print_service.gd")
+const PREFS := "user://vectopen_print.cfg"
+const PDF_ITEM := "__pdf__"
+
+var ui_printer: OptionButton
+var ui_copies: SpinBox
+var ui_collate: CheckBox
+var ui_pages: OptionButton
+var ui_range: LineEdit
+var ui_paper: OptionButton
+var ui_orient: OptionButton
+var ui_scale: OptionButton
+var ui_duplex: OptionButton
+var ui_marks: CheckBox
+var ui_bleed: CheckBox
+var ui_summary: Label
+var ui_msg: Label
+var ui_print: Button
+var preview: Control
+var _printers: Array = []
+var _tree: SceneTree
+
+static func open(tree: SceneTree) -> Window:
+	var w: Window = load("res://script_gdscript/ui/print_dialog.gd").new()
+	w._tree = tree
+	tree.root.add_child(w)
+	var tm := tree.root.get_node_or_null("ThemeManager")
+	if tm and tm.has_method("adopt"):
+		tm.adopt(w.get_node("UiRoot"))
+	w.popup_centered(Vector2i(720, 520))
+	return w
+
+func _init() -> void:
+	title = tr("Imprimir")
+	name = "PrintDialog"
+	exclusive = false
+	transient = true
+	wrap_controls = true
+	min_size = Vector2i(640, 460)
+	close_requested.connect(queue_free)
+
+func _ready() -> void:
+	if _tree == null:
+		_tree = get_tree()
+	var bg := PanelContainer.new()
+	bg.name = "UiRoot"
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = ProUIStyle.col("PANEL_BG")
+	sb.set_content_margin_all(14)
+	bg.add_theme_stylebox_override("panel", sb)
+	add_child(bg)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 16)
+	bg.add_child(h)
+	var form := GridContainer.new()
+	form.columns = 2
+	form.add_theme_constant_override("h_separation", 10)
+	form.add_theme_constant_override("v_separation", 8)
+	form.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var left := VBoxContainer.new()
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.add_child(form)
+	h.add_child(left)
+	ui_printer = _opt(form, "Impresora", [])
+	ui_printer.name = "Printer"
+	var cp := HBoxContainer.new()
+	ui_copies = SpinBox.new()
+	ui_copies.name = "Copies"
+	ui_copies.min_value = 1
+	ui_copies.max_value = 999
+	ui_copies.value = 1
+	cp.add_child(ui_copies)
+	ui_collate = CheckBox.new()
+	ui_collate.name = "Collate"
+	ui_collate.text = tr("Intercaladas")
+	ui_collate.button_pressed = true
+	cp.add_child(ui_collate)
+	_row(form, "Copias", cp)
+	var pg := HBoxContainer.new()
+	ui_pages = OptionButton.new()
+	ui_pages.name = "Pages"
+	for t in ["Todas", "Página actual", "Rango"]:
+		ui_pages.add_item(tr(t))
+	pg.add_child(ui_pages)
+	ui_range = LineEdit.new()
+	ui_range.name = "Range"
+	ui_range.placeholder_text = "1-3, 5"
+	ui_range.custom_minimum_size.x = 90
+	ui_range.editable = false
+	pg.add_child(ui_range)
+	_row(form, "Páginas", pg)
+	ui_paper = _opt(form, "Papel", ["Tamaño del documento", "A4", "A3", "A5", "Letter", "Legal", "Tabloid"])
+	ui_paper.name = "Paper"
+	ui_orient = _opt(form, "Orientación", ["Automática", "Vertical", "Horizontal"])
+	ui_orient.name = "Orientation"
+	ui_scale = _opt(form, "Escala", ["Ajustar al papel", "Tamaño real (100 %)", "Mosaico (cartel en varias hojas)"])
+	ui_scale.name = "Scale"
+	ui_duplex = _opt(form, "Doble cara", ["No", "Borde largo", "Borde corto"])
+	ui_duplex.name = "Duplex"
+	ui_marks = CheckBox.new()
+	ui_marks.name = "Marks"
+	ui_marks.text = tr("Marcas de corte")
+	_row(form, "Imprenta", ui_marks)
+	ui_bleed = CheckBox.new()
+	ui_bleed.name = "Bleed"
+	ui_bleed.text = tr("Con sangrado")
+	_row(form, "", ui_bleed)
+	ui_msg = Label.new()
+	ui_msg.name = "Message"
+	ui_msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ui_msg.add_theme_font_size_override("font_size", 11)
+	ui_msg.add_theme_color_override("font_color", ProUIStyle.col("TEXT_SECONDARY"))
+	left.add_child(ui_msg)
+	var right := VBoxContainer.new()
+	right.custom_minimum_size.x = 230
+	h.add_child(right)
+	preview = SheetPreview.new()
+	preview.name = "Preview"
+	preview.custom_minimum_size = Vector2(230, 300)
+	right.add_child(preview)
+	ui_summary = Label.new()
+	ui_summary.name = "Summary"
+	ui_summary.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ui_summary.add_theme_font_size_override("font_size", 11)
+	right.add_child(ui_summary)
+	var sp := Control.new()
+	sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right.add_child(sp)
+	var btns := HBoxContainer.new()
+	btns.alignment = BoxContainer.ALIGNMENT_END
+	var cancel := Button.new()
+	cancel.name = "Cancel"
+	cancel.text = tr("Cancelar")
+	cancel.pressed.connect(queue_free)
+	btns.add_child(cancel)
+	ui_print = Button.new()
+	ui_print.name = "Print"
+	ui_print.text = tr("Imprimir")
+	ui_print.pressed.connect(do_print)
+	btns.add_child(ui_print)
+	right.add_child(btns)
+	for lbl in bg.find_children("*", "Label", true, false):
+		if lbl != ui_msg:
+			(lbl as Label).add_theme_color_override("font_color", ProUIStyle.col("PANEL_TEXT"))
+	_fill_printers()
+	_load_prefs()
+	for o in [ui_printer, ui_pages, ui_paper, ui_orient, ui_scale, ui_duplex]:
+		(o as OptionButton).item_selected.connect(func(_i: int) -> void: _refresh())
+	for c in [ui_marks, ui_bleed, ui_collate]:
+		(c as CheckBox).toggled.connect(func(_b: bool) -> void: _refresh())
+	ui_range.text_changed.connect(func(_t: String) -> void: _refresh())
+	ui_copies.value_changed.connect(func(_v: float) -> void: _refresh())
+	_refresh()
+
+func _row(form: GridContainer, label: String, c: Control) -> void:
+	var l := Label.new()
+	l.text = tr(label)
+	l.add_theme_font_size_override("font_size", 12)
+	form.add_child(l)
+	c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	form.add_child(c)
+
+func _opt(form: GridContainer, label: String, items: Array) -> OptionButton:
+	var o := OptionButton.new()
+	for t in items:
+		o.add_item(tr(String(t)))
+	_row(form, label, o)
+	return o
+
+func _fill_printers() -> void:
+	var info := PS.printers()
+	_printers = info["list"]
+	ui_printer.clear()
+	for p in _printers:
+		ui_printer.add_item(String(p))
+		ui_printer.set_item_metadata(ui_printer.item_count - 1, String(p))
+	ui_printer.add_item(tr("Guardar como PDF…"))
+	ui_printer.set_item_metadata(ui_printer.item_count - 1, PDF_ITEM)
+	var def := String(info["default"])
+	ui_printer.select(maxi(0, _printers.find(def)) if def != "" else ui_printer.item_count - 1)
+	if _printers.is_empty():
+		ui_msg.text = tr("No hay impresoras instaladas (%s). Puedes guardar un PDF para imprimirlo después.") % (String(info["error"]) if String(info["error"]) != "" else tr("ninguna en el sistema"))
+
+## Ajustes elegidos, en el formato de print_service.
+func settings() -> Dictionary:
+	var papers := ["document", "A4", "A3", "A5", "Letter", "Legal", "Tabloid"]
+	return {
+		"copies": int(ui_copies.value),
+		"collate": ui_collate.button_pressed,
+		"pages": ["all", "current", "range"][ui_pages.selected],
+		"range": ui_range.text,
+		"paper": papers[maxi(ui_paper.selected, 0)],
+		"orientation": ["auto", "portrait", "landscape"][maxi(ui_orient.selected, 0)],
+		"scale": ["fit", "actual", "tile"][maxi(ui_scale.selected, 0)],
+		"duplex": ["", "long", "short"][maxi(ui_duplex.selected, 0)],
+		"marks": ui_marks.button_pressed,
+		"bleed": ui_bleed.button_pressed,
+		"title": _doc_title(),
+	}
+
+func printer() -> String:
+	var m = ui_printer.get_item_metadata(ui_printer.selected) if ui_printer.selected >= 0 else PDF_ITEM
+	return String(m)
+
+func _doc_title() -> String:
+	var sm := _tree.root.get_node_or_null("SaveManager") if _tree else null
+	var p := String(sm.get("current_path")) if sm and "current_path" in sm else ""
+	return p.get_file().get_basename() if p != "" else "Vectopen"
+
+func _pages_all() -> Array:
+	var mgr := ArtboardManager.find(_tree) if _tree else null
+	return mgr.all_artboards() if mgr else []
+
+func _current_page() -> Node:
+	var mgr := ArtboardManager.find(_tree) if _tree else null
+	return mgr.active_artboard if mgr else null
+
+func pages() -> Array:
+	return PS.pick_pages(_pages_all(), _current_page(), settings())
+
+func _refresh() -> void:
+	ui_range.editable = ui_pages.selected == 2
+	var st := settings()
+	var pgs := pages()
+	var n_sheets := 0
+	var first: Dictionary = {}
+	for ab in pgs:
+		var page_sz: Vector2 = ab.artboard_size
+		var d := {"size": page_sz, "items": []}
+		var sh := PS.sheets_for(d, st)
+		if first.is_empty() and not sh.is_empty():
+			first = {"page": page_sz, "sheet": sh[0]["size"], "n": sh.size(), "trim": sh[0].get("trim")}
+		n_sheets += sh.size()
+	var copies := int(ui_copies.value)
+	ui_summary.text = tr("%d página(s) · %d hoja(s) × %d copia(s)") % [pgs.size(), n_sheets, copies]
+	ui_print.disabled = pgs.is_empty()
+	ui_print.text = tr("Guardar PDF") if printer() == PDF_ITEM else tr("Imprimir")
+	preview.set("info", first)
+	preview.set("tile", String(st["scale"]) == "tile")
+	preview.queue_redraw()
+
+func do_print() -> void:
+	var st := settings()
+	var pgs := pages()
+	if pgs.is_empty():
+		ui_msg.text = tr("No hay páginas que imprimir (revisa el rango).")
+		return
+	_save_prefs()
+	if printer() == PDF_ITEM:
+		var fd := FileDialog.new()
+		fd.file_mode = FileDialog.FILE_MODE_SAVE_FILE
+		fd.access = FileDialog.ACCESS_FILESYSTEM
+		fd.filters = PackedStringArray(["*.pdf ; PDF"])
+		fd.current_file = _doc_title() + ".pdf"
+		add_child(fd)
+		fd.file_selected.connect(func(p: String) -> void:
+			save_pdf(p)
+			fd.queue_free())
+		fd.canceled.connect(fd.queue_free)
+		fd.popup_centered(Vector2i(800, 520))
+		return
+	var r := PS.print_document(pgs, printer(), st)
+	_notice("info" if r["ok"] else "error", (tr("Enviado a %s") % printer()) if r["ok"] else (tr("No se pudo imprimir: %s") % String(r["message"])))
+	if r["ok"]:
+		queue_free()
+	else:
+		ui_msg.text = tr("No se pudo imprimir: %s") % String(r["message"])
+
+## Guarda el PDF de impresión (mismas hojas que se imprimirían).
+func save_pdf(path: String) -> bool:
+	var bytes := PS.build_pdf(pages(), settings())
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		ui_msg.text = tr("No se pudo guardar el PDF.")
+		return false
+	f.store_buffer(bytes)
+	f.close()
+	_notice("info", tr("PDF guardado: %s") % path.get_file())
+	return true
+
+func _notice(level: String, msg: String) -> void:
+	var un := _tree.root.get_node_or_null("UserNotices") if _tree else null
+	if un and un.has_method("show_notice"):
+		un.show_notice(level, msg)
+
+func _save_prefs() -> void:
+	var cfg := ConfigFile.new()
+	var st := settings()
+	for k in st:
+		if k != "title" and k != "range":
+			cfg.set_value("print", k, st[k])
+	cfg.set_value("print", "printer", printer())
+	cfg.save(PREFS)
+
+func _load_prefs() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(PREFS) != OK:
+		return
+	var p := String(cfg.get_value("print", "printer", ""))
+	for i in ui_printer.item_count:
+		if String(ui_printer.get_item_metadata(i)) == p:
+			ui_printer.select(i)
+	ui_copies.value = int(cfg.get_value("print", "copies", 1))
+	ui_collate.button_pressed = bool(cfg.get_value("print", "collate", true))
+	ui_paper.select(maxi(0, ["document", "A4", "A3", "A5", "Letter", "Legal", "Tabloid"].find(String(cfg.get_value("print", "paper", "document")))))
+	ui_orient.select(maxi(0, ["auto", "portrait", "landscape"].find(String(cfg.get_value("print", "orientation", "auto")))))
+	ui_scale.select(maxi(0, ["fit", "actual", "tile"].find(String(cfg.get_value("print", "scale", "fit")))))
+	ui_duplex.select(maxi(0, ["", "long", "short"].find(String(cfg.get_value("print", "duplex", "")))))
+	ui_marks.button_pressed = bool(cfg.get_value("print", "marks", false))
+	ui_bleed.button_pressed = bool(cfg.get_value("print", "bleed", false))
+
+
+## Vista previa: la hoja, la página encima (escala / mosaico) y la línea de corte.
+class SheetPreview extends Control:
+	var info: Dictionary = {}
+	var tile := false
+
+	func _draw() -> void:
+		var r := Rect2(Vector2(10, 10), size - Vector2(20, 20))
+		if info.is_empty():
+			draw_string(ThemeDB.fallback_font, r.get_center() - Vector2(40, 0), "—", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, ProUIStyle.col("TEXT_SECONDARY"))
+			return
+		var sheet: Vector2 = info["sheet"]
+		var k := minf(r.size.x / sheet.x, r.size.y / sheet.y)
+		var sr := Rect2(r.position + (r.size - sheet * k) * 0.5, sheet * k)
+		draw_rect(Rect2(sr.position + Vector2(3, 3), sr.size), Color(0, 0, 0, 0.25))
+		draw_rect(sr, Color.WHITE)
+		draw_rect(sr, ProUIStyle.col("BORDER"), false, 1.0)
+		if tile:
+			var n := int(info.get("n", 1))
+			draw_string(ThemeDB.fallback_font, sr.position + Vector2(8, 18), "1 / %d" % n, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.3, 0.3, 0.35))
+		var t = info.get("trim")
+		if t is Rect2:
+			var tr2 := Rect2(sr.position + (t as Rect2).position * k, (t as Rect2).size * k)
+			draw_rect(tr2, Color(0.85, 0.87, 0.95), true)
+			draw_rect(tr2, Color(0.35, 0.4, 0.6), false, 1.0)
+		else:
+			draw_rect(sr.grow(-4), Color(0.85, 0.87, 0.95), true)

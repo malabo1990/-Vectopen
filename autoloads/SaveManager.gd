@@ -138,6 +138,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("new_project"):
 		new_project()
 		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("print") and not event.is_action_pressed("preview_document"):
+		load("res://script_gdscript/ui/print_dialog.gd").open(get_tree())
+		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("preview_document"):
 		# VTP Preview: visor de solo lectura en su propia ventana.
 		load("res://script_gdscript/ui/vtp_preview.gd").open(get_tree())

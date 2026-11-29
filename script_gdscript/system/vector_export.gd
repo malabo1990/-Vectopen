@@ -232,7 +232,7 @@ static func _walk(n: Node, inv: Transform2D, opacity: float, out: Dictionary) ->
 	if not (n is CanvasItem) or String(n.name) in SKIP or n is SubViewport:
 		return
 	var ci := n as CanvasItem
-	if not ci.visible:
+	if not ci.visible or n.has_meta("export_slice"):   # los sectores no se exportan
 		return
 	# Un trazo de pincel oculta su línea nativa (self_modulate 0) porque lo
 	# dibuja su StrokeRender: no cuenta para la opacidad (antes, por eso,
@@ -489,7 +489,10 @@ static func _svg_join(it: Dictionary) -> String:
 
 static func _shape(s: VectorShape, xf: Transform2D, op: float, out: Dictionary) -> void:
 	var subs: Array = []
-	if s is VectorRectangle:
+	if s.has_method("has_shape_fx") and s.has_shape_fx():
+		# efectos de forma: se exporta la forma resultante
+		subs = _lines(xf, PathFxX.effective_geometry(s), true)
+	elif s is VectorRectangle:
 		# Esquinas inversas / chaflán / muesca: el contorno tal cual se dibuja.
 		subs = [_rect(xf, s.size, s.get_shape_corner_radii())] if int(s.get("corner_style")) == 0 and not s.corner_styles_mixed() \
 			else _lines(xf, [s.get_effect_points()], true)
@@ -531,17 +534,22 @@ static func _path2d(p: Path2D, xf: Transform2D, op: float, out: Dictionary) -> v
 		return
 	var closed: bool = bool(p.get("closed")) if "closed" in p else false
 	var subs: Array = [_curve(xf, p.curve, closed)]
+	var shape_fx: bool = p.has_method("has_shape_fx") and p.has_shape_fx()
+	if shape_fx:
+		# efectos de forma: la forma resultante (Desplazar cierra los abiertos)
+		closed = closed or PathFxX._offset_closes(p)
+		subs = _lines(xf, PathFxX.effective_geometry(p), closed)
 	# VAL-20: con puntas de flecha, el cuerpo sale recortado bajo la punta
 	# (como en el lienzo) y las puntas se añaden después como figuras.
 	var ptr_s: int = int(p.get("stroke_pointer_start")) if "stroke_pointer_start" in p else 0
 	var ptr_e: int = int(p.get("stroke_pointer_end")) if "stroke_pointer_end" in p else 0
-	var has_ptr := not closed and (ptr_s > 0 or ptr_e > 0) and p.has_method("_trim_for_pointers")
+	var has_ptr := not shape_fx and not closed and (ptr_s > 0 or ptr_e > 0) and p.has_method("_trim_for_pointers")
 	var line_pts := PackedVector2Array()
 	if has_ptr:
 		line_pts = StrokeGeomX.curve_points(p.curve)
 		subs = _lines(xf, [p._trim_for_pointers(line_pts)], false)
 	var evenodd := false
-	if "subpaths" in p:
+	if "subpaths" in p and not shape_fx:
 		for c in p.get("subpaths"):
 			if c is Curve2D and c.point_count >= 2:
 				subs.append(_curve(xf, c, true))
@@ -578,6 +586,7 @@ static func _path2d(p: Path2D, xf: Transform2D, op: float, out: Dictionary) -> v
 ## Trazo discontinuo (1) o punteado (2) → "dash": [trazo, hueco] ya escalados.
 ## El punteado se exporta como trazos de largo 0 con remate redondo.
 const StrokeGeomX = preload("res://script_gdscript/shapes/stroke_geom.gd")
+const PathFxX = preload("res://script_gdscript/shapes/path_fx.gd")
 const StrokeMarkersX = preload("res://script_gdscript/shapes/stroke_markers.gd")
 ## Puntos (PDF/EPS, 72 por pulgada) por px del documento (96 por pulgada).
 const PT_PER_PX := 0.75
