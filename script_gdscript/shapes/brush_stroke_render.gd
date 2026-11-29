@@ -312,7 +312,17 @@ func _bounds_changed_notify() -> void:
 	if _notify_pending or not is_instance_valid(line):
 		return
 	var sm := get_node_or_null("/root/SelectionManager")
-	if sm == null or not sm.has_method("is_selected") or not sm.is_selected(line):
+	if sm == null or not sm.has_method("is_selected"):
+		return
+	# el trazo o un grupo que lo contiene
+	var sel := false
+	var n: Node = line
+	while n is Node2D and not ("artboard_size" in n):
+		if sm.is_selected(n):
+			sel = true
+			break
+		n = n.get_parent()
+	if not sel:
 		return
 	_notify_pending = true
 	(func() -> void:
@@ -425,7 +435,7 @@ func visual_bounds() -> Rect2:
 	return _bounds
 
 func _build_geom() -> Dictionary:
-	if shape_fx(line).is_empty():
+	if not has_fx(line):
 		return _build_geom_axis(centerline(line))
 	var axes := fx_axes(line)
 	# EFECTOS DE FORMA: un trazo por cada eje resultante, en UNA malla.
@@ -556,34 +566,48 @@ static func shape_fx(l: Node) -> Array:
 	var raw = l.get_meta("effects")
 	return PathFx.active(raw) if raw is Array else []
 
+## ¿Efectos de forma propios o de un GRUPO que lo contiene?
+static func has_fx(l: Node) -> bool:
+	return not shape_fx(l).is_empty() or not PathFx.group_chain(l).is_empty()
+
 static func shape_fx_key(l: Node) -> int:
 	var fx := shape_fx(l)
-	return 0 if fx.is_empty() else hash(var_to_str(fx))
+	var chain := PathFx.group_chain(l)
+	if fx.is_empty() and chain.is_empty():
+		return 0
+	return hash([var_to_str(fx), PathFx.chain_key(l, chain)])
 
 ## Efectos que trabajan POR VÉRTICE (cada vértice es una esquina): en un trazo
 ## a mano alzada (cientos de puntos juntos) se aplican sobre el eje
 ## SIMPLIFICADO, si no saldría ruido en lugar de dientes / curvas.
 const _VERTEX_FX := ["Zig Zag", "Pucker Bloat", "Round Corners"]
 
-## Ejes del trazo tras sus efectos de forma: [l.points] si no tiene.
-## Un trazo abierto con «Desplazar trazado» da contornos cerrados.
+## Ejes del trazo tras sus efectos de forma (propios y de sus grupos):
+## [l.points] si no tiene. «Desplazar trazado» da contornos cerrados.
 static func fx_axes(l: Line2D) -> Array:
 	var fxs := shape_fx(l)
-	if fxs.is_empty() or l.points.size() < 2:
+	var chain := PathFx.group_chain(l)
+	if (fxs.is_empty() and chain.is_empty()) or l.points.size() < 2:
 		return [l.points]
-	var key := hash([var_to_str(fxs), l.points, l.width])
+	var key := hash([var_to_str(fxs), l.points, l.width, PathFx.chain_key(l, chain)])
 	if l.has_meta("_pfx_axes_key") and int(l.get_meta("_pfx_axes_key")) == key:
 		return l.get_meta("_pfx_axes")
 	var base := l.points
 	var closes := false
-	for f in fxs:
+	var all_fx: Array = fxs.duplicate()
+	for e in chain:
+		all_fx.append_array(e[1])
+	for f in all_fx:
 		var t := String(f.get("type", ""))
 		if t in _VERTEX_FX:
 			base = simplify(l.points, maxf(l.width * 0.75, 2.0))
 		if t == "Offset Path":
 			closes = true
+	var rings: Array = PathFx.apply([base], false, fxs) if not fxs.is_empty() else [base]
+	if not chain.is_empty():
+		rings = PathFx.apply_chain(l, rings, PathFx._own_offset(fxs), chain)
 	var out: Array = []
-	for r in PathFx.apply([base], false, fxs):
+	for r in rings:
 		var q: PackedVector2Array = r
 		if closes and q.size() >= 3 and not q[0].is_equal_approx(q[q.size() - 1]):
 			q = q.duplicate()

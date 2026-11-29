@@ -91,10 +91,21 @@ static func apply(rings: Array, closed: bool, fx_list: Array) -> Array:
 	for r in rings:
 		if r is PackedVector2Array and r.size() >= 2:
 			cur.append(r)
+	var ref0 := _ref
 	for fx in fx_list:
 		if cur.is_empty():
 			break
+		var ref_before := _ref
 		cur = _apply_one(cur, closed, fx)
+		if ref_before.has_area():
+			# la caja de referencia también pasa por el efecto (Cuadrícula →
+			# Arco dobla la cuadrícula entera)
+			var box := PackedVector2Array([ref_before.position, Vector2(ref_before.end.x, ref_before.position.y),
+				ref_before.end, Vector2(ref_before.position.x, ref_before.end.y)])
+			_ref = ref_before
+			var moved := _bounds(_apply_one([box], true, fx))
+			_ref = moved if moved.has_area() else ref_before
+	_ref = ref0
 	return cur
 
 static func _num(fx: Dictionary, k: String, t: String) -> float:
@@ -102,7 +113,7 @@ static func _num(fx: Dictionary, k: String, t: String) -> float:
 
 static func _apply_one(rings: Array, closed: bool, fx: Dictionary) -> Array:
 	var t := String(fx.get("type", ""))
-	var c := _center(rings)
+	var c := _ref_bounds(rings).get_center()
 	match t:
 		"Offset Path":
 			return _offset(rings, closed, _num(fx, "distance", t), int(_num(fx, "join", t)), _num(fx, "miter", t))
@@ -136,7 +147,7 @@ static func _apply_one(rings: Array, closed: bool, fx: Dictionary) -> Array:
 					out2.append(xf * (ring as PackedVector2Array))
 			return out2
 		"Grid Repeat":
-			var b := _bounds(rings)
+			var b := _ref_bounds(rings)
 			var cols := maxi(1, int(_num(fx, "cols", t)))
 			var rows := maxi(1, int(_num(fx, "rows", t)))
 			var sx := b.size.x + _num(fx, "gap_x", t)
@@ -187,6 +198,22 @@ static func _bounds(rings: Array) -> Rect2:
 			else:
 				r = r.expand(p)
 	return r
+
+## Caja de REFERENCIA (grupos y textos): los efectos que dependen del tamaño o
+## del centro (Arco, Onda, Torcer, repeticiones…) usan la caja del objeto
+## ENTERO, no la de cada pieza; así un grupo se dobla como un todo.
+static var _ref := Rect2()
+
+static func _ref_bounds(rings: Array) -> Rect2:
+	return _ref if _ref.has_area() else _bounds(rings)
+
+## Como apply(), con la caja de referencia `ref`.
+static func apply_ref(rings: Array, closed: bool, fx_list: Array, ref: Rect2) -> Array:
+	var prev := _ref
+	_ref = ref
+	var out := apply(rings, closed, fx_list)
+	_ref = prev
+	return out
 
 static func _center(rings: Array) -> Vector2:
 	return _bounds(rings).get_center()
@@ -263,7 +290,7 @@ static func _round_open(ring: PackedVector2Array, r: float) -> PackedVector2Arra
 	return rr
 
 static func _mirror(rings: Array, axis: int, gap: float, keep: bool) -> Array:
-	var b := _bounds(rings)
+	var b := _ref_bounds(rings)
 	var out: Array = rings.duplicate() if keep else []
 	var flips: Array = []
 	if axis == 0 or axis == 2:
@@ -380,9 +407,13 @@ static func _twist(rings: Array, closed: bool, angle: float, c: Vector2) -> Arra
 	if is_zero_approx(angle):
 		return rings
 	var rmax := 0.0
-	for ring in rings:
-		for p in ring:
-			rmax = maxf(rmax, (p - c).length())
+	if _ref.has_area():
+		for q in [_ref.position, _ref.end, Vector2(_ref.end.x, _ref.position.y), Vector2(_ref.position.x, _ref.end.y)]:
+			rmax = maxf(rmax, (q - c).length())
+	else:
+		for ring in rings:
+			for p in ring:
+				rmax = maxf(rmax, (p - c).length())
 	if rmax <= 0.0:
 		return rings
 	var out: Array = []
@@ -398,10 +429,12 @@ static func _twist(rings: Array, closed: bool, angle: float, c: Vector2) -> Arra
 static func _arc(rings: Array, closed: bool, bend: float, vertical: bool) -> Array:
 	if is_zero_approx(bend):
 		return rings
-	var b := _bounds(rings)
+	var b := _ref_bounds(rings)
 	var out: Array = []
 	var span := b.size.y if vertical else b.size.x
-	var amp := bend * (b.size.x if vertical else b.size.y) * 0.5
+	# curvatura según la LONGITUD que se dobla (como Arco de Illustrator): un
+	# texto ancho y bajo se arquea de verdad (antes dependía de la altura)
+	var amp := bend * (b.size.y if vertical else b.size.x) * 0.3
 	for ring in rings:
 		var d := _densify(ring, closed, maxf(span / 32.0, 1.0))
 		var res := PackedVector2Array()
@@ -418,7 +451,7 @@ static func _arc(rings: Array, closed: bool, bend: float, vertical: bool) -> Arr
 static func _wave(rings: Array, closed: bool, amp: float, length: float, vertical: bool) -> Array:
 	if is_zero_approx(amp):
 		return rings
-	var b := _bounds(rings)
+	var b := _ref_bounds(rings)
 	var out: Array = []
 	for ring in rings:
 		var d := _densify(ring, closed, maxf(length / 12.0, 1.0))
@@ -437,13 +470,16 @@ static func _wave(rings: Array, closed: bool, amp: float, length: float, vertica
 ## ("g"), que parten de contornos distintos (precisos frente a horneados).
 static func rings_of(node: Node, base: Array, closed: bool, slot: String = "d") -> Array:
 	var fxs := active(node.get("effects") if "effects" in node else [])
-	if fxs.is_empty():
+	var chain := group_chain(node)
+	if fxs.is_empty() and chain.is_empty():
 		return base
-	var key := hash([var_to_str(fxs), base, closed])
+	var key := hash([var_to_str(fxs), base, closed, chain_key(node, chain)])
 	var mk := "_pfx_key_" + slot
 	if node.has_meta(mk) and int(node.get_meta(mk)) == key:
 		return node.get_meta("_pfx_rings_" + slot)
-	var rings := apply(base, closed, fxs)
+	var rings := apply(base, closed, fxs) if not fxs.is_empty() else base
+	if not chain.is_empty():
+		rings = apply_chain(node, rings, closed or _own_offset(fxs), chain)
 	node.set_meta(mk, key)
 	node.set_meta("_pfx_rings_" + slot, rings)
 	return rings
@@ -478,7 +514,7 @@ static func hit(node: Node, lp: Vector2, tol: float) -> bool:
 ## Dibuja `node` con sus efectos de forma: relleno, borde y efectos de
 ## apariencia sobre la forma resultante. false si no tiene efectos de forma.
 static func draw_node(node: CanvasItem, base: Array, closed: bool) -> bool:
-	if not has_any(node.get("effects")):
+	if not node_has(node):
 		return false
 	var rings := rings_of(node, base, closed)
 	if rings.is_empty():
@@ -512,10 +548,144 @@ static func draw_node(node: CanvasItem, base: Array, closed: bool) -> bool:
 	return true
 
 static func _offset_closes(node: Node) -> bool:
-	for fx in active(node.get("effects")):
+	if _own_offset(active(node.get("effects") if "effects" in node else [])):
+		return true
+	for e in group_chain(node):
+		if _own_offset(e[1]):
+			return true
+	return false
+
+static func _own_offset(fxs: Array) -> bool:
+	for fx in fxs:
 		if String(fx.get("type", "")) == "Offset Path":
 			return true
 	return false
+
+# ── GRUPOS ───────────────────────────────────────────────────────────────────
+# Un grupo con efectos de forma (meta "effects" del grupo) los aplica a TODO
+# lo que contiene, en el espacio del grupo y con la caja del grupo entero:
+# Arco / Onda / Torcer doblan el grupo como un todo, las repeticiones copian
+# el grupo completo (como un efecto aplicado a un grupo en Illustrator).
+
+static func is_group(n: Node) -> bool:
+	return n is Node2D and String(n.get_meta("shape_type", "")) == "group"
+
+## Efectos de forma activos de un grupo.
+static func group_fx(g: Node) -> Array:
+	if not is_group(g) or not g.has_meta("effects"):
+		return []
+	var raw = g.get_meta("effects")
+	return active(raw) if raw is Array else []
+
+## Grupos con efectos de forma por encima de `node`, del más cercano al más
+## lejano: [[grupo, efectos], …].
+static func group_chain(node: Node) -> Array:
+	var out: Array = []
+	if not is_instance_valid(node):
+		return out
+	var p := node.get_parent()
+	while p is Node2D and not ("artboard_size" in p):
+		var f := group_fx(p)
+		if not f.is_empty():
+			out.append([p, f])
+		p = p.get_parent()
+	return out
+
+## ¿Tiene efectos de forma (propios o de un grupo que lo contiene)?
+static func node_has(node: Node) -> bool:
+	if not is_instance_valid(node):
+		return false
+	if "effects" in node and has_any(node.get("effects")):
+		return true
+	if node.has_meta("effects") and not ("effects" in node) and has_any(node.get_meta("effects")) and not is_group(node):
+		return true
+	return not group_chain(node).is_empty()
+
+## Transformación del espacio local de `node` al de `g`.
+static func to_group(node: Node2D, g: Node2D) -> Transform2D:
+	var xf := Transform2D.IDENTITY
+	var n: Node = node
+	while n and n != g:
+		if n is Node2D:
+			xf = (n as Node2D).transform * xf
+		n = n.get_parent()
+	return xf
+
+## Anillos (locales de `node`) tras los efectos de los grupos que lo contienen.
+static func apply_chain(node: Node2D, rings: Array, closed: bool, chain: Array = []) -> Array:
+	if chain.is_empty():
+		chain = group_chain(node)
+	var cur := rings
+	for e in chain:
+		var g: Node2D = e[0]
+		var xf := to_group(node, g)
+		var inv := xf.affine_inverse()
+		var in_g: Array = []
+		for r in cur:
+			in_g.append(xf * (r as PackedVector2Array))
+		var out := apply_ref(in_g, closed, e[1], group_ref(g))
+		cur = []
+		for r in out:
+			cur.append(inv * (r as PackedVector2Array))
+		closed = closed or _own_offset(e[1])
+	return cur
+
+static func chain_key(node: Node2D, chain: Array) -> int:
+	if chain.is_empty():
+		return 0
+	var parts: Array = []
+	for e in chain:
+		parts.append([var_to_str(e[1]), to_group(node, e[0]), group_ref(e[0])])
+	return hash(parts)
+
+## Caja del contenido de un grupo (en su espacio), SIN sus efectos de forma
+## (calculada como mucho una vez por fotograma).
+static func group_ref(g: Node2D) -> Rect2:
+	var fr := Engine.get_process_frames()
+	if g.has_meta("_pfx_gref_f") and int(g.get_meta("_pfx_gref_f")) == fr:
+		return g.get_meta("_pfx_gref")
+	var r := _content_rect(g, g)
+	g.set_meta("_pfx_gref_f", fr)
+	g.set_meta("_pfx_gref", r)
+	return r
+
+static func _content_rect(g: Node2D, n: Node) -> Rect2:
+	var out := Rect2()
+	var first := true
+	for c in n.get_children():
+		if not (c is Node2D) or c.has_meta(&"_vectopen_internal") or not (c as Node2D).visible:
+			continue
+		var lr := Rect2()
+		if is_group(c) or (c.get_child_count() > 0 and not c.has_method("get_evaluated_geometry") and not (c is Line2D) and not c.has_meta("shape_type")):
+			var sub := _content_rect(g, c)
+			if sub.has_area():
+				out = sub if first else out.merge(sub)
+				first = false
+			continue
+		lr = base_local_rect(c)
+		if not lr.has_area():
+			continue
+		var xf := to_group(c, g)
+		var q := Rect2(xf * lr.position, Vector2.ZERO)
+		for v in [xf * Vector2(lr.end.x, lr.position.y), xf * lr.end, xf * Vector2(lr.position.x, lr.end.y)]:
+			q = q.expand(v)
+		out = q if first else out.merge(q)
+		first = false
+	return out
+
+## Caja local del contorno base de un objeto (sin efectos de grupo).
+static func base_local_rect(c: Node) -> Rect2:
+	if c is Line2D:
+		var pts: PackedVector2Array = (c as Line2D).points
+		return _bounds([pts]).grow((c as Line2D).width * 0.5) if pts.size() > 0 else Rect2()
+	if c.has_method("get_evaluated_geometry"):
+		var own := active(c.get("effects") if "effects" in c else [])
+		var base: Array = c.get_evaluated_geometry()
+		return _bounds(apply(base, true, own) if not own.is_empty() else base)
+	var dl := c.get_node_or_null("DisplayLabel")
+	if dl and dl is Control:
+		return Rect2((dl as Control).position, (dl as Control).size)
+	return Rect2()
 
 static func _stroke(node: CanvasItem, r: PackedVector2Array, closed: bool, w: float) -> void:
 	var col: Color = node.get("stroke_color") if "stroke_color" in node else Color.BLACK

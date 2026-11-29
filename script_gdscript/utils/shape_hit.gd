@@ -52,7 +52,7 @@ static func line_hit(line: Line2D, gpos: Vector2, tol: float) -> bool:
 	var style := String(line.get_meta("brush_style", ""))
 	if style != "object":
 		# con efectos de forma, el clic va por los ejes resultantes (copias…)
-		if not R.shape_fx(line).is_empty():
+		if R.has_fx(line):
 			for ax in R.fx_axes(line):
 				if dist_to_polyline(q, ax, false) <= half + tl:
 					return true

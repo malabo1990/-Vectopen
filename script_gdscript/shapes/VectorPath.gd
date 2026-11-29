@@ -19,7 +19,7 @@ const _PathFx = preload("res://script_gdscript/shapes/path_fx.gd")
 
 ## ¿Tiene efectos de forma activos?
 func has_shape_fx() -> bool:
-	return _PathFx.has_any(effects)
+	return _PathFx.node_has(self)
 
 @export var fill_color: Color = Color(0.09, 0.37, 0.65, 1.0):
 	set(v):
@@ -213,7 +213,7 @@ func _draw() -> void:
 	if pts.size() < 2:
 		return
 	# EFECTOS DE FORMA (path_fx.gd): la forma resultante en lugar del trazado
-	if not effects.is_empty() and _PathFx.has_any(effects):
+	if has_shape_fx():
 		var base: Array = [pts]
 		if closed:
 			for c in subpaths:

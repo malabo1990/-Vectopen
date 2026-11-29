@@ -38,7 +38,7 @@ static func sync(s: Node2D) -> void:
 	if not is_instance_valid(s):
 		return
 	var node = s.get_node_or_null(NAME)
-	if enabled_effects(s).is_empty():
+	if enabled_effects(s).is_empty() and not _has_shape(s):
 		if node:
 			node.teardown()
 			# Fuera del árbol YA: si no, un sync en el mismo frame lo reutilizaría
@@ -53,6 +53,11 @@ static func sync(s: Node2D) -> void:
 		s.add_child(node)
 	node.shape = s
 	node.refresh(true)
+
+## ¿Texto con efectos de FORMA (propios o de su grupo)? Se pintan sus letras
+## deformadas (text_shape_fx.gd) en lugar del texto original.
+static func _has_shape(s: Node) -> bool:
+	return load("res://script_gdscript/text/text_shape_fx.gd").has_shape(s)
 
 static func canonical(t: String) -> String:
 	return FxLight.canonical(t)
@@ -107,6 +112,9 @@ func _exit_tree() -> void:
 var _fx_ref = null
 var _xf_ref := Transform2D()
 
+var _shaped := false
+var _shape_geom = null
+
 func refresh(force: bool) -> void:
 	if not is_instance_valid(shape):
 		return
@@ -118,9 +126,12 @@ func refresh(force: bool) -> void:
 	var z := shape.get_global_transform_with_canvas().get_scale().x
 	var fx_changed := force or not is_same(raw, _fx_ref)
 	var fx: Array = []
+	var shaped := _has_shape(shape)
+	if shaped != _shaped:
+		fx_changed = true
 	if fx_changed:
 		fx = enabled_effects(shape)
-		var sig := var_to_str(fx)
+		var sig := var_to_str(fx) + str(shaped)
 		fx_changed = force or sig != _sig
 		_sig = sig
 		_fx_ref = raw
@@ -133,6 +144,7 @@ func refresh(force: bool) -> void:
 	_xf_ref = xf
 	_zoom = z
 	if fx_changed:
+		_shaped = shaped
 		_build_layers(enabled_effects(shape))
 	if fx_changed or zoom_changed:
 		_update_uniforms(fx)
@@ -156,6 +168,10 @@ func refresh(force: bool) -> void:
 var _stroke_geom = null
 
 func _geom():
+	if _has_shape(shape):
+		if _shape_geom == null:
+			_shape_geom = load("res://script_gdscript/text/text_shape_fx.gd").new(shape)
+		return _shape_geom
 	if shape is Line2D:
 		if _stroke_geom == null:
 			_stroke_geom = load("res://script_gdscript/text/stroke_fx_geom.gd").new(shape)
@@ -192,6 +208,10 @@ func _build_layers(fx: Array) -> void:
 	_clear(_back)
 	_clear(_front)
 	var hide_label := false
+	if _has_shape(shape):
+		# las letras DEFORMADAS sustituyen al texto original
+		_drawer(_front, "glyphs_color", {})
+		hide_label = true
 	for e in fx:
 		var t := canonical(String(e.get("type", "")))
 		match t:

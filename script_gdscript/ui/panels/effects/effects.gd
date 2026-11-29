@@ -197,15 +197,28 @@ func _on_add_pressed() -> void:
 	_add_popup.position = Vector2i(_add_button.global_position + Vector2(0, _add_button.size.y))
 	_add_popup.popup()
 
-## ¿Admite efectos de FORMA? Figuras, trazados y trazos de pincel; no textos,
-## imágenes ni grupos (antes se ofrecían y no hacían nada).
+## En un TEXTO, Zigzag y Aspereza empiezan a escala de la letra (el valor de
+## las figuras, 8 px, destroza trazos de letra de ese mismo grosor).
+static func fit_to_text(fx: Dictionary, n: Node) -> void:
+	if not (is_instance_valid(n) and n.has_meta("shape_type") and String(n.get_meta("shape_type")).begins_with("text")):
+		return
+	var t := String(fx.get("type", ""))
+	if not (t in ["Zig Zag", "Roughen"]):
+		return
+	var fs := float(n.get_meta("font_size", 24))
+	fx["size"] = snappedf(maxf(fs * 0.035, 0.5), 0.5)
+	if t == "Zig Zag":
+		fx["ridges"] = 1
+
+## ¿Admite efectos de FORMA? Figuras, trazados, trazos de pincel, textos y
+## grupos (el grupo los aplica a todo su contenido); no imágenes sueltas.
 static func shape_fx_supported(n: Node) -> bool:
 	if not is_instance_valid(n):
 		return false
-	if n is Line2D:
+	if n is Line2D or PathFx.is_group(n):
 		return true
 	if n.has_meta("shape_type") and String(n.get_meta("shape_type")).begins_with("text"):
-		return false
+		return true
 	return n.has_method("has_shape_fx")
 
 ## Los efectos de Forma, en gris (con el motivo) si la selección no los admite.
@@ -219,7 +232,7 @@ func _refresh_shape_items() -> void:
 		if idx < 0:
 			continue
 		_add_popup.set_item_disabled(idx, not ok)
-		_add_popup.set_item_tooltip(idx, "" if ok else ui.t("Only for shapes, paths and brush strokes"))
+		_add_popup.set_item_tooltip(idx, "" if ok else ui.t("Only for shapes, paths, brush strokes, texts and groups"))
 
 func _on_popup_id_pressed(id: int) -> void:
 	if id >= SHAPE_ID0 and id - SHAPE_ID0 < PathFx.ORDER.size():
@@ -278,6 +291,10 @@ static func default_effect(effect_name: String) -> Dictionary:
 
 func _add_new_effect(effect_name: String) -> void:
 	var new_fx := default_effect(effect_name)
+	var ic0 = _get_inspector_core()
+	var sel0: Array = ic0.selection() if ic0 else []
+	if not sel0.is_empty():
+		fit_to_text(new_fx, sel0[0])
 	var list := _collect_effects_from_ui()
 	if PathFx.is_shape_fx(effect_name):
 		# los de forma, juntos arriba (se aplican antes que la apariencia)

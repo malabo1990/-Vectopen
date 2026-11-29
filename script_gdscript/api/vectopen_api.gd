@@ -108,9 +108,9 @@ const REFERENCE := [
 	["Edición de trazados", "erase_vector(objetos, trazo_global, grosor) -> Array", "Borrador vectorial: quita de las figuras la zona del trazo con ese grosor"],
 	["Edición de trazados", "scissors(objeto, punto_global, tolerancia = 6) -> Array", "Tijeras: corta el contorno en el punto (un cerrado pasa a abierto; un abierto, en dos)"],
 	["Edición de trazados", "outline_stroke(objeto) -> Node2D", "Contornear trazo: el borde pasa a ser una figura rellena del color del trazo (con el relleno aparte, en un grupo)"],
-	["Efectos de forma", "add_path_effect(node, tipo, params = {}) -> bool", "Añade un efecto de forma en vivo (Desplazar trazado, Redondear esquinas, Espejo, Repetición radial / en cuadrícula, Transformar, Aspereza, Zigzag, Fruncir y engordar, Torcer, Arco, Onda) a una figura, trazado o trazo de pincel. tipo en inglés: \"Offset Path\", \"Mirror\"…"],
-	["Efectos de forma", "expand_shape_fx(node) -> Node2D", "Expandir: convierte los efectos de forma en trazados normales (uno o un grupo) con el mismo estilo; en un trazo de pincel, trazos de pincel; un paso de deshacer"],
-	["Efectos de forma", "node_has_shape_fx(node) -> bool", "¿El objeto tiene efectos de forma activos? (figuras, trazados y trazos de pincel)"],
+	["Efectos de forma", "add_path_effect(node, tipo, params = {}) -> bool", "Añade un efecto de forma en vivo (Desplazar trazado, Redondear esquinas, Espejo, Repetición radial / en cuadrícula, Transformar, Aspereza, Zigzag, Fruncir y engordar, Torcer, Arco, Onda) a una figura, trazado, trazo de pincel, texto o grupo (el grupo los aplica a todo su contenido). tipo en inglés: \"Offset Path\", \"Mirror\"…"],
+	["Efectos de forma", "expand_shape_fx(node) -> Node2D", "Expandir: convierte los efectos de forma en trazados normales (uno o un grupo) con el mismo estilo; en un trazo de pincel, trazos de pincel; en un texto, sus letras como trazados; en un grupo, todo su contenido; un paso de deshacer"],
+	["Efectos de forma", "node_has_shape_fx(node) -> bool", "¿El objeto tiene efectos de forma activos? (figuras, trazados, trazos de pincel, textos y grupos; también los heredados de su grupo)"],
 	["Páginas", "arrange_spreads() -> void", "Pliegos enfrentados: coloca las páginas como un libro abierto (la 1 sola a la derecha, luego 2-3, 4-5…)"],
 	["Contenedores", "make_layout(objetos, opciones = {}) -> Node2D", "Auto Layout: hace contenedor un grupo (o agrupa la selección; un rectángulo solo se convierte en contenedor con ese fondo). Opciones: mode \"row\"|\"column\"|\"grid\"|\"wrap\", gap, padding, align \"start\"|\"center\"|\"end\"|\"space-between\", cross, columns, wrap_width, auto (fondo a la medida)"],
 	["Contenedores", "release_layout(contenedor) -> void", "Quita el Auto Layout: los objetos quedan donde están"],
@@ -2264,19 +2264,21 @@ const _PathFxA = preload("res://script_gdscript/shapes/path_fx.gd")
 
 ## Añade un efecto de forma en vivo a `node` (va antes de los de apariencia).
 func add_path_effect(node: Node, kind: String, params: Dictionary = {}) -> bool:
-	if not is_instance_valid(node) or not ("effects" in node or node is Line2D):
+	if not is_instance_valid(node) or not ("effects" in node or _fx_in_meta(node)):
 		error("add_path_effect: el objeto no admite efectos")
 		return false
-	if node is Line2D and not node.has_meta("effects"):
+	if _fx_in_meta(node) and not node.has_meta("effects"):
 		node.set_meta("effects", [])
 	if not _PathFxA.is_shape_fx(kind):
 		error("add_path_effect: tipo desconocido «%s» (%s)" % [kind, ", ".join(_PathFxA.ORDER)])
 		return false
 	var fx := _PathFxA.defaults(kind)
+	fx["type"] = kind
+	EffectsPanel.fit_to_text(fx, node)
 	fx.merge(params, true)
 	fx["type"] = kind
 	fx["enabled"] = true
-	var list: Array = ((node.get_meta("effects") if node is Line2D else node.get("effects")) as Array).duplicate(true)
+	var list: Array = ((node.get_meta("effects") if _fx_in_meta(node) else node.get("effects")) as Array).duplicate(true)
 	var at := 0
 	for i in list.size():
 		if list[i] is Dictionary and _PathFxA.is_shape_fx(String(list[i].get("type", ""))):
@@ -2289,8 +2291,19 @@ static func node_has_shape_fx(node: Node) -> bool:
 	if not is_instance_valid(node):
 		return false
 	if node is Line2D:
-		return not _BrushRA.shape_fx(node).is_empty()
+		return _BrushRA.has_fx(node)
+	if _PathFxA.is_group(node):
+		return not _PathFxA.group_fx(node).is_empty()
+	if _TextShapeA.has_shape(node):
+		return true
 	return node.has_method("has_shape_fx") and node.has_shape_fx()
+
+const _TextShapeA = preload("res://script_gdscript/text/text_shape_fx.gd")
+
+## ¿Usa sus efectos en la meta "effects"? (pinceles, grupos y textos)
+static func _fx_in_meta(node: Node) -> bool:
+	return node is Line2D or _PathFxA.is_group(node) \
+		or (node.has_meta("shape_type") and String(node.get_meta("shape_type")).begins_with("text"))
 
 const _BrushRA = preload("res://script_gdscript/shapes/brush_stroke_render.gd")
 
@@ -2307,6 +2320,10 @@ func expand_shape_fx(node: Node) -> Node2D:
 		return null
 	if n2 is Line2D:
 		return _expand_line_fx(n2 as Line2D, parent)
+	if _PathFxA.is_group(n2):
+		return _expand_group_fx(n2)
+	if _TextShapeA.has_shape(n2):
+		return _expand_text_fx(n2, parent)
 	var closed_src: bool = bool(n2.get("closed")) if "closed" in n2 else true
 	var closed := closed_src or _PathFxA._offset_closes(n2)
 	var rings: Array = _PathFxA.effective_geometry(n2)
@@ -2424,6 +2441,106 @@ func _expand_line_fx(line: Line2D, parent: Node) -> Node2D:
 		false)
 	return result
 
+
+## Grupo: todo lo que contiene pasa a ser su forma resultante (con los efectos
+## del grupo ya aplicados) y el grupo se queda sin efectos de forma.
+func _expand_group_fx(g: Node2D) -> Node2D:
+	# caja de referencia fija durante toda la operación (no cambia al ir
+	# sustituyendo piezas)
+	_PathFxA.group_ref(g)
+	var leaves: Array = []
+	_collect_fx_leaves(g, leaves)
+	begin("Expandir efectos de forma")
+	for leaf in leaves:
+		if is_instance_valid(leaf):
+			expand_shape_fx(leaf)
+	var keep: Array = []
+	for fx in g.get_meta("effects", []):
+		if not (fx is Dictionary and _PathFxA.is_shape_fx(String(fx.get("type", "")))):
+			keep.append(fx)
+	set_prop(g, "effects", keep)
+	end()
+	return g
+
+func _collect_fx_leaves(n: Node, out: Array) -> void:
+	for c in n.get_children():
+		if not (c is Node2D) or c.has_meta(&"_vectopen_internal"):
+			continue
+		if _PathFxA.is_group(c):
+			_PathFxA.group_ref(c)
+			_collect_fx_leaves(c, out)
+		elif node_has_shape_fx(c):
+			out.append(c)
+
+## Texto: las letras deformadas pasan a ser trazados (cada letra con sus huecos
+## y el color de su tramo), en un grupo con el nombre del texto.
+func _expand_text_fx(t: Node2D, parent: Node) -> Node2D:
+	var tf = t.get_node_or_null("TextFx")
+	if tf == null:
+		load("res://script_gdscript/text/text_fx.gd").sync(t)
+		tf = t.get_node_or_null("TextFx")
+	var geo = tf._geom() if tf else null
+	if geo == null or not geo.has_method("glyph_shapes"):
+		return null
+	var runs: Array = geo._effective_runs()
+	var base_col: Color = t.get_meta("text_color") if t.has_meta("text_color") and t.get_meta("text_color") is Color else Color.BLACK
+	var keep_fx: Array = []
+	for fx in t.get_meta("effects", []):
+		if not (fx is Dictionary and _PathFxA.is_shape_fx(String(fx.get("type", "")))):
+			keep_fx.append((fx as Dictionary).duplicate(true))
+	var result := Node2D.new()
+	result.set_meta("shape_type", "group")
+	result.transform = t.transform
+	result.name = String(t.name)
+	var i := 0
+	for gl in geo.glyph_shapes():
+		var col := base_col
+		var ri: int = gl["run"]
+		if ri >= 0 and ri < runs.size() and runs[ri] is Dictionary and runs[ri].has("color"):
+			col = runs[ri]["color"]
+		for o in gl["outers"]:
+			var path := VectorPath.new()
+			var cv := Curve2D.new()
+			for p in o:
+				cv.add_point(p)
+			path.curve = cv
+			path.closed = true
+			var subs: Array[Curve2D] = []
+			for h in gl["holes"]:
+				if Geometry2D.is_point_in_polygon((h as PackedVector2Array)[0], o):
+					var hc := Curve2D.new()
+					for p in h:
+						hc.add_point(p)
+					subs.append(hc)
+			path.subpaths = subs
+			path.fill_color = col
+			path.stroke_width = 0.0
+			path.effects = keep_fx.duplicate(true)
+			i += 1
+			path.name = "%s %d" % [t.name, i]
+			result.add_child(path)
+	if result.get_child_count() == 0:
+		result.free()
+		return null
+	var sm := _n("SelectionManager")
+	if sm and sm.has_method("is_selected") and sm.is_selected(t):
+		sm.deselect(t)
+	var swap := func(a: Node, b: Node) -> void:
+		if is_instance_valid(a) and a.get_parent() == parent:
+			var i0 := a.get_index()
+			parent.remove_child(a)
+			parent.add_child(b)
+			parent.move_child(b, i0)
+			b.owner = parent if "artboard_size" in parent else parent.owner
+			for ch in b.get_children():
+				if ch is Node2D and not ch.has_meta(&"_vectopen_internal"):
+					ch.owner = b.owner
+	swap.call(t, result)
+	_record("Expandir efectos de forma",
+		func() -> void: swap.call(t, result),
+		func() -> void: swap.call(result, t),
+		false)
+	return result
 
 # ── IMPRESIÓN (print_service.gd) ─────────────────────────────────────────────
 const _PrintS = preload("res://script_gdscript/system/print_service.gd")

@@ -10,6 +10,7 @@ extends ToolBase
 
 const _PathFxM = preload("res://script_gdscript/shapes/path_fx.gd")
 
+const _TextShapeM = preload("res://script_gdscript/text/text_shape_fx.gd")
 const TextCore = preload("res://script_gdscript/text/text_core.gd")
 const TextRuns = preload("res://script_gdscript/text/text_runs.gd")
 
@@ -810,6 +811,10 @@ func _node_contains_point(node: Node2D, gpos: Vector2) -> bool:
 		if poly.polygon.size() >= 3:
 			return Geometry2D.is_point_in_polygon(poly.to_local(gpos), poly.polygon)
 	if node.has_meta("shape_type") and (node.get_meta("shape_type") in ["text_paragraph", "text_title"]):
+		# texto con efectos de forma: la caja de las letras deformadas
+		var tr_fx := _TextShapeM.global_rect(node)
+		if tr_fx.has_area():
+			return tr_fx.grow(_hit_tol()).has_point(gpos)
 		var w: float = node.get_meta("width") if node.has_meta("width") else 350.0
 		var h: float = node.get_meta("height") if node.has_meta("height") else 65.0
 		var lpt: Vector2 = node.to_local(gpos)
@@ -877,6 +882,9 @@ func _global_rect(node: Node2D) -> Rect2:
 		return fr.grow(sw * 0.5 * xf.get_scale().x)
 
 	if node.has_meta("shape_type") and (node.get_meta("shape_type") in ["text_paragraph", "text_title"]):
+		var tr_fx := _TextShapeM.global_rect(node)
+		if tr_fx.has_area():
+			return tr_fx
 		var w: float = float(node.get_meta("width", 350.0))
 		var h: float = float(node.get_meta("height", 65.0))
 		var vrt = node.get_node_or_null("VectorRichText")

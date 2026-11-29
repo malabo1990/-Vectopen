@@ -153,24 +153,76 @@ func _run() -> void:
 		await K.frames(4)
 		K.check("%s/pincel: deshacer Expandir devuelve el trazo" % mode, l.get_parent() == ab)
 		l.visible = false
-		# ── texto: los efectos de Forma salen en gris, con el motivo ──
-		var t: Node2D = api.add_text(Vector2(400, 300), "Hola", 48)
+		# ── TEXTO: los 12 efectos de Forma, desde el menú ──
+		var t: Node2D = api.add_text(Vector2(330, 290), "Vectopen", 72)
+		t.set_meta("text_color", Color(0.1, 0.4, 0.2))
+		await K.frames(10)
+		await fx_round(mode, "texto", panel, t, area, func(): return t.get_meta("effects", []))
+		# caja de selección y Expandir de un texto con Arco
+		api.add_path_effect(t, "Arc", {"bend": 60.0})
 		api.select([t])
+		await K.frames(8)
+		var tb: Rect2 = K.canvas.current_tool._global_rect(t)
+		K.check("%s/texto: la caja sigue al texto arqueado" % mode, tb.size.y > 90.0, str(tb))
+		var svg := ""
+		if api.has_method("export_svg_string"):
+			svg = api.export_svg_string()
+		var CMA2 = load("res://script_gdscript/ui/context_menu_actions.gd")
+		CMA2.execute("expand_shape_fx", current_scene)
+		await K.frames(6)
+		var sel_t: Array = root.get_node("SelectionManager").get_selected()
+		K.check("%s/texto: Expandir da las letras como trazados (8+)" % mode, sel_t.size() == 1 and sel_t[0].get_child_count() >= 8 and sel_t[0].get_child(0) is VectorPath and t.get_parent() == null, str(sel_t[0].get_child_count()) if sel_t.size() == 1 else str(sel_t))
+		if sel_t.size() == 1 and sel_t[0].get_child_count() > 0:
+			var o_has_hole := false
+			for ch in sel_t[0].get_children():
+				if ch is VectorPath and not (ch.subpaths as Array).is_empty():
+					o_has_hole = true
+			K.check("%s/texto: las letras conservan sus huecos (o, e, p)" % mode, o_has_hole)
+		await K.shot("%s_texto_expandido" % mode)
+		api.undo()
+		await K.frames(6)
+		K.check("%s/texto: deshacer devuelve el texto" % mode, t.get_parent() == ab)
+		t.visible = false
+		# ── GRUPO: rectángulo + elipse + pincel; el grupo entero se deforma ──
+		var g1 = api.add_rect(Vector2(420, 330), Vector2(120, 80), 0.0, "GA")
+		g1.fill_color = Color(0.9, 0.5, 0.1)
+		var g2 = api.add_ellipse(Vector2(560, 340), Vector2(90, 90))
+		g2.fill_color = Color(0.2, 0.5, 0.9)
+		var g3 := brush_stroke(ab)
+		var grp: Node2D = api.group([g1, g2, g3], "Grupo FX")
+		await K.frames(6)
+		await fx_round(mode, "grupo", panel, grp, area, func(): return grp.get_meta("effects", []))
+		# un efecto de grupo deforma a TODOS con la caja del grupo
+		api.add_path_effect(grp, "Grid Repeat", {"cols": 2, "rows": 1, "gap_x": 20.0})
+		api.select([grp])
+		await K.frames(8)
+		var b_g1: Rect2 = K.canvas.current_tool._global_rect(g1)
+		K.check("%s/grupo: cada objeto se repite con el paso del GRUPO" % mode, b_g1.size.x > 120.0 + 250.0, str(b_g1))
+		var gb: Rect2 = K.canvas.current_tool._global_rect(grp)
+		K.check("%s/grupo: la caja del grupo incluye las copias" % mode, gb.size.x > 500.0, str(gb))
+		await K.shot("%s_grupo_cuadricula" % mode)
+		CMA2.execute("expand_shape_fx", current_scene)
+		await K.frames(8)
+		K.check("%s/grupo: Expandir deja el grupo sin efectos de forma" % mode, grp.get_meta("effects", []).filter(func(f): return PathFx.is_shape_fx(String(f.get("type", "")))).is_empty())
+		var kids := grp.get_children().filter(func(c): return c is Node2D)
+		K.check("%s/grupo: y su contenido con la forma ya aplicada" % mode, kids.size() == 3 and not g1.is_inside_tree(), str(kids.size()))
+		api.undo()
+		await K.frames(8)
+		K.check("%s/grupo: un deshacer lo devuelve todo" % mode, g1.get_parent() == grp and g3.get_parent() == grp and grp.get_meta("effects", []).size() == 1)
+		grp.visible = false
+		# ── imagen suelta: los efectos de Forma salen en gris, con el motivo ──
+		var img := Image.create(32, 32, false, Image.FORMAT_RGBA8)
+		img.fill(Color.RED)
+		var im = api.add_image(img, Vector2(500, 350))
+		api.select([im])
 		await K.frames(6)
 		var add_btn := panel.get("_add_button") as Button
 		var pop := panel.get("_add_popup") as PopupMenu
 		await click(add_btn)
 		await K.frames(3)
 		var idx := pop.get_item_index(100)
-		K.check("%s/texto: efectos de Forma en gris con su motivo" % mode, pop.is_item_disabled(idx) and pop.get_item_tooltip(idx) != "", pop.get_item_tooltip(idx))
-		var idx_app := pop.get_item_index(0)
-		K.check("%s/texto: los de Apariencia siguen activos" % mode, not pop.is_item_disabled(idx_app))
-		pop.hide()
-		api.select([r])
-		await K.frames(3)
-		await click(add_btn)
-		await K.frames(3)
-		K.check("%s/rect: vuelven a estar activos" % mode, not pop.is_item_disabled(pop.get_item_index(100)))
+		K.check("%s/imagen: efectos de Forma en gris con su motivo" % mode, pop.is_item_disabled(idx) and pop.get_item_tooltip(idx) != "", pop.get_item_tooltip(idx))
+		K.check("%s/imagen: los de Apariencia siguen activos" % mode, not pop.is_item_disabled(pop.get_item_index(0)))
 		pop.hide()
 	print("RESULT: %s" % ("OK" if K.fails == 0 else "%d FAIL" % K.fails))
 	quit(1 if K.fails else 0)

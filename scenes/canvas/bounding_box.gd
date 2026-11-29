@@ -4,6 +4,8 @@
 # =============================================================================
 extends Control
 class_name BoundingBox
+const _PathFxB = preload("res://script_gdscript/shapes/path_fx.gd")
+const _TextShapeB = preload("res://script_gdscript/text/text_shape_fx.gd")
 const BrushStrokeRender = preload("res://script_gdscript/shapes/brush_stroke_render.gd")
 
 @export_group("Referencias de Interfaz")
@@ -1144,7 +1146,20 @@ func _global_rect_cloned(node: Node2D) -> Rect2:
 				has = true
 		if has:
 			return gr
+	# EFECTOS DE FORMA (propios o del grupo): la caja de la forma resultante
+	# (copias, desplazado, arco…); antes se veía la del contorno original.
+	if node.has_method("has_shape_fx") and node.has_shape_fx():
+		var lb: Rect2 = _PathFxB.local_bounds(node)
+		if lb.has_area() or lb.size != Vector2.ZERO:
+			var xf := node.get_global_transform()
+			var fr := Rect2(xf * lb.position, Vector2.ZERO)
+			for q in [xf * Vector2(lb.end.x, lb.position.y), xf * lb.end, xf * Vector2(lb.position.x, lb.end.y)]:
+				fr = fr.expand(q)
+			return fr.grow(_stroke_pad(node, node is Path2D))
 	if node.has_meta("shape_type") and (node.get_meta("shape_type") in ["text_paragraph", "text_title"]):
+		var tr_fx: Rect2 = _TextShapeB.global_rect(node)
+		if tr_fx.has_area():
+			return tr_fx
 		var w: float = node.get_meta("width") if node.has_meta("width") else 350.0
 		var h: float = node.get_meta("height") if node.has_meta("height") else 65.0
 		return Rect2(node.global_position, Vector2(w, h))
@@ -1261,6 +1276,16 @@ func _local_rect_cloned(node: Node2D) -> Rect2:
 						gr = gr.expand(lp)
 		if has:
 			return gr
+	# EFECTOS DE FORMA: caja local de la forma resultante
+	if node.has_method("has_shape_fx") and node.has_shape_fx():
+		var lb: Rect2 = _PathFxB.local_bounds(node)
+		if lb.size != Vector2.ZERO:
+			return lb.grow(_stroke_pad(node, false))
+	if _TextShapeB.has_shape(node):
+		var tf = node.get_node_or_null("TextFx")
+		var tg = tf._geom() if tf and tf.has_method("_geom") else null
+		if tg and tg.has_method("bounds") and (tg.bounds() as Rect2).has_area():
+			return tg.bounds()
 	if node.has_meta("shape_type") and (node.get_meta("shape_type") in ["text_paragraph", "text_title"]):
 		var w: float = float(node.get_meta("width", 350.0))
 		var h: float = float(node.get_meta("height", 65.0))

@@ -1623,6 +1623,8 @@ func _write_prop(shape, prop, value) -> void:
 				var layer_fx = load("res://script_gdscript/shapes/layer_fx.gd")
 				if layer_fx.handles(shape):
 					layer_fx.sync(shape)
+				# grupos: efectos de FORMA sobre todo su contenido
+				load("res://script_gdscript/shapes/group_shape_fx.gd").sync(shape)
 		"custom_shader":
 			# Pestaña Shader: shader del usuario (meta + motor de filtros).
 			if value is Dictionary and not (value as Dictionary).is_empty():

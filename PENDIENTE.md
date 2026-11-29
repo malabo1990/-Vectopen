@@ -34,16 +34,17 @@ Pedido del usuario (2026-11-29): herramientas de editor vectorial profesional.
 HECHO (2026-11-29): efectos de forma en el panel Efectos con iconos (12),
 impresión (Ctrl+P), Cuchillo / Tijeras / Borrador vectorial, Contornear
 trazo, Recolorear ilustración, sectores de exportación; efectos de forma
-también en trazos de pincel (el usuario los probó en pinceles y no hacían
-nada). Queda:
+también en trazos de pincel, textos y grupos (el usuario los probó en
+pinceles y no hacían nada). Queda:
 
 - **Efectos de forma**, mejoras: la sombra / apariencia se dibuja sobre la
   PRIMERA pieza cuando hay copias (repetición, espejo); los booleanos y el
   Constructor de formas usan el contorno base (como Illustrator sin expandir);
   faltan Afilar / trazo de potencia, Patrón a lo largo del trazado, Doblar,
   Envolvente con malla, Perspectiva, Boceto, Tramado, Interpolar subtrazados.
-  Efectos de forma en TEXTOS (contorno de las letras), imágenes y GRUPOS
-  (ahora salen en gris con el motivo).
+  Efectos de forma en IMÁGENES sueltas (salen en gris; dentro de un grupo
+  la imagen no se deforma). La sombra de un GRUPO (LayerFx) aún usa el
+  contorno sin los efectos de forma del grupo.
 - **Color profesional**: degradado de malla / libre; CMYK real, tintas planas,
   sobreimpresión y PDF/X para imprenta.
 - **Tipografía**: texto que rodea objetos; funciones OpenType en el panel

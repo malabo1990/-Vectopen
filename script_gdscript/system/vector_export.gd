@@ -313,7 +313,14 @@ static func _brush(l: Line2D, xf: Transform2D, op: float, out: Dictionary) -> vo
 			out["items"].append(_item(_lines(xf, [pc["pts"]], true), col, null, 0.0, op, 0, false))
 		return
 	var caps := {Line2D.LINE_CAP_ROUND: 1, Line2D.LINE_CAP_BOX: 2}
-	var rings: Array = SG.outline(ax[0], ax[1], caps.get(l.begin_cap_mode, 0), caps.get(l.end_cap_mode, 0))
+	var rings: Array = []
+	if R.has_fx(l):
+		# efectos de forma: el contorno de CADA eje resultante (copias…)
+		for a in R.fx_axes(l):
+			var axa: Array = R.centerline(l, a)
+			rings.append_array(SG.outline(axa[0], axa[1], caps.get(l.begin_cap_mode, 0), caps.get(l.end_cap_mode, 0)))
+	else:
+		rings = SG.outline(ax[0], ax[1], caps.get(l.begin_cap_mode, 0), caps.get(l.end_cap_mode, 0))
 	if rings.is_empty():
 		return
 	# Simplificar sin cambiar la forma (desviación < 1 % del grosor): el
@@ -646,6 +653,23 @@ static func _sprite(sp: Sprite2D, xf: Transform2D, op: float, out: Dictionary) -
 	out["items"].append({"t": "image", "xf": xf * Transform2D(0.0, origin), "size": size, "image": img, "opacity": op})
 
 static func _text(n: Node, xf: Transform2D, op: float, out: Dictionary) -> void:
+	# efectos de forma: las letras DEFORMADAS como figuras (con sus huecos)
+	var TSF = load("res://script_gdscript/text/text_shape_fx.gd")
+	if TSF.has_shape(n):
+		var tf = n.get_node_or_null("TextFx")
+		var geo = tf._geom() if tf else null
+		if geo and geo.has_method("glyph_shapes"):
+			var runs: Array = geo._effective_runs()
+			var base: Color = n.get_meta("text_color") if n.has_meta("text_color") and n.get_meta("text_color") is Color else Color.BLACK
+			for gl in geo.glyph_shapes():
+				var c := base
+				var ri: int = gl["run"]
+				if ri >= 0 and ri < runs.size() and runs[ri] is Dictionary and runs[ri].has("color"):
+					c = runs[ri]["color"]
+				var polys: Array = (gl["outers"] as Array) + (gl["holes"] as Array)
+				if not polys.is_empty():
+					out["items"].append(_item(_lines(xf, polys, true), c, null, 0.0, op, 0, true))
+			return
 	var txt := String(n.get_meta("text", ""))
 	var dl := n.get_node_or_null("DisplayLabel") as Label
 	if txt == "" and dl:

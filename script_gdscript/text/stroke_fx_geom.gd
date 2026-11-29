@@ -85,7 +85,7 @@ func _update() -> void:
 		join = Geometry2D.JOIN_SQUARE
 	var end := Geometry2D.END_JOINED if line.closed else _end_type(line.begin_cap_mode)
 	var polys: Array = []
-	if _BrushR.shape_fx(line).is_empty():
+	if not _BrushR.has_fx(line):
 		polys = Geometry2D.offset_polyline(pts, w * 0.5, join, end)
 	else:
 		# efectos de forma: la silueta de TODOS los ejes resultantes, unida

@@ -1076,6 +1076,7 @@ static func _read_visual_state(node: CanvasItem, d: Dictionary) -> void:
 		var layer_fx = load("res://script_gdscript/shapes/layer_fx.gd")
 		if layer_fx.handles(node):
 			layer_fx.sync(node)
+		load("res://script_gdscript/shapes/group_shape_fx.gd").sync(node)
 
 
 static func _apply_material(node: CanvasItem, md: Dictionary) -> void:
