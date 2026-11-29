@@ -1342,12 +1342,22 @@ func _points_bounds(points: PackedVector2Array) -> Rect2:
 ##      asignar .position/.size/.vertices directamente.
 ## MoveTool despacha genéricamente por "shape is VectorShape" + has_doc_extent()/
 ## has_doc_vertices(), así que no hace falta tocar MoveTool.gd para una figura nueva.
-var doc_position: DVec2 = DVec2.new()
+## MEMORIA (VAL-39): cada DVec2 es un objeto (~950 B). Se crean al pedirlos,
+## no por figura de entrada; los vértices se guardan como números de doble
+## precisión (PackedFloat64Array) y se convierten al leerlos.
+var _doc_pos: DVec2 = null
+var doc_position: DVec2:
+	get:
+		if _doc_pos == null:
+			_doc_pos = DVec2.from_v2(position)
+		return _doc_pos
+	set(v):
+		_doc_pos = v
 var doc_rotation: float = 0.0
 
 var _doc_extent: DVec2 = null
 var _doc_extent_field: String = ""
-var _doc_vertices: Array[DVec2] = []
+var _doc_verts_packed: PackedFloat64Array = PackedFloat64Array()
 var _doc_vertices_field: String = ""
 
 var _doc_position_set: bool = false
@@ -1361,14 +1371,15 @@ func _ready() -> void:
 	# se rellena desde los valores nativos ya cargados. Si una herramienta de
 	# creación ya llamó set_doc_*() antes de que el nodo entrara al árbol, esa
 	# precisión explícita se respeta y NO se sobreescribe aquí.
+	# (posición, tamaño y vértices: se toman de los nativos al pedirlos)
 	if not _doc_position_set:
-		doc_position = DVec2.from_v2(position)
+		_doc_pos = null
 	if not _doc_rotation_set:
 		doc_rotation = rotation
 	if has_doc_extent() and not _doc_extent_set:
-		_doc_extent = DVec2.from_v2(get(_doc_extent_field))
+		_doc_extent = null
 	if has_doc_vertices() and not _doc_vertices_set:
-		_doc_vertices = DVec2.array_from_v2(get(_doc_vertices_field))
+		_doc_verts_packed = PackedFloat64Array()
 
 func get_doc_position() -> DVec2:
 	return doc_position
@@ -1390,12 +1401,14 @@ func set_doc_rotation(r: float) -> void:
 
 func _register_doc_extent(native_field: String) -> void:
 	_doc_extent_field = native_field
-	_doc_extent = DVec2.new()
+	_doc_extent = null
 
 func has_doc_extent() -> bool:
 	return _doc_extent_field != ""
 
 func get_doc_extent() -> DVec2:
+	if _doc_extent == null and _doc_extent_field != "":
+		_doc_extent = DVec2.from_v2(get(_doc_extent_field))
 	return _doc_extent
 
 func set_doc_extent(e: DVec2) -> void:
@@ -1411,16 +1424,30 @@ func _register_doc_vertices(native_field: String) -> void:
 func has_doc_vertices() -> bool:
 	return _doc_vertices_field != ""
 
+## Vértices en doble precisión (objetos nuevos en cada llamada: modificar la
+## lista devuelta no cambia la figura; para eso, set_doc_vertices).
 func get_doc_vertices() -> Array[DVec2]:
-	return _doc_vertices
+	var out: Array[DVec2] = []
+	if _doc_verts_packed.is_empty():
+		if _doc_vertices_field != "":
+			return DVec2.array_from_v2(get(_doc_vertices_field))
+		return out
+	for i in range(0, _doc_verts_packed.size() - 1, 2):
+		out.append(DVec2.new(_doc_verts_packed[i], _doc_verts_packed[i + 1]))
+	return out
 
 func set_doc_vertices(v: Array[DVec2]) -> void:
-	_doc_vertices = v
 	_doc_vertices_set = true
+	var packed := PackedVector2Array()
+	var dp := PackedFloat64Array()
+	dp.resize(v.size() * 2)
+	for i in v.size():
+		dp[i * 2] = v[i].x
+		dp[i * 2 + 1] = v[i].y
+		packed.append(v[i].to_v2())
+	# figuras con vértices nativos iguales en float: no hace falta guardar el doble
+	_doc_verts_packed = dp
 	if _doc_vertices_field != "":
-		var packed := PackedVector2Array()
-		for dv in v:
-			packed.append(dv.to_v2())
 		set(_doc_vertices_field, packed)
 	queue_redraw()
 

@@ -157,7 +157,7 @@ func _draw() -> void:
 			# Con degradado en el trazo, draw_rect (un solo color) no sirve.
 			if stroke_style == 0 and not has_gradient_stroke():
 				var sp := _get_rendered_stroke_params(stroke_width, stroke_color)
-				draw_rect(s_rect, sp[1], false, sp[0], false)
+				_draw_rect_outline_bands(s_rect, float(sp[0]), sp[1])
 			else:
 				var s_pts := PackedVector2Array([
 					s_rect.position,
@@ -168,6 +168,25 @@ func _draw() -> void:
 				draw_stroke_ring(s_pts)
 
 	draw_effects_overlays(pts)
+
+## Borde de un rectángulo como 4 bandas RELLENAS (memoria, VAL-39): un
+## draw_rect sin rellenar con grosor se guarda como polígono (~8 KB por figura
+## en el servidor de render); los rellenos alineados, ~0. Mismo dibujo: arriba
+## y abajo a todo lo ancho, los lados entre medias (sin solapes: la
+## transparencia no se duplica en las esquinas).
+func _draw_rect_outline_bands(r: Rect2, w: float, col: Color) -> void:
+	if w <= 0.0:
+		return
+	var h := w * 0.5
+	var outer := r.grow(h)
+	if outer.size.x <= w * 2.0 or outer.size.y <= w * 2.0:
+		draw_rect(outer, col, true)   # tan pequeño que el borde lo llena
+		return
+	draw_rect(Rect2(outer.position, Vector2(outer.size.x, w)), col, true)
+	draw_rect(Rect2(Vector2(outer.position.x, outer.end.y - w), Vector2(outer.size.x, w)), col, true)
+	var side_h := outer.size.y - w * 2.0
+	draw_rect(Rect2(Vector2(outer.position.x, outer.position.y + w), Vector2(w, side_h)), col, true)
+	draw_rect(Rect2(Vector2(outer.end.x - w, outer.position.y + w), Vector2(w, side_h)), col, true)
 
 ## Dibuja el rectángulo redondeado como polígono propio (en vez de StyleBoxFlat,
 ## cuyo border_width/corner_radius son int en el motor y truncarían la precisión
