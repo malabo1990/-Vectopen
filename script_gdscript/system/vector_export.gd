@@ -149,6 +149,29 @@ static func _light_overlays(lights: Array, inv: Transform2D, size: Vector2, out:
 		if mode == "sub":
 			col = Color(1.0 - lc.r * amt, 1.0 - lc.g * amt, 1.0 - lc.b * amt)
 		var page_rect := PackedVector2Array([Vector2.ZERO, Vector2(size.x, 0), size, Vector2(0, size.y)])
+		# GOBO: su patrón (la misma textura que el lienzo) como imagen teñida
+		# con el color de la luz, girada con su dirección, con la fusión de la luz
+		if t == "gobo":
+			var tex: Texture2D = _VectorLight._gobo_tex(float(l.get("lamp_falloff")), String(l.get("lamp_pattern")), String(l.get("lamp_gobo_path")))
+			var gimg := tex.get_image() if tex else null
+			if gimg:
+				gimg = gimg.duplicate()
+				gimg.convert(Image.FORMAT_RGBA8)
+				var tint := Color(col.r, col.g, col.b, 1.0)
+				for gy in gimg.get_height():
+					for gx in gimg.get_width():
+						var a := gimg.get_pixel(gx, gy).a
+						gimg.set_pixel(gx, gy, Color(tint.r, tint.g, tint.b, a * (0.9 if mode == "sub" else amt)))
+				var r: float = float(l.get("lamp_radius")) * absf(inv.get_scale().x) * maxf((l as Node2D).global_transform.get_scale().x, 0.0001)
+				var gc: Vector2 = inv * (l as Node2D).global_position
+				var ang: float = deg_to_rad(float(l.get("lamp_angle"))) + inv.get_rotation()
+				var k := r * 2.0 / float(gimg.get_width())
+				var gxf := Transform2D(ang, Vector2(k, k), 0.0, gc) * Transform2D(0.0, -Vector2(gimg.get_size()) / 2.0)
+				var git := {"t": "image", "xf": gxf, "size": Vector2(gimg.get_size()), "image": gimg, "opacity": 1.0, "light": true}
+				if blend != "":
+					git["blend"] = blend
+				items.append(git)
+				continue
 		var shapes: Array = []      # [polígono, alfa]
 		if t == "directional" or t == "ambient":
 			var a := amt * (0.5 if t == "directional" else 0.35)

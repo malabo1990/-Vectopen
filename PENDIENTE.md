@@ -32,7 +32,6 @@ arrastrar 184 ms por fotograma (manejador 54 ms); soltar ~4 s.
 
 ## 2. Funciones
 
-- Luces: el **patrón del gobo** en SVG / PDF (hoy sale como luz puntual).
 - VTP Preview: separar «decodificar a modelo de documento» de «instanciar
   nodos» (núcleo común editor / visor / futuro runtime web). Decisión de
   arquitectura: **acordar con el usuario** antes de empezar.
