@@ -59,8 +59,6 @@ pinceles y no hacían nada). Queda:
 | ID | Fallo | Estado |
 |---|---|---|
 | — | Al cerrar queda 1 `RefCounted` (referencias 0). Acotado (clean_exit_e2e con QUIT_AT_FRAME, QUIT_DIRECT, FREE_AUTOLOADS, FREE_NODES): nace al TERMINAR las fases de arranque (fotograma 40–50); no es ningún autoload, ni los paneles de las fases, ni el camino de cierre, ni las clases nativas sueltas. Inofensivo | Abierto (menor) |
-| VAL-40 | `letter_fx_e2e`: Esc no sale de la edición y la caja del texto cambia al salir (3 fallos; abierto desde antes) | Abierto |
-| — | `text_format_e2e`: falló en la batería y al repetirla una vez; pasa sola con el entorno limpio (sin otra ventana de Vectopen ni la tecla Esc atascada de ydotool) | Vigilar |
 
 ## 4. Solo el usuario
 
