@@ -24,6 +24,9 @@ const SKIP := ["ArtboardTitle", "TitleEdit", "Contorno_Stroke", "Render_Visual",
 ## {size, bg (Color o null), items: [...], warnings: PackedStringArray}
 ## `only`: exportar solo esos objetos (selección); vacío = todo el artboard.
 static func collect(ab: Node2D, transparent: bool = false, only: Array = []) -> Dictionary:
+	# una página DORMIDA (lejos de la vista) no tiene nodos: despertarla
+	if ab.has_method("wake_now"):
+		ab.wake_now()
 	var size: Vector2 = ab.artboard_size if "artboard_size" in ab else Vector2(800, 600)
 	var bg: Variant = null
 	if not transparent:

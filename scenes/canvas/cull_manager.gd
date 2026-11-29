@@ -30,9 +30,14 @@ class_name CullManager
 
 ## STREAMING de artboards: dormir/despertar por proximidad al viewport.
 ## wake < sleep → histéresis (no oscila en el borde). En unidades de mundo.
-## Apagado: nunca llegó a funcionar (sin cámara) y dormir páginas cambia
-## mucho el comportamiento; ver PENDIENTE (rendimiento) antes de activarlo.
+## Nunca duerme la página activa, la de lo seleccionado ni una editada con
+## deshacer pendiente (artboard.sleep).
 @export var stream_artboards: bool = false
+## Automático en documentos GRANDES (probado con 24 páginas × 200 figuras,
+## `page_streaming_e2e`): con AUTO_STREAM_PAGES páginas o más se duermen las
+## lejanas aunque stream_artboards esté apagado. Los pequeños no cambian.
+@export var auto_stream: bool = true
+const AUTO_STREAM_PAGES := 8
 @export var wake_margin: float = 1200.0
 @export var sleep_margin: float = 3500.0
 
@@ -114,7 +119,7 @@ func _process(_delta: float) -> void:
 	var poll := (_tick / SCAN_INTERVAL) % POLL_SCANS == 0
 	var view_active := _settle > 0 or poll
 
-	if stream_artboards:
+	if stream_artboards or (auto_stream and _big_document()):
 		_stream_artboards(raw_view)
 
 	for node in get_tree().get_nodes_in_group("world_content"):
@@ -166,6 +171,9 @@ func _stream_artboards(raw_view: Rect2) -> void:
 				ab.sleep()
 				slept = true
 
+
+func _big_document() -> bool:
+	return get_tree().get_nodes_in_group("artboards").size() >= AUTO_STREAM_PAGES
 
 func _hay_undo() -> bool:
 	var h := get_node_or_null("/root/HistoryManager")

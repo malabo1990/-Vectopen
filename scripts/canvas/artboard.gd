@@ -250,6 +250,13 @@ func _tiene_figura_seleccionada() -> bool:
 	for child in get_children():
 		if child.get("is_selected") == true:
 			return true
+	# lo seleccionado de verdad vive en SelectionManager (las figuras no
+	# siempre marcan is_selected): ¿algo seleccionado cuelga de esta página?
+	var sm := get_node_or_null("/root/SelectionManager")
+	if sm and sm.has_method("get_selected"):
+		for n in sm.get_selected():
+			if is_instance_valid(n) and is_ancestor_of(n):
+				return true
 	return false
 
 ## Reinstancia las figuras guardadas (repartido en varios frames) y pasa a

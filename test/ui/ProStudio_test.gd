@@ -141,8 +141,10 @@ func test_pro_studio_ref_point_neutral_styling() -> void:
 	assert_object(sb).is_not_null()
 	var tm = get_node_or_null("/root/ThemeManager")
 	if tm:
-		var expected_accent: Color = tm.get_color(tm.Slot.ACCENT)
-		assert_that(sb.border_color.is_equal_approx(expected_accent)).is_true()
+		# UI_DESIGN regla 5: el activo es monocromo (color de los iconos), sin azul
+		var expected: Color = tm.get_color(tm.Slot.ICON_PRIMARY)
+		assert_that(sb.bg_color.is_equal_approx(expected)).is_true()
+		assert_that(sb.bg_color.is_equal_approx(tm.get_color(tm.Slot.ACCENT))).is_false()
 
 func test_pro_studio_rebuilds_with_theme_colors() -> void:
 	var tm = get_node_or_null("/root/ThemeManager")
