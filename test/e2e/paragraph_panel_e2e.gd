@@ -75,11 +75,15 @@ func _find_path(n: Node, tail: String) -> Node:
 	return null
 
 func _panel_size(mode: String) -> String:
+	var nf = null
 	if mode == "professional":
 		var pro = _find(root, "ui/pro/pro_studio.gd")
-		var nf = pro.get("_spin_font_size") if pro else null
-		if not (nf is Control):
-			return ""
+		nf = pro.get("_spin_font_size") if pro else null
+		# Pro incrusta el panel de tipografía completo de Smart: el campo
+		# antiguo vive OCULTO (LegacyHidden); se usa el deslizador visible
+		if not (nf is Control) or not (nf as Control).is_visible_in_tree():
+			nf = null
+	if mode == "professional" and nf != null:
 		_show(nf)
 		await _frames(4)
 		var c: Vector2 = (nf as Control).get_global_rect().get_center()

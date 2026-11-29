@@ -43,8 +43,9 @@ pinceles y no hacían nada). Queda:
   faltan Afilar / trazo de potencia, Patrón a lo largo del trazado, Doblar,
   Envolvente con malla, Perspectiva, Boceto, Tramado, Interpolar subtrazados.
   Efectos de forma en IMÁGENES sueltas (salen en gris; dentro de un grupo
-  la imagen no se deforma). La sombra de un GRUPO (LayerFx) aún usa el
-  contorno sin los efectos de forma del grupo.
+  la imagen sí se deforma con Arco / Onda / copias…, pero no con Desplazar
+  o Zigzag, y «Expandir» el grupo la deja sin deformar). Brillo interior /
+  superposiciones solo en la primera copia (la sombra ya va en todas).
 - **Color profesional**: degradado de malla / libre; CMYK real, tintas planas,
   sobreimpresión y PDF/X para imprenta.
 - **Tipografía**: texto que rodea objetos; funciones OpenType en el panel
@@ -59,7 +60,6 @@ pinceles y no hacían nada). Queda:
 |---|---|---|
 | — | Al cerrar queda 1 `RefCounted` (referencias 0). Acotado (clean_exit_e2e con QUIT_AT_FRAME, QUIT_DIRECT, FREE_AUTOLOADS, FREE_NODES): nace al TERMINAR las fases de arranque (fotograma 40–50); no es ningún autoload, ni los paneles de las fases, ni el camino de cierre, ni las clases nativas sueltas. Inofensivo | Abierto (menor) |
 | VAL-40 | `letter_fx_e2e`: Esc no sale de la edición y la caja del texto cambia al salir (3 fallos; abierto desde antes) | Abierto |
-| — | Inspector **Pro**: campos bajos fuera de la ventana sin desplazamiento (`paragraph_panel_e2e`: el campo de tamaño en y = 945 queda fuera; `inspector_keyboard_focus_e2e`: «Esquina ↗» → la «p» cambia a Párrafo). El panel Pro no tiene barra de desplazamiento | Abierto |
 | — | `text_format_e2e`: falló en la batería y al repetirla una vez; pasa sola con el entorno limpio (sin otra ventana de Vectopen ni la tecla Esc atascada de ydotool) | Vigilar |
 
 ## 4. Solo el usuario

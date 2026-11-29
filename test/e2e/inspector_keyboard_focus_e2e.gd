@@ -96,6 +96,15 @@ func field_name(c: Control) -> String:
 ## Entra en el campo con un clic real (doble clic en los numéricos: un clic
 ## suelto en ellos es «arrastrar para cambiar el valor»).
 func enter(c: Control) -> void:
+	# como una persona: desplazar el Inspector hasta que el campo se vea
+	# (en Pro los campos de abajo quedaban fuera de la ventana y el clic caía
+	# fuera: el foco se quedaba en el campo anterior ya cerrado)
+	var sc: Node = c.get_parent()
+	while sc:
+		if sc is ScrollContainer:
+			(sc as ScrollContainer).ensure_control_visible(c)
+		sc = sc.get_parent()
+	await frames(3)
 	var r := c.get_global_rect()
 	var at := r.position + Vector2(minf(r.size.x * 0.5, r.size.x - 6), r.size.y * 0.5)
 	await motion(at)
