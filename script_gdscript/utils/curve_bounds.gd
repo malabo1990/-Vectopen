@@ -15,6 +15,8 @@ static func _clear(wr: WeakRef) -> void:
 	var c = wr.get_ref()
 	if c and c.has_meta(META):
 		c.remove_meta(META)
+	if c and c.has_meta(META + "_c"):
+		c.remove_meta(META + "_c")
 
 ## Caja LOCAL de los puntos horneados (sin margen).
 static func local_rect(c: Curve2D) -> Rect2:
@@ -37,9 +39,32 @@ static func local_rect(c: Curve2D) -> Rect2:
 		c.changed.connect(_clear.bind(weakref(c)))
 	return r
 
+## Caja local de una curva CERRADA: incluye el tramo curvo de cierre (último
+## punto → primero, con sus tiradores), que la Curve2D no hornea; antes la
+## caja de selección quedaba más pequeña que la figura dibujada.
+static func closed_local_rect(c: Curve2D) -> Rect2:
+	var r := local_rect(c)
+	var n := c.point_count if c else 0
+	if n < 2:
+		return r
+	if c.has_meta(META + "_c"):
+		return c.get_meta(META + "_c")
+	var a := c.get_point_position(n - 1)
+	var b := c.get_point_position(0)
+	var o := a + c.get_point_out(n - 1)
+	var i := b + c.get_point_in(0)
+	for k in 33:
+		var t := k / 32.0
+		r = r.expand(a.bezier_interpolate(o, i, b, t))
+	c.set_meta(META + "_c", r)
+	if not c.has_meta(HOOK):
+		c.set_meta(HOOK, true)
+		c.changed.connect(_clear.bind(weakref(c)))
+	return r
+
 ## Caja GLOBAL: las 4 esquinas de la caja local transformadas.
 static func global_rect(path: Node2D, c: Curve2D) -> Rect2:
-	var lr := local_rect(c)
+	var lr := closed_local_rect(c) if bool(path.get("closed")) else local_rect(c)
 	var xf := path.get_global_transform()
 	var r := Rect2(xf * lr.position, Vector2.ZERO)
 	for q in [xf * Vector2(lr.end.x, lr.position.y), xf * lr.end, xf * Vector2(lr.position.x, lr.end.y)]:
