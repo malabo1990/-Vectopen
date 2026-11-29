@@ -20,6 +20,7 @@ extends Node2D
 const StrokeGeom = preload("res://script_gdscript/shapes/stroke_geom.gd")
 const ObjectBrush = preload("res://script_gdscript/shapes/object_brush.gd")
 const StrokeTextures = preload("res://script_gdscript/shapes/stroke_textures.gd")
+const PathFx = preload("res://script_gdscript/shapes/path_fx.gd")
 const STROKE_SHADER := preload("res://shaders/brush_stroke.gdshader")
 ## Material compartido de los trazos sin degradado (no rompe el agrupado de
 ## dibujo); con degradado cada trazo tiene el suyo (uniformes propios).
@@ -236,6 +237,7 @@ func _draw() -> void:
 		_geom = _build_geom()
 		_geom_cache_key = key
 		geom_builds += 1
+		_bounds_changed_notify()
 		var folds := style_id(line) == 1 and bool(_geom.get("folds", false))
 		if folds != _pencil_folds:
 			_pencil_folds = folds
@@ -301,6 +303,23 @@ func _draw() -> void:
 	RenderingServer.canvas_item_add_triangle_array(ci, idx, verts, cols, _geom["uvs"])
 
 var _pencil_folds := false
+var _notify_pending := false
+
+## La forma de un trazo SELECCIONADO cambió (efectos de forma, deshacer…):
+## el recuadro de selección se recalcula con la malla nueva (antes se quedaba
+## con la caja calculada antes de rehacerla).
+func _bounds_changed_notify() -> void:
+	if _notify_pending or not is_instance_valid(line):
+		return
+	var sm := get_node_or_null("/root/SelectionManager")
+	if sm == null or not sm.has_method("is_selected") or not sm.is_selected(line):
+		return
+	_notify_pending = true
+	(func() -> void:
+		_notify_pending = false
+		var ge := get_node_or_null("/root/GlobalEvents")
+		if ge:
+			ge.object_style_changed.emit()).call_deferred()
 
 ## ¿El trazo se PLIEGA sobre sí mismo? (giro con radio menor que el medio
 ## grosor: el lado interior de la malla se solapa). Solo entonces el lápiz
@@ -355,7 +374,8 @@ func _geom_key() -> int:
 		wk = hash([wc.get_instance_id(), acc, wc.bake_resolution, wc.min_value, wc.max_value])
 	return hash([line.points, line.width, wk, line.begin_cap_mode, line.end_cap_mode,
 		String(line.get_meta("brush_style", "")), float(line.get_meta("nib_angle", NIB_ANGLE_DEG)),
-		hash(line.get_meta("brush_obj", {})), line.has_meta("brush_texture"), hash(line.get_meta("brush_geo", {}))])
+		hash(line.get_meta("brush_obj", {})), line.has_meta("brush_texture"), hash(line.get_meta("brush_geo", {})),
+		shape_fx_key(line)])
 
 ## Malla que se dibuja ({points, indices}, en local del trazo) si ya está
 ## calculada para la forma ACTUAL; si no, vacío (no se fuerza: con miles de
@@ -379,7 +399,7 @@ func _cheap_sig() -> Array:
 	if n == 0:
 		return [0]
 	@warning_ignore("integer_division")
-	return [n, pts[0], pts[n / 2], pts[n - 1], line.width, line.get_meta("brush_style", "")]
+	return [n, pts[0], pts[n / 2], pts[n - 1], line.width, line.get_meta("brush_style", ""), shape_fx_key(line)]
 
 var _bounds_key := 0
 var _bounds := Rect2()
@@ -405,7 +425,86 @@ func visual_bounds() -> Rect2:
 	return _bounds
 
 func _build_geom() -> Dictionary:
-	var ax := centerline(line)
+	if shape_fx(line).is_empty():
+		return _build_geom_axis(centerline(line))
+	var axes := fx_axes(line)
+	# EFECTOS DE FORMA: un trazo por cada eje resultante, en UNA malla.
+	var parts: Array = []
+	for a in axes:
+		var g := _build_geom_axis(centerline(line, a))
+		if not (g["m"]["indices"] as PackedInt32Array).is_empty():
+			parts.append(g)
+	if parts.is_empty():
+		return _build_geom_axis(centerline(line, PackedVector2Array()))
+	return _merge_geoms(parts)
+
+## Une las mallas de varios ejes (índices y referencias al eje desplazados).
+static func _merge_geoms(parts: Array) -> Dictionary:
+	if parts.size() == 1:
+		return parts[0]
+	# (los Packed*Array son VALORES: se acumulan en variables locales y se
+	# guardan al final; append sobre m["x"] modificaría una copia)
+	var ax_pts := PackedVector2Array()
+	var ax_half := PackedFloat32Array()
+	var ax_cum := PackedFloat32Array()
+	var ax_flow := PackedFloat32Array()
+	var pts := PackedVector2Array()
+	var idx := PackedInt32Array()
+	var floats := {}   # "v" / "a" / "beyond" → PackedFloat32Array
+	var cols := PackedColorArray()
+	var has_cols := false
+	var kk := PackedInt32Array()
+	var has_k := false
+	var uvs := PackedVector2Array()
+	var pencil_a := PackedFloat32Array()
+	var folds := false
+	var cum_off := 0.0
+	for g in parts:
+		var ax: Array = g["ax"]
+		var gm: Dictionary = g["m"]
+		var k_off := ax_pts.size()
+		var v_off := pts.size()
+		ax_pts.append_array(ax[0])
+		ax_half.append_array(ax[1])
+		var c: PackedFloat32Array = ax[2]
+		for x in c:
+			ax_cum.append(x + cum_off)
+		if c.size() > 0:
+			cum_off += c[c.size() - 1]
+		if ax.size() > 3:
+			ax_flow.append_array(ax[3])
+		pts.append_array(gm["points"])
+		for i in gm["indices"]:
+			idx.append(i + v_off)
+		for key in ["v", "a", "beyond"]:
+			if gm.has(key):
+				var acc: PackedFloat32Array = floats.get(key, PackedFloat32Array())
+				acc.append_array(gm[key])
+				floats[key] = acc
+		if gm.has("colors"):
+			has_cols = true
+			cols.append_array(gm["colors"])
+		if gm.has("k"):
+			has_k = true
+			for i in gm["k"]:
+				kk.append(i + k_off)
+		uvs.append_array(g["uvs"])
+		if g.has("pencil_a"):
+			pencil_a.append_array(g["pencil_a"])
+		folds = folds or bool(g.get("folds", false))
+	var m := {"points": pts, "indices": idx}
+	for key in floats:
+		m[key] = floats[key]
+	if has_cols:
+		m["colors"] = cols
+	if has_k:
+		m["k"] = kk
+	var out := {"ax": [ax_pts, ax_half, ax_cum, ax_flow], "m": m, "uvs": uvs, "folds": folds}
+	if not pencil_a.is_empty():
+		out["pencil_a"] = pencil_a
+	return out
+
+func _build_geom_axis(ax: Array) -> Dictionary:
 	var pts: PackedVector2Array = ax[0]
 	var half: PackedFloat32Array = ax[1]
 	var cum: PackedFloat32Array = ax[2]
@@ -450,10 +549,86 @@ func _build_geom() -> Dictionary:
 			ax[3] if ax.size() > 3 else PackedFloat32Array(), total)
 	return out
 
+## EFECTOS DE FORMA del trazo de pincel (meta "effects", activos).
+static func shape_fx(l: Node) -> Array:
+	if not is_instance_valid(l) or not l.has_meta("effects"):
+		return []
+	var raw = l.get_meta("effects")
+	return PathFx.active(raw) if raw is Array else []
+
+static func shape_fx_key(l: Node) -> int:
+	var fx := shape_fx(l)
+	return 0 if fx.is_empty() else hash(var_to_str(fx))
+
+## Efectos que trabajan POR VÉRTICE (cada vértice es una esquina): en un trazo
+## a mano alzada (cientos de puntos juntos) se aplican sobre el eje
+## SIMPLIFICADO, si no saldría ruido en lugar de dientes / curvas.
+const _VERTEX_FX := ["Zig Zag", "Pucker Bloat", "Round Corners"]
+
+## Ejes del trazo tras sus efectos de forma: [l.points] si no tiene.
+## Un trazo abierto con «Desplazar trazado» da contornos cerrados.
+static func fx_axes(l: Line2D) -> Array:
+	var fxs := shape_fx(l)
+	if fxs.is_empty() or l.points.size() < 2:
+		return [l.points]
+	var key := hash([var_to_str(fxs), l.points, l.width])
+	if l.has_meta("_pfx_axes_key") and int(l.get_meta("_pfx_axes_key")) == key:
+		return l.get_meta("_pfx_axes")
+	var base := l.points
+	var closes := false
+	for f in fxs:
+		var t := String(f.get("type", ""))
+		if t in _VERTEX_FX:
+			base = simplify(l.points, maxf(l.width * 0.75, 2.0))
+		if t == "Offset Path":
+			closes = true
+	var out: Array = []
+	for r in PathFx.apply([base], false, fxs):
+		var q: PackedVector2Array = r
+		if closes and q.size() >= 3 and not q[0].is_equal_approx(q[q.size() - 1]):
+			q = q.duplicate()
+			q.append(q[0])
+		if q.size() >= 2:
+			out.append(q)
+	if out.is_empty():
+		out = [l.points]
+	l.set_meta("_pfx_axes_key", key)
+	l.set_meta("_pfx_axes", out)
+	return out
+
+## Ramer–Douglas–Peucker: los puntos que definen la forma (tolerancia `eps`).
+static func simplify(pts: PackedVector2Array, eps: float) -> PackedVector2Array:
+	var n := pts.size()
+	if n < 3:
+		return pts
+	var keep := PackedByteArray()
+	keep.resize(n)
+	keep[0] = 1
+	keep[n - 1] = 1
+	var stack: Array = [Vector2i(0, n - 1)]
+	while not stack.is_empty():
+		var se: Vector2i = stack.pop_back()
+		var dmax := 0.0
+		var imax := -1
+		for i in range(se.x + 1, se.y):
+			var d := Geometry2D.get_closest_point_to_segment(pts[i], pts[se.x], pts[se.y]).distance_to(pts[i])
+			if d > dmax:
+				dmax = d
+				imax = i
+		if imax >= 0 and dmax > eps:
+			keep[imax] = 1
+			stack.append(Vector2i(se.x, imax))
+			stack.append(Vector2i(imax, se.y))
+	var out := PackedVector2Array()
+	for i in n:
+		if keep[i]:
+			out.append(pts[i])
+	return out
+
 ## Eje del trazo tal como se pinta: [puntos, medio grosor, longitud acumulada].
 ## Lo usan el render y «Convertir trazo en contorno» (misma forma exacta).
-static func centerline(l: Line2D) -> Array:
-	var pts := StrokeGeom.clean(l.points, clampf(l.width * 0.05, 0.0005, 2.0), false)
+static func centerline(l: Line2D, axis: PackedVector2Array = PackedVector2Array()) -> Array:
+	var pts := StrokeGeom.clean(axis if axis.size() > 0 else l.points, clampf(l.width * 0.05, 0.0005, 2.0), false)
 	# Un punto al menos cada grosor: en un tramo recto la limpieza deja solo
 	# los extremos, y lo que va por vértice (presión del lápiz, desvanecido
 	# de las puntas) se estiraba por todo el trazo (salía a medio tono).

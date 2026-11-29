@@ -1616,6 +1616,8 @@ func _write_prop(shape, prop, value) -> void:
 			shape.set_meta("effects", eff_arr.duplicate(true))
 			if _is_text(shape) or shape is Line2D:
 				TextFx.sync(shape)   # textos y trazos de pincel: su propio nodo de efectos
+				if shape is Line2D:
+					shape.queue_redraw()   # efectos de forma: el pincel rehace su eje
 			else:
 				# imágenes y grupos: sombra propia (antes no se dibujaba nada)
 				var layer_fx = load("res://script_gdscript/shapes/layer_fx.gd")

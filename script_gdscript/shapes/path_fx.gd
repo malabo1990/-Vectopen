@@ -21,7 +21,7 @@ const _FlatFill = preload("res://script_gdscript/shapes/flat_fill.gd")
 ## tipo (nombre guardado) → valores por defecto
 const KINDS := {
 	"Offset Path": {"distance": 10.0, "join": 1, "miter": 4.0},
-	"Round Corners": {"radius": 12.0},
+	"Round Corners": {"radius": 20.0},
 	"Mirror": {"axis": 0, "gap": 10.0, "keep": true},
 	"Radial Repeat": {"copies": 6, "radius": 60.0, "angle": 0.0, "rotate": true},
 	"Grid Repeat": {"cols": 3, "rows": 2, "gap_x": 10.0, "gap_y": 10.0},
@@ -29,7 +29,7 @@ const KINDS := {
 	"Roughen": {"size": 6.0, "detail": 10.0, "seed": 1, "smooth": false},
 	"Zig Zag": {"size": 8.0, "ridges": 4, "smooth": false},
 	"Pucker Bloat": {"amount": 40.0},
-	"Twist": {"angle": 45.0},
+	"Twist": {"angle": 90.0},
 	"Arc": {"bend": 40.0, "vertical": false},
 	"Wave": {"amplitude": 10.0, "length": 60.0, "vertical": false},
 }

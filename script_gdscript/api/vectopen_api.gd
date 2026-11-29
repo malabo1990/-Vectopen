@@ -108,8 +108,9 @@ const REFERENCE := [
 	["Edición de trazados", "erase_vector(objetos, trazo_global, grosor) -> Array", "Borrador vectorial: quita de las figuras la zona del trazo con ese grosor"],
 	["Edición de trazados", "scissors(objeto, punto_global, tolerancia = 6) -> Array", "Tijeras: corta el contorno en el punto (un cerrado pasa a abierto; un abierto, en dos)"],
 	["Edición de trazados", "outline_stroke(objeto) -> Node2D", "Contornear trazo: el borde pasa a ser una figura rellena del color del trazo (con el relleno aparte, en un grupo)"],
-	["Efectos de forma", "add_path_effect(node, tipo, params = {}) -> bool", "Añade un efecto de forma en vivo (Desplazar trazado, Redondear esquinas, Espejo, Repetición radial / en cuadrícula, Transformar, Aspereza, Zigzag, Fruncir y engordar, Torcer, Arco, Onda). tipo en inglés: \"Offset Path\", \"Mirror\"…"],
-	["Efectos de forma", "expand_shape_fx(node) -> Node2D", "Expandir: convierte los efectos de forma en trazados normales (uno o un grupo) con el mismo estilo; un paso de deshacer"],
+	["Efectos de forma", "add_path_effect(node, tipo, params = {}) -> bool", "Añade un efecto de forma en vivo (Desplazar trazado, Redondear esquinas, Espejo, Repetición radial / en cuadrícula, Transformar, Aspereza, Zigzag, Fruncir y engordar, Torcer, Arco, Onda) a una figura, trazado o trazo de pincel. tipo en inglés: \"Offset Path\", \"Mirror\"…"],
+	["Efectos de forma", "expand_shape_fx(node) -> Node2D", "Expandir: convierte los efectos de forma en trazados normales (uno o un grupo) con el mismo estilo; en un trazo de pincel, trazos de pincel; un paso de deshacer"],
+	["Efectos de forma", "node_has_shape_fx(node) -> bool", "¿El objeto tiene efectos de forma activos? (figuras, trazados y trazos de pincel)"],
 	["Páginas", "arrange_spreads() -> void", "Pliegos enfrentados: coloca las páginas como un libro abierto (la 1 sola a la derecha, luego 2-3, 4-5…)"],
 	["Contenedores", "make_layout(objetos, opciones = {}) -> Node2D", "Auto Layout: hace contenedor un grupo (o agrupa la selección; un rectángulo solo se convierte en contenedor con ese fondo). Opciones: mode \"row\"|\"column\"|\"grid\"|\"wrap\", gap, padding, align \"start\"|\"center\"|\"end\"|\"space-between\", cross, columns, wrap_width, auto (fondo a la medida)"],
 	["Contenedores", "release_layout(contenedor) -> void", "Quita el Auto Layout: los objetos quedan donde están"],
@@ -2263,9 +2264,11 @@ const _PathFxA = preload("res://script_gdscript/shapes/path_fx.gd")
 
 ## Añade un efecto de forma en vivo a `node` (va antes de los de apariencia).
 func add_path_effect(node: Node, kind: String, params: Dictionary = {}) -> bool:
-	if not is_instance_valid(node) or not ("effects" in node):
+	if not is_instance_valid(node) or not ("effects" in node or node is Line2D):
 		error("add_path_effect: el objeto no admite efectos")
 		return false
+	if node is Line2D and not node.has_meta("effects"):
+		node.set_meta("effects", [])
 	if not _PathFxA.is_shape_fx(kind):
 		error("add_path_effect: tipo desconocido «%s» (%s)" % [kind, ", ".join(_PathFxA.ORDER)])
 		return false
@@ -2273,7 +2276,7 @@ func add_path_effect(node: Node, kind: String, params: Dictionary = {}) -> bool:
 	fx.merge(params, true)
 	fx["type"] = kind
 	fx["enabled"] = true
-	var list: Array = (node.get("effects") as Array).duplicate(true)
+	var list: Array = ((node.get_meta("effects") if node is Line2D else node.get("effects")) as Array).duplicate(true)
 	var at := 0
 	for i in list.size():
 		if list[i] is Dictionary and _PathFxA.is_shape_fx(String(list[i].get("type", ""))):
@@ -2281,16 +2284,29 @@ func add_path_effect(node: Node, kind: String, params: Dictionary = {}) -> bool:
 	list.insert(at, fx)
 	return set_prop(node, "effects", list)
 
+## ¿Tiene efectos de forma activos? (figuras, trazados y trazos de pincel)
+static func node_has_shape_fx(node: Node) -> bool:
+	if not is_instance_valid(node):
+		return false
+	if node is Line2D:
+		return not _BrushRA.shape_fx(node).is_empty()
+	return node.has_method("has_shape_fx") and node.has_shape_fx()
+
+const _BrushRA = preload("res://script_gdscript/shapes/brush_stroke_render.gd")
+
 ## «Expandir»: la forma resultante de los efectos de forma pasa a ser el
 ## trazado del objeto (Illustrator: Expandir apariencia). Devuelve el nuevo
-## objeto (un trazado, o un grupo si hay varias piezas).
+## objeto (un trazado, o un grupo si hay varias piezas; en un trazo de
+## pincel, trazos de pincel con el mismo estilo).
 func expand_shape_fx(node: Node) -> Node2D:
-	if not is_instance_valid(node) or not (node.has_method("has_shape_fx") and node.has_shape_fx()):
+	if not node_has_shape_fx(node):
 		return null
 	var n2 := node as Node2D
 	var parent := n2.get_parent()
 	if parent == null:
 		return null
+	if n2 is Line2D:
+		return _expand_line_fx(n2 as Line2D, parent)
 	var closed_src: bool = bool(n2.get("closed")) if "closed" in n2 else true
 	var closed := closed_src or _PathFxA._offset_closes(n2)
 	var rings: Array = _PathFxA.effective_geometry(n2)
@@ -2346,6 +2362,65 @@ func expand_shape_fx(node: Node) -> Node2D:
 	_record("Expandir efectos de forma",
 		func() -> void: swap.call(n2, result),
 		func() -> void: swap.call(result, n2),
+		false)
+	return result
+
+## Trazo de pincel: cada eje resultante pasa a ser un trazo de pincel normal
+## (mismo estilo, grosor, presión y efectos de apariencia).
+func _expand_line_fx(line: Line2D, parent: Node) -> Node2D:
+	var axes: Array = _BrushRA.fx_axes(line)
+	var keep_fx: Array = []
+	for fx in line.get_meta("effects", []):
+		if not (fx is Dictionary and _PathFxA.is_shape_fx(String(fx.get("type", "")))):
+			keep_fx.append((fx as Dictionary).duplicate(true))
+	var pieces: Array = []
+	for a in axes:
+		var l2 := line.duplicate() as Line2D
+		for m in ["_pfx_axes", "_pfx_axes_key", "_vo_local_bounds"]:
+			if l2.has_meta(m):
+				l2.remove_meta(m)
+		l2.points = a
+		if keep_fx.is_empty():
+			l2.remove_meta("effects")
+		else:
+			l2.set_meta("effects", keep_fx.duplicate(true))
+		pieces.append(l2)
+	if pieces.is_empty():
+		return null
+	var result: Node2D
+	if pieces.size() == 1:
+		result = pieces[0]
+	else:
+		result = Node2D.new()
+		result.set_meta("shape_type", "group")
+		result.transform = line.transform
+		for i in pieces.size():
+			var pc: Line2D = pieces[i]
+			pc.transform = Transform2D.IDENTITY
+			pc.name = "%s %d" % [line.name, i + 1]
+			result.add_child(pc)
+	result.name = String(line.name)
+	var sm := _n("SelectionManager")
+	if sm and sm.has_method("is_selected") and sm.is_selected(line):
+		sm.deselect(line)
+	var TF = load("res://script_gdscript/text/text_fx.gd")
+	var swap := func(a: Node, b: Node) -> void:
+		if is_instance_valid(a) and a.get_parent() == parent:
+			var i0 := a.get_index()
+			parent.remove_child(a)
+			parent.add_child(b)
+			parent.move_child(b, i0)
+			b.owner = parent if "artboard_size" in parent else parent.owner
+			for ch in b.get_children():
+				if ch is Line2D:
+					ch.owner = b.owner
+					TF.sync(ch)
+			if b is Line2D:
+				TF.sync(b)
+	swap.call(line, result)
+	_record("Expandir efectos de forma",
+		func() -> void: swap.call(line, result),
+		func() -> void: swap.call(result, line),
 		false)
 	return result
 

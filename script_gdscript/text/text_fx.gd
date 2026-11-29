@@ -14,6 +14,8 @@
 # =============================================================================
 extends Node
 
+const _PathFxT = preload("res://script_gdscript/shapes/path_fx.gd")
+
 const NAME := "TextFx"
 const BLUR_SHADER := "res://shaders/text_fx_blur.gdshader"
 const INNER_SHADER := "res://shaders/text_fx_inner.gdshader"
@@ -61,7 +63,9 @@ static func enabled_effects(s: Node2D) -> Array:
 	if raw is Array:
 		# "3D" antiguo → Extrusión + Bisel y relieve
 		for fx in FxLight.migrate_list(raw):
-			if fx is Dictionary and bool(fx.get("enabled", true)):
+			# los efectos de FORMA cambian el eje del pincel (brush_stroke_render),
+			# no se pintan aquí
+			if fx is Dictionary and bool(fx.get("enabled", true)) and not _PathFxT.is_shape_fx(String(fx.get("type", ""))):
 				out.append(fx)
 	return out
 

@@ -31,6 +31,7 @@ const ES := {
 	"Highlight": "Luz", "Shadow": "Sombra", "Contour": "Contorno", "Preserve Alpha": "Conservar alfa",
 	"Effects": "Efectos", "+ Add effect": "+ Añadir efecto",
 	"Shape": "Forma", "Appearance": "Apariencia", "Expand": "Expandir",
+	"Only for shapes, paths and brush strokes": "Solo en figuras, trazados y trazos de pincel",
 	"Convert the effect into a normal path (like Expand Appearance)": "Convierte el efecto en un trazado normal (como «Expandir apariencia»)",
 	"Offset Path": "Desplazar trazado", "Round Corners": "Redondear esquinas", "Mirror": "Espejo",
 	"Radial Repeat": "Repetición radial", "Grid Repeat": "Repetición en cuadrícula",

@@ -686,7 +686,7 @@ static func can_outline_stroke(host: Node) -> bool:
 
 ## ¿Algún objeto de la selección con efectos de forma?
 static func has_shape_fx(host: Node) -> bool:
-	return selection(host).any(func(n) -> bool: return n.has_method("has_shape_fx") and n.has_shape_fx())
+	return selection(host).any(func(n) -> bool: return load("res://script_gdscript/api/vectopen_api.gd").node_has_shape_fx(n))
 
 ## ¿La página activa tiene sectores de exportación?
 static func has_slices(host: Node) -> bool:

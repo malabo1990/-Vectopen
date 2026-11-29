@@ -193,8 +193,33 @@ func _setup_popup() -> void:
 			_add_popup.add_item(label, i)
 
 func _on_add_pressed() -> void:
+	_refresh_shape_items()
 	_add_popup.position = Vector2i(_add_button.global_position + Vector2(0, _add_button.size.y))
 	_add_popup.popup()
+
+## ¿Admite efectos de FORMA? Figuras, trazados y trazos de pincel; no textos,
+## imágenes ni grupos (antes se ofrecían y no hacían nada).
+static func shape_fx_supported(n: Node) -> bool:
+	if not is_instance_valid(n):
+		return false
+	if n is Line2D:
+		return true
+	if n.has_meta("shape_type") and String(n.get_meta("shape_type")).begins_with("text"):
+		return false
+	return n.has_method("has_shape_fx")
+
+## Los efectos de Forma, en gris (con el motivo) si la selección no los admite.
+func _refresh_shape_items() -> void:
+	var ic = _get_inspector_core()
+	var sel: Array = ic.selection() if ic else []
+	var ok := not sel.is_empty() and sel.all(func(n) -> bool: return shape_fx_supported(n))
+	var ui = load("res://script_gdscript/ui/panels/effects/fx_ui.gd")
+	for i in range(PathFx.ORDER.size()):
+		var idx := _add_popup.get_item_index(SHAPE_ID0 + i)
+		if idx < 0:
+			continue
+		_add_popup.set_item_disabled(idx, not ok)
+		_add_popup.set_item_tooltip(idx, "" if ok else ui.t("Only for shapes, paths and brush strokes"))
 
 func _on_popup_id_pressed(id: int) -> void:
 	if id >= SHAPE_ID0 and id - SHAPE_ID0 < PathFx.ORDER.size():

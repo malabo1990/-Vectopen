@@ -13,6 +13,8 @@
 extends RefCounted
 
 const TextFx = preload("res://script_gdscript/text/text_fx.gd")
+const _BrushR = preload("res://script_gdscript/shapes/brush_stroke_render.gd")
+const _PathFx = preload("res://script_gdscript/shapes/path_fx.gd")
 
 var line: Line2D = null
 ## TextFx escala los polígonos por font_size / _outline_fs: en un trazo, 1.
@@ -64,8 +66,8 @@ func _update() -> void:
 		_strokes = []
 		return
 	var w := _avg_width()
-	var key := "%d|%s|%d|%d|%d|%s" % [hash(line.points), w, line.joint_mode, line.begin_cap_mode,
-		line.end_cap_mode, line.closed]
+	var key := "%d|%s|%d|%d|%d|%s|%d" % [hash(line.points), w, line.joint_mode, line.begin_cap_mode,
+		line.end_cap_mode, line.closed, _BrushR.shape_fx_key(line)]
 	if key == _key:
 		return
 	_key = key
@@ -82,7 +84,20 @@ func _update() -> void:
 	elif line.joint_mode == Line2D.LINE_JOINT_BEVEL:
 		join = Geometry2D.JOIN_SQUARE
 	var end := Geometry2D.END_JOINED if line.closed else _end_type(line.begin_cap_mode)
-	var polys: Array = Geometry2D.offset_polyline(pts, w * 0.5, join, end)
+	var polys: Array = []
+	if _BrushR.shape_fx(line).is_empty():
+		polys = Geometry2D.offset_polyline(pts, w * 0.5, join, end)
+	else:
+		# efectos de forma: la silueta de TODOS los ejes resultantes, unida
+		var outs: Array = []
+		var holes0: Array = []
+		for ax in _BrushR.fx_axes(line):
+			for q in Geometry2D.offset_polyline(ax, w * 0.5, join, end):
+				if Geometry2D.is_polygon_clockwise(q):
+					holes0.append(q)
+				else:
+					outs.append(q)
+		polys = _PathFx._union(outs) + holes0
 	if polys.is_empty():
 		return
 
