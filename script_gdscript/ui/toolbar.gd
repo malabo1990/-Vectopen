@@ -23,6 +23,7 @@ func _ready() -> void:
 	call_deferred("_init_toolbar")
 
 func _init_toolbar() -> void:
+	_add_blend_button()
 	_preparar_iconos()
 	_conectar_botones()
 	_aplicar_tema()
@@ -34,6 +35,30 @@ func _init_toolbar() -> void:
 	var ge := get_node_or_null("/root/GlobalEvents")
 	if ge and ge.has_signal("data_tool_changed") and not ge.data_tool_changed.is_connected(_on_data_tool_changed):
 		ge.data_tool_changed.connect(_on_data_tool_changed)
+
+## Botón de la herramienta Fusión, creado aquí (las escenas .tscn no se
+## editan a mano): copia del de la Luz, justo después de él, con su panel.
+func _add_blend_button() -> void:
+	if find_child("button_toolblend", true, false) != null:
+		return
+	var light: Button = find_child("button_toollight", true, false)
+	if light == null:
+		return
+	var b := light.duplicate() as Button
+	b.name = "button_toolblend"
+	b.tooltip_text = tr("Fusión (Blend): clic en un objeto y en otro")
+	b.icon = load("res://icon/UI/blend-tool.svg")
+	if "tool_name" in b:
+		b.set("tool_name", "blend")
+	var parent := light.get_parent()
+	parent.add_child(b)
+	parent.move_child(b, light.get_index() + 1)
+	# su panel: el «blend», hermano del panel de la Luz
+	var lp = light.get("target_node")
+	if lp is Node and (lp as Node).get_parent():
+		var panel := (lp as Node).get_parent().get_node_or_null("blend")
+		if panel:
+			b.set("target_node", panel)
 
 func _on_theme_changed(_mode: String) -> void:
 	_aplicar_tema()
