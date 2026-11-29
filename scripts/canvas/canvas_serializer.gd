@@ -804,82 +804,77 @@ static func read_vtc_chunk(path: String, header: Dictionary) -> Array:
 
 ## Reconstruye el contenedor desde un .vtc: artboards DORMIDOS con fuente
 ## perezosa (su chunk no se lee hasta despertar). Devuelve el manifest.
+## (= document_model.gd: decode_vtc + build)
 static func rebuild_from_vtc(container: Node, path: String) -> Dictionary:
-	var manifest := read_vtc_manifest(path)
-	if manifest.is_empty():
+	var model := _DocModel.decode_vtc(path) as _DocModel
+	if model == null:
 		return {}
-	for child in container.get_children():
-		container.remove_child(child)
-		child.queue_free()
-	TextStyles.from_data(container, manifest.get("text_styles", []))
-	Symbols.from_data(container, manifest.get("symbols", {}))
-	GlobalColors.from_data(container, manifest.get("doc_colors", []))
-	for ab_h in manifest.get("artboards", []):
-		var ab := ArtboardEditor.new()
-		ab.name = ab_h.get("name", "Artboard")
-		ab.artboard_size = _arr_to_v2(ab_h.get("size", [794, 1123]))
-		_read_page_props(ab, ab_h)
-		container.add_child(ab)
-		ab.position = _arr_to_v2(ab_h.get("pos", [0, 0]))
-		ab.set_lazy_source(path, {
-			"off": int(ab_h.get("off", 0)),
-			"len": int(ab_h.get("len", 0)),
-			"rlen": int(ab_h.get("rlen", 0)),
-		})
-	# materializa el primero (a la vista)
-	for ch in container.get_children():
-		if ch is ArtboardEditor and ch.is_dormant:
-			ch.wake()
-			break
-	for e_d in manifest.get("loose", []):
-		var n := _element_from(e_d)
-		if n:
-			container.add_child(n)
-			_apply_transform(n, e_d)
-	return manifest
+	build(container, model, BUILD_LAZY)
+	return model.manifest
 
 
 # ─────────────────────────────────────────────────────────── reconstruir
 ## `materialize_all = false` → los artboards se crean DORMIDOS (sus figuras
 ## quedan como datos, sin instanciar). El ArtboardStreamer despierta luego los
 ## visibles. Carga O(páginas) en vez de O(figuras).
+## (= document_model.gd: from_data + build)
 static func rebuild_container(container: Node, data: Dictionary, materialize_all: bool = true) -> void:
 	if not is_instance_valid(container) or data.is_empty():
+		return
+	build(container, _DocModel.from_data(data) as _DocModel, BUILD_ALL if materialize_all else BUILD_LAZY)
+
+const _DocModel = preload("res://scripts/canvas/document_model.gd")
+const BUILD_ALL := 0     # todas las figuras instanciadas ya
+const BUILD_LAZY := 1    # páginas dormidas (la primera, despierta)
+
+## INSTANCIAR: crea los nodos de Godot de un DocumentModel dentro de
+## `container` (vacía lo que hubiera). Es la única parte que toca nodos; el
+## modelo se decodifica aparte (DocumentModel), sin nodos.
+static func build(container: Node, model: _DocModel, mode: int = BUILD_LAZY) -> void:
+	if not is_instance_valid(container) or model == null:
 		return
 	# Detach inmediato (no solo queue_free) para que no choquen los nombres.
 	for child in container.get_children():
 		container.remove_child(child)
 		child.queue_free()
-	TextStyles.from_data(container, data.get("text_styles", []))
-	Symbols.from_data(container, data.get("symbols", {}))
-	GlobalColors.from_data(container, data.get("doc_colors", []))
-
-	for ab_d in data.get("artboards", []):
-		var ab := ArtboardEditor.new()
-		ab.name = ab_d.get("name", "Artboard")
-		ab.artboard_size = _arr_to_v2(ab_d.get("size", [794, 1123]))
-		_read_page_props(ab, ab_d)
-		container.add_child(ab)
-		ab.position = _arr_to_v2(ab_d.get("pos", [0, 0]))
-		var elements: Array = ab_d.get("elements", [])
-		if materialize_all:
-			instantiate_elements(ab, elements)
-		else:
-			ab.set_dormant_content(elements)   # dormido
-
+	TextStyles.from_data(container, model.text_styles)
+	Symbols.from_data(container, model.symbols)
+	GlobalColors.from_data(container, model.doc_colors)
+	for i in model.page_count():
+		build_page(container, model, i, mode)
 	# En carga diferida, materializa YA el primer artboard (que suele estar a la
 	# vista) para que no aparezca vacío mientras el streamer arranca.
-	if not materialize_all:
+	if mode == BUILD_LAZY:
 		for ch in container.get_children():
 			if ch is ArtboardEditor and ch.is_dormant:
 				ch.wake()
 				break
-
-	for e_d in data.get("loose", []):
+	for e_d in model.loose:
 		var n := _element_from(e_d)
 		if n:
 			container.add_child(n)
 			_apply_transform(n, e_d)
+
+## Crea UNA página del modelo en `container` (miniaturas, visor página a
+## página). Las páginas que siguen en el archivo quedan con su fuente perezosa
+## (y si el bloque está dañado lo marca la propia página al leerlo).
+static func build_page(container: Node, model: _DocModel, i: int, mode: int = BUILD_LAZY) -> ArtboardEditor:
+	var pg: Dictionary = model.pages[i]
+	var ab := ArtboardEditor.new()
+	ab.name = String(pg["name"])
+	ab.artboard_size = pg["size"]
+	_read_page_props(ab, {"page": pg["page"]})
+	container.add_child(ab)
+	ab.position = pg["pos"]
+	if not model.is_page_loaded(i) and model.path != "":
+		ab.set_lazy_source(model.path, pg["src"])
+		if mode == BUILD_ALL:
+			ab.wake_now()
+	elif mode == BUILD_ALL:
+		instantiate_elements(ab, model.page_elements(i))
+	else:
+		ab.set_dormant_content(model.page_elements(i))   # dormido
+	return ab
 
 
 static func _apply_transform(n: Node2D, d: Dictionary) -> void:

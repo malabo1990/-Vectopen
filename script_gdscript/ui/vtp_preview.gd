@@ -14,9 +14,11 @@
 extends Window
 
 const CS = preload("res://scripts/canvas/canvas_serializer.gd")
+const _DocModel = preload("res://scripts/canvas/document_model.gd")
 const BGS := [["Claro", Color(0.93, 0.93, 0.94)], ["Oscuro", Color(0.16, 0.16, 0.18)], ["Cuadros", Color(0, 0, 0, 0)]]
 
 var path := ""
+var model: _DocModel = null       # el documento como datos (sin nodos): document_model.gd
 var pages: Array = []          # ArtboardEditor del visor
 var page_i := 0
 var _svc: SubViewportContainer
@@ -326,24 +328,16 @@ func _render_thumb(p: String) -> Texture2D:
 	add_child(vp)
 	var holder := Node2D.new()
 	vp.add_child(holder)
+	# Modelo sin nodos + SOLO la primera página instanciada (antes: todas)
 	CS.safe_mode = true
-	var manifest: Dictionary = CS.rebuild_from_vtc(holder, p)
+	var tm := _DocModel.decode_vtc(p) as _DocModel
 	var first: Node2D = null
-	for c in holder.get_children():
-		if c is ArtboardEditor:
-			if c.is_in_group("artboards"):
-				c.remove_from_group("artboards")
-			if first == null:
-				first = c
-				if c.is_dormant:
-					if c.has_method("wake_now"):
-						c.wake_now()
-					else:
-						c.wake()
-			else:
-				c.visible = false
+	if tm and tm.page_count() > 0:
+		first = CS.build_page(holder, tm, 0, CS.BUILD_ALL)
+		if first.is_in_group("artboards"):
+			first.remove_from_group("artboards")
 	CS.safe_mode = false
-	if manifest.is_empty() or first == null:
+	if first == null:
 		vp.queue_free()
 		return null
 	var cam := Camera2D.new()
@@ -388,9 +382,11 @@ func load_file(p: String) -> bool:
 	pages.clear()
 	path = p
 	CS.safe_mode = true
-	var manifest: Dictionary = CS.rebuild_from_vtc(_doc, p)
+	model = _DocModel.decode_vtc(p) as _DocModel
+	if model:
+		CS.build(_doc, model, CS.BUILD_LAZY)
 	CS.safe_mode = false
-	if manifest.is_empty():
+	if model == null:
 		_info.text = "%s\n\n%s" % [p.get_file(), tr("No se pudo leer: archivo dañado o de otra versión.")]
 		_update_labels()
 		return false
@@ -411,7 +407,7 @@ func load_file(p: String) -> bool:
 			pages.append(c)
 	title = "%s — %s" % [tr("Vista previa"), p.get_file()]
 	page_i = 0
-	_fill_info(manifest)
+	_fill_info()
 	picked = null
 	_fill_layers()
 	fit_page.call_deferred()
@@ -419,19 +415,19 @@ func load_file(p: String) -> bool:
 		_fill_list()
 	return true
 
-func _fill_info(manifest: Dictionary) -> void:
+func _fill_info() -> void:
 	var t := "%s\n\n" % path.get_file()
 	if FileAccess.file_exists(path):
 		var mt := FileAccess.get_modified_time(path)
 		t += "%s: %s\n" % [tr("Modificado"), Time.get_datetime_string_from_unix_time(mt, true)]
 		t += "%s: %.1f KB\n" % [tr("Tamaño"), FileAccess.get_file_as_bytes(path).size() / 1024.0]
-	t += "%s: %d\n" % [tr("Páginas"), pages.size()]
+	# del modelo (datos), no de los nodos
+	t += "%s: %d\n" % [tr("Páginas"), model.page_count()]
 	var n := 0
-	for pg in pages:
-		n += pg.get_child_count()
+	for i in model.page_count():
+		n += model.element_count(i)
 	t += "%s: %d\n" % [tr("Elementos (1.er nivel)"), n]
-	if manifest.has("version"):
-		t += "%s: %s\n" % [tr("Versión del formato"), str(manifest["version"])]
+	t += "%s: %s\n" % [tr("Versión del formato"), str(model.version)]
 	t += "\n%s" % tr("Solo lectura: el visor no modifica el documento ni ejecuta su código.")
 	_info.text = t
 
