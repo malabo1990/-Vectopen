@@ -381,6 +381,12 @@ func get_evaluated_geometry() -> Array[PackedVector2Array]:
 func get_shape_type_code() -> int:
 	return 2 # 0: Rect, 1: Circle, 2: Polygon
 
+## Forma que usan los efectos en GPU (sombra, brillo, bisel…): con efectos de
+## forma, SIEMPRE el polígono real (el rectángulo / círculo analítico es el
+## contorno original: la sombra no seguía al Arco, la Onda o las copias).
+func fx_shape_code() -> int:
+	return 2 if has_shape_fx() else get_shape_type_code()
+
 func get_shape_corner_radii() -> Vector4:
 	return Vector4.ZERO
 
@@ -457,6 +463,32 @@ func draw_effects_shadows(points: PackedVector2Array) -> void:
 	# 2. Extrusión (efecto propio, detrás de la figura)
 	if not threed_fx.is_empty():
 		_render_3d_extrusion(points, threed_fx)
+
+## EFECTOS DE FORMA con varias piezas (repetición, espejo, cuadrícula…): la
+## sombra paralela en TODAS las piezas (antes solo en la primera). Cada pieza
+## extra usa su capa y su material (la sombra es un SDF de un polígono).
+const MAX_COPY_SHADOWS := 64
+
+func draw_effects_shadows_rings(rings: Array) -> void:
+	var main: PackedVector2Array = rings[0] if not rings.is_empty() else PackedVector2Array()
+	draw_effects_shadows(main)
+	var used := 0
+	if rings.size() > 1 and not effects.is_empty() and _ensure_shadow_ci():
+		var ds_list: Array = []
+		for fx in FxLight.migrate_list(effects):
+			if fx is Dictionary and bool(fx.get("enabled", true)) and FxLight.canonical(String(fx.get("type", ""))) == "drop_shadow":
+				ds_list.append(fx)
+		for ri in range(1, mini(rings.size(), MAX_COPY_SHADOWS)):
+			var pts: PackedVector2Array = rings[ri]
+			if pts.size() < 3:
+				continue
+			for fx in ds_list:
+				var key := "pc%d" % used
+				_render_drop_shadow_gpu(pts, fx, _extra_fx_ci(key, -1), _extra_fx_mat(key, _get_shadow_shader()))
+				used += 1
+	for k in _extra_fx_cis:
+		if String(k).begins_with("pc") and int(String(k).substr(2)) >= used:
+			RenderingServer.canvas_item_clear(_extra_fx_cis[k])
 
 func _ensure_shadow_ci() -> bool:
 	if not is_inside_tree():
@@ -536,7 +568,7 @@ func uses_scene_light() -> bool:
 ## tamaño / radios y, en polígonos, los puntos (crecidos `pregrow` en CPU:
 ## sombra con extensión, sombra interior con encogimiento) y su caja.
 func set_fx_shape_uniforms(mat: ShaderMaterial, points: PackedVector2Array, pregrow: float) -> void:
-	var shape_code: int = get_shape_type_code()
+	var shape_code: int = fx_shape_code()
 	mat.set_shader_parameter("u_shape_type", shape_code)
 	mat.set_shader_parameter("u_poly_pregrow", 0.0)
 	if shape_code == 0:
@@ -587,7 +619,7 @@ func _render_drop_shadow_gpu(points: PackedVector2Array, fx: Dictionary, ci: RID
 		return
 
 	var mat := mat_in if mat_in != null else _get_shadow_material()
-	var shape_code: int = get_shape_type_code()
+	var shape_code: int = fx_shape_code()
 	set_fx_shape_uniforms(mat, points, spread if shape_code == 2 else 0.0)
 
 	mat.set_shader_parameter("u_shadow_offset", offset)
@@ -683,7 +715,7 @@ func maybe_render_blur(points: PackedVector2Array) -> bool:
 	var mat := _get_blur_material()
 	material = mat
 
-	var _shape_code: int = get_shape_type_code()
+	var _shape_code: int = fx_shape_code()
 	set_fx_shape_uniforms(mat, points, 0.0)
 
 	mat.set_shader_parameter("u_blur_radius", radius)
@@ -800,7 +832,7 @@ func _render_inner_shadow_gpu(points: PackedVector2Array, fx: Dictionary, ci: RI
 		return
 
 	var mat := mat_in if mat_in != null else _get_inner_shadow_material()
-	var shape_code: int = get_shape_type_code()
+	var shape_code: int = fx_shape_code()
 	set_fx_shape_uniforms(mat, points, -spread if shape_code == 2 else 0.0)
 
 	mat.set_shader_parameter("u_offset", offset)
@@ -952,7 +984,7 @@ func _render_3d_bevel_gpu(points: PackedVector2Array, fx: Dictionary) -> void:
 	var contour: int = clampi(int(fx.get("contour", 0)), 0, 4)
 
 	var mat := _get_bevel_3d_material()
-	var shape_code: int = get_shape_type_code()
+	var shape_code: int = fx_shape_code()
 	mat.set_shader_parameter("u_shape_type", shape_code)
 
 	if shape_code == 0:

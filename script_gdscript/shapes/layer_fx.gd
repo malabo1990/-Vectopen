@@ -14,6 +14,9 @@
 # Solo se repinta si cambian los efectos, la geometría o el zoom.
 # =============================================================================
 extends Node
+const _PathFxL = preload("res://script_gdscript/shapes/path_fx.gd")
+const _BrushRL = preload("res://script_gdscript/shapes/brush_stroke_render.gd")
+const _TextShapeL = preload("res://script_gdscript/text/text_shape_fx.gd")
 
 const NAME := "LayerFx"
 const BLUR_SHADER := "res://shaders/text_fx_blur.gdshader"
@@ -125,16 +128,40 @@ func _collect(n: Node, xf: Transform2D, out: Array, is_root: bool) -> void:
 	if n is Sprite2D and (n as Sprite2D).texture:
 		var sp := n as Sprite2D
 		out.append([1, xf, [sp.texture, sp.get_rect()], "%s%s" % [sp.texture.get_rid(), sp.get_rect()]])
+	elif n.has_method("has_shape_fx") and n.has_shape_fx():
+		# efectos de forma (propios o del grupo): la forma RESULTANTE
+		var fpolys: Array = _PathFxL.effective_geometry(n)
+		out.append([0, xf, fpolys, "fx%d%s" % [fpolys.size(), _PathFxL.local_bounds(n)]])
 	elif n is VectorShape:
 		var polys: Array = (n as VectorShape).get_evaluated_geometry()
 		out.append([0, xf, polys, str(polys.size()) + str(polys[0].size() if polys.size() > 0 else 0) + str((n as VectorShape).get_local_bounding_box(polys[0]) if polys.size() > 0 and polys[0].size() > 2 else Rect2())])
+	elif n is Path2D and n.has_method("get_evaluated_geometry"):
+		# trazados (antes no entraban en la silueta de la sombra del grupo)
+		var ppolys: Array = n.get_evaluated_geometry()
+		if bool(n.get("closed")):
+			out.append([0, xf, ppolys, "p%d%s" % [ppolys.size(), str(ppolys[0].size()) if ppolys.size() > 0 else ""]])
+		else:
+			for pl in ppolys:
+				out.append([2, xf, [pl, maxf(float(n.get("stroke_width")), 1.0)], "pl%d" % (pl as PackedVector2Array).size()])
 	elif n is Line2D and (n as Line2D).points.size() > 1:
 		var ln := n as Line2D
-		out.append([2, xf, [ln.points, ln.width], "%d%s%f" % [ln.points.size(), ln.points[0], ln.width]])
+		if _BrushRL.has_fx(ln):
+			for ax in _BrushRL.fx_axes(ln):
+				out.append([2, xf, [ax, ln.width], "fx%d%s%f" % [(ax as PackedVector2Array).size(), ax[0], ln.width]])
+		else:
+			out.append([2, xf, [ln.points, ln.width], "%d%s%f" % [ln.points.size(), ln.points[0], ln.width]])
+	elif n is Node2D and _TextShapeL.has_shape(n):
+		# texto con efectos de forma: sus letras deformadas (espacio del texto)
+		var tf = n.get_node_or_null("TextFx")
+		var geo = tf._geom() if tf and tf.has_method("_geom") else null
+		if geo:
+			var tps: Array = geo._get_triangle_polys().map(func(e): return e["poly"])
+			out.append([0, xf, tps, "tfx%d%s" % [tps.size(), geo.bounds()]])
+		return
 	elif n is Node2D and n.has_meta("shape_type") and String(n.get_meta("shape_type")).begins_with("text_"):
 		var dl = n.get_node_or_null("DisplayLabel")
 		if dl and dl.has_method("_get_triangle_polys"):
-			var tp: Array = dl._get_triangle_polys()
+			var tp: Array = (dl._get_triangle_polys() as Array).map(func(e): return e["poly"] if e is Dictionary else e)
 			var k := float(maxi(1, dl.get_theme_font_size("font_size"))) / float(maxi(1, int(dl.get("_outline_fs"))))
 			var txf: Transform2D = xf * dl.get_transform() * Transform2D(0.0, Vector2(k, k), 0.0, Vector2.ZERO)
 			out.append([0, txf, tp, "%d%s" % [tp.size(), String(n.get_meta("text", ""))]])

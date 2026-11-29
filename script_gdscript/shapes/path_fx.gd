@@ -237,7 +237,40 @@ static func _center(rings: Array) -> Vector2:
 
 ## Subdivide para que ningún tramo pase de `max_len` (las deformaciones
 ## curvan los lados rectos).
+## Mover PUNTOS sueltos (malla de una imagen): sin subdividir.
+static var _no_densify := false
+
+## Los puntos `pts` (en el espacio de `node`) tras los efectos de los grupos que
+## lo contienen, para los efectos que solo mueven puntos o hacen copias.
+## Devuelve una lista de copias (cada una, los mismos puntos en el mismo
+## orden) o [] si algún efecto no es de ese tipo.
+const POINT_FX := ["Arc", "Wave", "Twist", "Transform", "Grid Repeat", "Radial Repeat", "Mirror", "Roughen"]
+
+## ¿Los grupos de `node` tienen efectos y TODOS son de mover puntos / copiar?
+static func chain_points_only(node: Node) -> bool:
+	var chain := group_chain(node)
+	if chain.is_empty():
+		return false
+	for e in chain:
+		for f in e[1]:
+			if not (String(f.get("type", "")) in POINT_FX):
+				return false
+	return true
+
+static func map_points_chain(node: Node2D, pts: PackedVector2Array) -> Array:
+	var chain := group_chain(node)
+	for e in chain:
+		for f in e[1]:
+			if not (String(f.get("type", "")) in POINT_FX):
+				return []
+	_no_densify = true
+	var out: Array = apply_chain(node, [pts], false, chain)
+	_no_densify = false
+	return out
+
 static func _densify(ring: PackedVector2Array, closed: bool, max_len: float) -> PackedVector2Array:
+	if _no_densify:
+		return ring
 	var out := PackedVector2Array()
 	var n := ring.size()
 	if n < 2:
@@ -322,7 +355,8 @@ static func _mirror(rings: Array, axis: int, gap: float, keep: bool) -> Array:
 	for xf in flips:
 		for ring in rings:
 			var m: PackedVector2Array = (xf as Transform2D) * (ring as PackedVector2Array)
-			m.reverse()   # el espejo invierte el sentido: se mantiene el original
+			if not _no_densify:
+				m.reverse()   # el espejo invierte el sentido: se mantiene el original
 			out.append(m)
 	return out
 
@@ -595,7 +629,9 @@ static func draw_node(node: CanvasItem, base: Array, closed: bool) -> bool:
 	# un efecto de trazado abierto (Desplazar) da figuras cerradas
 	var out_closed := closed or _offset_closes(node)
 	var main: PackedVector2Array = rings[0]
-	if node.has_method("draw_effects_shadows") and main.size() >= 3:
+	if node.has_method("draw_effects_shadows_rings") and main.size() >= 3:
+		node.draw_effects_shadows_rings(rings)   # sombra en TODAS las piezas
+	elif node.has_method("draw_effects_shadows") and main.size() >= 3:
 		node.draw_effects_shadows(main)
 	var fill_col: Color = node.get("fill_color") if "fill_color" in node else Color.TRANSPARENT
 	if node.has_method("_area_color"):
@@ -763,7 +799,8 @@ static func _content_rect(g: Node2D, n: Node) -> Rect2:
 		if not (c is Node2D) or c.has_meta(&"_vectopen_internal") or not (c as Node2D).visible:
 			continue
 		var lr := Rect2()
-		if is_group(c) or (c.get_child_count() > 0 and not c.has_method("get_evaluated_geometry") and not (c is Line2D) and not c.has_meta("shape_type")):
+		if is_group(c) or (c.get_child_count() > 0 and not c.has_method("get_evaluated_geometry") and not (c is Line2D) \
+				and not (c is Sprite2D) and not c.has_meta("shape_type")):
 			var sub := _content_rect(g, c)
 			if sub.has_area():
 				out = sub if first else out.merge(sub)
@@ -782,6 +819,8 @@ static func _content_rect(g: Node2D, n: Node) -> Rect2:
 
 ## Caja local del contorno base de un objeto (sin efectos de grupo).
 static func base_local_rect(c: Node) -> Rect2:
+	if c is Sprite2D and (c as Sprite2D).texture:
+		return (c as Sprite2D).get_rect()
 	if c is Line2D:
 		var pts: PackedVector2Array = (c as Line2D).points
 		return _bounds([pts]).grow((c as Line2D).width * 0.5) if pts.size() > 0 else Rect2()

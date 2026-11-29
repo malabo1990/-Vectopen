@@ -1225,6 +1225,9 @@ func _global_rect_cloned(node: Node2D) -> Rect2:
 	if node is Sprite2D and (node as Sprite2D).texture:
 		var sp: Sprite2D = node as Sprite2D
 		var lr: Rect2 = sp.get_rect()
+		var dfx: Rect2 = preload("res://script_gdscript/shapes/image_shape_fx.gd").local_bounds_of(sp)
+		if dfx.has_area():
+			lr = dfx   # deformada por los efectos de su grupo
 		var corners := [
 			sp.to_global(lr.position),
 			sp.to_global(Vector2(lr.end.x, lr.position.y)),
@@ -1340,7 +1343,8 @@ func _local_rect_cloned(node: Node2D) -> Rect2:
 		return preload("res://script_gdscript/utils/line_bounds.gd").visual_local_rect(line)
 
 	if node is Sprite2D and (node as Sprite2D).texture:
-		return (node as Sprite2D).get_rect()
+		var dfx2: Rect2 = preload("res://script_gdscript/shapes/image_shape_fx.gd").local_bounds_of(node)
+		return dfx2 if dfx2.has_area() else (node as Sprite2D).get_rect()
 
 	if node.has_method("get_evaluated_geometry"):
 		var polys: Array[PackedVector2Array] = node.call("get_evaluated_geometry")

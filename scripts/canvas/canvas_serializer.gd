@@ -941,8 +941,13 @@ static func _add_visual_state(d: Dictionary, node: CanvasItem) -> void:
 			d["symbol_overrides"] = _enc_deep(_ov)
 	if node.modulate != Color.WHITE:
 		d["modulate"] = _col(node.modulate)
-	if node.self_modulate != Color.WHITE:
-		d["self_modulate"] = _col(node.self_modulate)
+	var _sm: Color = node.self_modulate
+	if node.has_meta("_isfx_prev_alpha"):
+		# imagen deformada por su grupo: se oculta mientras dure; se guarda
+		# la opacidad REAL (si no, al abrir salía invisible)
+		_sm.a = float(node.get_meta("_isfx_prev_alpha"))
+	if _sm != Color.WHITE:
+		d["self_modulate"] = _col(_sm)
 	if node.z_index != 0:
 		d["z"] = node.z_index
 	if not node.z_as_relative:

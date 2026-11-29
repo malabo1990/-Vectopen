@@ -124,7 +124,8 @@ func mesh() -> Dictionary:
 		var t := PackedInt32Array()
 		if nsrc > 0 and _tris.size() % nsrc == 0:
 			var si := k % nsrc
-			if (_fast_src[si] as PackedVector2Array).size() == poly.size():
+			var sp: PackedVector2Array = _fast_src[si]
+			if sp.size() == poly.size() and not (_src_idx[si] as PackedInt32Array).is_empty():
 				t = _src_idx[si]
 		if t.is_empty():
 			t = Geometry2D.triangulate_polygon(poly)
@@ -327,7 +328,12 @@ func _fast(dl, src: Array, xf: Transform2D, own: Array, chain: Array, all_rect: 
 	if n == 0:
 		return
 	_fast_src = _dense   # la MISMA lista mientras no cambie el texto → triangulación reutilizada
+	# puntos ya subdivididos: se mueven TAL CUAL (sin subdividir más ni invertir
+	# el orden en el espejo) → pieza k = mismos puntos, mismo orden que su
+	# original y su triangulación vale
+	PathFx._no_densify = true
 	var out := _map(rings, own, chain, all_rect)
+	PathFx._no_densify = false
 	var mn := Vector2(INF, INF)
 	var mx := Vector2(-INF, -INF)
 	for k in out.size():

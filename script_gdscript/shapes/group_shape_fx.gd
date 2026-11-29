@@ -39,7 +39,8 @@ static func redraw_all(g: Node) -> void:
 		if not (c is Node2D) or c.has_meta(&"_vectopen_internal"):
 			continue
 		_redraw_one(c)
-		if PathFx.is_group(c) or (c.get_child_count() > 0 and not c.has_meta("shape_type") and not c.has_method("get_evaluated_geometry") and not (c is Line2D)):
+		if PathFx.is_group(c) or (c.get_child_count() > 0 and not c.has_meta("shape_type") and not c.has_method("get_evaluated_geometry") \
+				and not (c is Line2D) and not (c is Sprite2D)):
 			redraw_all(c)
 
 static func _redraw_one(c: Node) -> void:
@@ -53,6 +54,8 @@ static func _redraw_one(c: Node) -> void:
 			load("res://script_gdscript/text/text_fx.gd").sync(c)
 	elif c.has_meta("shape_type") and String(c.get_meta("shape_type")).begins_with("text"):
 		load("res://script_gdscript/text/text_shape_fx.gd").sync(c)
+	elif c is Sprite2D:
+		load("res://script_gdscript/shapes/image_shape_fx.gd").sync(c)
 
 func _ready() -> void:
 	if group == null:

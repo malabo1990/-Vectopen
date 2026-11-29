@@ -963,6 +963,9 @@ func _global_rect(node: Node2D) -> Rect2:
 	if node is Sprite2D and (node as Sprite2D).texture:
 		var sp: Sprite2D = node as Sprite2D
 		var lr: Rect2 = sp.get_rect()   # local, respeta centered/region/hframes
+		var dfx: Rect2 = preload("res://script_gdscript/shapes/image_shape_fx.gd").local_bounds_of(sp)
+		if dfx.has_area():
+			lr = dfx   # deformada por los efectos de su grupo
 		var corners := [
 			sp.to_global(lr.position),
 			sp.to_global(Vector2(lr.end.x, lr.position.y)),
