@@ -46,6 +46,16 @@ func _apply_theme() -> void:
 	var ap := find_child("AlignPanel", true, false)
 	if ap and ap.has_method("_restyle"):
 		ap._restyle()
+	# títulos de sección como el resto de paneles de Smart («Alinear a»,
+	# «Distribuir»; en Pro siguen en versalitas, como su inspector)
+	if ap and tm:
+		for l in ap.find_children("*", "Label", true, false):
+			var t := (l as Label).text.strip_edges()
+			if t.length() > 2 and t == t.to_upper() and t != t.to_lower():
+				l.text = t.substr(0, 1) + t.substr(1).to_lower()
+				l.uppercase = false
+				l.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE)
+				l.add_theme_color_override("font_color", tm.get_color(tm.Slot.PANEL_TEXT))
 
 func _restyle_title() -> void:
 	var tm := get_node_or_null("/root/ThemeManager")

@@ -129,6 +129,14 @@ func _build_ui() -> void:
 	left_box.add_child(logo_rect)
 	AboutPanel.register_anchor(logo_rect)   # clic: Acerca de · comunidad · actualizaciones
 
+	# el nombre «Vectopen» PEGADO al logo (antes quedaba al otro lado del
+	# botón de capas)
+	lbl_title = Label.new()
+	lbl_title.text = "Vectopen"
+	lbl_title.add_theme_font_size_override("font_size", 12)
+	lbl_title.add_theme_color_override("font_color", Color(0.12, 0.12, 0.14, 1.0))
+	left_box.add_child(lbl_title)
+
 	btn_layers = _create_chip_button("", "Mostrar / ocultar el panel Capas · Páginas · Recursos", Vector2(28, 24))
 	btn_layers.name = "BtnLayersToggle"
 	if ResourceLoader.exists("res://icon/UI/folder-tree.svg"):
@@ -139,11 +147,6 @@ func _build_ui() -> void:
 	btn_layers.pressed.connect(_on_layers_toggle_pressed)
 	left_box.add_child(btn_layers)
 
-	lbl_title = Label.new()
-	lbl_title.text = "Vectopen"
-	lbl_title.add_theme_font_size_override("font_size", 12)
-	lbl_title.add_theme_color_override("font_color", Color(0.12, 0.12, 0.14, 1.0))
-	left_box.add_child(lbl_title)
 
 	var sep_left := VSeparator.new()
 	sep_left.add_theme_constant_override("separation", 8)

@@ -82,7 +82,7 @@ func _run() -> void:
 	check("VAL-17: se abre el panel Figuras con la forma de la elipse", panel != null and panel._fields.has("shape_mode"))
 	if panel:
 		var t: String = panel._title.text
-		check("VAL-18: título acorde a la elipse", t.contains("ELIPSE") and not t.contains("POLÍGONOS"), t)
+		check("VAL-18: título acorde a la elipse", t.to_upper().contains("ELIPSE") and not t.to_upper().contains("POLÍGONOS"), t)
 
 	# ── VAL-10: marco de varias columnas, editar y deshacer = mismo alto ───────
 	api.clear_selection()

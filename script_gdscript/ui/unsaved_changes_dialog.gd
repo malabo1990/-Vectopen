@@ -5,10 +5,9 @@
 #
 # · Tarjeta con los colores del TEMA (claro / oscuro), esquinas redondeadas,
 #   sombra y fondo atenuado detrás.
-# · Estilo sobrio de la app (como Affinity / macOS): UN solo botón principal
-#   (Guardar, color de ACENTO del tema, Intro); Cancelar y No guardar neutros.
-#   «No guardar» separado a la izquierda; solo se tiñe de rojo al pasar por
-#   encima. Sin anillo de foco doble. Icono: el logo de Vectopen.
+# · Guardar = VERDE macizo (Intro) · No guardar = ROJO macizo, separado a la
+#   izquierda · Cancelar = neutro (Esc). Texto blanco con contraste AA, sin
+#   anillo de foco doble. Icono: el logo de Vectopen.
 # =============================================================================
 extends CanvasLayer
 
@@ -120,8 +119,12 @@ func _button(n: String, text: String) -> Button:
 ## Un estilo para los tres botones; solo cambia el color.
 ## `primary`: relleno de acento y texto blanco. El foco (teclado) es un borde
 ## fino de acento DENTRO del botón: sin anillo doble.
-func _style_button(b: Button, primary: bool, hover_fg: Color = Color(0, 0, 0, 0)) -> void:
-	var accent := ProUIStyle.col("ACCENT")
+const GREEN := Color("1e7d45")   # blanco encima: contraste 5,2 (WCAG AA)
+const RED := Color("c53030")     # blanco encima: contraste 5,5
+
+## `fill`: color de relleno del botón (transparente = neutro).
+func _style_button(b: Button, primary: bool, hover_fg: Color = Color(0, 0, 0, 0), fill: Color = Color(0, 0, 0, 0)) -> void:
+	var accent: Color = fill if fill.a > 0.0 else ProUIStyle.col("ACCENT")
 	var bg := ProUIStyle.col("BUTTON_BG")
 	var border := ProUIStyle.col("BORDER")
 	var text := ProUIStyle.col("PANEL_TEXT")
@@ -141,7 +144,7 @@ func _style_button(b: Button, primary: bool, hover_fg: Color = Color(0, 0, 0, 0)
 			sb.border_color = border
 		match st:
 			"hover":
-				sb.bg_color = ProUIStyle.col("ACCENT_HOVER") if primary else ProUIStyle.col("BUTTON_HOVER")
+				sb.bg_color = accent.lightened(0.08) if primary else ProUIStyle.col("BUTTON_HOVER")
 			"pressed":
 				sb.bg_color = accent.darkened(0.15) if primary else ProUIStyle.col("BUTTON_PRESSED")
 			"focus":
@@ -172,10 +175,10 @@ func _apply_theme() -> void:
 	_title.add_theme_color_override("font_color", text)
 	_msg.add_theme_color_override("font_color", ProUIStyle.col("TEXT_SECONDARY"))
 	(get_node("Dim") as ColorRect).color = Color(0, 0, 0, 0.40)
-	_style_button(find_child("BtnSave", true, false), true)
+	# Guardar = verde macizo · No guardar = rojo macizo · Cancelar = neutro
+	_style_button(find_child("BtnSave", true, false), true, Color(0, 0, 0, 0), GREEN)
 	_style_button(find_child("BtnCancel", true, false), false)
-	# destructivo: neutro; el rojo solo aparece al pasar por encima
-	_style_button(find_child("BtnDiscard", true, false), false, ProUIStyle.col("NEGATIVE"))
+	_style_button(find_child("BtnDiscard", true, false), true, Color(0, 0, 0, 0), RED)
 
 func _input(event: InputEvent) -> void:   # modal: con prioridad sobre el lienzo y los paneles
 	if not visible:

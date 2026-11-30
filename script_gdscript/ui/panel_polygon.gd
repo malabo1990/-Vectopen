@@ -288,7 +288,7 @@ func _build() -> void:
 	_title.name = "PanelTitle"
 	_update_title()
 	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_title.add_theme_font_size_override("font_size", 12)
+	_title.add_theme_font_size_override("font_size", 13)
 	header.add_child(_title)
 	# Sin botón ✕: ocultaba el panel y no había forma de volver a abrirlo
 	# (se muestra solo con su herramienta).
@@ -354,7 +354,8 @@ func set_kind(k: Kind) -> void:
 ## Título acorde a la figura (VAL-18: con una elipse decía «POLÍGONOS Y ESTRELLAS»).
 func _update_title() -> void:
 	if is_instance_valid(_title):
-		_title.text = ("%s · %s" % [tr("Figuras"), tr(String(KIND_INFO[kind]["label"]))]).to_upper()
+		# como los demás paneles: «Figuras · Polígono», sin mayúsculas
+		_title.text = "%s · %s" % [tr("Figuras"), tr(String(KIND_INFO[kind]["label"]))]
 
 func _build_params() -> void:
 	for c in _params.get_children():
@@ -828,7 +829,7 @@ func _get_active_artboard() -> Node:
 func _apply_theme() -> void:
 	add_theme_stylebox_override("panel", ProUIStyle.flat(ProUIStyle.col("PANEL_SURFACE"), 10, ProUIStyle.col("BORDER"), 0, 0))
 	if is_instance_valid(_title):
-		_title.add_theme_color_override("font_color", ProUIStyle.col("TEXT_SECONDARY"))
+		_title.add_theme_color_override("font_color", ProUIStyle.col("PANEL_TEXT"))
 	for l in _labels:
 		if is_instance_valid(l):
 			l.add_theme_color_override("font_color", ProUIStyle.col("TEXT_SECONDARY") if l.has_meta("hint") else ProUIStyle.col("PANEL_TEXT"))
@@ -854,12 +855,8 @@ func _apply_theme() -> void:
 		elif f is OptionButton:
 			ProUIStyle.style_option(f)
 	if is_instance_valid(_btn_create):
-		var acc := ProUIStyle.col("ACCENT")
-		_btn_create.add_theme_stylebox_override("normal", ProUIStyle.flat(acc, 5, acc, 8, 0))
-		_btn_create.add_theme_stylebox_override("hover", ProUIStyle.flat(acc.lightened(0.1), 5, acc, 8, 0))
-		_btn_create.add_theme_stylebox_override("pressed", ProUIStyle.flat(acc.darkened(0.1), 5, acc, 8, 0))
-		_btn_create.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-		_btn_create.add_theme_color_override("font_color", Color.WHITE)
+		# neutro, como los botones de los demás paneles (antes azul macizo)
+		load("res://script_gdscript/ui/components/tool_panel_style.gd").style_action(_btn_create)
 
 func _style_tab(b: Button, on: bool) -> void:
 	if not is_instance_valid(b):

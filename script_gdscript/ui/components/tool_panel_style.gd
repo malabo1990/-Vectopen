@@ -11,14 +11,20 @@
 # =============================================================================
 extends RefCounted
 
-const SECTION_FONT := 10
-const TITLE_FONT := 12
+## 2026-11-30: TODOS los paneles de herramienta con el estilo de Capas y del
+## panel Texto (el que mejor queda): secciones PLANAS separadas por una línea
+## fina, títulos de sección en minúscula y color de texto, mismos
+## interruptores, casillas y desplegables. Antes unos usaban tarjetas
+## grises, otros no, y los interruptores eran de tres tipos.
+const SECTION_FONT := 11
+const TITLE_FONT := 13
 
 ## Marco del panel FLOTANTE (Smart). Acoplado en el Inspector (Modern/Pro)
 ## lo quita ToolPanelDock: aquí no se toca.
 static func apply_frame(panel: Control) -> void:
 	if not is_instance_valid(panel):
 		return
+	normalize_controls.call_deferred(panel)
 	var p := panel.get_parent()
 	if p and String(p.name) == "ToolPanelSlot":
 		return
@@ -43,9 +49,12 @@ static func style_title(l: Label) -> void:
 static func style_section_label(l: Label) -> void:
 	if not is_instance_valid(l):
 		return
-	l.uppercase = true
+	l.uppercase = false
+	var t := l.text.strip_edges()
+	if t.length() > 1 and t == t.to_upper():
+		l.text = t.substr(0, 1) + t.substr(1).to_lower()   # «ESTRUCTURA» → «Estructura»
 	l.add_theme_font_size_override("font_size", SECTION_FONT)
-	l.add_theme_color_override("font_color", ProUIStyle.col("TEXT_SECONDARY"))
+	l.add_theme_color_override("font_color", ProUIStyle.col("PANEL_TEXT"))
 
 ## Texto secundario (estado, ayuda): color atenuado del tema, no «modulate».
 static func style_muted(l: Label) -> void:
@@ -63,9 +72,71 @@ static func style_text(l: Label) -> void:
 static func style_card(pc: PanelContainer) -> void:
 	if not is_instance_valid(pc):
 		return
-	var sb := ProUIStyle.flat(ProUIStyle.col("PANEL_SURFACE"), 8, ProUIStyle.col("BORDER"), 10, 8)
-	sb.set_border_width_all(1)
+	# sección plana: solo una línea fina arriba (como el panel Texto)
+	var sb := StyleBoxFlat.new()
+	sb.draw_center = false
+	sb.border_color = ProUIStyle.col("BORDER")
+	sb.border_width_top = 1
+	sb.content_margin_left = 0
+	sb.content_margin_right = 0
+	sb.content_margin_top = 8
+	sb.content_margin_bottom = 4
 	pc.add_theme_stylebox_override("panel", sb)
+
+## Mismos controles en todos los paneles: interruptores (CheckButton) de la
+## app, casillas y desplegables con el estilo de Capas.
+static func normalize_controls(panel: Control) -> void:
+	if not is_instance_valid(panel):
+		return
+	for n in panel.find_children("*", "", true, false):
+		if n is CheckButton:
+			style_switch(n)
+		elif n is CheckBox:
+			ProUIStyle.style_check(n)
+		elif n is OptionButton:
+			ProUIStyle.style_option(n)
+		elif n is LineEdit and n.get_script() == null and not n.get_parent().has_method("apply_theme") and not (n.get_parent() is SpinBox):
+			ProUIStyle.style_line_edit(n)
+
+static var _sw := {}
+
+## Interruptor dibujado con los colores del TEMA: encendido = verde de la
+## app, apagado = gris suave (el PNG apagado era casi negro y pesaba mucho).
+static func _switch_tex(on: bool) -> Texture2D:
+	var track: Color = Color("2fb36a") if on else ProUIStyle.col("BORDER_STRONG")
+	var key := "%s|%s" % [on, track.to_html()]
+	if _sw.has(key):
+		return _sw[key]
+	var s := 3   # supermuestreo para bordes suaves
+	var w := 30 * s
+	var h := 18 * s
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var r := h / 2.0
+	var kr := r - 2.0 * s
+	var kc := Vector2(w - r if on else r, r)
+	for y in h:
+		for x in w:
+			var p := Vector2(x + 0.5, y + 0.5)
+			var cx := clampf(p.x, r, w - r)
+			if p.distance_to(Vector2(cx, r)) <= r:
+				img.set_pixel(x, y, track)
+			if p.distance_to(kc) <= kr:
+				img.set_pixel(x, y, Color.WHITE)
+	img.resize(30, 18, Image.INTERPOLATE_LANCZOS)
+	var tex := ImageTexture.create_from_image(img)
+	_sw[key] = tex
+	return tex
+
+static func style_switch(cb: CheckButton) -> void:
+	cb.add_theme_icon_override("checked", _switch_tex(true))
+	cb.add_theme_icon_override("unchecked", _switch_tex(false))
+	cb.focus_mode = Control.FOCUS_NONE
+	for st in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
+		cb.add_theme_stylebox_override(st, StyleBoxEmpty.new())
+	cb.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE)
+	for k in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
+		cb.add_theme_color_override(k, ProUIStyle.col("PANEL_TEXT"))
 
 ## Botón de acción con icono del tema (o solo texto).
 static func style_action(b: Button, icon_path: String = "") -> void:

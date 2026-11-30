@@ -66,6 +66,9 @@ func _build() -> void:
 	logo.tooltip_text = tr("Acerca de Vectopen")
 	_row.add_child(logo)
 	AboutPanel.register_anchor(logo)
+	var brand := ProUIStyle.label("Vectopen", true, ProUIStyle.FONT_SIZE)
+	brand.name = "BrandName"
+	_row.add_child(brand)
 	_row.add_child(ProUIStyle.vsep())
 
 	_btn_undo = _action("↶", "", "Deshacer (Ctrl+Z)", "undo")
@@ -114,10 +117,10 @@ func _build() -> void:
 	# Vista previa y Exportar (Pro no tenía forma de exportar). Efectos,
 	# filtros, vectorizar y tipografía están en las pestañas del lateral.
 	# PATRONES: abre la pestaña Patrones del inspector (al lado de Efectos)
-	var btn_pat := ProUIStyle.action_button("", "", tr("Patrones"))
+	# mismo tamaño y color que los iconos vecinos (ProUIStyle los tiñe)
+	var btn_pat := ProUIStyle.action_button("", "res://icon/UI/pattern.svg", tr("Patrones"))
 	btn_pat.name = "BtnPatterns"
-	btn_pat.custom_minimum_size = Vector2(28, 26)
-	btn_pat.icon = load("res://icon/UI/pattern.svg")
+	btn_pat.custom_minimum_size = Vector2(24, 22)
 	btn_pat.pressed.connect(func() -> void:
 		var pro := get_tree().root.find_children("*", "", true, false).filter(func(n): return n.get_script() and String(n.get_script().resource_path).ends_with("pro_studio.gd"))
 		if not pro.is_empty():

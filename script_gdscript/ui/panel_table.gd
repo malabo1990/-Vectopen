@@ -286,28 +286,10 @@ func _check(grid: GridContainer, key: String, text: String) -> void:
 	cb.size_flags_horizontal = Control.SIZE_SHRINK_END
 	# interruptor de la app (el panel flota fuera del tema: salía el de Godot,
 	# un hueco blanco con un punto)
-	cb.add_theme_icon_override("checked", _switch_icon(true))
-	cb.add_theme_icon_override("unchecked", _switch_icon(false))
-	for st in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
-		cb.add_theme_stylebox_override(st, StyleBoxEmpty.new())
+	TPS.style_switch(cb)
 	cb.toggled.connect(func(on: bool) -> void: _apply(key, on))
 	grid.add_child(cb)
 	_checks[key] = cb
-
-static var _switch_cache := {}
-
-static func _switch_icon(on: bool) -> Texture2D:
-	if _switch_cache.has(on):
-		return _switch_cache[on]
-	var path := "res://assets/icons/toggle_on.png" if on else "res://assets/icons/toggle_off.png"
-	var img: Image = (load(path) as Texture2D).get_image()
-	img = img.duplicate()
-	if img.is_compressed():
-		img.decompress()
-	img.resize(34, 20, Image.INTERPOLATE_LANCZOS)
-	var tex := ImageTexture.create_from_image(img)
-	_switch_cache[on] = tex
-	return tex
 
 ## Al seleccionar una tabla, si el panel la tapa, desplaza la VISTA lo justo
 ## para que quede a la izquierda del panel (antes el panel cubría la tabla).

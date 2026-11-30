@@ -55,7 +55,8 @@ func _run() -> void:
 		K.check("el logo está arriba a la IZQUIERDA (como Modern)", logo.get_global_rect().get_center().x < vw * 0.1, str(logo.get_global_rect()))
 	var pro: Node = root.find_children("*", "", true, false).filter(func(n): return n.get_script() and String(n.get_script().resource_path).ends_with("pro_studio.gd"))[0]
 	var bp: Button = bar.find_child("BtnPatterns", true, false) if bar else null
-	K.check("botón Patrones en la barra con el icono de patrón", bp != null and bp.icon != null and String(bp.icon.resource_path).ends_with("pattern.svg"), str(bp.icon.resource_path if bp and bp.icon else ""))
+	var eye: Button = bar.find_child("BtnPreview", true, false) if bar else null
+	K.check("botón Patrones con icono del MISMO tamaño que sus vecinos", bp != null and bp.icon != null and eye != null and eye.icon != null and bp.icon.get_size() == eye.icon.get_size(), "%s vs %s" % [bp.icon.get_size() if bp and bp.icon else null, eye.icon.get_size() if eye and eye.icon else null])
 	if bp:
 		await click(bp)
 		var pat_visible := root.find_children("*", "PanelContainer", true, false).any(func(n): return n.get_script() and String(n.get_script().resource_path).ends_with("pattern_panel.gd") and (n as Control).is_visible_in_tree())
