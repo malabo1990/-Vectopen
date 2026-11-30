@@ -322,22 +322,18 @@ func _on_request_settings_dialog() -> void:
 func _position_settings_dialog() -> void:
 	if not is_instance_valid(manager_windws_regla):
 		return
-	var dialog_w: float = 480.0
-	var dialog_h: float = 480.0
-	var gui = get_node_or_null("/root/GlobalUI")
-	var is_modern: bool = is_instance_valid(gui) and gui.has_method("is_modern_mode") and gui.is_modern_mode()
-	if is_modern:
-		var is_sidebar_open = is_instance_valid(layout_node) and layout_node.visible
-		var left_x: float = (MODERN_LEFT_W + 24.0 + 16.0) if is_sidebar_open else (24.0 + 16.0)
-		manager_windws_regla.offset_left = left_x
-		manager_windws_regla.offset_right = left_x + dialog_w
-		manager_windws_regla.offset_top = 24.0
-		manager_windws_regla.offset_bottom = 24.0 + dialog_h
-	else:
-		manager_windws_regla.offset_left = 28.0
-		manager_windws_regla.offset_right = 28.0 + dialog_w
-		manager_windws_regla.offset_top = 28.0
-		manager_windws_regla.offset_bottom = 28.0 + dialog_h
+	var dialog_w: float = ManagerWindowsRegla.WIN_SIZE.x
+	var dialog_h: float = ManagerWindowsRegla.WIN_SIZE.y
+	# centrada en la ventana, como las preferencias de Blender / Godot
+	var vp := get_viewport().get_visible_rect().size if get_viewport() else Vector2(1920, 1080)
+	dialog_w = minf(dialog_w, vp.x - 32.0)
+	dialog_h = minf(dialog_h, vp.y - 32.0)
+	var x := roundf((vp.x - dialog_w) / 2.0)
+	var y := roundf(maxf(16.0, (vp.y - dialog_h) / 2.0))
+	manager_windws_regla.offset_left = x
+	manager_windws_regla.offset_right = x + dialog_w
+	manager_windws_regla.offset_top = y
+	manager_windws_regla.offset_bottom = y + dialog_h
 
 func _on_ui_mode_changed(new_mode: String) -> void:
 	apply_ui_mode(new_mode)

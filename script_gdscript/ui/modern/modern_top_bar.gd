@@ -119,23 +119,11 @@ func _build_ui() -> void:
 	left_box.add_theme_constant_override("separation", 8)
 	hbox.add_child(left_box)
 
-	logo_rect = TextureRect.new()
-	logo_rect.custom_minimum_size = Vector2(20, 20)
-	logo_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	logo_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	if ResourceLoader.exists("res://icon/logo/logo_vectopen.png"):
-		logo_rect.texture = load("res://icon/logo/logo_vectopen.png")
-	logo_rect.name = "BrandLogo"
-	left_box.add_child(logo_rect)
-	AboutPanel.register_anchor(logo_rect)   # clic: Acerca de · comunidad · actualizaciones
-
-	# el nombre «Vectopen» PEGADO al logo (antes quedaba al otro lado del
-	# botón de capas)
-	lbl_title = Label.new()
-	lbl_title.text = "Vectopen"
-	lbl_title.add_theme_font_size_override("font_size", 12)
-	lbl_title.add_theme_color_override("font_color", Color(0.12, 0.12, 0.14, 1.0))
-	left_box.add_child(lbl_title)
+	# marca común con Pro (mismo logo, letra y separación)
+	var brand := BrandMark.new()
+	left_box.add_child(brand)
+	logo_rect = brand.logo
+	lbl_title = brand.name_label
 
 	btn_layers = _create_chip_button("", "Mostrar / ocultar el panel Capas · Páginas · Recursos", Vector2(28, 24))
 	btn_layers.name = "BtnLayersToggle"

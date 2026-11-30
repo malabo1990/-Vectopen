@@ -54,21 +54,8 @@ func _build() -> void:
 	_row.alignment = BoxContainer.ALIGNMENT_BEGIN
 	add_child(_row)
 
-	# LOGO de Vectopen a la IZQUIERDA, igual que en Modern (clic: Acerca de ·
-	# comunidad · actualizaciones)
-	var logo := TextureRect.new()
-	logo.name = "BrandLogo"
-	logo.custom_minimum_size = Vector2(20, 20)
-	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	if ResourceLoader.exists("res://icon/logo/logo_vectopen.png"):
-		logo.texture = load("res://icon/logo/logo_vectopen.png")
-	logo.tooltip_text = tr("Acerca de Vectopen")
-	_row.add_child(logo)
-	AboutPanel.register_anchor(logo)
-	var brand := ProUIStyle.label("Vectopen", true, ProUIStyle.FONT_SIZE)
-	brand.name = "BrandName"
-	_row.add_child(brand)
+	# marca común con Modern (mismo logo, letra y separación)
+	_row.add_child(BrandMark.new())
 	_row.add_child(ProUIStyle.vsep())
 
 	_btn_undo = _action("↶", "", "Deshacer (Ctrl+Z)", "undo")

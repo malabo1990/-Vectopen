@@ -27,6 +27,7 @@ func _ready() -> void:
 		if not tm_node.button_clicked.is_connected(_on_tab_changed):
 			tm_node.button_clicked.connect(_on_tab_changed)
 
+	_build_layout()
 	_connect_theme()
 	# ARRANQUE RÁPIDO: la ventana empieza oculta → se estiliza al abrirla.
 	LazyTheme.apply(self, _apply_theme)
@@ -48,6 +49,335 @@ func _on_color_slot_changed(_slot: String, _color: Color) -> void:
 func _on_tab_changed(index: int) -> void:
 	_active_tab_index = index
 	_update_tab_styles()
+
+# ── DISEÑO COMO BLENDER / GODOT (2026-11-30) ─────────────────────────────────
+# Barra lateral de CATEGORÍAS (icono + nombre, buscador arriba) y a la derecha
+# la categoría activa: título, descripción y sus ajustes en secciones, con
+# desplazamiento. Antes: pestañas pequeñas arriba con nombres mezclados
+# («reglas», «snap»), textos en inglés y ventana de 480 × 480.
+const WIN_SIZE := Vector2(780, 540)
+const SIDEBAR_W := 200.0
+## Categorías en el orden de la barra lateral: [página, nombre, icono, descripción].
+## Las páginas «dibujo», «edicion» e «ia» salen de repartir la antigua
+## pestaña Tema, que lo mezclaba todo (como en Blender: cada cosa en su sitio).
+const CATEGORIES := [
+	["wkindwos", "Interfaz y ventana", "res://icon/UI/app-window.svg", "Tamaño de la interfaz, idioma, modo y tamaño de la ventana."],
+	["tema", "Tema y colores", "res://icon/UI/palette.svg", "Modo de interfaz, tema y colores de la interfaz."],
+	["dibujo", "Dibujo por defecto", "res://icon/UI/design-pencil.svg", "Colores y tamaño de texto con los que se crean las figuras nuevas."],
+	["regla", "Reglas y guías", "res://icon/UI/ruler-combine.svg", "Reglas del lienzo, guías y sus colores."],
+	["snap_section", "Ajuste (imán)", "res://icon/UI/magnet.svg", "Ajuste inteligente a objetos, guías y cuadrícula."],
+	["edicion", "Edición y archivos", "res://icon/UI/folder.svg", "Guardado automático, selección, cursor, deshacer y app predeterminada."],
+	["paneles", "Paneles", "res://icon/UI/window-tabs.svg", "Paneles flotantes visibles en el modo Smart."],
+	["ia", "Integraciones IA", "res://icon/UI/brain.svg", "Servidor MCP para que un agente de IA trabaje con Vectopen."],
+]
+## Textos que seguían en inglés o con mayúsculas raras (solo en español).
+const ES_FIX := {
+	"Grid Snap": "Ajustar a la cuadrícula", "Grid Size": "Tamaño de cuadrícula",
+	"Snapping": "Ajuste", "Color text": "Color del texto", "Text size": "Tamaño del texto",
+	"Colores del Tema": "Colores del tema", "Restablecer Todo": "Restablecer todo",
+	"Colores interfaz": "Colores de la interfaz", "Dibujo": "Colores",
+	"Affirmative": "Afirmativo", "Negative": "Negativo", "Fondo Panel": "Fondo del panel",
+	"Superficie Panel": "Superficie del panel", "Texto Panel": "Texto del panel",
+	"Fondo Botón": "Fondo del botón", "Botón Hover": "Botón al pasar", "Botón Presionado": "Botón pulsado",
+	"Texto Botón": "Texto del botón", "Integraciones IA (MCP)": "Servidor MCP local",
+	"Color relleno": "Color de relleno", "Color trazo": "Color de trazo",
+}
+
+var _cat_buttons: Array[Button] = []
+var _pages: Array[Control] = []
+var _cat_title: Label
+var _cat_desc: Label
+var _search: LineEdit
+var _sidebar_bg: PanelContainer
+
+func _build_layout() -> void:
+	var mc := get_node_or_null("MarginContainer") as MarginContainer
+	var box := mc.get_node_or_null("BoxContainer") if mc else null
+	var cont := box.get_node_or_null("Container") as Control if box else null
+	if box == null or cont == null or box.has_node("Body"):
+		return
+	for k in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
+		mc.add_theme_constant_override(k, 0)
+	(box as BoxContainer).add_theme_constant_override("separation", 0)
+	custom_minimum_size = WIN_SIZE
+	# cabecera con margen propio y línea debajo
+	var header := box.get_node_or_null("Header") as Control
+	if header:
+		var hm := MarginContainer.new()
+		hm.name = "HeaderMargin"
+		for k in ["margin_left", "margin_right"]:
+			hm.add_theme_constant_override(k, 16)
+		hm.add_theme_constant_override("margin_top", 10)
+		hm.add_theme_constant_override("margin_bottom", 10)
+		box.add_child(hm)
+		box.move_child(hm, 0)
+		header.reparent(hm)
+		var lbl := header.get_node_or_null("Label") as Label
+		if lbl:
+			lbl.text = tr("Configuración")
+	var tabs := box.get_node_or_null("tab") as Control
+	if tabs:
+		tabs.visible = false
+	var hl := HSeparator.new()
+	hl.name = "HeaderLine"
+	box.add_child(hl)
+	box.move_child(hl, 1)
+	# cuerpo: barra lateral | contenido
+	var body := HBoxContainer.new()
+	body.name = "Body"
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 0)
+	box.add_child(body)
+	_sidebar_bg = PanelContainer.new()
+	_sidebar_bg.name = "Sidebar"
+	_sidebar_bg.custom_minimum_size.x = SIDEBAR_W
+	body.add_child(_sidebar_bg)
+	var sm := MarginContainer.new()
+	for k in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
+		sm.add_theme_constant_override(k, 10)
+	_sidebar_bg.add_child(sm)
+	var side := VBoxContainer.new()
+	side.add_theme_constant_override("separation", 2)
+	sm.add_child(side)
+	_search = LineEdit.new()
+	_search.name = "Search"
+	_search.placeholder_text = tr("Buscar ajuste…")
+	_search.clear_button_enabled = true
+	_search.right_icon = ProUIStyle.icon("res://icon/UI/search.svg", ProUIStyle.col("TEXT_SECONDARY"), 14)
+	_search.text_changed.connect(_on_search)
+	side.add_child(_search)
+	var gap := Control.new()
+	gap.custom_minimum_size.y = 8
+	side.add_child(gap)
+	_side = side
+	_cont = cont
+	var vline := VSeparator.new()
+	vline.name = "SideLine"
+	body.add_child(vline)
+	# contenido
+	var right := MarginContainer.new()
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.add_theme_constant_override("margin_left", 22)
+	right.add_theme_constant_override("margin_right", 14)
+	right.add_theme_constant_override("margin_top", 16)
+	right.add_theme_constant_override("margin_bottom", 14)
+	body.add_child(right)
+	var rv := VBoxContainer.new()
+	rv.add_theme_constant_override("separation", 4)
+	right.add_child(rv)
+	_cat_title = Label.new()
+	_cat_title.name = "CatTitle"
+	rv.add_child(_cat_title)
+	_cat_desc = Label.new()
+	_cat_desc.name = "CatDesc"
+	_cat_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	rv.add_child(_cat_desc)
+	var gap2 := Control.new()
+	gap2.custom_minimum_size.y = 10
+	rv.add_child(gap2)
+	var scroll := ScrollContainer.new()
+	scroll.name = "PageScroll"
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	rv.add_child(scroll)
+	cont.reparent(scroll)
+	cont.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var sc := scroll.get_v_scroll_bar()
+	if sc:
+		sc.custom_minimum_size.x = 8
+	_finish_layout.call_deferred()
+
+var _side: VBoxContainer
+var _cont: Control
+var _cats: Array = []   # filas de CATEGORIES presentes
+
+## Tras construir sus filas la página Tema (espera un fotograma), se reparte
+## y se crean los botones de la barra lateral.
+func _finish_layout() -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_split_theme_page()
+	_pages.clear()
+	_cats.clear()
+	_cat_buttons.clear()
+	for cat in CATEGORIES:
+		var pg := _cont.get_node_or_null(String(cat[0])) as Control
+		if pg == null:
+			continue
+		var i := _pages.size()
+		_pages.append(pg)
+		_cats.append(cat)
+		var b := Button.new()
+		b.name = "Cat_" + String(cat[0])
+		b.text = tr(String(cat[1]))
+		b.set_meta("icon_path", String(cat[2]))
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size.y = 30
+		b.add_theme_constant_override("h_separation", 10)
+		b.pressed.connect(_select_category.bind(i))
+		_side.add_child(b)
+		_cat_buttons.append(b)
+	for c in _cont.get_children():
+		if c is Control and not (c in _pages):
+			c.visible = false
+	_fix_texts(_cont)
+	_select_category(0)
+	if visible:
+		_apply_theme()
+
+func _new_page(nm: String) -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.name = nm
+	v.add_theme_constant_override("separation", 8)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_cont.add_child(v)
+	return v
+
+func _section_title(page: Control, text: String) -> void:
+	var l := Label.new()
+	l.text = tr(text)
+	page.add_child(l)
+
+## Reparte la antigua pestaña Tema: Dibujo por defecto, Idioma (a Interfaz),
+## Edición y archivos, Integraciones IA; quita el «Tamaño de la interfaz»
+## repetido (ya está en Interfaz y ventana).
+func _split_theme_page() -> void:
+	var t := _cont.get_node_or_null("tema")
+	if t == null or _cont.has_node("dibujo"):
+		return
+	var slots := t.get_node_or_null("MarginContainer/VBoxContainer/ScrollContainer/MarginContainer/SlotContainer") as Control
+	var tscroll := t.get_node_or_null("MarginContainer/VBoxContainer/ScrollContainer") as ScrollContainer
+	if slots == null:
+		return
+	if tscroll:
+		# sin desplazamiento propio: desplaza la ventana entera
+		tscroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		tscroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var kids: Array = slots.get_children()
+	var idx := func(nm: String) -> int:
+		for i in kids.size():
+			if String(kids[i].name) == nm:
+				return i
+		return -1
+	# Dibujo por defecto
+	var dib := _new_page("dibujo")
+	for nm in ["SecDibujo", "RowFill", "RowStroke", "SecTexto", "RowTextColor", "RowTextSize"]:
+		var n := slots.get_node_or_null(nm)
+		if n:
+			n.reparent(dib)
+	# Idioma → Interfaz y ventana
+	var lang := slots.get_node_or_null("RowLang")
+	var win := _cont.get_node_or_null("wkindwos")
+	if lang and win:
+		var sep := HSeparator.new()
+		sep.name = "SepLang"
+		win.add_child(sep)
+		_section_title(win, "Idioma")
+		lang.reparent(win)
+	# «Interfaz» repetido: fuera
+	var i_int: int = idx.call("SecInterface")
+	var i_files: int = idx.call("SecFiles")
+	if i_int >= 0:
+		var from := i_int - 1 if i_int > 0 and kids[i_int - 1] is HSeparator else i_int
+		var to := i_files if i_files > 0 else kids.size()
+		for k in range(from, to):
+			if is_instance_valid(kids[k]):
+				kids[k].queue_free()
+	# Edición y archivos / Integraciones IA
+	var mcp_lbl: Node = t.get("_sec_mcp")
+	var i_mcp := kids.find(mcp_lbl) if mcp_lbl else -1
+	if i_files >= 0:
+		var ed := _new_page("edicion")
+		var end := (i_mcp - 1) if i_mcp > 0 else kids.size()
+		for k in range(i_files, end):
+			if is_instance_valid(kids[k]) and not (kids[k] is HSeparator):
+				kids[k].reparent(ed)
+		var sec := ed.get_child(0) as Label if ed.get_child_count() > 0 else null
+		if sec:
+			sec.text = tr("Guardado y edición")
+	if i_mcp >= 0:
+		var ia := _new_page("ia")
+		for k in range(i_mcp, kids.size()):
+			if is_instance_valid(kids[k]):
+				kids[k].reparent(ia)
+	# separadores sueltos que quedaron al final de Tema
+	for c in slots.get_children():
+		if c is HSeparator and c.get_index() == slots.get_child_count() - 1:
+			c.queue_free()
+
+func _select_category(i: int) -> void:
+	_active_tab_index = i
+	for k in _pages.size():
+		_pages[k].visible = (k == i)
+	if is_instance_valid(_cat_title) and i < _cats.size():
+		_cat_title.text = tr(String(_cats[i][1]))
+		_cat_desc.text = tr(String(_cats[i][3]))
+	_style_sidebar()
+	var sc := find_child("PageScroll", true, false) as ScrollContainer
+	if sc:
+		sc.scroll_vertical = 0
+
+## Buscador (como el de Godot / Blender): deja a la vista solo las categorías
+## que tienen un ajuste con ese texto y abre la primera.
+func _on_search(q: String) -> void:
+	q = q.strip_edges().to_lower()
+	var first := -1
+	for i in _cat_buttons.size():
+		var hit := q == "" or tr(String(_cats[i][1])).to_lower().contains(q) or _page_text(_pages[i]).contains(q)
+		_cat_buttons[i].visible = hit
+		if hit and first < 0:
+			first = i
+	if first >= 0 and _active_tab_index < _cat_buttons.size() and (not _cat_buttons[_active_tab_index].visible):
+		_select_category(first)
+
+func _page_text(n: Node) -> String:
+	var out := ""
+	for c in n.find_children("*", "", true, false):
+		if c is Label or c is Button:
+			out += " " + String(c.text).to_lower()
+	return out
+
+func _fix_texts(root_node: Node) -> void:
+	if not TranslationServer.get_locale().begins_with("es"):
+		return
+	for c in root_node.find_children("*", "", true, false):
+		if (c is Label or c is Button) and ES_FIX.has(String(c.text)):
+			c.text = ES_FIX[String(c.text)]
+
+## Títulos de sección: etiqueta sola dentro de una columna (no en una fila
+## «etiqueta · control»).
+func _is_section_label(l: Label) -> bool:
+	var p := l.get_parent()
+	if p is VBoxContainer:
+		return true
+	return p is BoxContainer and (p as BoxContainer).vertical
+
+func _style_sidebar() -> void:
+	if _cat_buttons.is_empty():
+		return
+	var accent := ProUIStyle.col("ACCENT")
+	var text_col := ProUIStyle.col("PANEL_TEXT")
+	var sec := ProUIStyle.col("TEXT_SECONDARY")
+	for i in _cat_buttons.size():
+		var b := _cat_buttons[i]
+		var on := i == _active_tab_index
+		var normal := StyleBoxFlat.new()
+		normal.set_corner_radius_all(6)
+		normal.content_margin_left = 10
+		normal.content_margin_right = 8
+		normal.bg_color = Color(accent, 0.16) if on else Color(0, 0, 0, 0)
+		var hover := normal.duplicate() as StyleBoxFlat
+		hover.bg_color = Color(accent, 0.22) if on else ProUIStyle.col("BUTTON_HOVER")
+		b.add_theme_stylebox_override("normal", normal)
+		b.add_theme_stylebox_override("hover", hover)
+		b.add_theme_stylebox_override("pressed", normal)
+		b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+		var fg := text_col if on else sec
+		for k in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+			b.add_theme_color_override(k, text_col if k != "font_color" else fg)
+		b.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE + 1)
+		b.icon = ProUIStyle.icon(String(b.get_meta("icon_path")), accent if on else sec, 16)
 
 func _apply_theme() -> void:
 	var tm = get_node_or_null("/root/ThemeManager")
@@ -86,13 +416,35 @@ func _apply_theme() -> void:
 		btn_close.add_theme_color_override("font_pressed_color", neg_col)
 		btn_close.flat = true
 
-	# 3. Pestañas
+	# 3. Pestañas (ocultas) y barra lateral de categorías
 	_update_tab_styles()
+	if is_instance_valid(_sidebar_bg):
+		var side_sb := StyleBoxFlat.new()
+		side_sb.bg_color = tm.get_color(S.PANEL_BG) if not is_dark else surface_col.darkened(0.15)
+		side_sb.corner_radius_bottom_left = 12
+		_sidebar_bg.add_theme_stylebox_override("panel", side_sb)
+		ProUIStyle.style_line_edit(_search)
+		_style_sidebar()
+	for nm in ["HeaderLine", "SideLine"]:
+		var sep := find_child(nm, true, false) as Separator
+		if sep:
+			var line := StyleBoxLine.new()
+			line.color = border_col
+			line.thickness = 1
+			line.vertical = sep is VSeparator
+			sep.add_theme_stylebox_override("separator", line)
+			sep.add_theme_constant_override("separation", 1)
+	if is_instance_valid(_cat_title):
+		_cat_title.add_theme_font_size_override("font_size", 16)
+		_cat_title.add_theme_color_override("font_color", text_col)
+		_cat_desc.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE)
+		_cat_desc.add_theme_color_override("font_color", text_sec)
 
 	# 4. Recursivamente estilar controles en las páginas de Container
 	var content_container = find_child("Container", true, false)
 	if content_container:
 		_style_tree_controls(content_container, tm)
+		_fix_texts.call_deferred(content_container)
 
 func _update_tab_styles() -> void:
 	if not _tab_container:
@@ -159,10 +511,23 @@ func _style_tree_controls(node: Node, tm: Node) -> void:
 	for child in node.get_children():
 		if child is Label:
 			child.add_theme_color_override("font_color", text_col)
-			child.add_theme_font_size_override("font_size", 11)
+			if _is_section_label(child):
+				# título de sección (como Blender): algo mayor y con aire arriba
+				child.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE + 1)
+				child.custom_minimum_size.y = 30
+				child.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+			else:
+				child.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE)
 		elif child is CheckButton:
-			child.add_theme_color_override("font_color", text_col)
-			child.add_theme_font_size_override("font_size", 11)
+			load("res://script_gdscript/ui/components/tool_panel_style.gd").style_switch(child)
+		elif child is CheckBox and String(child.text) == "":
+			# casilla sola al final de una fila = interruptor, como el resto
+			_switch_like(child)
+		elif child is OptionButton:
+			ProUIStyle.style_option(child)
+		elif child is SpinBox:
+			child.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE)
+			ProUIStyle.style_line_edit((child as SpinBox).get_line_edit())
 		elif child is CheckBox:
 			child.add_theme_color_override("font_color", text_col)
 			child.add_theme_font_size_override("font_size", 11)
@@ -176,12 +541,22 @@ func _style_tree_controls(node: Node, tm: Node) -> void:
 
 		if child.get_child_count() > 0 and not (child is ThemeConfigPanel):
 			_style_tree_controls(child, tm)
+		elif child is ThemeConfigPanel:
+			for o in child.find_children("*", "OptionButton", true, false):
+				ProUIStyle.style_option(o)
+
+func _switch_like(cb: CheckBox) -> void:
+	var TPS = load("res://script_gdscript/ui/components/tool_panel_style.gd")
+	cb.add_theme_icon_override("checked", TPS._switch_tex(true))
+	cb.add_theme_icon_override("unchecked", TPS._switch_tex(false))
+	cb.focus_mode = Control.FOCUS_NONE
+	for st in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
+		cb.add_theme_stylebox_override(st, StyleBoxEmpty.new())
 
 func _style_dialog_button(btn: Button, tm: Node) -> void:
 	if tm.has_method("style_button"):
 		tm.style_button(btn, false, 6)
-	else:
-		btn.add_theme_font_size_override("font_size", 11)
+	btn.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE)
 
 func _style_color_picker_button(cp: ColorPickerButton, border_col: Color) -> void:
 	var sb := StyleBoxFlat.new()

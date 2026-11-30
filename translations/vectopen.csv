@@ -31,26 +31,26 @@ Panel,Panel,Panel,Panneau,Bedienfeld,Painel,Панель,面板,パネル,لوح
 Text,Text,Texto,Texte,Text,Texto,Текст,文本,テキスト,نص,टेक्स्ट
 Icon,Icon,Icono,Icône,Symbol,Ícone,Иконка,图标,アイコン,أيقونة,आइकन
 BG Color,BG Color,Color BG,Couleur fond,Hintergrundfarbe,Cor de fundo,Цвет фона,背景色,背景色,لون الخلفية,पृष्ठभूमि रंग
-Text Color,Text Color,Color text,Couleur texte,Textfarbe,Cor do texto,Цвет текста,文字颜色,テキスト色,لون النص,टेक्स्ट रंग
-Text Size,Text Size,Text size,Taille texte,Textgröße,Tamanho do texto,Размер текста,文字大小,テキストサイズ,حجم النص,टेक्स्ट आकार
+Text Color,Text Color,Color del texto,Couleur texte,Textfarbe,Cor do texto,Цвет текста,文字颜色,テキスト色,لون النص,टेक्स्ट रंग
+Text Size,Text Size,Tamaño del texto,Taille texte,Textgröße,Tamanho do texto,Размер текста,文字大小,テキストサイズ,حجم النص,टेक्स्ट आकार
 Panel Opacity,Panel Opacity,Opacidad del panel,Opacité panneau,Bedienfelddeckkraft,Opacidade do painel,Прозрачность панели,面板不透明度,パネル不透明度,عتامة اللوحة,पैनल अपारदर्शिता
 Icon Color,Icon Color,Color de iconos,Couleur icônes,Symbolfarbe,Cor dos ícones,Цвет иконок,图标颜色,アイコン色,لون الأيقونات,आइकन रंग
 Icon Size,Icon Size,Tamaño de iconos,Taille icônes,Symbolgröße,Tamanho dos ícones,Размер иконок,图标大小,アイコンサイズ,حجم الأيقونات,आइकन आकार
 Dark,Dark,Oscuro,Sombre,Dunkel,Escuro,Тёмный,深色,ダーク,داكن,गहरा
 Light,Light,Claro,Clair,Hell,Claro,Светлый,浅色,ライト,فاتح,हल्का
 Language,Language,Idioma,Langue,Sprache,Idioma,Язык,语言,言語,اللغة,भाषा
-Theme Colors,Theme Colors,Colores del Tema,Couleurs du thème,Designfarben,Cores do tema,Цвета темы,主题颜色,テーマカラー,ألوان السمة,थीम रंग
-Reset All,Reset All,Restablecer Todo,Tout réinitialiser,Alles zurücksetzen,Redefinir tudo,Сбросить всё,重置全部,すべてリセット,إعادة تعيين الكل,सब रीसेट करें
+Theme Colors,Theme Colors,Colores del tema,Couleurs du thème,Designfarben,Cores do tema,Цвета темы,主题颜色,テーマカラー,ألوان السمة,थीम रंग
+Reset All,Reset All,Restablecer todo,Tout réinitialiser,Alles zurücksetzen,Redefinir tudo,Сбросить всё,重置全部,すべてリセット,إعادة تعيين الكل,सब रीसेट करें
 Reset,Reset,Restablecer,Réinitialiser,Zurücksetzen,Redefinir,Сбросить,重置,リセット,إعادة تعيين,रीसेट करें
-Panel Bg,Panel Bg,Fondo Panel,Fond panneau,Bedienfeld-HG,Fundo do painel,Фон панели,面板背景,パネル背景,خلفية اللوحة,पैनल पृष्ठभूमि
-Panel Surface,Panel Surface,Superficie Panel,Surface panneau,Bedienfeld-Oberfläche,Superfície do painel,Поверхность панели,面板表面,パネル表面,سطح اللوحة,पैनल सतह
-Panel Text,Panel Text,Texto Panel,Texte panneau,Bedienfeld-Text,Texto do painel,Текст панели,面板文字,パネルテキスト,نص اللوحة,पैनल टेक्स्ट
+Panel Bg,Panel Bg,Fondo del panel,Fond panneau,Bedienfeld-HG,Fundo do painel,Фон панели,面板背景,パネル背景,خلفية اللوحة,पैनल पृष्ठभूमि
+Panel Surface,Panel Surface,Superficie del panel,Surface panneau,Bedienfeld-Oberfläche,Superfície do painel,Поверхность панели,面板表面,パネル表面,سطح اللوحة,पैनल सतह
+Panel Text,Panel Text,Texto del panel,Texte panneau,Bedienfeld-Text,Texto do painel,Текст панели,面板文字,パネルテキスト,نص اللوحة,पैनल टेक्स्ट
 Accent,Accent,Acento,Accent,Akzent,Acento,Акцент,强调色,アクセント,لون مميز,एक्सेंट
-Button Bg,Button Bg,Fondo Botón,Fond bouton,Button-HG,Fundo do botão,Фон кнопки,按钮背景,ボタン背景,خلفية الزر,बटन पृष्ठभूमि
-Button Hover,Button Hover,Botón Hover,Survol bouton,Button-Hover,Botão pairar,Наведение кнопки,按钮悬停,बटन होवर,تحويم الزر,बटन होवर
-Button Pressed,Button Pressed,Botón Presionado,Bouton pressé,Button gedrückt,Botão pressionado,Нажатие кнопки,按钮按下,ボタン押下,الزر مضغوط,बटन दबाया
-Button Text,Button Text,Texto Botón,Texte bouton,Button-Text,Texto do botão,Текст кнопки,按钮文字,ボタンテキスト,نص الزر,बटन टेक्स्ट
-Toolbar Bg,Toolbar Bg,Fondo Barra,Fond barre,Symbolleisten-HG,Fundo da barra,Фон панели инструментов,工具栏背景,ツールバー背景,خلفية شريط الأدوات,टूलबार पृष्ठभूमि
+Button Bg,Button Bg,Fondo del botón,Fond bouton,Button-HG,Fundo do botão,Фон кнопки,按钮背景,ボタン背景,خلفية الزر,बटन पृष्ठभूमि
+Button Hover,Button Hover,Botón al pasar,Survol bouton,Button-Hover,Botão pairar,Наведение кнопки,按钮悬停,बटन होवर,تحويم الزر,बटन होवर
+Button Pressed,Button Pressed,Botón pulsado,Bouton pressé,Button gedrückt,Botão pressionado,Нажатие кнопки,按钮按下,ボタン押下,الزر مضغوط,बटन दबाया
+Button Text,Button Text,Texto del botón,Texte bouton,Button-Text,Texto do botão,Текст кнопки,按钮文字,ボタンテキスト,نص الزر,बटन टेक्स्ट
+Toolbar Bg,Toolbar Bg,Fondo de la barra,Fond barre,Symbolleisten-HG,Fundo da barra,Фон панели инструментов,工具栏背景,ツールバー背景,خلفية شريط الأدوات,टूलबार पृष्ठभूमि
 Ruler Bg,Ruler Bg,Fondo Regla,Fond règle,Lineal-HG,Fundo da régua,Фон линейки,标尺背景,ルーラー背景,خلفية المسطرة,रूलर पृष्ठभूमि
 Canvas Bg,Canvas Bg,Fondo Lienzo,Fond toile,Leinwand-HG,Fundo da tela,Фон холста,画布背景,キャンバス背景,خلفية اللوحة,कैनवस पृष्ठभूमि
 Artboard Bg,Artboard Bg,Fondo Mesa,Fond planche,Zeichenflächen-HG,Fundo da mesa,Фон монтажной области,画板背景,アートボード背景,خلفية لوح الرسم,आर्टबोर्ड पृष्ठभूमि
@@ -58,9 +58,9 @@ Input Bg,Input Bg,Fondo Input,Fond saisie,Eingabe-HG,Fundo de entrada,Фон в�
 Input Border,Input Border,Borde Input,Bordure saisie,Eingaberand,Borda de entrada,Граница ввода,输入边框,入力枠線,حدود الإدخال,इनपुट बॉर्डर
 Scrollbar Bg,Scrollbar Bg,Fondo Scroll,Fond défilement,Bildlauf-HG,Fundo da barra de rolagem,Фон полосы прокрутки,滚动条背景,スクロールバー背景,خلفية شريط التمرير,स्क्रॉलबार पृष्ठभूमि
 Scrollbar Grab,Scrollbar Grab,Asidero Scroll,Poignée défilement,Bildlaufgriff,Alça de rolagem,Ползунок прокрутки,滚动条滑块,スクロールバーつまみ,مقبض التمرير,स्क्रॉलबार ग्रैब
-Snapping,Snapping,Snapping,Accrochage,Fangen,Snap,Привязка,吸附,スナップ,التقاط,स्नैपिंग
-Grid Snap,Grid Snap,Grid Snap,Grille,Rasterfang,Grade,Сетка,网格对齐,グリッドスナップ,التقاط الشبكة,ग्रिड स्नैप
-Grid Size,Grid Size,Grid Size,Taille grille,Rastergröße,Tamanho da grade,Размер сетки,网格大小,グリッドサイズ,حجم الشبكة,ग्रिड आकार
+Snapping,Snapping,Ajuste,Accrochage,Fangen,Snap,Привязка,吸附,スナップ,التقاط,स्नैपिंग
+Grid Snap,Grid Snap,Ajustar a la cuadrícula,Grille,Rasterfang,Grade,Сетка,网格对齐,グリッドスナップ,التقاط الشبكة,ग्रिड स्नैप
+Grid Size,Grid Size,Tamaño de cuadrícula,Taille grille,Rastergröße,Tamanho da grade,Размер сетки,网格大小,グリッドサイズ,حجم الشبكة,ग्रिड आकार
 Search actions...,Search actions...,Search actions...,Chercher actions...,Aktionen suchen...,Buscar ações...,Поиск действий...,搜索操作...,アクションを検索...,بحث عن إجراءات...,क्रियाएँ खोजें...
 Theme,Theme,tema,Thème,Design,Tema,Тема,主题,テーマ,السمة,थीम
 Snap,Snap,snap,Snap,Snap,Snap,Привязка,吸附,スナップ,Snap,Snap
@@ -85,11 +85,11 @@ Vertical Ruler,Vertical Ruler,Regla vertical,Règle verticale,Vertikales Lineal,
 Show Guides,Show Guides,Mostrar guías,Afficher les guides,Führungen anzeigen,Mostrar guias,Показать направляющие,显示参考线,ガイドを表示,إظهار الأدلة,गाइड दिखाएं
 Snap to Guides,Snap to Guides,Ajustar a guías,Aligner sur les guides,An Führungen ausrichten,Ajustar às guias,Привязать к направляющим,对齐到参考线,ガイドにスナップ,محاذاة للأدلة,गाइड पर स्नैप करें
 Drawing,Drawing,Dibujo,Dessin,Zeichnung,Desenho,Рисование,绘图,描画,رسم,ड्राइंग
-Fill Color,Fill Color,Color relleno,Couleur de remplissage,Füllfarbe,Cor de preenchimento,Цвет заливки,填充颜色,塗りつぶし色,لون التعبئة,भरने का रंग
-Stroke Color,Stroke Color,Color trazo,Couleur du trait,Strichfarbe,Cor do traço,Цвет обводки,描边颜色,ストローク色,لون الحد,स्ट्रोक रंग
+Fill Color,Fill Color,Color de relleno,Couleur de remplissage,Füllfarbe,Cor de preenchimento,Цвет заливки,填充颜色,塗りつぶし色,لون التعبئة,भरने का रंग
+Stroke Color,Stroke Color,Color de trazo,Couleur du trait,Strichfarbe,Cor do traço,Цвет обводки,描边颜色,ストローク色,لون الحد,स्ट्रोक रंग
 Apply to Selection,Apply to Selection,Aplicar a selección,Appliquer à la sélection,Auf Auswahl anwenden,Aplicar à seleção,Применить к выделению,应用到选择,選択に適用,تطبيق على التحديد,चयन पर लागू करें
 Dark / Light Mode,Dark / Light Mode,Modo oscuro / claro,Mode sombre / clair,Dunkel / Hell Modus,Modo escuro / claro,Тёмный / Светлый режим,深色/浅色模式,ダーク/ライトモード,الوضع الداكن / الفاتح,डार्क / लाइट मोड
-UI Colors,UI Colors,Colores interfaz,Couleurs d'interface,UI-Farben,Cores da interface,Цвета интерфейса,界面颜色,UI色,ألوان الواجهة,इंटरफ़ेस रंग
+UI Colors,UI Colors,Colores de la interfaz,Couleurs d'interface,UI-Farben,Cores da interface,Цвета интерфейса,界面颜色,UI色,ألوان الواجهة,इंटरफ़ेस रंग
 LAYERS,LAYERS,CAPAS,CALQUES,EBENEN,CAMADAS,СЛОИ,图层,レイヤー,طبقات,परतें
 New,New,Nuevo,Nouveau,Neu,Novo,Новый,新建,新規,جديد,नया
 Recent,Recent,Reciente,Récent,Letzte,Recente,Недавние,最近,最近,الأخيرة,हाल के
@@ -1394,3 +1394,28 @@ Organizar en pliegos,Arrange in spreads,Organizar en pliegos,Disposer en planche
 Imagen para el gobo (blanco = pasa la luz),Gobo image (white = light passes),Imagen para el gobo (blanco = pasa la luz),Image du gobo (blanc = la lumière passe),Gobo-Bild (Weiß = Licht geht durch),Imagem do gobo (branco = a luz passa),Изображение гобо (белое = свет проходит),遮光片图像（白色 = 透光）,ゴボの画像（白 = 光が通る）,صورة الغوبو (الأبيض = يمر الضوء),गोबो छवि (सफ़ेद = प्रकाश जाता है)
 APARIENCIA,APPEARANCE,APARIENCIA,APPARENCE,ERSCHEINUNGSBILD,APARÊNCIA,ВНЕШНИЙ ВИД,外观,外観,المظهر,रूप
 Redondeo,Rounding,Redondeo,Arrondi,Rundung,Arredondamento,Скругление,圆角,角丸,تدوير الزوايا,गोलाई
+Relleno vectorial,Vector fill,Relleno vectorial,Remplissage vectoriel,Vektorfüllung,Preenchimento vetorial,Векторная заливка,矢量填充,ベクター塗り,تعبئة متجهة,वेक्टर भराव
+"Al terminar, convertir en relleno (SVG)","When done, convert to fill (SVG)","Al terminar, convertir en relleno (SVG)","À la fin, convertir en remplissage (SVG)",Am Ende in Füllung umwandeln (SVG),"Ao terminar, converter em preenchimento (SVG)",По окончании превратить в заливку (SVG),完成后转换为填充（SVG）,終了時に塗りへ変換（SVG）,عند الانتهاء، حوّل إلى تعبئة (SVG),समाप्त होने पर भराव में बदलें (SVG)
+"Cada trazo se convierte al soltar en una figura rellena editable, con su misma forma",Each stroke becomes an editable filled shape with the same outline when you release,"Cada trazo se convierte al soltar en una figura rellena editable, con su misma forma",Chaque trait devient une forme remplie modifiable de même contour au relâchement,Jeder Strich wird beim Loslassen zu einer bearbeitbaren gefüllten Form,Cada traço vira uma forma preenchida editável ao soltar,Каждый штрих при отпускании становится редактируемой залитой фигурой,松开后每一笔都会变成可编辑的填充形状,離すと各ストロークが編集可能な塗りの図形になります,يتحول كل خط عند الإفلات إلى شكل معبأ قابل للتحرير,छोड़ने पर हर स्ट्रोक संपादन योग्य भरी आकृति बन जाता है
+Convertir trazos seleccionados en relleno,Convert selected strokes to fill,Convertir trazos seleccionados en relleno,Convertir les traits sélectionnés en remplissage,Ausgewählte Striche in Füllung umwandeln,Converter traços selecionados em preenchimento,Превратить выбранные штрихи в заливку,将所选笔画转换为填充,選択したストロークを塗りに変換,حوّل الخطوط المحددة إلى تعبئة,चयनित स्ट्रोक को भराव में बदलें
+Los trazos de pincel seleccionados pasan a ser figuras rellenas (Ctrl+Mayús+O),Selected brush strokes become filled shapes (Ctrl+Shift+O),Los trazos de pincel seleccionados pasan a ser figuras rellenas (Ctrl+Mayús+O),Les traits de pinceau sélectionnés deviennent des formes remplies (Ctrl+Maj+O),Ausgewählte Pinselstriche werden zu gefüllten Formen (Strg+Umschalt+O),Os traços de pincel selecionados viram formas preenchidas (Ctrl+Shift+O),Выбранные штрихи кисти становятся залитыми фигурами (Ctrl+Shift+O),所选画笔笔画变为填充形状（Ctrl+Shift+O）,選択したブラシストロークが塗りの図形になります（Ctrl+Shift+O）,تصبح خطوط الفرشاة المحددة أشكالًا معبأة (Ctrl+Shift+O),चयनित ब्रश स्ट्रोक भरी आकृतियाँ बन जाते हैं (Ctrl+Shift+O)
+Esquema de atajos,Shortcut scheme,Esquema de atajos,Jeu de raccourcis,Tastenkürzel-Schema,Esquema de atalhos,Схема сочетаний клавиш,快捷键方案,ショートカット方式,مخطط الاختصارات,शॉर्टकट योजना
+Patrones,Patterns,Patrones,Motifs,Muster,Padrões,Узоры,图案,パターン,أنماط,पैटर्न
+Buscar ajuste…,Search settings…,Buscar ajuste…,Rechercher un réglage…,Einstellung suchen…,Buscar configuração…,Поиск настройки…,搜索设置…,設定を検索…,ابحث عن إعداد…,सेटिंग खोजें…
+Interfaz y ventana,Interface & window,Interfaz y ventana,Interface et fenêtre,Oberfläche und Fenster,Interface e janela,Интерфейс и окно,界面与窗口,インターフェースとウィンドウ,الواجهة والنافذة,इंटरफ़ेस और विंडो
+Tema y colores,Theme & colors,Tema y colores,Thème et couleurs,Design und Farben,Tema e cores,Тема и цвета,主题与颜色,テーマと色,السمة والألوان,थीम और रंग
+Dibujo por defecto,Drawing defaults,Dibujo por defecto,Dessin par défaut,Zeichen-Standards,Desenho padrão,Рисование по умолчанию,默认绘图,描画の既定値,الرسم الافتراضي,डिफ़ॉल्ट ड्रॉइंग
+Reglas y guías,Rulers & guides,Reglas y guías,Règles et repères,Lineale und Hilfslinien,Réguas e guias,Линейки и направляющие,标尺与参考线,定規とガイド,المساطر والأدلة,रूलर और गाइड
+Ajuste (imán),Snapping,Ajuste (imán),Magnétisme,Einrasten,Ajuste (ímã),Привязка,吸附,スナップ,الالتقاط,स्नैपिंग
+Edición y archivos,Editing & files,Edición y archivos,Édition et fichiers,Bearbeiten und Dateien,Edição e arquivos,Правка и файлы,编辑与文件,編集とファイル,التحرير والملفات,संपादन और फ़ाइलें
+Integraciones IA,AI integrations,Integraciones IA,Intégrations IA,KI-Integrationen,Integrações de IA,Интеграции ИИ,AI 集成,AI 連携,تكاملات الذكاء الاصطناعي,AI एकीकरण
+Guardado y edición,Saving & editing,Guardado y edición,Enregistrement et édition,Speichern und Bearbeiten,Salvamento e edição,Сохранение и правка,保存与编辑,保存と編集,الحفظ والتحرير,सहेजना और संपादन
+Idioma,Language,Idioma,Langue,Sprache,Idioma,Язык,语言,言語,اللغة,भाषा
+"Tamaño de la interfaz, idioma, modo y tamaño de la ventana.","Interface size, language, window mode and size.","Tamaño de la interfaz, idioma, modo y tamaño de la ventana.","Taille de l'interface, langue, mode et taille de la fenêtre.","Oberflächengröße, Sprache, Fenstermodus und -größe.","Tamanho da interface, idioma, modo e tamanho da janela.","Размер интерфейса, язык, режим и размер окна.",界面大小、语言、窗口模式与大小。,インターフェースの大きさ、言語、ウィンドウのモードとサイズ。,حجم الواجهة واللغة ووضع النافذة وحجمها.,"इंटरफ़ेस आकार, भाषा, विंडो मोड और आकार।"
+"Modo de interfaz, tema y colores de la interfaz.","Interface mode, theme and interface colors.","Modo de interfaz, tema y colores de la interfaz.","Mode d'interface, thème et couleurs de l'interface.","Oberflächenmodus, Design und Oberflächenfarben.","Modo de interface, tema e cores da interface.","Режим интерфейса, тема и цвета интерфейса.",界面模式、主题与界面颜色。,インターフェースのモード、テーマ、色。,وضع الواجهة والسمة وألوان الواجهة.,"इंटरफ़ेस मोड, थीम और रंग।"
+Colores y tamaño de texto con los que se crean las figuras nuevas.,Colors and text size used for new shapes.,Colores y tamaño de texto con los que se crean las figuras nuevas.,Couleurs et taille de texte des nouvelles formes.,Farben und Textgröße für neue Formen.,Cores e tamanho de texto das novas formas.,Цвета и размер текста для новых фигур.,新图形使用的颜色和文字大小。,新しい図形の色と文字サイズ。,الألوان وحجم النص للأشكال الجديدة.,नई आकृतियों के रंग और टेक्स्ट आकार।
+"Reglas del lienzo, guías y sus colores.","Canvas rulers, guides and their colors.","Reglas del lienzo, guías y sus colores.","Règles du canevas, repères et leurs couleurs.","Lineale, Hilfslinien und ihre Farben.","Réguas da tela, guias e suas cores.","Линейки холста, направляющие и их цвета.",画布标尺、参考线及其颜色。,キャンバスの定規、ガイドとその色。,مساطر اللوحة والأدلة وألوانها.,"कैनवास रूलर, गाइड और उनके रंग।"
+"Ajuste inteligente a objetos, guías y cuadrícula.","Smart snapping to objects, guides and grid.","Ajuste inteligente a objetos, guías y cuadrícula.","Magnétisme intelligent aux objets, repères et grille.","Intelligentes Einrasten an Objekten, Hilfslinien und Raster.","Ajuste inteligente a objetos, guias e grade.","Умная привязка к объектам, направляющим и сетке.",智能吸附到对象、参考线和网格。,オブジェクト、ガイド、グリッドへのスマートスナップ。,التقاط ذكي للكائنات والأدلة والشبكة.,"ऑब्जेक्ट, गाइड और ग्रिड पर स्मार्ट स्नैपिंग।"
+"Guardado automático, selección, cursor, deshacer y app predeterminada.","Autosave, selection, cursor, undo and default app.","Guardado automático, selección, cursor, deshacer y app predeterminada.","Enregistrement auto, sélection, curseur, annulation et appli par défaut.","Autospeichern, Auswahl, Cursor, Rückgängig und Standard-App.","Salvamento automático, seleção, cursor, desfazer e app padrão.","Автосохранение, выделение, курсор, отмена и приложение по умолчанию.",自动保存、选择、光标、撤销与默认应用。,自動保存、選択、カーソル、取り消し、既定アプリ。,الحفظ التلقائي والتحديد والمؤشر والتراجع والتطبيق الافتراضي.,"ऑटोसेव, चयन, कर्सर, पूर्ववत और डिफ़ॉल्ट ऐप।"
+Paneles flotantes visibles en el modo Smart.,Floating panels shown in Smart mode.,Paneles flotantes visibles en el modo Smart.,Panneaux flottants visibles en mode Smart.,Schwebende Bedienfelder im Smart-Modus.,Painéis flutuantes visíveis no modo Smart.,Плавающие панели в режиме Smart.,Smart 模式中显示的浮动面板。,Smart モードで表示されるフローティングパネル。,اللوحات العائمة الظاهرة في وضع Smart.,Smart मोड में दिखने वाले फ़्लोटिंग पैनल।
+Servidor MCP para que un agente de IA trabaje con Vectopen.,MCP server so an AI agent can work with Vectopen.,Servidor MCP para que un agente de IA trabaje con Vectopen.,Serveur MCP pour qu'un agent IA travaille avec Vectopen.,"MCP-Server, damit ein KI-Agent mit Vectopen arbeitet.",Servidor MCP para um agente de IA trabalhar com o Vectopen.,"Сервер MCP, чтобы ИИ-агент работал с Vectopen.",让 AI 代理使用 Vectopen 的 MCP 服务器。,AI エージェントが Vectopen で作業するための MCP サーバー。,خادم MCP ليعمل وكيل ذكاء اصطناعي مع Vectopen.,MCP सर्वर ताकि AI एजेंट Vectopen के साथ काम करे।
