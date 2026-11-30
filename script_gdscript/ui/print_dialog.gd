@@ -36,16 +36,21 @@ static func open(tree: SceneTree) -> Window:
 	var tm := tree.root.get_node_or_null("ThemeManager")
 	if tm and tm.has_method("adopt"):
 		tm.adopt(w.get_node("UiRoot"))
-	w.popup_centered(Vector2i(720, 520))
+	w.popup_centered(SIZE)
 	return w
+
+## Tamaño fijo (antes crecía hasta 1776 px: el aviso «sin impresoras» con
+## ajuste de línea y sin ancho se partía palabra a palabra).
+const SIZE := Vector2i(780, 520)
+const LABEL_W := 118.0
 
 func _init() -> void:
 	title = tr("Imprimir")
 	name = "PrintDialog"
 	exclusive = false
 	transient = true
-	wrap_controls = true
-	min_size = Vector2i(640, 460)
+	wrap_controls = false
+	min_size = SIZE
 	close_requested.connect(queue_free)
 
 func _ready() -> void:
@@ -56,39 +61,47 @@ func _ready() -> void:
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = ProUIStyle.col("PANEL_BG")
-	sb.set_content_margin_all(14)
+	sb.set_content_margin_all(0)
 	bg.add_theme_stylebox_override("panel", sb)
 	add_child(bg)
 	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 16)
+	h.add_theme_constant_override("separation", 0)
 	bg.add_child(h)
-	var form := GridContainer.new()
-	form.columns = 2
-	form.add_theme_constant_override("h_separation", 10)
-	form.add_theme_constant_override("v_separation", 8)
-	form.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# ── izquierda: ajustes en secciones (como la Configuración) ──
+	var lm := MarginContainer.new()
+	lm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for k in ["margin_left", "margin_top", "margin_bottom"]:
+		lm.add_theme_constant_override(k, 20)
+	lm.add_theme_constant_override("margin_right", 18)
+	h.add_child(lm)
 	var left := VBoxContainer.new()
-	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	left.add_child(form)
-	h.add_child(left)
-	ui_printer = _opt(form, "Impresora", [])
+	left.add_theme_constant_override("separation", 6)
+	lm.add_child(left)
+	_form = left
+	_section("Impresora")
+	ui_printer = _opt(left, "Impresora", [])
 	ui_printer.name = "Printer"
 	var cp := HBoxContainer.new()
+	cp.add_theme_constant_override("separation", 10)
 	ui_copies = SpinBox.new()
 	ui_copies.name = "Copies"
 	ui_copies.min_value = 1
 	ui_copies.max_value = 999
 	ui_copies.value = 1
+	ui_copies.custom_minimum_size.x = 90
 	cp.add_child(ui_copies)
 	ui_collate = CheckBox.new()
 	ui_collate.name = "Collate"
 	ui_collate.text = tr("Intercaladas")
 	ui_collate.button_pressed = true
 	cp.add_child(ui_collate)
-	_row(form, "Copias", cp)
+	_row(left, "Copias", cp)
+	_section("Páginas y papel")
 	var pg := HBoxContainer.new()
+	pg.add_theme_constant_override("separation", 6)
 	ui_pages = OptionButton.new()
 	ui_pages.name = "Pages"
+	ui_pages.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for t in ["Todas", "Página actual", "Rango"]:
 		ui_pages.add_item(tr(t))
 	pg.add_child(ui_pages)
@@ -98,60 +111,84 @@ func _ready() -> void:
 	ui_range.custom_minimum_size.x = 90
 	ui_range.editable = false
 	pg.add_child(ui_range)
-	_row(form, "Páginas", pg)
-	ui_paper = _opt(form, "Papel", ["Tamaño del documento", "A4", "A3", "A5", "Letter", "Legal", "Tabloid"])
+	_row(left, "Páginas", pg)
+	ui_paper = _opt(left, "Papel", ["Tamaño del documento", "A4", "A3", "A5", "Letter", "Legal", "Tabloid"])
 	ui_paper.name = "Paper"
-	ui_orient = _opt(form, "Orientación", ["Automática", "Vertical", "Horizontal"])
+	ui_orient = _opt(left, "Orientación", ["Automática", "Vertical", "Horizontal"])
 	ui_orient.name = "Orientation"
-	ui_scale = _opt(form, "Escala", ["Ajustar al papel", "Tamaño real (100 %)", "Mosaico (cartel en varias hojas)"])
+	ui_scale = _opt(left, "Escala", ["Ajustar al papel", "Tamaño real (100 %)", "Mosaico (cartel en varias hojas)"])
 	ui_scale.name = "Scale"
-	ui_duplex = _opt(form, "Doble cara", ["No", "Borde largo", "Borde corto"])
+	_section("Acabado")
+	ui_duplex = _opt(left, "Doble cara", ["No", "Borde largo", "Borde corto"])
 	ui_duplex.name = "Duplex"
+	var mk := HBoxContainer.new()
+	mk.add_theme_constant_override("separation", 16)
 	ui_marks = CheckBox.new()
 	ui_marks.name = "Marks"
 	ui_marks.text = tr("Marcas de corte")
-	_row(form, "Imprenta", ui_marks)
+	mk.add_child(ui_marks)
 	ui_bleed = CheckBox.new()
 	ui_bleed.name = "Bleed"
 	ui_bleed.text = tr("Con sangrado")
-	_row(form, "", ui_bleed)
+	mk.add_child(ui_bleed)
+	_row(left, "Imprenta", mk)
 	ui_msg = Label.new()
 	ui_msg.name = "Message"
 	ui_msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	ui_msg.add_theme_font_size_override("font_size", 11)
+	ui_msg.custom_minimum_size.x = 300   # sin esto la ventana crecía a lo alto
+	ui_msg.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE)
 	ui_msg.add_theme_color_override("font_color", ProUIStyle.col("TEXT_SECONDARY"))
+	var gap := Control.new()
+	gap.custom_minimum_size.y = 6
+	left.add_child(gap)
 	left.add_child(ui_msg)
+	# ── derecha: vista previa en una tarjeta + botones ──
+	var side := PanelContainer.new()
+	side.name = "Side"
+	var ssb := StyleBoxFlat.new()
+	ssb.bg_color = ProUIStyle.col("PANEL_SURFACE").darkened(0.03)
+	ssb.border_color = ProUIStyle.col("BORDER")
+	ssb.border_width_left = 1
+	ssb.set_content_margin_all(18)
+	side.add_theme_stylebox_override("panel", ssb)
+	side.custom_minimum_size.x = 290
+	h.add_child(side)
 	var right := VBoxContainer.new()
-	right.custom_minimum_size.x = 230
-	h.add_child(right)
+	right.add_theme_constant_override("separation", 8)
+	side.add_child(right)
+	var pt := Label.new()
+	pt.text = tr("Vista previa")
+	pt.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE + 1)
+	pt.add_theme_color_override("font_color", ProUIStyle.col("PANEL_TEXT"))
+	right.add_child(pt)
 	preview = SheetPreview.new()
 	preview.name = "Preview"
-	preview.custom_minimum_size = Vector2(230, 300)
+	preview.custom_minimum_size = Vector2(250, 300)
+	preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right.add_child(preview)
 	ui_summary = Label.new()
 	ui_summary.name = "Summary"
 	ui_summary.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	ui_summary.add_theme_font_size_override("font_size", 11)
+	ui_summary.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE)
+	ui_summary.add_theme_color_override("font_color", ProUIStyle.col("TEXT_SECONDARY"))
 	right.add_child(ui_summary)
-	var sp := Control.new()
-	sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	right.add_child(sp)
 	var btns := HBoxContainer.new()
 	btns.alignment = BoxContainer.ALIGNMENT_END
+	btns.add_theme_constant_override("separation", 8)
 	var cancel := Button.new()
 	cancel.name = "Cancel"
 	cancel.text = tr("Cancelar")
+	cancel.custom_minimum_size = Vector2(96, 30)
 	cancel.pressed.connect(queue_free)
 	btns.add_child(cancel)
 	ui_print = Button.new()
 	ui_print.name = "Print"
 	ui_print.text = tr("Imprimir")
+	ui_print.custom_minimum_size = Vector2(110, 30)
 	ui_print.pressed.connect(do_print)
 	btns.add_child(ui_print)
 	right.add_child(btns)
-	for lbl in bg.find_children("*", "Label", true, false):
-		if lbl != ui_msg:
-			(lbl as Label).add_theme_color_override("font_color", ProUIStyle.col("PANEL_TEXT"))
+	_style_controls(bg, cancel)
 	_fill_printers()
 	_load_prefs()
 	for o in [ui_printer, ui_pages, ui_paper, ui_orient, ui_scale, ui_duplex]:
@@ -162,20 +199,67 @@ func _ready() -> void:
 	ui_copies.value_changed.connect(func(_v: float) -> void: _refresh())
 	_refresh()
 
-func _row(form: GridContainer, label: String, c: Control) -> void:
+var _form: VBoxContainer
+
+func _section(text: String) -> void:
+	var l := Label.new()
+	l.text = tr(text)
+	l.custom_minimum_size.y = 28 if _form.get_child_count() > 0 else 18
+	l.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	l.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE + 1)
+	l.add_theme_color_override("font_color", ProUIStyle.col("PANEL_TEXT"))
+	_form.add_child(l)
+
+## Fila «etiqueta · control» con la etiqueta de ancho fijo (todo alineado).
+func _row(parent: Control, label: String, c: Control) -> void:
+	var r := HBoxContainer.new()
+	r.add_theme_constant_override("separation", 10)
 	var l := Label.new()
 	l.text = tr(label)
-	l.add_theme_font_size_override("font_size", 12)
-	form.add_child(l)
+	l.custom_minimum_size.x = LABEL_W
+	l.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE)
+	l.add_theme_color_override("font_color", ProUIStyle.col("TEXT_SECONDARY"))
+	r.add_child(l)
 	c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	form.add_child(c)
+	r.add_child(c)
+	parent.add_child(r)
 
-func _opt(form: GridContainer, label: String, items: Array) -> OptionButton:
+func _opt(parent: Control, label: String, items: Array) -> OptionButton:
 	var o := OptionButton.new()
 	for t in items:
 		o.add_item(tr(String(t)))
-	_row(form, label, o)
+	_row(parent, label, o)
 	return o
+
+## Mismo aspecto que la Configuración: desplegables, campos y casillas del
+## tema; Cancelar neutro e Imprimir botón principal (acento).
+func _style_controls(root_node: Control, cancel: Button) -> void:
+	for n in root_node.find_children("*", "", true, false):
+		if n is OptionButton:
+			ProUIStyle.style_option(n)
+		elif n is CheckBox:
+			ProUIStyle.style_check(n)
+			for st in ["normal", "hover", "pressed", "hover_pressed"]:
+				n.add_theme_stylebox_override(st, StyleBoxEmpty.new())
+		elif n is SpinBox:
+			ProUIStyle.style_line_edit((n as SpinBox).get_line_edit())
+		elif n is LineEdit and not (n.get_parent() is SpinBox):
+			ProUIStyle.style_line_edit(n)
+	load("res://script_gdscript/ui/components/tool_panel_style.gd").style_action(cancel)
+	cancel.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE)
+	var acc := ProUIStyle.col("ACCENT")
+	for st in ["normal", "hover", "pressed", "disabled"]:
+		var c := acc
+		match st:
+			"hover": c = acc.lightened(0.08)
+			"pressed": c = acc.darkened(0.12)
+			"disabled": c = Color(acc, 0.45)
+		var b := ProUIStyle.flat(c, 6, c, 12, 4)
+		ui_print.add_theme_stylebox_override(st, b)
+	ui_print.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	for k in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_disabled_color"]:
+		ui_print.add_theme_color_override(k, Color.WHITE)
+	ui_print.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE)
 
 func _fill_printers() -> void:
 	var info := PS.printers()
@@ -247,7 +331,42 @@ func _refresh() -> void:
 	ui_print.text = tr("Guardar PDF") if printer() == PDF_ITEM else tr("Imprimir")
 	preview.set("info", first)
 	preview.set("tile", String(st["scale"]) == "tile")
+	preview.set("tex", _sheet_texture(pgs, st))
 	preview.queue_redraw()
+
+var _tex_key := ""
+var _tex: Texture2D = null
+
+## Miniatura de la PRIMERA HOJA tal como se imprimirá (mismo código que el
+## PDF: papel, escala, mosaico, marcas). Antes la vista previa era un
+## rectángulo azul vacío.
+func _sheet_texture(pgs: Array, st: Dictionary) -> Texture2D:
+	if pgs.is_empty():
+		return null
+	var ab: Node2D = pgs[0]
+	var key := "%s|%s|%s" % [ab.get_instance_id(), str(st), ab.get_child_count()]
+	if key == _tex_key:
+		return _tex
+	_tex_key = key
+	_tex = null
+	if ab.has_method("wake_now"):
+		ab.wake_now()
+	var VE = load("res://script_gdscript/system/vector_export.gd")
+	var pd: Dictionary = VE.collect(ab, false)
+	var st2 := st.duplicate()
+	if "bleed" in ab and not st2.has("bleed_px"):
+		st2["bleed_px"] = float(ab.bleed)
+	var sh: Array = PS.sheets_for(pd, st2)
+	if sh.is_empty():
+		return null
+	var sheet: Dictionary = sh[0]
+	var sz: Vector2 = sheet["size"]
+	var img := Image.new()
+	var k := 520.0 / maxf(sz.x, sz.y)
+	# texto → contornos: el motor SVG de Godot no dibuja <text>
+	if img.load_svg_from_string(VE.to_svg(VE.texts_to_curves(sheet)), k) == OK:
+		_tex = ImageTexture.create_from_image(img)
+	return _tex
 
 func do_print() -> void:
 	var st := settings()
@@ -324,6 +443,7 @@ func _load_prefs() -> void:
 class SheetPreview extends Control:
 	var info: Dictionary = {}
 	var tile := false
+	var tex: Texture2D = null
 
 	func _draw() -> void:
 		var r := Rect2(Vector2(10, 10), size - Vector2(20, 20))
@@ -339,6 +459,13 @@ class SheetPreview extends Control:
 		if tile:
 			var n := int(info.get("n", 1))
 			draw_string(ThemeDB.fallback_font, sr.position + Vector2(8, 18), "1 / %d" % n, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.3, 0.3, 0.35))
+		if tex:
+			draw_texture_rect(tex, sr, false)
+			if tile:
+				var n2 := int(info.get("n", 1))
+				draw_string(ThemeDB.fallback_font, sr.position + Vector2(8, 18), "1 / %d" % n2, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.3, 0.3, 0.35))
+			draw_rect(sr, ProUIStyle.col("BORDER"), false, 1.0)
+			return
 		var t = info.get("trim")
 		if t is Rect2:
 			var tr2 := Rect2(sr.position + (t as Rect2).position * k, (t as Rect2).size * k)
