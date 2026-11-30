@@ -462,12 +462,12 @@ func export_artboard(artboard: Node, format: ExportFormat, path: String, setting
 	var err: Error = OK
 	match format:
 		ExportFormat.SVG:
-			var sd := VectorExport.collect(artboard, transparent)
+			var sd = VectorExport.collect(artboard, transparent)
 			if bool(settings.get("text_curves", false)):
 				sd = VectorExport.texts_to_curves(sd)
 			err = _write_text(path, VectorExport.to_svg(sd))
 		ExportFormat.PDF:
-			var pd := VectorExport.collect(artboard, transparent)
+			var pd = VectorExport.collect(artboard, transparent)
 			# VAL-19: el PDF de imprenta lleva el sangrado de la página (si lo hay).
 			if bool(settings.get("bleed", true)) and "bleed" in artboard:
 				pd = VectorExport.with_bleed(pd, float(artboard.bleed))
@@ -509,11 +509,11 @@ func export_pdf_pages(artboards: Array, path: String, settings: Dictionary = {})
 	for ab in list:
 		if ab.has_method("wake_now"):
 			ab.wake_now()   # las páginas dormidas no tienen nodos que recorrer
-		var pd := VectorExport.collect(ab, transparent)
+		var pd = VectorExport.collect(ab, transparent)
 		if bool(settings.get("bleed", true)) and "bleed" in ab:
 			pd = VectorExport.with_bleed(pd, float(ab.bleed))
 		pages.append(pd)
-	var err := _write_bytes(path, VectorExport.to_pdf_pages(pages))
+	var err = _write_bytes(path, VectorExport.to_pdf_pages(pages))
 	_export_done("PDF", path, err, chk)
 	return err
 
@@ -563,8 +563,8 @@ func export_nodes(artboard: Node, nodes: Array, format: String, path: String, se
 	if nodes.is_empty():
 		return await export_artboard(artboard, ExportFormat[fmt], path, settings)
 	var transparent := bool(settings.get("transparent", true))
-	var data := VectorExport.collect(artboard, true, nodes)
-	var box := VectorExport.bounds(data)
+	var data = VectorExport.collect(artboard, true, nodes)
+	var box = VectorExport.bounds(data)
 	if not box.has_area():
 		GlobalEvents.emit_safe("export_error", fmt, "la selección no tiene nada visible que exportar")
 		return ERR_INVALID_DATA
@@ -575,7 +575,7 @@ func export_nodes(artboard: Node, nodes: Array, format: String, path: String, se
 	var err: Error = OK
 	match fmt:
 		"SVG", "PDF", "EPS":
-			var d := VectorExport.offset(data, -box.position, box.size)
+			var d = VectorExport.offset(data, -box.position, box.size)
 			if not transparent and "fill_color" in artboard:
 				d["bg"] = artboard.fill_color
 			match fmt:
@@ -596,7 +596,7 @@ func export_nodes(artboard: Node, nodes: Array, format: String, path: String, se
 		"VOP":
 			err = _write_text(path, JSON.stringify(vop_data(artboard, nodes), "\t"))
 		"TSCN", "SCN":
-			var d2 := VectorExport.offset(data, -box.position, box.size)
+			var d2 = VectorExport.offset(data, -box.position, box.size)
 			err = _save_scene(VectorExport.to_godot_scene(d2, path.get_file().get_basename()), path)
 	_export_done(fmt, path, err, chk)
 	return err
@@ -620,7 +620,7 @@ static func extension_for(format: String) -> String:
 ## en el artboard donde centrarlo (INF = centro). Devuelve {ok, error, node}.
 func import_any(path: String, artboard: Node2D, at: Vector2 = Vector2.INF) -> Dictionary:
 	var ext := path.get_extension().to_lower()
-	var api: VectopenAPI = get_node("/root/PluginManager").api if has_node("/root/PluginManager") else null
+	var api = get_node("/root/PluginManager").api if has_node("/root/PluginManager") else null
 	if not (ext in IMPORT_EXTS):
 		return {"ok": false, "error": "Formato no soportado para importar: .%s" % ext}
 	var chk := IoGuard.check_import(path)
@@ -927,9 +927,9 @@ func vop_data(artboard: Node, nodes: Array = []) -> Dictionary:
 				elements.append(e)
 	var size: Vector2 = artboard.get("artboard_size") if "artboard_size" in artboard else Vector2(800, 600)
 	var anchor := Vector2.ZERO
-	var render_data := VectorExport.collect(artboard, not nodes.is_empty(), nodes)
+	var render_data = VectorExport.collect(artboard, not nodes.is_empty(), nodes)
 	if not nodes.is_empty():
-		var box := VectorExport.bounds(render_data)
+		var box = VectorExport.bounds(render_data)
 		if box.has_area():
 			anchor = box.position
 			size = box.size
@@ -1151,7 +1151,9 @@ func create_node_by_type(type_name: String) -> Node:
 func export_to_svg_string(artboard: Node) -> String:
 	return VectorExport.to_svg(VectorExport.collect(artboard))
 
-const VectorExport = preload("res://script_gdscript/system/vector_export.gd")
+var VectorExport:   # exportador bajo demanda (no se compila al arrancar)
+	get:
+		return load("res://script_gdscript/system/vector_export.gd")
 const _CS = preload("res://scripts/canvas/canvas_serializer.gd")
 const PsImport = preload("res://script_gdscript/system/ps_import.gd")
 const NativeIO = preload("res://script_gdscript/system/native_io.gd")

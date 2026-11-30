@@ -296,7 +296,8 @@ var _fill_key: Array = []
 var _fill_cache: Array = []
 const FILL_DECIMATE_FROM := 1500    # puntos: por encima, se quitan los sobrantes
 const FILL_DECIMATE_TOL := 0.02     # px de documento (invisible hasta ~5000 %)
-const _VE = preload("res://script_gdscript/system/vector_export.gd")
+static func _ve():   # el exportador, solo si hace falta simplificar
+	return load("res://script_gdscript/system/vector_export.gd")
 
 func _cached_fill(pts: PackedVector2Array) -> Array:
 	var key := [curve.get_instance_id() if curve else 0, curve.point_count if curve else 0,
@@ -307,7 +308,7 @@ func _cached_fill(pts: PackedVector2Array) -> Array:
 	if pts.size() > FILL_DECIMATE_FROM:
 		# El teselado por ángulo mete decenas de puntos en tramos de pocos px:
 		# para RELLENAR sobran y el triangulador de Godot (O(n²)) se atasca.
-		src = _VE._simplify_ring(pts, FILL_DECIMATE_TOL)
+		src = _ve()._simplify_ring(pts, FILL_DECIMATE_TOL)
 	_fill_cache = fill_polygons(src)
 	_fill_key = key
 	return _fill_cache
@@ -333,7 +334,7 @@ func _cached_evenodd(rings: Array) -> Array:
 		var ring: PackedVector2Array = r
 		if ring.size() > 300:
 			big = true
-			src.append(_VE._simplify_ring(ring, FILL_DECIMATE_TOL))
+			src.append(_ve()._simplify_ring(ring, FILL_DECIMATE_TOL))
 		else:
 			src.append(ring)
 	var res: Array = []

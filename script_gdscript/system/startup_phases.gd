@@ -96,15 +96,7 @@ func _ready() -> void:
 ## Marca de tiempo del arranque (VECTOPEN_PERF=1 → consola;
 ## VECTOPEN_PERF_FILE=ruta → se añade a ese archivo, también en la exportada).
 static func perf(what: String) -> void:
-	var line := "[perf] t=%5d ms  %s" % [Time.get_ticks_msec(), what]
-	if OS.has_environment("VECTOPEN_PERF"):
-		print(line)
-	var fp := OS.get_environment("VECTOPEN_PERF_FILE")
-	if fp != "":
-		var f := FileAccess.open(fp, FileAccess.READ_WRITE) if FileAccess.file_exists(fp) else FileAccess.open(fp, FileAccess.WRITE)
-		if f:
-			f.seek_end()
-			f.store_line(line)
+	preload("res://script_gdscript/system/perf_mark.gd").mark(what)
 
 func _on_main_ready() -> void:
 	perf("escena principal lista (_ready)")

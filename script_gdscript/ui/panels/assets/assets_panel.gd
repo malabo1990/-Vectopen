@@ -184,7 +184,7 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventMouse:
 		_last_mouse = (event as InputEventMouse).global_position
 
-func _api() -> VectopenAPI:
+func _api():
 	var pm := get_node_or_null("/root/PluginManager")
 	return pm.api if pm else null
 
@@ -310,7 +310,7 @@ func header_of(sub_id: String) -> Control:
 ## Guarda la selección actual como recurso en `sub_id` (o la sección activa).
 @warning_ignore("shadowed_variable_base_class")
 func add_selection(name: String = "", sub_id: String = "") -> Dictionary:
-	var api := _api()
+	var api = _api()
 	if api == null or api.selection().is_empty():
 		_status.text = "Selecciona primero lo que quieras guardar."
 		return {}
@@ -331,7 +331,7 @@ func add_selection(name: String = "", sub_id: String = "") -> Dictionary:
 	return it
 
 func place_item(it: Dictionary, at: Vector2 = Vector2.INF, linked: Variant = null) -> bool:
-	var api := _api()
+	var api = _api()
 	if api == null or it.is_empty():
 		return false
 	var link: bool = bool(linked) if linked != null else (link_check != null and link_check.button_pressed)
@@ -378,7 +378,7 @@ func add_files(paths: PackedStringArray, sub_id: String = "") -> int:
 ## Filas de Exportar soltadas en una sección → recursos.
 func add_rows(rows: Array, sub_id: String) -> void:
 	for r in rows:
-		var nodes: Array = r.nodes if not r.nodes.is_empty() else r.artboard.get_children().filter(func(c) -> bool: return VectopenAPI.is_shape(c))
+		var nodes: Array = r.nodes if not r.nodes.is_empty() else r.artboard.get_children().filter(func(c) -> bool: return load("res://script_gdscript/api/vectopen_api.gd").is_shape(c))
 		Lib.add_from_nodes(current_cat, r.artboard, nodes, "", sub_id)
 	refresh()
 

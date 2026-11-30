@@ -573,7 +573,8 @@ func _draw_dimension_pill(w: float, h: float, inv: float) -> void:
 ## Documento SVG del artboard (motor común con PDF/EPS: vector_export.gd).
 ## Con `path` lo escribe además en disco.
 func export_to_svg(path: String, transparent: bool = false) -> String:
-	var svg := VectorExport.to_svg(VectorExport.collect(self, transparent))
+	var VE = _vexp()
+	var svg: String = VE.to_svg(VE.collect(self, transparent))
 	if not path.is_empty():
 		var file := FileAccess.open(path, FileAccess.WRITE)
 		if file:
@@ -583,7 +584,8 @@ func export_to_svg(path: String, transparent: bool = false) -> String:
 			push_error("Artboard.export_to_svg: no se pudo abrir %s para escritura" % path)
 	return svg
 
-const VectorExport = preload("res://script_gdscript/system/vector_export.gd")
+static func _vexp():   # exportador bajo demanda (no se compila al arrancar)
+	return load("res://script_gdscript/system/vector_export.gd")
 
 ## `transparent`: sin el fondo del artboard (PNG/WEBP con alfa).
 ## `only` + `crop`: solo esos objetos (hijos directos), recortados a `crop`

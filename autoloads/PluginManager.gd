@@ -25,13 +25,35 @@ const USER_DIR := "user://addons/"
 const CONFIG_PATH := "user://vectopen_addons.cfg"
 const LEGACY_CONFIG_PATH := "user://vectopen_plugins.cfg"
 
-var api: VectopenAPI = null
+## API de scripts y complementos: se crea la PRIMERA vez que se pide (sus
+## ~7800 líneas ya no se compilan al arrancar la app).
+const _API_PATH := "res://script_gdscript/api/vectopen_api.gd"
+const _ADDON_PATH := "res://script_gdscript/api/vectopen_addon.gd"
+var _api = null
+var api:
+	get:
+		if _api == null:
+			_api = load(_API_PATH).new(self)
+		return _api
+	set(v):
+		_api = v
+
+static func api_version() -> String:
+	return String(load(_API_PATH).API_VERSION)
+
+func _is_addon(node: Object) -> bool:
+	return is_instance_of(node, load(_ADDON_PATH))
 var _addons: Dictionary = {}      # id -> info (ver _read_info)
 var _instances: Dictionary = {}   # id -> Node
 var _loaded_order: Array[String] = []
 
 func _ready() -> void:
-	api = VectopenAPI.new(self)
+	# Complementos DESPUÉS del primer fotograma (no retrasan el arranque).
+	_start_addons()
+
+func _start_addons() -> void:
+	if DisplayServer.get_name() != "headless" and is_inside_tree():
+		await RenderingServer.frame_post_draw
 	refresh()
 	for id in _addons:
 		if _wants_enabled(id):
@@ -65,7 +87,7 @@ func _scan(base: String, builtin: bool, out: Dictionary) -> void:
 			if not out.has(id):
 				out[id] = {"id": id, "name": id.capitalize(), "version": "", "author": "",
 					"description": "Plugin de un solo archivo", "category": "General",
-					"api": VectopenAPI.API_VERSION, "dir": base, "main": base + id + ".gd",
+					"api": api_version(), "dir": base, "main": base + id + ".gd",
 					"builtin": builtin, "legacy": true, "default_enabled": true, "error": ""}
 
 func _read_info(id: String, dir: String, builtin: bool) -> Dictionary:
@@ -79,7 +101,7 @@ func _read_info(id: String, dir: String, builtin: bool) -> Dictionary:
 		"author": String(cfg.get_value("addon", "author", "")),
 		"description": String(cfg.get_value("addon", "description", "")),
 		"category": String(cfg.get_value("addon", "category", "General")),
-		"api": String(cfg.get_value("addon", "api", VectopenAPI.API_VERSION)),
+		"api": String(cfg.get_value("addon", "api", api_version())),
 		"default_enabled": bool(cfg.get_value("addon", "enabled_by_default", false)),
 		"dir": dir, "main": dir + main, "builtin": builtin, "legacy": false,
 		"error": "" if err == OK else "addon.cfg ilegible (%s)" % error_string(err),
@@ -118,8 +140,8 @@ func enable(id: String, persist: bool = true) -> String:
 		return _fail(id, "No existe el complemento «%s»" % id)
 	var info: Dictionary = _addons[id]
 	info["error"] = ""
-	if String(info["api"]).get_slice(".", 0) != VectopenAPI.API_VERSION.get_slice(".", 0):
-		return _fail(id, "Necesita la API %s (Vectopen tiene la %s)" % [info["api"], VectopenAPI.API_VERSION])
+	if String(info["api"]).get_slice(".", 0) != api_version().get_slice(".", 0):
+		return _fail(id, "Necesita la API %s (Vectopen tiene la %s)" % [info["api"], api_version()])
 	var cap := _ErrorCapture.new()
 	OS.add_logger(cap)
 	var script := ResourceLoader.load(String(info["main"]), "", ResourceLoader.CACHE_MODE_REPLACE) as Script
@@ -130,13 +152,13 @@ func enable(id: String, persist: bool = true) -> String:
 			inst.free()
 		return _fail(id, cap.first("No se pudo cargar %s" % String(info["main"]).get_file()))
 	var node := inst as Node
-	if not (node is VectopenAddon) and not node.has_method("on_load"):
+	if not (_is_addon(node)) and not node.has_method("on_load"):
 		node.free()
 		return _fail(id, "main.gd debe heredar de VectopenAddon")
 	node.name = id
 	add_child(node)
 	OS.add_logger(cap)
-	if node is VectopenAddon:
+	if _is_addon(node):
 		node.addon_id = id
 		node.info = info.duplicate()
 		node._vp_enable(api)
@@ -168,7 +190,7 @@ func disable(id: String, persist: bool = true) -> void:
 func _teardown(_id: String, node: Node) -> void:
 	if not is_instance_valid(node):
 		return
-	if node is VectopenAddon:
+	if _is_addon(node):
 		node._vp_disable()
 	elif node.has_method("on_unload"):
 		node.call("on_unload")
@@ -275,7 +297,7 @@ func _write_cfg(dest: String, id: String) -> void:
 	cfg.set_value("addon", "name", id.capitalize())
 	cfg.set_value("addon", "version", "1.0.0")
 	cfg.set_value("addon", "description", "")
-	cfg.set_value("addon", "api", VectopenAPI.API_VERSION)
+	cfg.set_value("addon", "api", api_version())
 	cfg.set_value("addon", "main", "main.gd")
 	cfg.save(dest + "addon.cfg")
 
