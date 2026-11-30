@@ -309,6 +309,26 @@ func _apply_marquee() -> void:
 			if n is Node2D and not (n is ArtboardEditor) and not (String(n.name) in ["ArtboardTitle", "Contorno_Stroke"]):
 				candidates.append(n)
 
+	# LOTES: si el rectángulo toca pocas figuras de los bloques (≤ 2000), esas
+	# salen como nodos y se seleccionan; con más, se selecciona el bloque.
+	if not subtract:
+		var hits := {}
+		var total := 0
+		for node in candidates:
+			if node is BulkTile and is_instance_valid(node) and mr.intersects(_global_rect(node)):
+				var idx: PackedInt32Array = (node as BulkTile).items_in_rect(mr)
+				if not idx.is_empty():
+					hits[node] = idx
+					total += idx.size()
+		# los bloques solo cuentan si alguna de SUS figuras toca el rectángulo
+		for c in candidates.duplicate():
+			if c is BulkTile and not hits.has(c):
+				candidates.erase(c)
+		if total > 0 and total <= 2000:
+			for t in hits:
+				candidates.erase(t)
+				for n in (t as BulkTile).extract_many(hits[t]):
+					candidates.append(n)
 	for node in candidates:
 		if is_instance_valid(node) and mr.intersects(_global_rect(node)) and _marquee_touches(node, mr):
 			if subtract:

@@ -49,6 +49,7 @@ static func open_startup_files(tree: SceneTree) -> int:
 	for f in files:
 		(docs if f.get_extension().to_lower() in ["vtp", "vtc", "vectopen"] else rest).append(f)
 	var opened := 0
+	StartupPhases.perf("abrir archivos del arranque: empieza")
 	if not docs.is_empty():
 		iem.import_any(docs[0], null)
 		opened += 1
@@ -62,6 +63,7 @@ static func open_startup_files(tree: SceneTree) -> int:
 			print("Vectopen: abierto desde el sistema: ", f)
 		else:
 			GlobalEvents.emit_safe("user_notice", "error", "No se pudo abrir «%s»: %s" % [f.get_file(), String(res.get("error", ""))])
+	StartupPhases.perf("abrir archivos del arranque: termina (%d)" % opened)
 	# Recién abierto desde el sistema: nada que guardar todavía.
 	var sm := tree.root.get_node_or_null("SaveManager")
 	if sm and docs.is_empty() and not rest.is_empty():

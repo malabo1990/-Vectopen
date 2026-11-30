@@ -178,7 +178,6 @@ func glyph_shapes() -> Array:
 var _glyphs: Array = []
 ## Veces que se ha recalculado la deformación (pruebas de rendimiento).
 var rebuilds := 0
-var _last_cost_ms := 0.0   # (compatibilidad con las sondas de rendimiento)
 
 # ── deformación ──────────────────────────────────────────────────────────────
 func _update() -> void:
@@ -282,7 +281,8 @@ static func _text_rect(src: Array, xf: Transform2D) -> Rect2:
 ## Efectos que solo MUEVEN puntos de forma continua (sin cruzar el contorno):
 ## se deforman directamente los polígonos ya triangulados de las letras, sin
 ## uniones ni recortes (31 letras: ~13 ms → ~1 ms por cambio).
-const _POINTWISE := ["Arc", "Wave", "Twist", "Transform", "Grid Repeat", "Radial Repeat", "Mirror", "Roughen"]
+const _POINTWISE := ["Arc", "Wave", "Twist", "Transform", "Grid Repeat", "Radial Repeat", "Mirror", "Roughen",
+	"Bulge", "Bend Along", "Perspective", "Sketch"]
 
 static func _pointwise(own: Array, chain: Array) -> bool:
 	for f in own:
@@ -457,7 +457,7 @@ func _robust_step(job: Dictionary, budget_us: int) -> void:
 	var mp: PackedVector2Array = job["mp"]
 	var mi: PackedInt32Array = job["mi"]
 	var mr: PackedInt32Array = job["mr"]
-	var bounds: Rect2 = job["bounds"]
+	var gbounds: Rect2 = job["bounds"]
 	var bfirst: bool = job["bfirst"]
 	while int(job["i"]) < glyphs.size():
 		var g: Dictionary = glyphs[int(job["i"])]
@@ -510,16 +510,16 @@ func _robust_step(job: Dictionary, budget_us: int) -> void:
 			for o in outs:
 				for p in o:
 					if bfirst:
-						bounds = Rect2(p, Vector2.ZERO)
+						gbounds = Rect2(p, Vector2.ZERO)
 						bfirst = false
 					else:
-						bounds = bounds.expand(p)
+						gbounds = gbounds.expand(p)
 		if Time.get_ticks_usec() - t0 >= budget_us:
 			break
 	job["mp"] = mp
 	job["mi"] = mi
 	job["mr"] = mr
-	job["bounds"] = bounds
+	job["bounds"] = gbounds
 	job["bfirst"] = bfirst
 
 ## Polígonos rellenables a partir de la salida de Clipper: los exteriores

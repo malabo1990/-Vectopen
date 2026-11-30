@@ -1,0 +1,528 @@
+# =============================================================================
+# RUTA: res://script_gdscript/ui/panels/patterns/pattern_panel.gd
+# PANEL PATRONES (al lado del panel Efectos): relleno de patrón NO destructivo.
+#   · Biblioteca de serie por categorías (Geométricos, Decorativos, Texturas,
+#     Materiales) y patrones del documento, con miniaturas.
+#   · Crear: desde la selección (vectorial), desde una imagen (bitmap).
+#   · El PATRÓN (recurso): colores, tamaño, grosor, semilla → cambia en todos
+#     los objetos que lo usan. Un patrón de serie se copia al documento al
+#     editarlo.
+#   · El OBJETO: escala, giro, desplazamiento, opacidad (de cada uno).
+# Todo con un paso de deshacer. Se construye en código (sin .tscn) y lo usan
+# Smart (ventana flotante), Modern (inspector) y Pro (pestaña).
+# =============================================================================
+extends PanelContainer
+
+const P = preload("res://script_gdscript/shapes/patterns.gd")
+const FxUI = preload("res://script_gdscript/ui/panels/effects/fx_ui.gd")
+const NumField = preload("res://script_gdscript/ui/pro/pro_num_field.gd")
+
+const THUMB := 44
+
+var floating := false            # ventana propia (Smart) con título y cerrar
+var _body: VBoxContainer
+var _grid_doc: GridContainer
+var _lbl_doc_empty: Label
+var _sel_info: Label
+var _f := {}                     # campos por clave
+var _syncing := false
+var _current_id := ""            # patrón de la selección (o el último elegido)
+var _thumb_buttons := {}         # id → Button
+
+func _ready() -> void:
+	if String(name) == "":
+		name = "PatternPanel"
+	custom_minimum_size = Vector2(300, 0)
+	_build()
+	var sm := get_node_or_null("/root/SelectionManager")
+	if sm and sm.has_signal("changed"):
+		sm.changed.connect(func(_a = null) -> void: _sync_from_selection())
+	var hm := get_node_or_null("/root/HistoryManager")
+	if hm:
+		for sig in ["undo_performed", "redo_performed"]:
+			if hm.has_signal(sig):
+				hm.connect(sig, func(_a = null) -> void: _sync_from_selection())
+	var tm := get_node_or_null("/root/ThemeManager")
+	if tm and tm.has_signal("theme_changed"):
+		tm.theme_changed.connect(func(_m) -> void: _restyle())
+	visibility_changed.connect(func() -> void:
+		if is_visible_in_tree():
+			_refresh_doc()
+			_sync_from_selection())
+	_restyle()
+	_sync_from_selection()
+
+# ── construcción ────────────────────────────────────────────────────────────
+func _build() -> void:
+	_body = VBoxContainer.new()
+	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_body.add_theme_constant_override("separation", 6)
+	if floating:
+		# ventana propia: con su barra de desplazamiento
+		var sc := ScrollContainer.new()
+		sc.name = "Scroll"
+		sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		sc.custom_minimum_size = Vector2(0, 420)
+		add_child(sc)
+		FxUI.style_scroll(sc)
+		sc.add_child(_body)
+	else:
+		# dentro del inspector (Modern) o del estudio (Pro): usa SU desplazamiento
+		add_child(_body)
+	if floating:
+		var head := HBoxContainer.new()
+		var title := Label.new()
+		title.text = tr("Patrones")
+		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		FxUI.style_title(title)
+		head.add_child(title)
+		var close := Button.new()
+		close.name = "Close"
+		close.text = "✕"
+		close.tooltip_text = tr("Cerrar")
+		FxUI.style_icon_button(close, false)
+		close.pressed.connect(func() -> void: visible = false)
+		head.add_child(close)
+		_body.add_child(head)
+	_sel_info = Label.new()
+	_sel_info.name = "SelInfo"
+	_sel_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	FxUI.style_row_label(_sel_info)
+	_body.add_child(_sel_info)
+	# acciones
+	var acts := HBoxContainer.new()
+	acts.add_theme_constant_override("separation", 4)
+	for spec in [["FromSelection", "Desde selección", "Crea un patrón vectorial con los objetos seleccionados (el motivo se repite en mosaico)", _from_selection],
+			["FromImage", "Desde imagen…", "Crea un patrón con una imagen (PNG, JPG, WebP)", _from_image],
+			["Remove", "Quitar", "Quita el patrón: vuelve el relleno que tenía", _remove]]:
+		var b := Button.new()
+		b.name = spec[0]
+		b.text = tr(spec[1])
+		b.tooltip_text = tr(spec[2])
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		FxUI.style_add_button(b)
+		b.pressed.connect(spec[3])
+		acts.add_child(b)
+	_body.add_child(acts)
+	# patrones del documento
+	var doc_card := _card("Del documento")
+	_grid_doc = _grid()
+	_grid_doc.name = "DocGrid"
+	doc_card.get_child(0).add_child(_grid_doc)
+	_lbl_doc_empty = Label.new()
+	_lbl_doc_empty.text = tr("Aún no hay patrones propios: elige uno de serie o crea uno.")
+	_lbl_doc_empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	FxUI.style_row_label(_lbl_doc_empty)
+	doc_card.get_child(0).add_child(_lbl_doc_empty)
+	# biblioteca
+	for cat in P.LIBRARY:
+		var card := _card(cat)
+		var g := _grid()
+		g.name = "Lib_" + String(cat)
+		for e in P.LIBRARY[cat]:
+			g.add_child(_thumb("lib:" + String(e[0]), String(e[1])))
+		card.get_child(0).add_child(g)
+	# ajustes del patrón (recurso)
+	var pc := _card("Patrón (todos los objetos que lo usan)")
+	var pv: VBoxContainer = pc.get_child(0)
+	pv.add_child(_color_row("fg", "Color"))
+	pv.add_child(_color_row("bg", "Fondo"))
+	pv.add_child(_num_row("size", "Tamaño", 2, 2000, 1, " px"))
+	pv.add_child(_num_row("thick", "Grosor", 1, 100, 1, " %"))
+	pv.add_child(_num_row("seed", "Variación", 0, 9999, 1, ""))
+	# ajustes del objeto
+	var oc := _card("Este objeto")
+	var ov: VBoxContainer = oc.get_child(0)
+	ov.add_child(_num_row("scale", "Escala", 1, 5000, 1, " %"))
+	ov.add_child(_num_row("rot", "Giro", -360, 360, 1, "°"))
+	ov.add_child(_num_row("off_x", "Desplazar X", -10000, 10000, 1, " px"))
+	ov.add_child(_num_row("off_y", "Desplazar Y", -10000, 10000, 1, " px"))
+	ov.add_child(_num_row("opacity", "Opacidad", 0, 100, 1, " %"))
+	_refresh_doc()
+
+func _card(title: String) -> PanelContainer:
+	var card := PanelContainer.new()
+	card.name = "Card_" + title.replace(" ", "_").left(24)
+	FxUI.style_card(card)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 4)
+	card.add_child(v)
+	var l := Label.new()
+	l.text = tr(title)
+	l.add_theme_font_size_override("font_size", FxUI.FS_TITLE)
+	l.add_theme_color_override("font_color", FxUI.c("PANEL_TEXT"))
+	v.add_child(l)
+	_body.add_child(card)
+	return card
+
+func _grid() -> GridContainer:
+	var g := GridContainer.new()
+	g.columns = 5
+	g.add_theme_constant_override("h_separation", 4)
+	g.add_theme_constant_override("v_separation", 4)
+	return g
+
+func _thumb(id: String, title: String) -> Button:
+	var b := Button.new()
+	b.name = "Pat_" + id.replace(":", "_")
+	b.custom_minimum_size = Vector2(THUMB, THUMB)
+	b.tooltip_text = title
+	b.focus_mode = Control.FOCUS_NONE
+	b.expand_icon = true
+	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b.set_meta("pattern_id", id)
+	b.icon = thumb_texture(id)
+	b.pressed.connect(func() -> void: _choose(id))
+	_thumb_buttons[id] = b
+	_style_thumb(b, false)
+	return b
+
+## Miniatura con 2 × 2 repeticiones (se ve que es un mosaico).
+static func thumb_texture(id: String) -> Texture2D:
+	var def := P.get_def(id)
+	if def.is_empty():
+		return null
+	var t := P.tile_size(def)
+	var tex := P.texture(id, float(THUMB) / 2.0 / maxf(maxf(t.x, t.y), 1.0))
+	if tex == null:
+		return null
+	var src := tex.get_image()
+	if src == null:
+		return tex
+	src = src.duplicate()
+	src.clear_mipmaps()
+	if src.is_compressed():
+		return tex
+	src.convert(Image.FORMAT_RGBA8)
+	var w := src.get_width()
+	var h := src.get_height()
+	var img := Image.create(w * 2, h * 2, false, Image.FORMAT_RGBA8)
+	for oy in 2:
+		for ox in 2:
+			img.blit_rect(src, Rect2i(0, 0, w, h), Vector2i(ox * w, oy * h))
+	return ImageTexture.create_from_image(img)
+
+func _style_thumb(b: Button, active: bool) -> void:
+	# activo como las pestañas de Capas: borde fino, sin azul (UI_DESIGN regla 5)
+	var bd := FxUI.c("ICON_PRIMARY") if active else FxUI.c("BORDER")
+	b.add_theme_stylebox_override("normal", FxUI.flat(FxUI.c("INPUT_BG"), 5, bd, 2, 2))
+	b.add_theme_stylebox_override("hover", FxUI.flat(FxUI.c("BUTTON_HOVER"), 5, FxUI.c("BORDER_STRONG"), 2, 2))
+	b.add_theme_stylebox_override("pressed", FxUI.flat(FxUI.c("BUTTON_PRESSED"), 5, FxUI.c("ICON_PRIMARY"), 2, 2))
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+
+func _row(label: String) -> HBoxContainer:
+	var r := HBoxContainer.new()
+	r.custom_minimum_size = Vector2(0, FxUI.ROW_H)
+	var l := Label.new()
+	l.text = tr(label)
+	FxUI.style_row_label(l)
+	r.add_child(l)
+	return r
+
+func _num_row(key: String, label: String, mn: float, mx: float, st: float, suffix: String) -> Control:
+	var r := _row(label)
+	r.name = "Row_" + key
+	var nf: Control = NumField.new("", "", "")
+	nf.name = "F_" + key
+	nf.min_value = mn
+	nf.max_value = mx
+	nf.step = st
+	nf.suffix = suffix
+	FxUI.compact_field(nf)
+	nf.value_changed.connect(func(v: float) -> void: _on_field(key, v, true))
+	nf.scrub_changed.connect(func(v: float) -> void: _on_field(key, v, false))
+	r.add_child(nf)
+	_f[key] = nf
+	return r
+
+func _color_row(key: String, label: String) -> Control:
+	var r := _row(label)
+	r.name = "Row_" + key
+	var cp := ColorPickerButton.new()
+	cp.name = "F_" + key
+	cp.edit_alpha = true
+	FxUI.style_swatch(cp)
+	cp.color_changed.connect(func(c: Color) -> void: _on_field(key, c, false))
+	cp.popup_closed.connect(func() -> void: _on_field(key, cp.color, true))
+	r.add_child(cp)
+	_f[key] = cp
+	return r
+
+func _restyle() -> void:
+	add_theme_stylebox_override("panel", FxUI.flat(FxUI.c("PANEL_BG"), 12 if floating else 0, FxUI.c("BORDER") if floating else Color(0, 0, 0, 0), 10, 8))
+	for id in _thumb_buttons:
+		if is_instance_valid(_thumb_buttons[id]):
+			_style_thumb(_thumb_buttons[id], id == _current_id)
+
+# ── selección ───────────────────────────────────────────────────────────────
+func _selected() -> Array:
+	var sm := get_node_or_null("/root/SelectionManager")
+	return sm.get_selected() if sm and sm.has_method("get_selected") else []
+
+## Figuras que admiten relleno de patrón (dentro de grupos también).
+static func targets(nodes: Array) -> Array:
+	var out: Array = []
+	for n in nodes:
+		_collect(n, out)
+	return out
+
+static func _collect(n, out: Array) -> void:
+	if not is_instance_valid(n):
+		return
+	if (n is VectorShape and not String((n as Node).get_meta("shape_type", "")).begins_with("text")) or (n is Path2D and n.get_script() and String(n.get_script().resource_path).ends_with("VectorPath.gd")):
+		out.append(n)
+	if n is Node2D and (String(n.get_meta("shape_type", "")) == "group" or n is VectorShape):
+		for c in (n as Node).get_children():
+			if c is Node2D and not c.has_meta(&"_vectopen_internal"):
+				_collect(c, out)
+
+func _sync_from_selection() -> void:
+	if not is_inside_tree():
+		return
+	var ts := targets(_selected())
+	var n_sel := ts.size()
+	var withp := ts.filter(func(n): return P.has_fill(n))
+	if n_sel == 0:
+		_sel_info.text = tr("Selecciona una o más figuras para rellenarlas con un patrón.")
+	elif withp.is_empty():
+		_sel_info.text = tr("%d figura(s): elige un patrón para rellenarlas.") % n_sel
+	else:
+		_sel_info.text = tr("%d figura(s), %d con patrón.") % [n_sel, withp.size()]
+	if not withp.is_empty():
+		_current_id = String(P.fill_of(withp[0])["id"])
+	_syncing = true
+	var def := P.get_def(_current_id)
+	if not def.is_empty():
+		(_f["fg"] as ColorPickerButton).color = P._col(def.get("fg"), Color.BLACK)
+		(_f["bg"] as ColorPickerButton).color = P._col(def.get("bg"), Color(1, 1, 1, 0))
+		_f["size"].set_value_no_signal(P.tile_size(def).x if def.has("tile") else float(def.get("size", 40.0)))
+		_f["thick"].set_value_no_signal(float(def.get("thick", 0.5)) * 100.0)
+		_f["seed"].set_value_no_signal(float(def.get("seed", 7)))
+	var fill := P.fill_of(withp[0]) if not withp.is_empty() else {}
+	_f["scale"].set_value_no_signal(float(fill.get("scale", 1.0)) * 100.0)
+	_f["rot"].set_value_no_signal(float(fill.get("rot", 0.0)))
+	var off = fill.get("off", [0.0, 0.0])
+	_f["off_x"].set_value_no_signal(float(off[0]) if off is Array else 0.0)
+	_f["off_y"].set_value_no_signal(float(off[1]) if off is Array else 0.0)
+	_f["opacity"].set_value_no_signal(float(fill.get("opacity", 1.0)) * 100.0)
+	var proc_def := String(def.get("kind", "")) == "procedural"
+	for k in ["fg", "bg", "thick", "seed"]:
+		(_f[k] as Control).get_parent().visible = proc_def or def.is_empty()
+	(_f["size"] as Control).get_parent().visible = not def.is_empty()
+	_syncing = false
+	_restyle()
+
+func _refresh_doc() -> void:
+	if _grid_doc == null:
+		return
+	for c in _grid_doc.get_children():
+		_thumb_buttons.erase(String(c.get_meta("pattern_id", "")))
+		_grid_doc.remove_child(c)   # fuera YA: las nuevas usan el mismo nombre
+		c.queue_free()
+	var ids := P.order()
+	for id in ids:
+		_grid_doc.add_child(_thumb(String(id), String(P.get_def(id).get("name", id))))
+	_lbl_doc_empty.visible = ids.is_empty()
+
+# ── acciones (con deshacer) ─────────────────────────────────────────────────
+func _choose(id: String) -> void:
+	_current_id = id
+	var ts := targets(_selected())
+	if not ts.is_empty():
+		apply_with_undo(ts, id, {})
+	_sync_from_selection()
+
+## Pone el patrón en `nodes` (un paso de deshacer).
+static func apply_with_undo(nodes: Array, id: String, params: Dictionary) -> void:
+	var before := nodes.map(func(n): return P.fill_of(n).duplicate(true))
+	var doit := func() -> void:
+		for n in nodes:
+			if is_instance_valid(n):
+				P.apply(n, id, params)
+	var undo := func() -> void:
+		for i in nodes.size():
+			if not is_instance_valid(nodes[i]):
+				continue
+			var b: Dictionary = before[i]
+			if b.is_empty():
+				P.clear(nodes[i])
+			else:
+				P.apply(nodes[i], String(b["id"]), b)
+	_commit("Patrón", doit, undo)
+
+static func _commit(action: String, doit: Callable, undo: Callable) -> void:
+	var t := Engine.get_main_loop() as SceneTree
+	var hm := t.root.get_node_or_null("HistoryManager") if t else null
+	if hm and hm.has_method("register_action"):
+		hm.register_action(action)
+		hm.add_do(doit)
+		hm.add_undo(undo)
+		hm.commit()
+	doit.call()
+	var ge := t.root.get_node_or_null("GlobalEvents") if t else null
+	if ge and ge.has_signal("object_style_changed"):
+		ge.emit_safe("object_style_changed")
+
+func _remove() -> void:
+	var ts := targets(_selected()).filter(func(n): return P.has_fill(n))
+	if ts.is_empty():
+		return
+	var before := ts.map(func(n): return P.fill_of(n).duplicate(true))
+	_commit("Quitar patrón", func() -> void:
+		for n in ts:
+			if is_instance_valid(n):
+				P.clear(n),
+		func() -> void:
+			for i in ts.size():
+				if is_instance_valid(ts[i]):
+					P.apply(ts[i], String(before[i]["id"]), before[i]))
+	_sync_from_selection()
+
+## Patrón vectorial con los objetos seleccionados (su SVG es el motivo).
+func _from_selection() -> void:
+	var sel := _selected()
+	if sel.is_empty():
+		return
+	var id := create_from_nodes(sel)
+	if id != "":
+		_current_id = id
+		_refresh_doc()
+		_sync_from_selection()
+
+static func create_from_nodes(sel: Array, gap: float = 0.0) -> String:
+	var ab: Node2D = null
+	for n in sel:
+		var p: Node = n
+		while p and not (p is ArtboardEditor):
+			p = p.get_parent()
+		if p:
+			ab = p
+			break
+	if ab == null:
+		return ""
+	var VE = load("res://script_gdscript/system/vector_export.gd")
+	var data: Dictionary = VE.collect(ab, true, sel)
+	var b: Rect2 = VE.bounds(data)
+	if b.size.x < 0.5 or b.size.y < 0.5:
+		return ""
+	var tile := b.size + Vector2.ONE * gap
+	var d2: Dictionary = VE.offset(data, -b.position + Vector2.ONE * gap * 0.5, tile)
+	d2["bg"] = null
+	var svg: String = VE.to_svg(d2)
+	return P.put({"kind": "vector", "name": TranslationServer.translate("Patrón %d") % (P.order().size() + 1), "svg": svg, "tile": [tile.x, tile.y]})
+
+func _from_image() -> void:
+	var fd := FileDialog.new()
+	fd.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	fd.access = FileDialog.ACCESS_FILESYSTEM
+	fd.filters = PackedStringArray(["*.png, *.jpg, *.jpeg, *.webp ; Imágenes"])
+	fd.title = tr("Patrón desde imagen")
+	fd.file_selected.connect(func(path: String) -> void:
+		var id := create_from_image(path)
+		if id != "":
+			_current_id = id
+			_refresh_doc()
+			var ts := targets(_selected())
+			if not ts.is_empty():
+				apply_with_undo(ts, id, {})
+			_sync_from_selection()
+		fd.queue_free())
+	fd.canceled.connect(fd.queue_free)
+	get_tree().root.add_child(fd)
+	fd.popup_centered_ratio(0.6)
+
+static func create_from_image(path: String) -> String:
+	var img := Image.load_from_file(path)
+	if img == null or img.is_empty():
+		return ""
+	if maxi(img.get_width(), img.get_height()) > 2048:
+		var sc := 2048.0 / maxi(img.get_width(), img.get_height())
+		img.resize(int(img.get_width() * sc), int(img.get_height() * sc), Image.INTERPOLATE_LANCZOS)
+	return P.put({"kind": "bitmap", "name": path.get_file().get_basename(), "png": Marshalls.raw_to_base64(img.save_png_to_buffer()),
+		"tile": [img.get_width(), img.get_height()]})
+
+## Campo cambiado. `commit` = un paso de deshacer (al soltar / confirmar).
+func _on_field(key: String, v, commit: bool) -> void:
+	if _syncing:
+		return
+	if key in ["fg", "bg", "size", "thick", "seed"]:
+		_edit_pattern(key, v, commit)
+	else:
+		_edit_object(key, v, commit)
+
+var _live_before := {}
+
+## Edita el RECURSO: cambia en todos los objetos que lo usan. Uno de serie se
+## copia antes al documento (y la selección pasa a usar la copia).
+func _edit_pattern(key: String, v, commit: bool) -> void:
+	if _current_id == "":
+		return
+	if _current_id.begins_with("lib:"):
+		var copy := P.get_def(_current_id).duplicate(true)
+		var new_id := P.put(copy)
+		var ts := targets(_selected()).filter(func(n): return String(P.fill_of(n).get("id", "")) == _current_id)
+		for n in ts:
+			P.apply(n, new_id, P.fill_of(n))
+		_current_id = new_id
+		_refresh_doc()
+	var id := _current_id
+	if not _live_before.has(id):
+		_live_before[id] = P.get_def(id).duplicate(true)
+	var def := P.get_def(id).duplicate(true)
+	match key:
+		"fg", "bg":
+			def[key] = P._hex(v)
+		"size":
+			if def.has("tile"):
+				var t := P.tile_size(def)
+				var k := float(v) / maxf(t.x, 0.001)
+				def["tile"] = [t.x * k, t.y * k]
+				def["svg_scale"] = float(def.get("svg_scale", 1.0)) * k
+			else:
+				def["size"] = float(v)
+		"thick":
+			def["thick"] = float(v) / 100.0
+		"seed":
+			def["seed"] = int(v)
+	P.put(def, id)
+	if commit:
+		var before: Dictionary = _live_before[id]
+		_live_before.erase(id)
+		var after := def.duplicate(true)
+		_commit("Editar patrón", func() -> void: P.put(after, id), func() -> void: P.put(before, id))
+		_refresh_doc()
+
+## Edita el uso en los OBJETOS seleccionados (escala, giro…).
+func _edit_object(key: String, v, commit: bool) -> void:
+	var ts := targets(_selected()).filter(func(n): return P.has_fill(n))
+	if ts.is_empty():
+		return
+	if _live_before.is_empty() or not _live_before.has("_obj"):
+		_live_before["_obj"] = ts.map(func(n): return P.fill_of(n).duplicate(true))
+	for n in ts:
+		var f := P.fill_of(n).duplicate(true)
+		match key:
+			"scale":
+				f["scale"] = maxf(float(v) / 100.0, 0.001)
+			"rot":
+				f["rot"] = float(v)
+			"off_x":
+				f["off"] = [float(v), float((f.get("off", [0, 0]) as Array)[1])]
+			"off_y":
+				f["off"] = [float((f.get("off", [0, 0]) as Array)[0]), float(v)]
+			"opacity":
+				f["opacity"] = clampf(float(v) / 100.0, 0.0, 1.0)
+		P.apply(n, String(f["id"]), f)
+	if commit:
+		var before: Array = _live_before["_obj"]
+		_live_before.erase("_obj")
+		var after := ts.map(func(n): return P.fill_of(n).duplicate(true))
+		_commit("Ajustar patrón", func() -> void:
+			for i in ts.size():
+				if is_instance_valid(ts[i]):
+					P.apply(ts[i], String(after[i]["id"]), after[i]),
+			func() -> void:
+				for i in ts.size():
+					if is_instance_valid(ts[i]):
+						P.apply(ts[i], String(before[i]["id"]), before[i]))

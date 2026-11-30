@@ -11,6 +11,7 @@
 @tool
 extends Path2D
 class_name VectorPath
+const _Patterns = preload("res://script_gdscript/shapes/patterns.gd")
 const _FlatFill = preload("res://script_gdscript/shapes/flat_fill.gd")
 const StrokeProfile = preload("res://script_gdscript/shapes/stroke_profile.gd")
 const StrokeMarkers = preload("res://script_gdscript/shapes/stroke_markers.gd")
@@ -231,7 +232,13 @@ func _draw() -> void:
 			# UX-18: con «detrás del relleno» se pinta el trazo primero.
 			if stroke_behind_fill and stroke_width > 0.0:
 				_draw_stroke_mesh(pts, true)
-			if fc.a > 0.0 and pts.size() >= 3:
+			if has_meta(&"fill_pattern") and pts.size() >= 3 and _Patterns.has_fill(self):
+				var pm := _cached_evenodd_mesh([pts], false)
+				if not pm.is_empty():
+					_Patterns.draw_fill_mesh(self, pm["indices"], pm["points"])
+				else:
+					_Patterns.draw_fill(self, _cached_fill(pts))
+			elif fc.a > 0.0 and pts.size() >= 3:
 				# Contornos grandes: teselado nativo («no cero»), mucho más
 				# rápido que unir con Clipper + triangular (VAL-66).
 				var big_mesh := _cached_evenodd_mesh([pts], false) if pts.size() >= NATIVE_FILL_FROM else {}
@@ -252,7 +259,13 @@ func _draw() -> void:
 			if stroke_behind_fill and stroke_width > 0.0:
 				for r in rings:
 					_draw_stroke_mesh(r, true)
-			if fc2.a > 0.0:
+			if has_meta(&"fill_pattern") and _Patterns.has_fill(self):
+				var pm2 := _cached_evenodd_mesh(rings)
+				if not pm2.is_empty():
+					_Patterns.draw_fill_mesh(self, pm2["indices"], pm2["points"])
+				else:
+					_Patterns.draw_fill(self, _cached_evenodd(rings))
+			elif fc2.a > 0.0:
 				var mesh := _cached_evenodd_mesh(rings)
 				if not mesh.is_empty():
 					RenderingServer.canvas_item_add_triangle_array(get_canvas_item(),

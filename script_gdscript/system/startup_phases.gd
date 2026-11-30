@@ -93,7 +93,21 @@ func _ready() -> void:
 	# main está montando a sus hijos: no se le puede añadir nada hasta su ready.
 	_main.ready.connect(_on_main_ready, CONNECT_ONE_SHOT)
 
+## Marca de tiempo del arranque (VECTOPEN_PERF=1 → consola;
+## VECTOPEN_PERF_FILE=ruta → se añade a ese archivo, también en la exportada).
+static func perf(what: String) -> void:
+	var line := "[perf] t=%5d ms  %s" % [Time.get_ticks_msec(), what]
+	if OS.has_environment("VECTOPEN_PERF"):
+		print(line)
+	var fp := OS.get_environment("VECTOPEN_PERF_FILE")
+	if fp != "":
+		var f := FileAccess.open(fp, FileAccess.READ_WRITE) if FileAccess.file_exists(fp) else FileAccess.open(fp, FileAccess.WRITE)
+		if f:
+			f.seek_end()
+			f.store_line(line)
+
 func _on_main_ready() -> void:
+	perf("escena principal lista (_ready)")
 	var mode := _ui_mode()
 	var all_now := DisplayServer.get_name() == "headless"
 	var early: Array = []
@@ -121,6 +135,11 @@ func _on_main_ready() -> void:
 ## Fases 2 y 3: compila en un hilo y añade un panel por fotograma.
 func _run_phases() -> void:
 	await RenderingServer.frame_post_draw   # la ventana ya se ve
+	perf("primer fotograma dibujado")
+	# El archivo con el que se abrió Vectopen, YA (no hace falta esperar a
+	# los paneles de las fases 2 y 3 para verlo).
+	_open_launch_files()
+	await get_tree().process_frame
 	for phase in [2, 3]:
 		var list := _pending.filter(func(p: Dictionary) -> bool: return p["phase"] == phase)
 		for p in list:
@@ -137,6 +156,7 @@ func _run_phases() -> void:
 				if not is_inside_tree():
 					return
 		phase_done.emit(phase)
+		perf("fase %d terminada" % phase)
 	_finish()
 
 func _finish() -> void:
@@ -147,8 +167,17 @@ func _finish() -> void:
 	Engine.set_meta(DONE_META, true)
 	_fit_window_to_screen.call_deferred()
 	all_done.emit()
-	# Doble clic / «Abrir con»: abrir el archivo que pasó el sistema.
-	(func() -> void: LaunchFiles.open_startup_files(get_tree())).call_deferred()
+	# Doble clic / «Abrir con»: abrir el archivo que pasó el sistema (si no se
+	# abrió ya tras el primer fotograma).
+	_open_launch_files.call_deferred()
+
+var _launch_opened := false
+
+func _open_launch_files() -> void:
+	if _launch_opened or not is_inside_tree():
+		return
+	_launch_opened = true
+	LaunchFiles.open_startup_files(get_tree())
 
 ## VAL-03: la ventana debe caber en la pantalla. El proyecto pide «maximizada»,
 ## pero el gestor de ventanas no siempre lo aplica al arrancar: quedaba una

@@ -6,6 +6,8 @@
 //! carga en un sistema, Vectopen usa los importadores GDScript de siempre.
 
 pub mod affinity;
+pub mod bulk;
+pub mod fast_svg;
 pub mod fill;
 pub mod guard;
 pub mod model;
@@ -125,6 +127,140 @@ impl VectopenIO {
     #[func]
     fn colors_from_alpha(&self, a: PackedFloat32Array, color: Color) -> PackedColorArray {
         a.as_slice().iter().map(|&k| Color::from_rgba(color.r, color.g, color.b, color.a * k)).collect()
+    }
+
+    /// LOTES: importa un SVG y devuelve, en orden, segmentos `{"bulk": [bloques]}`
+    /// (trazados sencillos seguidos, ya con su JSON y su malla, hechos en todos
+    /// los núcleos) o `{"items": [...]}` (elementos normales, formato de
+    /// svg_import.gd). `lod` = píxeles por unidad para las curvas.
+    #[func]
+    fn import_svg_bulk(&self, path: GString, lod: f32, min_run: i64, tile: i64) -> VarDictionary {
+        let p = path.to_string();
+        let (mr, tl) = (min_run.max(1) as usize, tile.max(1) as usize);
+        let r = guard::run_isolated(move || bulk_job(&p, lod, mr, tl));
+        bulk_result_dict(r)
+    }
+
+    /// Como import_svg_bulk pero EN SEGUNDO PLANO (p. ej. mientras arranca la
+    /// app): devuelve un número de trabajo para import_svg_bulk_take.
+    #[func]
+    fn import_svg_bulk_start(&self, path: GString, lod: f32, min_run: i64, tile: i64) -> i64 {
+        let p = path.to_string();
+        let (mr, tl) = (min_run.max(1) as usize, tile.max(1) as usize);
+        let id = JOB_NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        jobs().lock().unwrap().insert(id, None);
+        std::thread::spawn(move || {
+            let r = guard::run_isolated(move || bulk_job(&p, lod, mr, tl));
+            jobs().lock().unwrap().insert(id, Some(r));
+        });
+        id
+    }
+
+    /// Resultado de import_svg_bulk_start (el mismo diccionario que
+    /// import_svg_bulk). Con `wait` espera a que termine; si no, {} mientras
+    /// siga trabajando.
+    #[func]
+    fn import_svg_bulk_take(&self, id: i64, wait: bool) -> VarDictionary {
+        loop {
+            {
+                let mut j = jobs().lock().unwrap();
+                match j.get(&id) {
+                    None => {
+                        let mut d = VarDictionary::new();
+                        d.set("ok", false);
+                        d.set("error", "trabajo desconocido");
+                        return d;
+                    }
+                    Some(Some(_)) => {
+                        let r = j.remove(&id).unwrap().unwrap();
+                        drop(j);
+                        return bulk_result_dict(r);
+                    }
+                    Some(None) => {}
+                }
+            }
+            if !wait {
+                return VarDictionary::new();
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+}
+
+type BulkResult = Result<([f32; 2], Vec<String>, Vec<bulk::Segment>), String>;
+static JOB_NEXT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(1);
+fn jobs() -> &'static std::sync::Mutex<std::collections::HashMap<i64, Option<BulkResult>>> {
+    static J: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<i64, Option<BulkResult>>>> = std::sync::OnceLock::new();
+    J.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+fn bulk_job(p: &str, lod: f32, mr: usize, tl: usize) -> BulkResult {
+    let doc = import_path(p)?;
+    let size = doc.size;
+    let warnings: Vec<String> = doc.warnings.iter().cloned().collect();
+    Ok((size, warnings, bulk::segments(doc.items, lod.max(0.01), mr, tl)))
+}
+
+fn bulk_result_dict(r: BulkResult) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        match r {
+            Ok((size, warnings, segs)) => {
+                d.set("ok", true);
+                d.set("error", "");
+                d.set("size", v2(size));
+                let mut out = VarArray::new();
+                for s in segs {
+                    let mut sd = VarDictionary::new();
+                    match s {
+                        bulk::Segment::Bulk(tiles) => {
+                            let mut ta = VarArray::new();
+                            for t in &tiles {
+                                ta.push(&tile_dict(t, true).to_variant());
+                            }
+                            sd.set("bulk", &ta);
+                        }
+                        bulk::Segment::Items(items) => {
+                            let mut ia = VarArray::new();
+                            for it in &items {
+                                if let Some(v) = item_to_godot(it) {
+                                    ia.push(&v.to_variant());
+                                }
+                            }
+                            sd.set("items", &ia);
+                        }
+                    }
+                    out.push(&sd.to_variant());
+                }
+                d.set("segments", &out);
+                let mut w = VarArray::new();
+                for s in &warnings {
+                    w.push(&GString::from(s.as_str()).to_variant());
+                }
+                d.set("warnings", &w);
+            }
+            Err(e) => {
+                d.set("ok", false);
+                d.set("error", e.as_str());
+                d.set("segments", &VarArray::new());
+                d.set("warnings", &VarArray::new());
+            }
+        }
+        d
+}
+
+#[godot_api(secondary)]
+impl VectopenIO {
+    /// LOTES: malla de varios bloques a partir del JSON de sus figuras (sin
+    /// corchetes), en todos los núcleos.
+    #[func]
+    fn bulk_build(&self, frags: PackedStringArray, lod: f32) -> VarArray {
+        let v: Vec<String> = frags.as_slice().iter().map(|s| s.to_string()).collect();
+        let tiles = bulk::build_from_json(&v, lod.max(0.01));
+        let mut out = VarArray::new();
+        for t in &tiles {
+            out.push(&tile_dict(t, false).to_variant());
+        }
+        out
     }
 
     /// Extensiones (sin punto) que `import_file` sabe leer.
@@ -414,4 +550,24 @@ fn item_to_godot(it: &Item) -> Option<VarDictionary> {
         }
     }
     Some(d)
+}
+
+/// Bloque de lote → diccionario para bulk_tile.gd.
+fn tile_dict(t: &bulk::Tile, with_json: bool) -> VarDictionary {
+    let mut d = VarDictionary::new();
+    if with_json {
+        d.set("json", &PackedByteArray::from(t.json.as_bytes()));
+    }
+    d.set("count", t.count as i64);
+    d.set("curves", t.curves);
+    let verts: PackedVector2Array = t.verts.iter().map(|p| Vector2::new(p[0], p[1])).collect();
+    let cols: PackedColorArray = t.cols.iter().map(|c| Color::from_rgba(c[0], c[1], c[2], c[3])).collect();
+    let idx: PackedInt32Array = t.idx.iter().map(|i| *i as i32).collect();
+    let boxes: PackedFloat32Array = t.boxes.iter().copied().collect();
+    d.set("verts", &verts);
+    d.set("cols", &cols);
+    d.set("idx", &idx);
+    d.set("boxes", &boxes);
+    d.set("rect", Rect2::new(Vector2::new(t.rect[0], t.rect[1]), Vector2::new(t.rect[2] - t.rect[0], t.rect[3] - t.rect[1])));
+    d
 }

@@ -32,11 +32,17 @@ const KINDS := {
 	"Twist": {"angle": 90.0},
 	"Arc": {"bend": 40.0, "vertical": false},
 	"Wave": {"amplitude": 10.0, "length": 60.0, "vertical": false},
+	"Bulge": {"amount": 40.0},
+	"Bend Along": {"angle": 120.0},
+	"Perspective": {"horizontal": 40.0, "vertical": 0.0},
+	"Sketch": {"strokes": 3, "jitter": 2.0, "detail": 12.0},
+	"Hatch": {"spacing": 6.0, "angle": 45.0, "thickness": 1.5},
 }
 
 ## Orden en el menú «+ Añadir efecto» (grupo «Forma»)
 const ORDER := ["Offset Path", "Round Corners", "Mirror", "Radial Repeat", "Grid Repeat",
-	"Transform", "Roughen", "Zig Zag", "Pucker Bloat", "Twist", "Arc", "Wave"]
+	"Transform", "Roughen", "Zig Zag", "Pucker Bloat", "Twist", "Arc", "Wave",
+	"Bulge", "Bend Along", "Perspective", "Sketch", "Hatch"]
 
 ## Filas de la tarjeta (mismo formato que fx_code_card.SPECS)
 const SPECS := {
@@ -61,7 +67,21 @@ const SPECS := {
 	"Arc": [["bend", "Bend", -100, 100, 1, "%"], ["vertical", "Vertical", "bool"]],
 	"Wave": [["amplitude", "Amplitude", -500, 500, 0.5, "px"], ["length", "Wavelength", 2, 5000, 1, "px"],
 		["vertical", "Vertical", "bool"]],
+	"Bulge": [["amount", "Amount", -100, 200, 1, "%"]],
+	"Bend Along": [["angle", "Angle", -360, 360, 1, "°"]],
+	"Perspective": [["horizontal", "Horizontal", -95, 95, 1, "%"], ["vertical", "Vertical", -95, 95, 1, "%"]],
+	"Sketch": [["strokes", "Strokes", 1, 12, 1, ""], ["jitter", "Jitter", 0, 100, 0.5, "px"], ["detail", "Detail", 1, 100, 1, "/100 px"]],
+	"Hatch": [["spacing", "Spacing", 1, 500, 0.5, "px"], ["angle", "Angle", -180, 180, 1, "°"], ["thickness", "Thickness", 0.1, 100, 0.1, "px"]],
 }
+
+## Efectos que solo tienen sentido en contornos CERRADOS (rellenan el interior).
+const CLOSED_ONLY := ["Hatch"]
+
+## ¿Es un trazo ABIERTO? (pincel o trazado sin cerrar)
+static func is_open_stroke(n: Node) -> bool:
+	if n is Line2D:
+		return true
+	return n is Path2D and "closed" in n and not bool(n.get("closed"))
 
 static func is_shape_fx(t: String) -> bool:
 	return KINDS.has(t)
@@ -201,6 +221,22 @@ static func _apply_one(rings: Array, closed: bool, fx: Dictionary) -> Array:
 			return _arc(rings, closed, _num(fx, "bend", t) / 100.0, bool(fx.get("vertical", false)))
 		"Wave":
 			return _wave(rings, closed, _num(fx, "amplitude", t), maxf(_num(fx, "length", t), 2.0), bool(fx.get("vertical", false)))
+		"Bulge":
+			return _bulge(rings, closed, _num(fx, "amount", t) / 100.0)
+		"Bend Along":
+			return _bend_along(rings, closed, deg_to_rad(_num(fx, "angle", t)))
+		"Perspective":
+			return _perspective(rings, closed, _num(fx, "horizontal", t) / 100.0, _num(fx, "vertical", t) / 100.0)
+		"Sketch":
+			var out5: Array = []
+			var nst := clampi(int(_num(fx, "strokes", t)), 1, 12)
+			var jit := _num(fx, "jitter", t)
+			var det := _num(fx, "detail", t)
+			for i in nst:
+				out5.append_array(_roughen(rings, closed, jit, det, 7919 * (i + 1), true))
+			return out5
+		"Hatch":
+			return _hatch(rings, closed, maxf(_num(fx, "spacing", t), 0.5), deg_to_rad(_num(fx, "angle", t)), maxf(_num(fx, "thickness", t), 0.05))
 	return rings
 
 # ── ayudas ───────────────────────────────────────────────────────────────────
@@ -244,7 +280,8 @@ static var _no_densify := false
 ## lo contienen, para los efectos que solo mueven puntos o hacen copias.
 ## Devuelve una lista de copias (cada una, los mismos puntos en el mismo
 ## orden) o [] si algún efecto no es de ese tipo.
-const POINT_FX := ["Arc", "Wave", "Twist", "Transform", "Grid Repeat", "Radial Repeat", "Mirror", "Roughen"]
+const POINT_FX := ["Arc", "Wave", "Twist", "Transform", "Grid Repeat", "Radial Repeat", "Mirror", "Roughen",
+	"Bulge", "Bend Along", "Perspective", "Sketch"]
 
 ## ¿Los grupos de `node` tienen efectos y TODOS son de mover puntos / copiar?
 static func chain_points_only(node: Node) -> bool:
@@ -404,13 +441,11 @@ static func _roughen(rings: Array, closed: bool, size: float, detail: float, see
 		return rings
 	var step := 100.0 / maxf(detail, 0.5)
 	var out: Array = []
-	var k := 0
 	for ring in rings:
 		var d := _densify(ring, closed, step)
 		var res := PackedVector2Array()
 		var fnl := _noise_gen(seed_v, step)
 		for i in d.size():
-			k += 1
 			# según la POSICIÓN del punto (no su número): el mismo punto se mueve
 			# siempre igual → las costuras de los polígonos de las letras no se
 			# abren y se puede deformar sin uniones ni recortes (antes, un texto
@@ -555,6 +590,146 @@ static func _wave(rings: Array, closed: bool, amp: float, length: float, vertica
 		out.append(res)
 	return out
 
+## ABOMBAR: el centro se hincha (+) o se encoge (−); los bordes de la caja
+## de referencia apenas se mueven.
+static func _bulge(rings: Array, closed: bool, amount: float) -> Array:
+	if is_zero_approx(amount):
+		return rings
+	var b := _ref_bounds(rings)
+	var c := b.get_center()
+	var rmax := maxf(b.size.length() * 0.5, 0.001)
+	var out: Array = []
+	for ring in rings:
+		var d := _densify(ring, closed, maxf(rmax / 16.0, 1.0))
+		var res := PackedVector2Array()
+		res.resize(d.size())
+		for i in d.size():
+			var v: Vector2 = d[i] - c
+			var q := minf(v.length() / rmax, 1.0)
+			res[i] = c + v * (1.0 + amount * (1.0 - q * q))
+		out.append(res)
+	return out
+
+## DOBLAR: la forma se curva a lo largo de un arco de `angle` radianes (su
+## eje horizontal pasa a ser un arco; arriba/abajo se separan como en un aro).
+static func _bend_along(rings: Array, closed: bool, angle: float) -> Array:
+	if absf(angle) < 0.001:
+		return rings
+	var b := _ref_bounds(rings)
+	var length := maxf(b.size.x, 0.001)
+	var big_r := length / angle
+	var cx := b.get_center().x
+	var cy := b.get_center().y
+	var center := Vector2(cx, cy + big_r)
+	var out: Array = []
+	for ring in rings:
+		var d := _densify(ring, closed, maxf(length / 48.0, 1.0))
+		var res := PackedVector2Array()
+		res.resize(d.size())
+		for i in d.size():
+			var p: Vector2 = d[i]
+			var th := (p.x - cx) / big_r
+			var rr := big_r - (p.y - cy)
+			res[i] = center + Vector2(sin(th), -cos(th)) * rr
+		out.append(res)
+	return out
+
+## PERSPECTIVA: un lado se estrecha como si se alejara (horizontal > 0:
+## arriba más estrecho; < 0: abajo. vertical > 0: derecha más baja; < 0:
+## izquierda). Proyección real (homografía) del rectángulo de referencia.
+static func _perspective(rings: Array, closed: bool, horiz: float, vert: float) -> Array:
+	if is_zero_approx(horiz) and is_zero_approx(vert):
+		return rings
+	var b := _ref_bounds(rings)
+	var w := b.size.x
+	var h := b.size.y
+	var tl := b.position
+	var tr_ := Vector2(b.end.x, b.position.y)
+	var br := b.end
+	var bl := Vector2(b.position.x, b.end.y)
+	var hx := clampf(horiz, -0.95, 0.95)
+	var vy := clampf(vert, -0.95, 0.95)
+	if hx > 0.0:
+		tl.x += w * hx * 0.5
+		tr_.x -= w * hx * 0.5
+	elif hx < 0.0:
+		bl.x -= w * hx * 0.5
+		br.x += w * hx * 0.5
+	if vy > 0.0:
+		tr_.y += h * vy * 0.5
+		br.y -= h * vy * 0.5
+	elif vy < 0.0:
+		tl.y -= h * vy * 0.5
+		bl.y += h * vy * 0.5
+	var m := _homography(tl, tr_, br, bl)
+	var out: Array = []
+	for ring in rings:
+		var d := _densify(ring, closed, maxf(maxf(w, h) / 32.0, 1.0))
+		var res := PackedVector2Array()
+		res.resize(d.size())
+		for i in d.size():
+			var u := (d[i].x - b.position.x) / maxf(w, 0.001)
+			var v := (d[i].y - b.position.y) / maxf(h, 0.001)
+			var den := m[6] * u + m[7] * v + 1.0
+			res[i] = Vector2((m[0] * u + m[1] * v + m[2]) / den, (m[3] * u + m[4] * v + m[5]) / den)
+		out.append(res)
+	return out
+
+## Homografía del cuadrado unidad a un cuadrilátero (p0 (0,0), p1 (1,0),
+## p2 (1,1), p3 (0,1)): [a, b, c, d, e, f, g, h].
+static func _homography(p0: Vector2, p1: Vector2, p2: Vector2, p3: Vector2) -> PackedFloat32Array:
+	var dx1 := p1.x - p2.x
+	var dx2 := p3.x - p2.x
+	var dy1 := p1.y - p2.y
+	var dy2 := p3.y - p2.y
+	var sx := p0.x - p1.x + p2.x - p3.x
+	var sy := p0.y - p1.y + p2.y - p3.y
+	var g := 0.0
+	var hh := 0.0
+	var den := dx1 * dy2 - dx2 * dy1
+	if absf(den) > 1e-9 and (absf(sx) > 1e-9 or absf(sy) > 1e-9):
+		g = (sx * dy2 - dx2 * sy) / den
+		hh = (dx1 * sy - sx * dy1) / den
+	return PackedFloat32Array([p1.x - p0.x + g * p1.x, p3.x - p0.x + hh * p3.x, p0.x,
+		p1.y - p0.y + g * p1.y, p3.y - p0.y + hh * p3.y, p0.y, g, hh])
+
+## TRAMADO: el interior se rellena con líneas paralelas (como un grabado):
+## franjas de `thickness` cada `spacing`, a `angle`, recortadas a la forma.
+## Solo en contornos cerrados.
+static func _hatch(rings: Array, closed: bool, spacing: float, angle: float, thickness: float) -> Array:
+	if not closed:
+		return rings
+	var b := _ref_bounds(rings)
+	var c := b.get_center()
+	var half := b.size.length() * 0.5 + spacing
+	var dir := Vector2.from_angle(angle)
+	var nor := dir.orthogonal()
+	var n := int(ceil(half * 2.0 / spacing))
+	if n > 4000:
+		spacing = half * 2.0 / 4000.0
+		n = 4000
+	var out: Array = []
+	for ring in rings:
+		var r: PackedVector2Array = ring
+		if r.size() < 3:
+			continue
+		if Geometry2D.is_polygon_clockwise(r):
+			r = r.duplicate()
+			r.reverse()
+		var rb := _bounds([r])
+		for k in n + 1:
+			var off := -half + k * spacing
+			var a := c + nor * off - dir * half
+			var e := c + nor * off + dir * half
+			var t2 := nor * thickness * 0.5
+			var strip := PackedVector2Array([a - t2, e - t2, e + t2, a + t2])
+			if not _bounds([strip]).intersects(rb):
+				continue
+			for piece in Geometry2D.intersect_polygons(r, strip):
+				if not Geometry2D.is_polygon_clockwise(piece):
+					out.append(piece)
+	return out
+
 # ── integración con las figuras ──────────────────────────────────────────────
 ## Anillos finales de `node` a partir de su contorno base (caché por firma).
 ## `slot`: caché aparte para el dibujo ("d") y para caja / clic / exportar
@@ -637,6 +812,19 @@ static func draw_node(node: CanvasItem, base: Array, closed: bool) -> bool:
 	if node.has_method("_area_color"):
 		fill_col = node._area_color()
 	var sw: float = float(node.get("stroke_width")) if "stroke_width" in node else 0.0
+	# TRAMADO: las franjas son relleno; el borde va alrededor del contorno de
+	# la forma (antes cada franja llevaba su borde y salía casi negro)
+	var stroke_rings := rings
+	var hfx := active(node.get("effects") if "effects" in node else [])
+	if not hfx.is_empty() and String(hfx[hfx.size() - 1].get("type", "")) == "Hatch":
+		var pre_fx := hfx.slice(0, hfx.size() - 1)
+		var pk := hash([pre_fx.hash(), base, closed])
+		if node.has_meta("_pfx_pre_k") and int(node.get_meta("_pfx_pre_k")) == pk:
+			stroke_rings = node.get_meta("_pfx_pre")
+		else:
+			stroke_rings = apply(base, closed, pre_fx) if not pre_fx.is_empty() else base
+			node.set_meta("_pfx_pre_k", pk)
+			node.set_meta("_pfx_pre", stroke_rings)
 	for r in rings:
 		if out_closed and r.size() >= 3:
 			if node.has_method("draw_fill") and node.has_method("has_gradient_fill"):
@@ -651,12 +839,12 @@ static func draw_node(node: CanvasItem, base: Array, closed: bool) -> bool:
 		var sp: Array = node._get_rendered_stroke_params()
 		var cache = node.get_meta("_pfx_sc") if node.has_meta("_pfx_sc") else null
 		var meshes: Array
-		if cache is Array and is_same(cache[0], rings) and is_equal_approx(float(cache[1]), float(sp[0])) \
+		if cache is Array and is_same(cache[0], stroke_rings) and is_equal_approx(float(cache[1]), float(sp[0])) \
 				and int(cache[2]) == int(node.get("stroke_join")):
 			meshes = cache[3]
 		else:
 			meshes = []
-			for r in rings:
+			for r in stroke_rings:
 				var ring: PackedVector2Array = r
 				if ring.size() < 2:
 					continue
@@ -665,13 +853,13 @@ static func draw_node(node: CanvasItem, base: Array, closed: bool) -> bool:
 					ring.append(ring[0])
 				meshes.append(_StrokeGeom.build(ring, true, 0, float(sp[0]), 0, 0, PackedVector2Array(), 1.0, 1.0,
 					int(node.get("stroke_join")), float(node.get("stroke_miter_limit"))))
-			node.set_meta("_pfx_sc", [rings, float(sp[0]), int(node.get("stroke_join")), meshes])
+			node.set_meta("_pfx_sc", [stroke_rings, float(sp[0]), int(node.get("stroke_join")), meshes])
 		var cols := PackedColorArray([sp[1]])
 		for m in meshes:
 			if not (m["indices"] as PackedInt32Array).is_empty():
 				RenderingServer.canvas_item_add_triangle_array(node.get_canvas_item(), m["indices"], m["points"], cols)
 	elif sw > 0.0:
-		for r in rings:
+		for r in stroke_rings:
 			if node.has_method("draw_stroke_ring") and out_closed:
 				node.draw_stroke_ring(r)
 			elif node.has_method("_draw_stroke_mesh"):

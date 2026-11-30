@@ -5,6 +5,7 @@
 # grosor numérico, suavizado/estabilizador y opacidad dinámica.
 # =============================================================================
 extends PanelContainer
+const _PanelToolButtons = preload("res://script_gdscript/ui/components/panel_tool_buttons.gd")
 
 signal closed
 
@@ -126,6 +127,11 @@ func _build_ui() -> void:
 	_header_title.text = tr("Pincel y estilos")
 	_header_title.add_theme_font_size_override("font_size", 13)
 	root_vbox.add_child(_header_title)
+
+	# 0. Borrador VECTORIAL (antes, botón suelto en la barra de herramientas)
+	var sec_erase := _section(root_vbox, "Borrar")
+	sec_erase.add_child(_PanelToolButtons.row([
+		["vector_eraser", "tool_eraser", "Borrador vectorial", "Borrador vectorial: arrastra para borrar zonas de las figuras ([ y ] cambian el grosor)"]]))
 
 	# 1. Estilo (dos columnas: nombre + muestra real del trazo) y dureza
 	var sec_style := _section(root_vbox, "Estilo")

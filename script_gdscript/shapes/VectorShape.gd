@@ -510,6 +510,7 @@ func _ensure_inner_shadow_ci() -> bool:
 
 const FxPolyGpu = preload("res://script_gdscript/shapes/fx_poly_gpu.gd")
 const _FlatFill = preload("res://script_gdscript/shapes/flat_fill.gd")
+const _Patterns = preload("res://script_gdscript/shapes/patterns.gd")
 const _PathFx = preload("res://script_gdscript/shapes/path_fx.gd")
 
 ## EFECTOS DE FORMA (path_fx.gd): si los hay, dibuja la forma resultante y
@@ -1112,6 +1113,10 @@ func get_svg_filter_attr() -> String:
 ## si no el `fill_color` plano. Las subclases lo llaman desde su `_draw()`.
 func draw_fill(points: PackedVector2Array) -> void:
 	if points.size() < 3:
+		return
+	# PATRÓN (recurso del documento, patterns.gd): sustituye al relleno sin
+	# tocar el color guardado.
+	if has_meta(&"fill_pattern") and _Patterns.draw_fill(self, _FlatFill.triangulable_polys(points)):
 		return
 	if has_gradient_fill():
 		draw_colored_polygon(points, Color.WHITE, _gradient_uvs(points), _ensure_grad_tex())

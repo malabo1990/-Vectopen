@@ -139,3 +139,54 @@ func test_expandir_y_deshacer() -> void:
 	api.redo()
 	assert_bool(g.get_parent() == parent).is_true()
 	assert_int(g.get_child_count()).is_equal(3)
+
+# ── efectos nuevos: Abombar, Doblar, Perspectiva, Boceto, Tramado ──
+func test_abombar_hincha_el_centro() -> void:
+	var sq := _sq()
+	var out := PathFx.apply([sq], true, [_fx("Bulge", {"amount": 50.0})])
+	assert_float(_area(out[0])).is_greater(_area(sq) * 1.1)
+	var inn := PathFx.apply([sq], true, [_fx("Bulge", {"amount": -50.0})])
+	assert_float(_area(inn[0])).is_less(_area(sq) * 0.95)
+
+func test_doblar_curva_el_eje() -> void:
+	var r := PackedVector2Array([Vector2(0, 0), Vector2(300, 0), Vector2(300, 40), Vector2(0, 40)])
+	var out := PathFx.apply([r], true, [_fx("Bend Along", {"angle": 180.0})])
+	var b := PathFx._bounds(out)
+	# media vuelta: más alto que ancho original / 2 y mucho más estrecho
+	assert_float(b.size.y).is_greater(80.0)
+	assert_float(b.size.x).is_less(260.0)
+
+func test_perspectiva_estrecha_arriba() -> void:
+	var sq := _sq()
+	var out: PackedVector2Array = PathFx.apply([sq], true, [_fx("Perspective", {"horizontal": 50.0, "vertical": 0.0})])[0]
+	var top_w := 0.0
+	var bot_w := 0.0
+	var tmin := INF
+	var tmax := -INF
+	var bmin := INF
+	var bmax := -INF
+	for p in out:
+		if p.y < 1.0:
+			tmin = minf(tmin, p.x)
+			tmax = maxf(tmax, p.x)
+		elif p.y > 99.0:
+			bmin = minf(bmin, p.x)
+			bmax = maxf(bmax, p.x)
+	top_w = tmax - tmin
+	bot_w = bmax - bmin
+	assert_float(top_w).is_less(bot_w * 0.7)
+
+func test_boceto_hace_varias_pasadas() -> void:
+	var out := PathFx.apply([_sq()], true, [_fx("Sketch", {"strokes": 4})])
+	assert_int(out.size()).is_equal(4)
+	assert_bool(out[0] == out[1]).is_false()
+
+func test_tramado_rellena_con_franjas_dentro() -> void:
+	var sq := _sq()
+	var out := PathFx.apply([sq], true, [_fx("Hatch", {"spacing": 10.0, "angle": 0.0, "thickness": 2.0})])
+	assert_int(out.size()).is_greater(7)
+	var b := PathFx._bounds(out)
+	assert_bool(Rect2(-0.5, -0.5, 101, 101).encloses(b)).is_true()
+	# en un trazado abierto no hace nada
+	var line := PackedVector2Array([Vector2(0, 0), Vector2(100, 0)])
+	assert_int(PathFx.apply([line], false, [_fx("Hatch")]).size()).is_equal(1)

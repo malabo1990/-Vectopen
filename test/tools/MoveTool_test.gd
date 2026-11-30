@@ -451,7 +451,9 @@ func test_heal_stuck_gesture_cierra_arrastre_sin_boton_pulsado() -> void:
 	Input.parse_input_event(up)
 	Input.flush_buffered_events()
 
-	tool._heal_stuck_gesture()
+	# espera unos fotogramas a que llegue la suelta real (ver _heal_strikes)
+	for _i in 3:
+		tool._heal_stuck_gesture()
 
 	assert_bool(tool.is_dragging_shape).is_false()
 	assert_bool(tool.is_marquee).is_false()

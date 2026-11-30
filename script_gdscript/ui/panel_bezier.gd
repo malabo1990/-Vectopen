@@ -5,6 +5,7 @@
 # (Eliminar, Unir/Cerrar, Romper, Cúspide, Suave, Simétrico, Recto y Tamaño de Tiradores)
 # =============================================================================
 extends PanelContainer
+const _PanelToolButtons = preload("res://script_gdscript/ui/components/panel_tool_buttons.gd")
 
 signal closed
 
@@ -172,6 +173,14 @@ func _build_ui() -> void:
 	_hint.add_theme_font_size_override("font_size", 10)
 	_hint.custom_minimum_size = Vector2(0, 28)
 	actions_box.add_child(_hint)
+
+	# 2 b. Tarjeta: Cortar trazados (antes, botones sueltos en la barra)
+	var cut_card := _create_card(tr("Cortar trazados"))
+	cut_card.name = "CutCard"
+	root_vbox.add_child(cut_card)
+	(cut_card.get_child(0) as VBoxContainer).add_child(_PanelToolButtons.row([
+		["knife", "tool_knife", "Cuchillo", "Cuchillo: arrastra una línea para partir las figuras que cruza"],
+		["scissors", "tool_scissors", "Tijeras", "Tijeras: clic en un contorno para cortarlo en ese punto"]]))
 
 	# 3. Tarjeta: Conversión de Nodos (Affinity / Illustrator)
 	var modes_card := _create_card("Tipo de nodo")

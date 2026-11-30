@@ -282,7 +282,7 @@ func _on_phase_panel_added(panel: Control) -> void:
 	# (ProStudio también llega por fases: lo mismo en Pro.)
 	_ensure_tool_panels_hosted()
 	# los paneles de la barra de arriba (color, efectos) llegan en la fase 2
-	if String(panel.name) in ["pickr_color_windows", "panel__effects"]:
+	if String(panel.name) in ["pickr_color_windows", "panel__effects", "panel__patterns"]:
 		_place_under_bar(panel)
 
 ## Panel de la barra de arriba a la derecha (Smart): justo DEBAJO de la barra
@@ -882,6 +882,7 @@ func _update_toolbar_subpanels_direction(is_pro: bool, is_modern: bool = false) 
 
 	var txt = tools.get_node_or_null("text") as Control
 	if is_instance_valid(txt):
+		_ensure_text_table_button(txt)
 		txt.z_index = 100
 		if is_docked_left:
 			txt.offset_left = left_base
@@ -1029,6 +1030,84 @@ func _tool_panel_host() -> Node:
 		return pro_studio if is_instance_valid(pro_studio) else null
 	return null
 
+## TABLA en el panel de Texto (pedido del usuario: «tabla en texto»; antes
+## solo con clic derecho ▸ «Insertar tabla»). Botón creado aquí: las escenas
+## .tscn no se editan a mano.
+func _ensure_text_table_button(txt: Control) -> void:
+	var grid := txt.find_child("GridContainer", true, false) as GridContainer
+	if grid == null or grid.get_node_or_null("TableButton") != null:
+		return
+	var b := Button.new()
+	b.name = "TableButton"
+	b.custom_minimum_size = Vector2(32, 32)
+	b.expand_icon = true
+	b.focus_mode = Control.FOCUS_NONE
+	b.tooltip_text = tr("Tabla: inserta una tabla en la página (doble clic en una celda para escribir)")
+	var ref := grid.get_child(0) as Button if grid.get_child_count() > 0 else null
+	if ref and ref.has_theme_stylebox_override("normal"):
+		b.add_theme_stylebox_override("normal", ref.get_theme_stylebox("normal"))
+	var FxIcons = load("res://script_gdscript/ui/panels/effects/fx_icons.gd")
+	var tex: Texture2D = FxIcons.icon("tool_table", Color(0.1, 0.1, 0.11), 24)
+	if tex:
+		b.icon = tex
+	b.pressed.connect(func() -> void:
+		var host := get_tree().current_scene
+		load("res://script_gdscript/ui/context_menu_actions.gd").execute("insert_table", host))
+	grid.add_child(b)
+
+## PANEL PATRONES (Smart): ventana flotante como la de Efectos y su botón en
+## la barra de arriba, justo después del de Efectos. Creados aquí (las escenas
+## .tscn no se editan a mano).
+const _PATTERN_ICON_SVG := '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><g fill="none" stroke="#000" stroke-width="1.6"><rect x="3" y="3" width="18" height="18" rx="3"/></g><g fill="#000"><circle cx="8" cy="8" r="1.8"/><circle cx="16" cy="8" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="8" cy="16" r="1.8"/><circle cx="16" cy="16" r="1.8"/></g></svg>'
+
+var _pattern_panel: Control = null
+
+func _ensure_patterns_panel(bv: Node, main_root: Node) -> void:
+	if not is_instance_valid(main_root):
+		return
+	var panel := main_root.find_child("panel__patterns", true, false) as Control
+	if panel == null and is_instance_valid(_pattern_panel):
+		panel = _pattern_panel   # creado y pendiente de entrar en el árbol
+	if panel == null:
+		panel = load("res://script_gdscript/ui/panels/patterns/pattern_panel.gd").new()
+		panel.set("floating", true)
+		panel.name = "panel__patterns"
+		panel.visible = false
+		panel.z_index = 10
+		# mismo sitio y tamaño que el panel Efectos (arriba a la derecha)
+		panel.anchor_left = 1.0
+		panel.anchor_right = 1.0
+		panel.offset_left = -336.0
+		panel.offset_right = -16.0
+		panel.offset_top = 66.0
+		panel.offset_bottom = 66.0 + 560.0
+		# diferido: esto corre mientras main monta a sus hijos (add_child
+		# directo falla con «parent node is busy» y el panel quedaba fuera)
+		main_root.add_child.call_deferred(panel)
+		_pattern_panel = panel
+	if not is_instance_valid(bv) or bv.get_node_or_null("ButtonPatterns") != null:
+		return
+	var fx_btn := bv.get_node_or_null("Button2") as Button
+	if fx_btn == null:
+		return
+	# botón NUEVO con el mismo script (duplicar el de Efectos copiaba también
+	# sus conexiones: abría Efectos a la vez)
+	var b := Button.new()
+	b.set_script(fx_btn.get_script())
+	b.toggle_mode = true
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = fx_btn.custom_minimum_size
+	b.tooltip_text = tr("Patterns")
+	b.name = "ButtonPatterns"
+	var img := Image.new()
+	if img.load_svg_from_string(_PATTERN_ICON_SVG, 1.0) == OK:
+		b.icon = ImageTexture.create_from_image(img)
+	if "target_panel" in b:
+		b.set("target_panel", panel)
+	b.button_pressed = false
+	bv.add_child(b)
+	bv.move_child(b, fx_btn.get_index() + 1)
+
 func _ensure_tool_panels_hosted() -> void:
 	var host := _tool_panel_host()
 	if host == null or not host.has_method("host_tool_panel"):
@@ -1101,7 +1180,7 @@ func _place_floating(p: Control) -> void:
 	var mode: String = gui.get_ui_mode() if is_instance_valid(gui) else "smart"
 	if mode == "smart":
 		_restore_floating(p)
-		if String(p.name) in ["pickr_color_windows", "panel__effects"]:
+		if String(p.name) in ["pickr_color_windows", "panel__effects", "panel__patterns"]:
 			_place_under_bar(p)
 		return
 	if not p.has_meta("smart_layout"):
@@ -1142,7 +1221,7 @@ var _applied_mode := ""
 
 ## Paneles flotantes que pertenecen a UN modo (no la ventana de Configuración,
 ## desde la que se cambia de modo).
-const FLOATING_PANELS := ["pickr_color_windows", "panel__effects", "Panel_PREVIEW", "Panel_export"]
+const FLOATING_PANELS := ["pickr_color_windows", "panel__effects", "panel__patterns", "Panel_PREVIEW", "Panel_export"]
 
 func _close_floating_panels() -> void:
 	var main := layout_node.get_parent() if is_instance_valid(layout_node) else null
@@ -1494,10 +1573,15 @@ func _theme_smart_floating_controls() -> void:
 			"BUTTON_PEWVIEW": {
 				"key": "Preview",
 				"target_name": "Panel_PREVIEW",
+			},
+			"ButtonPatterns": {
+				"key": "Patterns",
+				"target_name": "panel__patterns",
 			}
 		}
 
 		var main_root = barra_visual_panel.get_parent()
+		_ensure_patterns_panel(bv, main_root)
 		for btn_name: String in btn_configs:
 			var cfg: Dictionary = btn_configs[btn_name]
 			var b = bv.get_node_or_null(btn_name) as Button if bv else null

@@ -49,7 +49,6 @@ static func _has_straight(c: Curve2D) -> bool:
 			return true
 	return false
 
-static var _seg := Curve2D.new()
 
 ## Tramos rectos: sus dos extremos, sin pasar por Curve2D.tessellate (con
 ## tramos diminutos y coordenadas grandes, la precisión de Godot simula giros
@@ -62,6 +61,7 @@ static func _tess_mixed(c: Curve2D) -> PackedVector2Array:
 	if n == 0:
 		return out
 	out.append(c.get_point_position(0))
+	var seg := Curve2D.new()   # propia de la llamada: se puede usar desde varios hilos (lotes)
 	for i in range(n - 1):
 		var a := c.get_point_position(i)
 		var b := c.get_point_position(i + 1)
@@ -70,10 +70,10 @@ static func _tess_mixed(c: Curve2D) -> PackedVector2Array:
 		if o == Vector2.ZERO and inn == Vector2.ZERO:
 			out.append(b)
 			continue
-		_seg.clear_points()
-		_seg.add_point(a, Vector2.ZERO, o)
-		_seg.add_point(b, inn, Vector2.ZERO)
-		var sub := _seg.tessellate(7, 1.5)
+		seg.clear_points()
+		seg.add_point(a, Vector2.ZERO, o)
+		seg.add_point(b, inn, Vector2.ZERO)
+		var sub := seg.tessellate(7, 1.5)
 		for k in range(1, sub.size()):
 			out.append(sub[k])
 	return out

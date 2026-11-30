@@ -108,7 +108,7 @@ const REFERENCE := [
 	["Edición de trazados", "erase_vector(objetos, trazo_global, grosor) -> Array", "Borrador vectorial: quita de las figuras la zona del trazo con ese grosor"],
 	["Edición de trazados", "scissors(objeto, punto_global, tolerancia = 6) -> Array", "Tijeras: corta el contorno en el punto (un cerrado pasa a abierto; un abierto, en dos)"],
 	["Edición de trazados", "outline_stroke(objeto) -> Node2D", "Contornear trazo: el borde pasa a ser una figura rellena del color del trazo (con el relleno aparte, en un grupo)"],
-	["Efectos de forma", "add_path_effect(node, tipo, params = {}) -> bool", "Añade un efecto de forma en vivo (Desplazar trazado, Redondear esquinas, Espejo, Repetición radial / en cuadrícula, Transformar, Aspereza, Zigzag, Fruncir y engordar, Torcer, Arco, Onda) a una figura, trazado, trazo de pincel, texto o grupo (el grupo los aplica a todo su contenido). tipo en inglés: \"Offset Path\", \"Mirror\"…"],
+	["Efectos de forma", "add_path_effect(node, tipo, params = {}) -> bool", "Añade un efecto de forma en vivo (Desplazar trazado, Redondear esquinas, Espejo, Repetición radial / en cuadrícula, Transformar, Aspereza, Zigzag, Fruncir y engordar, Torcer, Arco, Onda, Abombar, Doblar, Perspectiva, Boceto, Tramado) a una figura, trazado, trazo de pincel, texto o grupo (el grupo los aplica a todo su contenido). tipo en inglés: \"Offset Path\", \"Mirror\"…"],
 	["Efectos de forma", "expand_shape_fx(node) -> Node2D", "Expandir: convierte los efectos de forma en trazados normales (uno o un grupo) con el mismo estilo; en un trazo de pincel, trazos de pincel; en un texto, sus letras como trazados; en un grupo, todo su contenido; un paso de deshacer"],
 	["Efectos de forma", "node_has_shape_fx(node) -> bool", "¿El objeto tiene efectos de forma activos? (figuras, trazados, trazos de pincel, textos y grupos; también los heredados de su grupo)"],
 	["Páginas", "arrange_spreads() -> void", "Pliegos enfrentados: coloca las páginas como un libro abierto (la 1 sola a la derecha, luego 2-3, 4-5…)"],
@@ -146,6 +146,11 @@ const REFERENCE := [
 	["Efectos", "clear_effects(objeto, tipo = \"\")", "Quita efectos"],
 	["Efectos", "filter_types() -> Array", "Tipos de filtro (glass, grain, neon…)"],
 	["Efectos", "add_filter(objeto, tipo, params = {}) -> Dictionary", "Añade un filtro"],
+	["Patrones", "pattern_ids() -> Array", "Patrones de serie («lib:stripes»…) y del documento"],
+	["Patrones", "set_pattern(objeto, id, params = {}) -> bool", "Rellena con un patrón (scale, rot, off, opacity)"],
+	["Patrones", "clear_pattern(objeto)", "Quita el patrón (vuelve su relleno)"],
+	["Patrones", "pattern_from_selection(objetos, separación = 0) -> String", "Patrón vectorial con esos objetos como motivo"],
+	["Patrones", "pattern_from_image(ruta) -> String", "Patrón bitmap desde una imagen"],
 	["Efectos", "clear_filters(objeto)", "Quita los filtros"],
 	["Shaders", "shaders() -> Array", "Shaders guardados en la biblioteca"],
 	["Shaders", "shader_templates() -> Array", "Plantillas de shader"],
@@ -1243,6 +1248,38 @@ func add_effect(node: Node, type: String, params: Dictionary = {}) -> Dictionary
 	list.append(fx)
 	set_prop(node, "effects", list)
 	return fx
+
+## PATRONES (patterns.gd): ids de serie («lib:stripes»…) y del documento.
+func pattern_ids() -> Array:
+	var P = load("res://script_gdscript/shapes/patterns.gd")
+	return P.library_ids() + P.order()
+
+## Rellena `node` (o un grupo: sus figuras) con el patrón `id`. `params`:
+## scale (1 = 100 %), rot (grados), off [x, y], opacity. Un paso de deshacer.
+func set_pattern(node: Node, id: String, params: Dictionary = {}) -> bool:
+	var P = load("res://script_gdscript/shapes/patterns.gd")
+	if P.get_def(id).is_empty():
+		error("set_pattern: patrón desconocido «%s». Usa pattern_ids()" % id)
+		return false
+	var PP = load("res://script_gdscript/ui/panels/patterns/pattern_panel.gd")
+	var ts: Array = PP.targets([node])
+	if ts.is_empty():
+		return false
+	PP.apply_with_undo(ts, id, params)
+	return true
+
+func clear_pattern(node: Node) -> void:
+	var P = load("res://script_gdscript/shapes/patterns.gd")
+	for n in load("res://script_gdscript/ui/panels/patterns/pattern_panel.gd").targets([node]):
+		P.clear(n)
+
+## Patrón vectorial del documento con `nodes` como motivo. Devuelve su id.
+func pattern_from_selection(nodes: Array, gap: float = 0.0) -> String:
+	return load("res://script_gdscript/ui/panels/patterns/pattern_panel.gd").create_from_nodes(nodes, gap)
+
+## Patrón bitmap del documento desde una imagen. Devuelve su id.
+func pattern_from_image(path: String) -> String:
+	return load("res://script_gdscript/ui/panels/patterns/pattern_panel.gd").create_from_image(path)
 
 ## Quita todos los efectos (o solo los de `type`).
 func clear_effects(node: Node, type: String = "") -> void:

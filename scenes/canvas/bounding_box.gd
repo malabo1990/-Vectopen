@@ -643,6 +643,13 @@ func _heal_stuck_drag() -> void:
 		_annotator_drag_mode = ""
 		_annotator_drag_stop_idx = -1
 	if is_instance_valid(move_tool_reference) and "is_dragging_shape" in move_tool_reference:
+		# Terminar como una SUELTA normal (con su paso de deshacer). Antes solo
+		# se apagaba el arrastre: el estado del botón cambia antes de que el
+		# evento de soltar llegue aquí, así que muchas veces el movimiento
+		# quedaba hecho pero FUERA del historial (Ctrl+Z no lo deshacía).
+		if move_tool_reference.get("is_dragging_shape") and move_tool_reference.has_method("_on_release"):
+			var cv = move_tool_reference.get("canvas")
+			move_tool_reference._on_release(cv.get_global_mouse_position() if is_instance_valid(cv) else get_global_mouse_position())
 		move_tool_reference.is_dragging_shape = false
 
 ## Los Panels `x` / `Y` son ahora las ZONAS DE CLIC del gizmo de eje (mover solo
@@ -1061,7 +1068,18 @@ func _on_drag_panel_gui_input(event: InputEvent) -> void:
 				move_tool_reference.transform_initial_mouse = gm
 				if "transform_initial_states" in move_tool_reference:
 					move_tool_reference.transform_initial_states.clear()
+					# Estado inicial de lo que la herramienta VA A MOVER (su
+					# selected_shapes). Antes solo _live_selection(): justo tras un
+					# rectángulo de selección podía ir un paso por detrás, las
+					# figuras movidas no tenían estado inicial y el movimiento NO
+					# entraba en el historial (Ctrl+Z no lo deshacía).
+					var to_snap: Array = []
+					if "selected_shapes" in move_tool_reference:
+						to_snap.append_array(move_tool_reference.selected_shapes)
 					for s in _live_selection():
+						if not (s in to_snap):
+							to_snap.append(s)
+					for s in to_snap:
 						if is_instance_valid(s):
 							move_tool_reference.transform_initial_states[s] = move_tool_reference._snapshot(s)
 			accept_event()

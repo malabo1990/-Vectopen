@@ -29,6 +29,17 @@ pub fn font_installed(family: &str) -> bool {
 }
 
 pub fn parse(bytes: &[u8]) -> Result<Doc, String> {
+    // SVG «plano» enorme: vía rápida en todos los núcleos (fast_svg.rs).
+    if bytes.len() > 256 * 1024 {
+        if let Some(d) = crate::fast_svg::try_parse(bytes) {
+            return Ok(d);
+        }
+    }
+    parse_usvg(bytes)
+}
+
+/// Lectura general con usvg (todo el SVG: estilos, grupos, <use>…).
+pub fn parse_usvg(bytes: &[u8]) -> Result<Doc, String> {
     let mut opt = usvg::Options::default();
     opt.fontdb = fontdb();
     // Sin acceso a archivos externos (seguridad): solo datos incrustados.

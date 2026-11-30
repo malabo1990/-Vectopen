@@ -645,12 +645,20 @@ func import_any(path: String, artboard: Node2D, at: Vector2 = Vector2.INF) -> Di
 	var node: Node2D = null
 	match ext:
 		"svg":
-			var data := NativeIO.parse_file(path)
-			if (data["items"] as Array).is_empty():
-				return {"ok": false, "error": String(data.get("error", "")) if data.has("error") else "El SVG no tiene nada que importar"}
-			node = SvgImport.build(data, path.get_file().get_basename())
-			node.position = center - Vector2(data["size"]) / 2.0
-			node = api.add(node, artboard)
+			var bulk_node := _import_svg_bulk(path, artboard)
+			if bulk_node and bulk_node.get_child_count() > 0:
+				bulk_node.position = center - Vector2(bulk_node.get_meta("_svg_size", Vector2.ZERO)) / 2.0
+				bulk_node.remove_meta("_svg_size")
+				node = api.add(bulk_node, artboard)
+			else:
+				if bulk_node:
+					bulk_node.free()
+				var data := NativeIO.parse_file(path)
+				if (data["items"] as Array).is_empty():
+					return {"ok": false, "error": String(data.get("error", "")) if data.has("error") else "El SVG no tiene nada que importar"}
+				node = SvgImport.build(data, path.get_file().get_basename())
+				node.position = center - Vector2(data["size"]) / 2.0
+				node = api.add(node, artboard)
 		"eps", "ai", "pdf", "ps", "af", "afdesign", "afphoto", "afpub", "aftemplate":
 			# EPS / AI (antiguo = PostScript, moderno = PDF) / PDF → trazados editables.
 			var pdata := NativeIO.parse_file(path)
@@ -1149,4 +1157,68 @@ const PsImport = preload("res://script_gdscript/system/ps_import.gd")
 const NativeIO = preload("res://script_gdscript/system/native_io.gd")
 const IoGuard = preload("res://script_gdscript/system/io_guard.gd")
 const SvgImport = preload("res://script_gdscript/system/svg_import.gd")
+const _BulkGeomI = preload("res://script_gdscript/canvas/bulk_geom.gd")
+
+## SVG con LOTES NATIVOS (rust/vectopen_io: fast_svg.rs + bulk.rs): las
+## figuras sencillas llegan ya como bloques con su JSON y su malla, hechas en
+## todos los núcleos; el resto, como elementos normales. null = no se pudo
+## (sin librería nativa o error) → camino de siempre.
+func _import_svg_bulk(path: String, artboard: Node) -> Node2D:
+	var io: Object = BulkTile.native()
+	if io == null or not io.has_method("import_svg_bulk") or not _BulkGeomI.enabled:
+		return null
+	var t0 := Time.get_ticks_msec()
+	var lod: float = BulkTile.view_lod(artboard) if artboard else 1.0
+	var r: Dictionary
+	var job: Array = load("res://script_gdscript/system/launch_prefetch.gd").take_job(path)
+	if not job.is_empty():   # ya empezado durante el arranque
+		r = (job[0] as Object).import_svg_bulk_take(int(job[1]), true)
+		lod = 0.7
+	else:
+		r = io.import_svg_bulk(ProjectSettings.globalize_path(path), lod, _BulkGeomI.MIN_RUN, _BulkGeomI.TILE)
+	if not bool(r.get("ok", false)):
+		return null
+	var t1 := Time.get_ticks_msec()
+	# comprimir los datos de los bloques en todos los núcleos (C++ de Godot)
+	var all_tiles: Array = []
+	for seg in r.get("segments", []):
+		if (seg as Dictionary).has("bulk"):
+			all_tiles.append_array(seg["bulk"])
+	var packed: Array = []
+	packed.resize(all_tiles.size())
+	for i in all_tiles.size():
+		packed[i] = []
+	var task := func(i: int) -> void:
+		var bytes: PackedByteArray = all_tiles[i].get("json", PackedByteArray())
+		(packed[i] as Array).append_array([bytes.compress(FileAccess.COMPRESSION_ZSTD), bytes.size()])
+	if all_tiles.size() > 1:
+		WorkerThreadPool.wait_for_group_task_completion(WorkerThreadPool.add_group_task(task, all_tiles.size(), -1, true, "Comprimir lotes"))
+	var k := 0
+	for td in all_tiles:
+		(td as Dictionary)["json_z"] = packed[k]
+		k += 1
+	var g := Node2D.new()
+	g.name = path.get_file().get_basename()
+	g.set_meta("shape_type", "group")
+	g.set_meta("_svg_size", r.get("size", Vector2.ZERO))
+	var taken := {}
+	var n_tiles := 0
+	for seg in r.get("segments", []):
+		if (seg as Dictionary).has("bulk"):
+			for td in seg["bulk"]:
+				var t := BulkTile.new()
+				g.add_child(t, true)
+				t.setup_native(td, lod)
+				n_tiles += 1
+		else:
+			for it in seg.get("items", []):
+				var n := SvgImport._item_node(it)
+				if n:
+					n.name = NameUtils.unique_name_in(taken, String(n.name))
+					g.add_child(n)
+	var warns: Array = r.get("warnings", [])
+	if not warns.is_empty():
+		GlobalEvents.emit_safe("user_notice", "warning", "Importado «%s». No se importó: %s." % [path.get_file(), ", ".join(PackedStringArray(warns))])
+	StartupPhases.perf("SVG nativo «%s»: leer+lotes %d ms, bloques Godot %d ms (%d bloques)" % [path.get_file(), t1 - t0, Time.get_ticks_msec() - t1, n_tiles])
+	return g
 const CanvasSerializer = preload("res://scripts/canvas/canvas_serializer.gd")

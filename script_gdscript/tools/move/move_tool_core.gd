@@ -655,10 +655,21 @@ func _shape_at_hover(gpos: Vector2) -> Node2D:
 			if _rama_contiene_punto(n, gpos):
 				return n
 		elif _node_contains_point(n, gpos):
-			return n
+			return null if n is BulkTile else n
 	return null
 
 func _shape_at(gpos: Vector2) -> Node2D:
+	var h := _shape_at_raw(gpos)
+	# Figura de un LOTE: sale como nodo normal en su sitio para editarla.
+	if h is BulkTile:
+		# bloque YA seleccionado (Ctrl+A, rectángulo grande): se arrastra
+		# entero; sacar la figura lo partiría y perdería la selección
+		if "selected_shapes" in self and (self.get("selected_shapes") as Array).has(h):
+			return h
+		return (h as BulkTile).extract_at(gpos, _hit_tol())
+	return h
+
+func _shape_at_raw(gpos: Vector2) -> Node2D:
 	# Busca en TODOS los artboards (no solo el activo) + las figuras sueltas
 	# hijas directas del contenedor. Antes solo miraba target_artboard, así
 	# que con varios artboards solo se podían seleccionar figuras del primero.
@@ -784,6 +795,8 @@ func _hit_tol() -> float:
 func _node_contains_point(node: Node2D, gpos: Vector2) -> bool:
 	if not is_instance_valid(node):
 		return false
+	if node is BulkTile:
+		return (node as BulkTile).hit(gpos, _hit_tol()) >= 0
 	# Precisión de editor profesional: se comprueba la forma, no su recuadro.
 	if node.has_method("has_shape_fx") and node.has_shape_fx():
 		var sc := maxf(node.get_global_transform().get_scale().x, 0.0001)
@@ -859,12 +872,14 @@ static func _path_stroke_pad(node: Node) -> float:
 
 func _global_rect(node: Node2D) -> Rect2:
 	if not is_instance_valid(node): return Rect2()
+	if node is BulkTile:
+		return (node as BulkTile).global_rect()
 	# Grupo: la unión de sus capas (antes caía al recuadro fijo de 40×40).
 	if String(node.get_meta("shape_type", "")) == "group":
 		var gr := Rect2()
 		var has := false
 		for c in node.get_children():
-			if c is Node2D and (c as Node2D).visible and (c.has_meta("shape_type") or c is Path2D or c is Sprite2D or c is Polygon2D or c is Line2D or "size" in c):
+			if c is Node2D and (c as Node2D).visible and (c is BulkTile or c.has_meta("shape_type") or c is Path2D or c is Sprite2D or c is Polygon2D or c is Line2D or "size" in c):
 				var cr := _global_rect(c)
 				gr = cr if not has else gr.merge(cr)
 				has = true

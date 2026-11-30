@@ -23,10 +23,17 @@ const SVG := {
 	"Twist": '<path d="M12 12c0-1.5 1.5-2.5 3-2 2 .7 2.5 3.3 1 5-1.8 2-5.2 2-7-.2-2.2-2.6-1.5-6.8 1.5-8.3 3.5-1.8 8.2-.3 9.8 3.4"/>',
 	"Arc": '<path d="M3.5 16c2.5-6 14.5-6 17 0"/><path d="M3.5 20c2.5-4.5 14.5-4.5 17 0"/><path d="M3.5 16v4M20.5 16v4"/>',
 	"Wave": '<path d="M3 12c2.2-5 4.3-5 6 0s3.8 5 6 0 4.3-5 6 0"/>',
+	"Bulge": '<path d="M5 5c3 2 11 2 14 0-2 3-2 11 0 14-3-2-11-2-14 0 2-3 2-11 0-14z"/><circle cx="12" cy="12" r="2.2" stroke-opacity="0.6"/>',
+	"Bend Along": '<path d="M3.5 17a10 10 0 0 1 17 0"/><path d="M6.5 19.5a6.5 6.5 0 0 1 11 0" stroke-opacity="0.6"/><path d="M3.5 17l3 2.5M20.5 17l-3 2.5"/>',
+	"Perspective": '<path d="M8 5h8l4 14H4z"/><path d="M12 5v14" stroke-dasharray="1.8 2"/>',
+	"Sketch": '<path d="M4 17c3-.4 5-6 8-8.5s5-2 8-3"/><path d="M4.5 19c3.2-.8 5-5.6 8.3-8s4.8-2.4 7.7-2.6" stroke-opacity="0.6"/><path d="M3.5 15c2.6 0 4.9-6.4 7.6-8.6" stroke-opacity="0.45"/>',
+	"Hatch": '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 12l8-8M4 20L20 4M12 20l8-8" stroke-opacity="0.75"/>',
 	# ── Herramientas de edición de trazados ──
 	"tool_knife": '<path d="M20.5 3.5L9 15l-3 1 1-3L18.5 1.5z" transform="translate(0 2)"/><path d="M3 21c3-1 5-1 8 0s5 1 8 0" stroke-dasharray="2 2"/>',
 	"tool_scissors": '<circle cx="6" cy="7" r="2.6"/><circle cx="6" cy="17" r="2.6"/><path d="M8.2 8.4L20 17M8.2 15.6L20 7"/>',
 	"tool_eraser": '<path d="M15 4l5 5-9.5 9.5H6L3.5 16z"/><path d="M10 9l5 5M6 18.5h14"/>',
+	"tool_table": '<rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><path d="M3.5 9.5h17M3.5 14.5h17M9.5 9.5v10M15 9.5v10"/>',
+	"tool_blend": '<circle cx="6" cy="12" r="3"/><circle cx="18" cy="12" r="3"/><circle cx="10" cy="12" r="2.6" stroke-opacity="0.65"/><circle cx="14" cy="12" r="2.6" stroke-opacity="0.45"/>',
 	# ── Apariencia ──
 	"Drop Shadow": '<rect x="7" y="7" width="13" height="13" rx="2" fill="#FFFFFF" fill-opacity="0.35" stroke="none"/><rect x="4" y="4" width="13" height="13" rx="2"/>',
 	"Inner Shadow": '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M7 17V7h10" stroke-opacity="0.6" stroke-width="2.4"/>',

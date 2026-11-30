@@ -178,6 +178,7 @@ func _input(event: InputEvent) -> void:
 	if _is_idle:
 		_is_idle = false
 		Engine.max_fps = target_fps
+		OS.low_processor_usage_mode = false
 	if event is InputEventMouseButton:
 		if event.pressed and event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_MIDDLE, MOUSE_BUTTON_RIGHT]:
 			_drag_release_at = 0
@@ -198,6 +199,7 @@ func mark_activity(_a: Variant = null, _b: Variant = null, _c: Variant = null) -
 	if _is_idle:
 		_is_idle = false
 		Engine.max_fps = target_fps
+		OS.low_processor_usage_mode = false
 
 func _process(_delta: float) -> void:
 	if _drag_fast and _drag_release_at > 0 and Time.get_ticks_msec() >= _drag_release_at:
@@ -211,6 +213,11 @@ func _process(_delta: float) -> void:
 	if now - _last_activity_ms > IDLE_DELAY_MS:
 		_is_idle = true
 		Engine.max_fps = IDLE_FPS
+		# Quieto: solo se redibuja si algo cambia (antes, 30 fps de todo el
+		# lienzo sin parar: ~40 % de un núcleo en reposo y ~70 % con 500 000
+		# figuras). Lo que se mueva por código pide su repintado igual, y la
+		# primera entrada (o mark_activity) vuelve al ritmo normal.
+		OS.low_processor_usage_mode = true
 
 func set_idle_render(enabled: bool) -> void:
 	idle_render_enabled = enabled
@@ -218,6 +225,7 @@ func set_idle_render(enabled: bool) -> void:
 	if not enabled and _is_idle:
 		_is_idle = false
 		Engine.max_fps = target_fps
+		OS.low_processor_usage_mode = false
 
 func _detect_everything() -> void:
 	_detect_renderer()

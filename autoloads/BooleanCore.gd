@@ -141,6 +141,10 @@ func apply_operation(op: String, shapes: Array = []) -> CanvasItem:
 		vb.stroke_color = first_shape.stroke_color
 	if "stroke_width" in first_shape:
 		vb.stroke_width = first_shape.stroke_width
+	# y su PATRÓN de relleno (patterns.gd), si lo tiene
+	var _P = load("res://script_gdscript/shapes/patterns.gd")
+	if _P.has_fill(first_shape):
+		_P.apply(vb, String(_P.fill_of(first_shape)["id"]), _P.fill_of(first_shape))
 
 	var orig_children: Array[CanvasItem] = []
 	var orig_indices: Array[int] = []
@@ -263,6 +267,9 @@ func _create_path_from_polygons(polys: Array[PackedVector2Array], style_source: 
 			new_path.stroke_width = style_source.stroke_width
 		if "effects" in style_source:
 			new_path.effects = style_source.effects.duplicate(true)
+		var _P2 = load("res://script_gdscript/shapes/patterns.gd")
+		if _P2.has_fill(style_source):
+			_P2.apply(new_path, String(_P2.fill_of(style_source)["id"]), _P2.fill_of(style_source))
 
 	new_path.closed = true
 	var curve := Curve2D.new()

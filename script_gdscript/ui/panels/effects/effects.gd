@@ -17,6 +17,8 @@ const PathFx = preload("res://script_gdscript/shapes/path_fx.gd")
 const FxIcons = preload("res://script_gdscript/ui/panels/effects/fx_icons.gd")
 ## Ids del menú: los efectos de FORMA van a partir de aquí
 const SHAPE_ID0 := 100
+## «Fusión» (Blend) en el grupo Objetos: con 2+ objetos seleccionados.
+const BLEND_ID := 900
 
 const EFFECT_SCENES := {
 	"Blur": preload(FX_DIR + "blur.tscn"),
@@ -191,6 +193,13 @@ func _setup_popup() -> void:
 			_add_popup.add_icon_item(tex2, label, i)
 		else:
 			_add_popup.add_item(label, i)
+	# OBJETOS: la Fusión (antes herramienta suelta en la barra)
+	_add_popup.add_separator(ui.t("Objects"))
+	var tb := FxIcons.icon("tool_blend", ic_col, 16)
+	if tb:
+		_add_popup.add_icon_item(tb, ui.t("Blend"), BLEND_ID)
+	else:
+		_add_popup.add_item(ui.t("Blend"), BLEND_ID)
 
 func _on_add_pressed() -> void:
 	_refresh_shape_items()
@@ -216,6 +225,37 @@ static func fit_to_text(fx: Dictionary, n: Node) -> void:
 			fx["distance"] = snappedf(maxf(fs * 0.04, 0.5), 0.5)
 		"Round Corners":
 			fx["radius"] = snappedf(maxf(fs * 0.06, 0.5), 0.5)
+		"Sketch":
+			fx["jitter"] = snappedf(maxf(fs * 0.025, 0.5), 0.5)
+			fx["detail"] = snappedf(100.0 / maxf(fs * 0.1, 1.0), 1.0)
+		"Hatch":
+			fx["spacing"] = snappedf(maxf(fs * 0.07, 1.0), 0.5)
+			fx["thickness"] = snappedf(maxf(fs * 0.025, 0.2), 0.1)
+
+## Motivo por el que no se puede crear una Fusión ("" si se puede).
+static func blend_unavailable(sel: Array) -> String:
+	var objs := sel.filter(func(n) -> bool: return n is Node2D and is_instance_valid(n))
+	if objs.size() < 2:
+		return "Select 2 or more objects to blend them"
+	var parent: Node = (objs[0] as Node).get_parent()
+	if objs.any(func(n) -> bool: return (n as Node).get_parent() != parent):
+		return "The objects must be on the same layer"
+	return ""
+
+## Fusión de la selección (en el orden en que se seleccionó), y se selecciona
+## el resultado: su panel (pasos, invertir, expandir, soltar) se abre solo.
+func _make_blend() -> void:
+	var ic = _get_inspector_core()
+	var sel: Array = ic.selection() if ic else []
+	if blend_unavailable(sel) != "":
+		return
+	var pm := get_node_or_null("/root/PluginManager")
+	if pm == null or pm.api == null:
+		return
+	var objs := sel.filter(func(n) -> bool: return n is Node2D and is_instance_valid(n))
+	var g = pm.api.make_blend_chain(objs)
+	if g:
+		pm.api.select([g])
 
 ## ¿Admite efectos de FORMA? Figuras, trazados, trazos de pincel, textos y
 ## grupos (el grupo los aplica a todo su contenido); no imágenes sueltas.
@@ -234,14 +274,30 @@ func _refresh_shape_items() -> void:
 	var sel: Array = ic.selection() if ic else []
 	var ok := not sel.is_empty() and sel.all(func(n) -> bool: return shape_fx_supported(n))
 	var ui = load("res://script_gdscript/ui/panels/effects/fx_ui.gd")
+	var bi := _add_popup.get_item_index(BLEND_ID)
+	if bi >= 0:
+		var why_b := blend_unavailable(sel)
+		_add_popup.set_item_disabled(bi, why_b != "")
+		_add_popup.set_item_tooltip(bi, ui.t(why_b) if why_b != "" else ui.t("Creates the intermediate steps between the selected objects"))
+	var any_open := sel.any(func(n) -> bool: return PathFx.is_open_stroke(n))
 	for i in range(PathFx.ORDER.size()):
 		var idx := _add_popup.get_item_index(SHAPE_ID0 + i)
 		if idx < 0:
 			continue
-		_add_popup.set_item_disabled(idx, not ok)
-		_add_popup.set_item_tooltip(idx, "" if ok else ui.t("Only for shapes, paths, brush strokes, texts and groups"))
+		var closed_only: bool = PathFx.ORDER[i] in PathFx.CLOSED_ONLY
+		var en := ok and not (closed_only and any_open)
+		_add_popup.set_item_disabled(idx, not en)
+		var why := ""
+		if not ok:
+			why = ui.t("Only for shapes, paths, brush strokes, texts and groups")
+		elif not en:
+			why = ui.t("Only for closed shapes (it fills the inside)")
+		_add_popup.set_item_tooltip(idx, why)
 
 func _on_popup_id_pressed(id: int) -> void:
+	if id == BLEND_ID:
+		_make_blend()
+		return
 	if id >= SHAPE_ID0 and id - SHAPE_ID0 < PathFx.ORDER.size():
 		_add_new_effect(PathFx.ORDER[id - SHAPE_ID0])
 		return

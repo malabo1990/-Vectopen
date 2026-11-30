@@ -105,10 +105,9 @@ func _build_ui() -> void:
 		{"name": "bezier", "label": "∿", "tooltip": "Bézier Curve (D)", "icon": "res://icon/UI/design_nodoblack.svg"},
 		{"name": "brush", "label": "🖌", "tooltip": "Brush (B)", "icon": "res://icon/UI/draw.svg"},
 		{"name": "light", "label": "☀", "tooltip": "Luz (iluminación 2D)", "icon": "res://icon/UI/light-sun.svg"},
-		{"name": "blend", "label": "◐", "tooltip": "Fusión (Blend): clic en un objeto y en otro", "icon": "res://icon/UI/blend-tool.svg"},
-		{"name": "knife", "label": "✂", "tooltip": "Cuchillo: arrastra una línea para partir figuras", "icon": "", "tex": "tool_knife"},
-		{"name": "scissors", "label": "✂", "tooltip": "Tijeras: clic en un contorno para cortarlo ahí", "icon": "", "tex": "tool_scissors"},
-		{"name": "vector_eraser", "label": "⌫", "tooltip": "Borrador vectorial: arrastra para borrar zonas de las figuras", "icon": "", "tex": "tool_eraser"},
+		# Fusión → panel Efectos (con 2+ objetos); Cuchillo y Tijeras → panel
+		# «Bézier y nodos»; Borrador vectorial → panel Pincel (pedido del
+		# usuario: no sueltos en la barra)
 		{"name": "text", "label": "T", "tooltip": "Text (T)", "icon": "res://icon/UI/text-square.svg"},
 		{"name": "image", "label": "🖼", "tooltip": "Image", "icon": "res://icon/UI/media-image.svg"},
 		{"name": "model3d", "label": "3D", "tooltip": "Import 3D Model (.glb / .gltf)", "icon": "res://icon/UI/cube.svg"}

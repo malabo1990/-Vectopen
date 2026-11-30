@@ -33,6 +33,7 @@ var downloading := false
 var _http: HTTPRequest
 
 func _ready() -> void:
+	StartupPhases.perf("último autoload listo (Updater)")
 	# una línea en el registro (logcat en Android): qué librerías nativas cargaron
 	print("[Vectopen] %s · %s · nativas: %s" % [current_version(), OS.get_name(),
 		load("res://script_gdscript/system/bug_report.gd").native_status()])

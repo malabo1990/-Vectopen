@@ -246,6 +246,19 @@ static func _walk(n: Node, inv: Transform2D, opacity: float, out: Dictionary) ->
 	if n.has_meta(&"_vectopen_internal"):
 		return
 	var xf: Transform2D = inv * (n as Node2D).get_global_transform()
+	if n is BulkTile:   # lote: cada figura con un nodo temporal fuera del árbol
+		var Ser = load("res://scripts/canvas/canvas_serializer.gd")
+		for d in (n as BulkTile).items():
+			var e: Node2D = Ser._element_from(d)
+			if e == null:
+				continue
+			Ser._apply_transform(e, d)
+			if e is VectorShape:
+				_shape(e, xf * e.transform, op, out)
+			elif e is Path2D:
+				_path2d(e, xf * e.transform, op, out)
+			e.free()
+		return
 	_note_raster_only(n, out)
 	var n0: int = (out["items"] as Array).size()
 	if n is VectorShape:
@@ -478,6 +491,31 @@ static func _item(subs: Array, fill: Variant, stroke: Variant, width: float, op:
 		"opacity": op, "cap": cap, "evenodd": evenodd, "grad": null, "sgrad": null, "shadow": null,
 		"join": 1, "miter": 4.0}
 
+## PATRÓN de relleno (patterns.gd): el SVG del motivo (o su imagen) y su
+## transformación en el espacio de la página. En SVG se escribe como
+## <pattern>; los formatos sin patrones (PDF, EPS) usan su color medio.
+static func _add_pattern(it: Dictionary, n: Node, xf: Transform2D) -> void:
+	var P = load("res://script_gdscript/shapes/patterns.gd")
+	if not P.has_fill(n):
+		return
+	var f: Dictionary = P.fill_of(n)
+	var id := String(f["id"])
+	var def: Dictionary = P.get_def(id)
+	var tsz: Vector2 = P.tile_size(def)
+	var pat := {"tile": tsz, "xf": xf * P.tile_xform(f), "opacity": float(f.get("opacity", 1.0))}
+	if P.is_raster(def):
+		var tex: Texture2D = P.texture(id, 4.0)
+		var img := tex.get_image() if tex else null
+		if img == null:
+			return
+		img = img.duplicate()
+		img.clear_mipmaps()
+		pat["png"] = Marshalls.raw_to_base64(img.save_png_to_buffer())
+	else:
+		pat["svg"] = P.tile_svg(def)
+	it["pattern"] = pat
+	it["fill"] = P.average_color(id)
+
 const _JOIN_NAMES := ["miter", "round", "bevel"]
 
 ## Unión del trazo (UX-08): 0 inglete, 1 redonda, 2 bisel (= códigos de PDF/PS).
@@ -517,7 +555,8 @@ static func _shape(s: VectorShape, xf: Transform2D, op: float, out: Dictionary) 
 	if s.stroke_width > 0.0 and s.stroke_color.a > 0.0:
 		stroke = s.stroke_color
 	var it := _item(subs, fill, stroke, s.stroke_width * _scale_of(xf), op, 0, false)
-	if s.has_gradient_fill():
+	_add_pattern(it, s, xf)
+	if s.has_gradient_fill() and it.get("pattern") == null:
 		var g: Gradient = s.fill_gradient
 		var stops: Array = []
 		for i in g.get_point_count():
@@ -572,6 +611,8 @@ static func _path2d(p: Path2D, xf: Transform2D, op: float, out: Dictionary) -> v
 	if sw > 0.0 and sc.a > 0.0:
 		stroke = sc
 	var pit := _item(subs, fill, stroke, sw * _scale_of(xf), op, cap, evenodd)
+	if closed:
+		_add_pattern(pit, p, xf)
 	_add_stroke_grad(pit, p)
 	_add_dash(pit, p, _scale_of(xf))
 	_add_join(pit, p)
@@ -1117,7 +1158,13 @@ static func to_svg(data: Dictionary) -> String:
 		match it["t"]:
 			"path":
 				var extra := ""
-				if it["grad"] != null:
+				if it.get("pattern") != null:
+					gid += 1
+					defs.append(_svg_pattern("pt%d" % gid, it["pattern"]))
+					extra += ' fill="url(#pt%d)"' % gid
+					if float(it["pattern"].get("opacity", 1.0)) < 0.999:
+						extra += ' fill-opacity="%s"' % _n(float(it["pattern"]["opacity"]))
+				elif it["grad"] != null:
 					gid += 1
 					defs.append(_svg_gradient("g%d" % gid, it["grad"]))
 					extra += ' fill="url(#g%d)"' % gid
@@ -1250,6 +1297,22 @@ static func _svg_stroke_gradient(id: String, g: Dictionary, bb: Rect2) -> String
 	return '<linearGradient id="%s" gradientUnits="userSpaceOnUse" x1="%s" y1="%s" x2="%s" y2="%s">%s</linearGradient>' % [
 		id, _n(a.x), _n(a.y), _n(b.x), _n(b.y), stops]
 
+## <pattern> de un relleno de patrón: el SVG del motivo tal cual (vectorial)
+## o su imagen, con la transformación del mosaico.
+static func _svg_pattern(id: String, pat: Dictionary) -> String:
+	var t: Vector2 = pat["tile"]
+	var m: Transform2D = pat["xf"]
+	var inner := ""
+	if pat.has("svg"):
+		var sv := String(pat["svg"])
+		var a := sv.find(">", sv.find("<svg"))
+		var b := sv.rfind("</svg>")
+		inner = sv.substr(a + 1, b - a - 1) if a >= 0 and b > a else ""
+	elif pat.has("png"):
+		inner = '<image width="%s" height="%s" preserveAspectRatio="none" href="data:image/png;base64,%s"/>' % [_n(t.x), _n(t.y), pat["png"]]
+	return '<pattern id="%s" patternUnits="userSpaceOnUse" width="%s" height="%s" patternTransform="matrix(%s %s %s %s %s %s)">%s</pattern>' % [
+		id, _n(t.x), _n(t.y), _n(m.x.x), _n(m.x.y), _n(m.y.x), _n(m.y.y), _n(m.origin.x), _n(m.origin.y), inner]
+
 static func _svg_gradient(id: String, g: Dictionary) -> String:
 	var stops := ""
 	for st in g["stops"]:
@@ -1339,6 +1402,12 @@ static func _pdf_add_page(data_in: Dictionary, objs: Array) -> int:
 			"path":
 				var fill: Variant = it["fill"]
 				var stroke: Variant = it["stroke"]
+				# PATRÓN: recorte con la forma + el mosaico con UNA imagen
+				# reutilizada (Do repetido); luego el trazo encima.
+				if it.get("pattern") != null and fill != null and _pdf_pattern(it, content, images, gstates):
+					fill = null
+					if stroke == null:
+						continue
 				var ca: float = (fill.a if fill != null else 1.0) * float(it["opacity"])
 				var CA: float = (stroke.a if stroke != null else 1.0) * float(it["opacity"])
 				var s := "q "
@@ -1429,6 +1498,56 @@ static func _pdf_add_page(data_in: Dictionary, objs: Array) -> int:
 	objs[page_i] = ("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %s %s]" % [_n(size.x * PT_PER_PX), _n(size.y * PT_PER_PX)] + boxes + " /Contents %d 0 R /Resources << /Font << %s>>%s%s >> >>" % [
 		content_ref, font_res, (" /ExtGState << %s>>" % gs_res) if gs_res != "" else "", (" /XObject << %s>>" % img_res) if img_res != "" else ""]).to_utf8_buffer()
 	return page_i + 1
+
+## Relleno de patrón en PDF: recorta con el contorno y dibuja las piezas del
+## mosaico que lo cubren con la misma imagen (máx. 6000 piezas; si no, el
+## color medio). Devuelve false si no se pudo.
+static func _pdf_pattern(it: Dictionary, content: PackedStringArray, images: Array, gstates: Dictionary) -> bool:
+	var pat: Dictionary = it["pattern"]
+	var img: Image = null
+	if pat.has("png"):
+		img = Image.new()
+		if img.load_png_from_buffer(Marshalls.base64_to_raw(String(pat["png"]))) != OK:
+			return false
+	elif pat.has("svg"):
+		var t0: Vector2 = pat["tile"]
+		img = Image.new()
+		if img.load_svg_from_string(String(pat["svg"]), clampf(512.0 / maxf(maxf(t0.x, t0.y), 1.0), 0.5, 8.0)) != OK:
+			return false
+	if img == null or img.is_empty():
+		return false
+	var t: Vector2 = pat["tile"]
+	var m: Transform2D = pat["xf"]
+	var inv := m.affine_inverse()
+	var bb := _subs_bounds(it["subs"])
+	var trect := Rect2(inv * bb.position, Vector2.ZERO)
+	for q in [Vector2(bb.end.x, bb.position.y), bb.end, Vector2(bb.position.x, bb.end.y)]:
+		trect = trect.expand(inv * q)
+	var i0 := floori(trect.position.x / t.x)
+	var i1 := ceili(trect.end.x / t.x)
+	var j0 := floori(trect.position.y / t.y)
+	var j1 := ceili(trect.end.y / t.y)
+	if (i1 - i0) * (j1 - j0) > 6000:
+		return false
+	var key := "pat:%d" % hash(pat.get("png", pat.get("svg", "")))
+	var idx := -1
+	for k in images.size():
+		if images[k].size() > 2 and images[k][2] == key:
+			idx = k + 1
+	if idx < 0:
+		images.append([img, 1.0, key])
+		idx = images.size()
+	var op := float(pat.get("opacity", 1.0)) * float(it["opacity"])
+	var s := "q " + _pdf_path(it["subs"], false) + (" W* n " if it["evenodd"] else " W n ")
+	if op < 0.999:
+		s += "/%s gs " % _gs(gstates, op, 1.0)
+	content.append(s)
+	for j in range(j0, j1):
+		for i in range(i0, i1):
+			var tm := m * Transform2D(0.0, Vector2(i * t.x, j * t.y))
+			content.append("q %s cm %s 0 0 %s 0 %s cm /Im%d Do Q" % [_pdf_matrix(tm), _n(t.x), _n(-t.y), _n(t.y), idx])
+	content.append("Q")
+	return true
 
 static func _pdf_serialize(objs: Array) -> PackedByteArray:
 	var pdf := "%PDF-1.4\n%âãÏÓ\n".to_utf8_buffer()

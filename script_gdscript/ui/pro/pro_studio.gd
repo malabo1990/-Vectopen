@@ -298,7 +298,11 @@ func _build_ui() -> void:
 	_sec_effects.add_child(InspectorFxSections.create(InspectorFxSections.VECTORIZE, "SecVectorize"))
 	_sec_effects.add_child(InspectorFxSections.create(InspectorFxSections.SHADER, "SecShader"))
 	_sec_effects.add_child(InspectorFxSections.create(InspectorFxSections.SCRIPT, "SecScript"))
-	_pages_b = [_sec_transform, _sec_typography, _sec_effects]
+	# PATRONES (pattern_panel.gd), pestaña al lado de Efectos
+	var pat := load("res://script_gdscript/ui/panels/patterns/pattern_panel.gd").new() as Control
+	pat.name = "SecPatterns"
+	pat.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_pages_b = [_sec_transform, _sec_typography, _sec_effects, pat]
 	_vbox.add_child(_tab_group(TAB_TITLES["b"], _pages_b, _tabs_b, _tab_b, _select_tab_b, "b"))
 	_restore_tab_layout.call_deferred()
 
@@ -449,7 +453,7 @@ func _apply_tab_state(tabs: Array[Button], pages: Array[Control], active: int) -
 ## guardan entre sesiones. Los índices de _select_tab_a/_b no cambian: son
 ## los de TAB_TITLES (el orden es solo visual).
 const TABS_CFG := "user://vectopen_pro_tabs.cfg"
-const TAB_TITLES := {"a": ["Color", "Muestras", "Trazo"], "b": ["Transformar", "Texto", "Efectos"]}
+const TAB_TITLES := {"a": ["Color", "Muestras", "Trazo"], "b": ["Transformar", "Texto", "Efectos", "Patrones"]}
 var _strips := {}          # gid → HBoxContainer de pestañas
 var _stacks := {}          # gid → contenedor de páginas
 var _float_wins := {}      # título → {"win": Window, "gid": String}

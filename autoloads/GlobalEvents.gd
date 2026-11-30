@@ -5,6 +5,11 @@
 @warning_ignore("unused_signal")
 extends Node
 
+func _init() -> void:
+	StartupPhases.perf("primer autoload (GlobalEvents)")
+	# Abrir mientras arranca: el SVG de los argumentos empieza a leerse YA.
+	load("res://script_gdscript/system/launch_prefetch.gd").start()
+
 # ==========================================
 # SEÑALES EXISTENTES (Tus señales originales)
 # ==========================================

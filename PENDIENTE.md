@@ -28,6 +28,38 @@ arrastrar 184 ms por fotograma (manejador 54 ms); soltar ~4 s.
 | VAL-39 | Memoria por figura (`memory_per_item_e2e`): rectángulo 19,5 → 12,8 KB (borde en bandas rellenas, DVec2 al pedirlos). Queda: nodo + script de Godot (~7 KB; ~75 B por variable del script) y las listas de triángulos de relleno y trazo (~3 KB cada una) en estrellas y polígonos (~23 KB) | Mejorado; el resto es del motor |
 | MEM-06 | Texto: ~48 KB (Label 22 KB, texto nativo 13 KB, contenedor 2,5 KB). La Label NO se puede ocultar: dibuja los contornos vectoriales con mucho zoom (probado: text_render / text_consistency fallan). Bajar exige sustituir la Label (85 sitios) | Abierto |
 
+### Lotes (500 000 figuras) — `bulk_tile.gd`, `bulk_geom.gd`, `bulk_lod.gd`
+
+Hecho (2026-11-30): bloques de 512 figuras sencillas con una malla; clic /
+rectángulo sacan figuras como nodos en su sitio; guardado en el mismo JSON;
+varios hilos; detalle de elipses por zoom. Prueba: `bulk_benchmark_e2e`
+(`E2E_ENV="BULK_N=500000"`) y `test/canvas/BulkTile_test.gd`. Queda:
+
+- Editar un **lote entero** desde el Inspector (color de todas sus figuras):
+  ahora solo se mueve / escala / borra / duplica como bloque.
+- Colores globales, Recolorear y Buscar no ven las figuras de un lote hasta
+  sacarlas.
+- Abrir 500 000 figuras: ~3,6 s solo en leer el JSON del archivo (formato
+  compatible). Un bloque binario opcional lo bajaría a <1 s (rompe la
+  compatibilidad con versiones antiguas → decisión del usuario).
+- Sin resaltado al pasar el ratón por figuras de un lote.
+
+### Arranque (para «mitad de VectorCraft» en abrir)
+
+Arrancar Vectopen vacío: ~5,1 s hasta el primer fotograma (motor 1,5 s +
+compilar las ~82 000 líneas que arrastran los autoloads; Godot 4 no guarda
+el bytecode). Abrir un SVG de 500 000 ya solo añade ~0,4 s (se lee mientras
+arranca). Bajar de ~2 s exige cargar bajo demanda gran parte de la interfaz
+(paneles, herramientas, autoloads ligeros). Medido con VECTOPEN_PERF_FILE.
+
+### Patrones — siguientes pasos
+- Patrón en TEXTO y en trazos de pincel (hoy: figuras, trazados, grupos,
+  booleanas).
+- Importar `<pattern>` de SVG (hoy el importador lo ignora; la exportación
+  sí lo escribe).
+- EPS: los patrones salen con su color medio.
+- Patrones con filas desplazadas (ladrillo / media gota) para motivos propios.
+
 ## 2. Funciones
 
 Pedido del usuario (2026-11-29): herramientas de editor vectorial profesional.
@@ -37,8 +69,7 @@ trazo, Recolorear ilustración, sectores de exportación; efectos de forma
 también en trazos de pincel, textos y grupos (el usuario los probó en
 pinceles y no hacían nada). Queda:
 
-- **Efectos de forma**, mejoras: la sombra / apariencia se dibuja sobre la
-  PRIMERA pieza cuando hay copias (repetición, espejo); los booleanos y el
+- **Efectos de forma**, mejoras: los booleanos y el
   Constructor de formas usan el contorno base (como Illustrator sin expandir);
   faltan Afilar / trazo de potencia, Patrón a lo largo del trazado, Doblar,
   Envolvente con malla, Perspectiva, Boceto, Tramado, Interpolar subtrazados.

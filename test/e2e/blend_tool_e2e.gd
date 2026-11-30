@@ -70,12 +70,10 @@ func _run() -> void:
 		a.fill_color = Color.RED
 		b.fill_color = Color.BLUE
 		await K.frames(3)
-		var tb := tool_button()
-		K.check("%s: botón de la herramienta Fusión en la barra" % mode, tb != null)
-		if tb:
-			await click(tb.get_global_rect().get_center())
-		else:
-			K.canvas.switch_tool("blend")
+		# La Fusión ya no va en la barra (se crea desde el panel Efectos con
+		# 2+ objetos; toolbar_reorg_e2e); la herramienta de clic A → B sigue
+		K.check("%s: la Fusión ya no está suelta en la barra" % mode, tool_button() == null)
+		K.canvas.switch_tool("blend")
 		await K.frames(3)
 		K.check("%s: herramienta activa" % mode, K.canvas.current_tool.get_class_name() == "BlendTool", K.canvas.current_tool.get_class_name())
 		await click(scr(ab, Vector2(150, 150)))

@@ -7,7 +7,7 @@
 ##  · editar un valor en la tarjeta, apagarlo, deshacer / rehacer;
 ##  · Expandir → trazados normales (un deshacer lo devuelve);
 ##  · guardar y abrir conserva los efectos;
-##  · los 12 efectos, uno a uno, en figura, elipse, estrella y trazado abierto;
+##  · todos los efectos, uno a uno, en figura, elipse, estrella y trazado abierto;
 ##  · rendimiento: 150 figuras con repetición radial de 12 copias.
 extends SceneTree
 
@@ -154,12 +154,12 @@ func _run() -> void:
 			if pop.is_item_separator(i):
 				seps += 1
 				continue
-			if pop.get_item_id(i) >= 100:
+			if pop.get_item_id(i) >= 100 and pop.get_item_id(i) != 900:   # 900 = Fusión (Objetos)
 				n_shape += 1
 			if pop.get_item_icon(i) != null:
 				n_icons += 1
-		K.check("%s: menú con los 12 efectos de Forma" % mode, n_shape == PathFx.ORDER.size(), str(n_shape))
-		K.check("%s: menú en dos grupos (Forma / Apariencia)" % mode, seps == 2, str(seps))
+		K.check("%s: menú con todos los efectos de Forma" % mode, n_shape == PathFx.ORDER.size(), str(n_shape))
+		K.check("%s: menú en tres grupos (Forma / Apariencia / Objetos)" % mode, seps == 3, str(seps))
 		K.check("%s: cada efecto del menú con su icono" % mode, n_icons == pop.item_count - seps, "%d/%d" % [n_icons, pop.item_count - seps])
 		# ── añadir Repetición en cuadrícula desde el menú ──
 		var b0 := gbox(r)
@@ -276,7 +276,7 @@ func _run() -> void:
 					K.check("guardar y abrir: los efectos de forma siguen", "Grid Repeat" in shape_types(ch) and "Offset Path" in shape_types(ch))
 					break
 			K.check("guardar y abrir: hay una figura con efectos de forma", found)
-	# ── los 12 efectos uno a uno, en varias figuras (Modern) ──
+	# ── todos los efectos uno a uno, en varias figuras (Modern) ──
 	if not await K.boot("modern"):
 		quit(1)
 		return
@@ -299,7 +299,10 @@ func _run() -> void:
 			K.check("%s: se añade a %s" % [kind, t.get_class()], api.add_path_effect(t, kind))
 			var eff: Array = PathFx.effective_geometry(t)
 			var changed: bool = eff.size() != base_geo.size() or (eff.size() > 0 and base_geo.size() > 0 and eff[0] != base_geo[0])
-			K.check("%s cambia la forma de %s" % [kind, t.name], changed, "%d anillos" % eff.size())
+			if kind in PathFx.CLOSED_ONLY and PathFx.is_open_stroke(t):
+				K.check("%s no toca el trazo abierto %s" % [kind, t.name], not changed)
+			else:
+				K.check("%s cambia la forma de %s" % [kind, t.name], changed, "%d anillos" % eff.size())
 		col += 1
 	await K.frames(10)
 	await K.shot("todos_los_efectos")

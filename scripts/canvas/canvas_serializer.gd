@@ -17,6 +17,8 @@
 # ProjectManager y los tests, para no depender del cache de clases global.
 # ==========================================
 extends RefCounted
+const _Patterns = preload("res://script_gdscript/shapes/patterns.gd")
+const _BulkGeom = preload("res://script_gdscript/canvas/bulk_geom.gd")
 const StrokeProfile = preload("res://script_gdscript/shapes/stroke_profile.gd")
 const TextCore = preload("res://script_gdscript/text/text_core.gd")
 const TextStyles = preload("res://script_gdscript/text/text_styles.gd")
@@ -163,6 +165,9 @@ static func serialize_container(container: Node) -> Dictionary:
 	var _gc := GlobalColors.to_data(container) # colores globales (encargo 25)
 	if not _gc.is_empty():
 		out["doc_colors"] = _gc
+	var _pt := _Patterns.to_data(container)    # patrones del documento
+	if not _pt.is_empty():
+		out["patterns"] = _pt
 	for child in container.get_children():
 		if child is ArtboardEditor:
 			out["artboards"].append(_serialize_artboard(child))
@@ -231,6 +236,9 @@ static func serialize_elements(node: Node) -> Array:
 				or child.name == "TitleEdit" or child.name == "Contorno_Stroke" \
 				or String(child.name).begins_with("_MasterLayer"):   # capa de la maestra: se rehace
 			continue
+		if child is BulkTile:   # lote: sus figuras tal cual (mismo formato)
+			out.append_array((child as BulkTile).serialized())
+			continue
 		if child is Node2D:
 			var e := _serialize_element(child)
 			if not e.is_empty():
@@ -240,6 +248,11 @@ static func serialize_elements(node: Node) -> Array:
 
 ## PÚBLICO: instancia y añade a `parent` las figuras del array serializado.
 static func instantiate_elements(parent: Node, elements: Array) -> void:
+	# Muchas figuras sencillas seguidas → LOTES (bulk_tile.gd): un nodo y una
+	# malla por cada 512, en vez de un nodo por figura.
+	if _BulkGeom.enabled and elements.size() >= _BulkGeom.MIN_RUN:
+		_instantiate_bulk(parent, elements)
+		return
 	for e_d in elements:
 		var n := _element_from(e_d)
 		if n:
@@ -247,6 +260,37 @@ static func instantiate_elements(parent: Node, elements: Array) -> void:
 			_apply_transform(n, e_d)
 			if parent.is_inside_tree() and String(e_d.get("text", "")).contains("{"):
 				_PageFields.refresh_under(n)   # números de página al despertar una página
+
+
+## `all_ok`: ya se comprobó que TODAS pueden ir en lote (no se repite).
+static func _instantiate_bulk(parent: Node, elements: Array, all_ok := false) -> void:
+	var i := 0
+	var n_el := elements.size()
+	while i < n_el:
+		var r := (n_el - i) if all_ok else _BulkGeom.run_length(elements, i)
+		if r >= _BulkGeom.MIN_RUN:
+			var tiles: Array = []
+			var groups: Array = []
+			var j := i
+			while j < i + r:
+				var k := mini(j + _BulkGeom.TILE, i + r)
+				var t := BulkTile.new()
+				parent.add_child(t, true)
+				tiles.append(t)
+				groups.append(elements.slice(j, k))
+				j = k
+			BulkTile.setup_many(tiles, groups, BulkTile.view_lod(parent))
+			i += r
+			continue
+		var upto := i + maxi(r, 1)
+		for e_d in elements.slice(i, upto):
+			var n := _element_from(e_d)
+			if n:
+				parent.add_child(n)
+				_apply_transform(n, e_d)
+				if parent.is_inside_tree() and String(e_d.get("text", "")).contains("{"):
+					_PageFields.refresh_under(n)
+		i = upto
 
 
 static func _serialize_element(node: Node2D) -> Dictionary:
@@ -265,6 +309,9 @@ static func _serialize_element(node: Node2D) -> Dictionary:
 	# hijos → el anidado se perdía al guardar/recargar.
 	var _kids: Array = []
 	for _ch in node.get_children():
+		if _ch is BulkTile:
+			_kids.append_array((_ch as BulkTile).serialized())
+			continue
 		# VAL-48: las capas internas (efectos de texto TextFxBack/Front…) se
 		# rehacen solas; guardarlas creaba un nodo fantasma al reabrir.
 		if _ch is Node2D and not _ch.has_meta("_vectopen_internal"):
@@ -426,6 +473,8 @@ static func _serialize_element(node: Node2D) -> Dictionary:
 						so.append(c.get_point_out(i))
 					sl.append({"pts": _pv2_to_arr(sp), "in": _pv2_to_arr(si), "out": _pv2_to_arr(so)})
 			base["subs"] = sl
+		if node.has_meta(_Patterns.META_FILL):
+			base["fill_pattern"] = (node.get_meta(_Patterns.META_FILL) as Dictionary).duplicate(true)
 		if "fill_color" in node:
 			base["fill"] = _col(node.get("fill_color"))
 		if "stroke_color" in node:
@@ -534,6 +583,8 @@ static func _serialize_element(node: Node2D) -> Dictionary:
 
 
 static func _add_style(d: Dictionary, s: VectorShape) -> void:
+	if s.has_meta(_Patterns.META_FILL):
+		d["fill_pattern"] = (s.get_meta(_Patterns.META_FILL) as Dictionary).duplicate(true)
 	d["fill"] = _col(s.fill_color)
 	d["stroke"] = _col(s.stroke_color)
 	d["stroke_w"] = s.stroke_width
@@ -637,6 +688,11 @@ static func write_vtc(path: String, container: Node, header_extra: Dictionary = 
 		manifest["doc_colors"] = _gc
 	else:
 		manifest.erase("doc_colors")
+	var _pt := _Patterns.to_data(container)    # patrones del documento
+	if not _pt.is_empty():
+		manifest["patterns"] = _pt
+	else:
+		manifest.erase("patterns")
 	var headers: Array = []
 	var off := 0
 	for i in arts.size():
@@ -752,10 +808,39 @@ static func _artboard_chunk_compressed(ab: ArtboardEditor) -> Array:
 	elif ab.has_pending_wake():
 		elements = serialize_elements(ab)
 		elements.append_array(ab.pending_wake_data())
+	elif _has_bulk(ab):
+		var rawj := serialize_elements_json(ab).to_utf8_buffer()
+		return [rawj.compress(_COMP), rawj.size()]
 	else:
 		elements = serialize_elements(ab)
 	var raw := JSON.stringify(elements).to_utf8_buffer()
 	return [raw.compress(_COMP), raw.size()]
+
+## Como serialize_elements pero ya en texto JSON: los LOTES aportan su trozo
+## de JSON guardado tal cual (500 000 figuras: sin convertir una a una).
+static func serialize_elements_json(node: Node) -> String:
+	var parts := PackedStringArray()
+	for child in node.get_children():
+		if child.name == "ArtboardTitle" or child.name == "DisplayLabel" \
+				or child.name == "TitleEdit" or child.name == "Contorno_Stroke" \
+				or String(child.name).begins_with("_MasterLayer"):
+			continue
+		if child is BulkTile:
+			var frag := (child as BulkTile).serialized_json()
+			if frag != "":
+				parts.append(frag)
+			continue
+		if child is Node2D:
+			var e := _serialize_element(child)
+			if not e.is_empty():
+				parts.append(JSON.stringify(e))
+	return "[" + ",".join(parts) + "]"
+
+static func _has_bulk(node: Node) -> bool:
+	for c in node.get_children():
+		if c is BulkTile:
+			return true
+	return false
 
 
 ## Lee SOLO el manifest de un .vtc. {} si no es un VTC2 válido.
@@ -840,6 +925,7 @@ static func build(container: Node, model: _DocModel, mode: int = BUILD_LAZY) -> 
 	TextStyles.from_data(container, model.text_styles)
 	Symbols.from_data(container, model.symbols)
 	GlobalColors.from_data(container, model.doc_colors)
+	_Patterns.from_data(container, model.patterns)
 	for i in model.page_count():
 		build_page(container, model, i, mode)
 	# En carga diferida, materializa YA el primer artboard (que suele estar a la
@@ -885,11 +971,15 @@ static func _apply_transform(n: Node2D, d: Dictionary) -> void:
 	_read_visual_state(n, d)
 	# Hijos ANIDADOS (figura dentro de figura / texto, máscara de recorte).
 	# Los añade DESPUÉS de crear el nodo, recursivamente.
-	for cd in d.get("children", []):
-		var cn := _element_from(cd)
-		if cn:
-			n.add_child(cn)
-			_apply_transform(cn, cd)
+	var _cds: Array = d.get("children", [])
+	if _BulkGeom.enabled and _cds.size() >= _BulkGeom.MIN_RUN:
+		_instantiate_bulk(n, _cds)
+	else:
+		for cd in _cds:
+			var cn := _element_from(cd)
+			if cn:
+				n.add_child(cn)
+				_apply_transform(cn, cd)
 	# Máscara stencil de grupo/texto: el contenido ya se reconstruyó anidado bajo
 	# el nodo-máscara (rama "children" recursiva). Aquí solo restauramos las
 	# metas para que el panel de capas sepa que la máscara está activa.
@@ -1281,6 +1371,9 @@ static func _element_from(d: Dictionary) -> Node2D:
 					var v = _arr_to_pv2(d[k]) if k == "stroke_profile" else _stroke_load(k, d[k])
 					vp.set(k, v)
 					vp.set_meta(k, v)
+			if d.get("fill_pattern") is Dictionary:
+				var fpp: Dictionary = d["fill_pattern"]
+				_Patterns.apply(vp, String(fpp.get("id", "")), fpp)
 			vp.name = d.get("name", "Trazo")
 			return vp
 		"line":
@@ -1535,6 +1628,9 @@ static func _read_stroke_grad(n: Node, d: Dictionary) -> void:
 	n.set("stroke_gradient", _grad_from_dict(d["stroke_grad"]))
 
 static func _read_style(s: VectorShape, d: Dictionary) -> void:
+	if d.get("fill_pattern") is Dictionary:
+		var fp: Dictionary = d["fill_pattern"]
+		_Patterns.apply(s, String(fp.get("id", "")), fp)
 	s.fill_color = _to_col(d.get("fill", [1, 1, 1, 1]))
 	s.stroke_color = _to_col(d.get("stroke", [0, 0, 0, 1]))
 	s.stroke_width = d.get("stroke_w", 2.0)

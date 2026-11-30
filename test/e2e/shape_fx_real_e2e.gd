@@ -266,6 +266,11 @@ func fx_round(mode: String, what: String, panel: Control, node: Node2D, area: Re
 			K.check("%s: el menú se abre con el clic" % tag, false)
 			continue
 		var idx := pop.get_item_index(100 + PathFx.ORDER.find(kind))
+		if kind in PathFx.CLOSED_ONLY and PathFx.is_open_stroke(node):
+			# p. ej. Tramado en un pincel: en gris, con el motivo
+			K.check("%s: en gris en un trazo abierto, con motivo" % tag, pop.is_item_disabled(idx) and pop.get_item_tooltip(idx) != "", pop.get_item_tooltip(idx))
+			pop.hide()
+			continue
 		K.check("%s: entrada activa en el menú" % tag, not pop.is_item_disabled(idx))
 		pop.set_focused_item(idx)
 		await K.frames(2)

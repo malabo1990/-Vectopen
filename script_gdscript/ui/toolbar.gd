@@ -23,8 +23,9 @@ func _ready() -> void:
 	call_deferred("_init_toolbar")
 
 func _init_toolbar() -> void:
-	_add_blend_button()
-	_add_path_edit_buttons()
+	# Fusión, Cuchillo, Tijeras y Borrador vectorial ya NO van sueltos en la
+	# barra (pedido del usuario): la Fusión está en el panel Efectos (con 2+
+	# objetos), el corte en «Bézier y nodos» y el borrador en «Pincel».
 	_preparar_iconos()
 	_conectar_botones()
 	_aplicar_tema()
@@ -36,57 +37,6 @@ func _init_toolbar() -> void:
 	var ge := get_node_or_null("/root/GlobalEvents")
 	if ge and ge.has_signal("data_tool_changed") and not ge.data_tool_changed.is_connected(_on_data_tool_changed):
 		ge.data_tool_changed.connect(_on_data_tool_changed)
-
-## Botón de la herramienta Fusión, creado aquí (las escenas .tscn no se
-## editan a mano): copia del de la Luz, justo después de él, con su panel.
-func _add_blend_button() -> void:
-	if find_child("button_toolblend", true, false) != null:
-		return
-	var light: Button = find_child("button_toollight", true, false)
-	if light == null:
-		return
-	var b := light.duplicate() as Button
-	b.name = "button_toolblend"
-	b.tooltip_text = tr("Fusión (Blend): clic en un objeto y en otro")
-	b.icon = load("res://icon/UI/blend-tool.svg")
-	if "tool_name" in b:
-		b.set("tool_name", "blend")
-	var parent := light.get_parent()
-	parent.add_child(b)
-	parent.move_child(b, light.get_index() + 1)
-	# su panel: el «blend», hermano del panel de la Luz
-	var lp = light.get("target_node")
-	if lp is Node and (lp as Node).get_parent():
-		var panel := (lp as Node).get_parent().get_node_or_null("blend")
-		if panel:
-			b.set("target_node", panel)
-
-## Cuchillo, Tijeras y Borrador vectorial: copias del botón de la Fusión,
-## justo después de él (las escenas .tscn no se editan a mano).
-func _add_path_edit_buttons() -> void:
-	var prev: Button = find_child("button_toolblend", true, false)
-	if prev == null:
-		return
-	var FxIcons = load("res://script_gdscript/ui/panels/effects/fx_icons.gd")
-	for spec in [["knife", "tool_knife", "Cuchillo: arrastra una línea para partir figuras"],
-			["scissors", "tool_scissors", "Tijeras: clic en un contorno para cortarlo ahí"],
-			["vector_eraser", "tool_eraser", "Borrador vectorial: arrastra para borrar zonas de las figuras"]]:
-		if find_child("button_tool" + String(spec[0]), true, false) != null:
-			continue
-		var b := prev.duplicate() as Button
-		b.name = "button_tool" + String(spec[0])
-		b.tooltip_text = tr(String(spec[2]))
-		var tx: Texture2D = FxIcons.icon(String(spec[1]), Color.WHITE, 18)
-		if tx:
-			b.icon = tx
-		if "tool_name" in b:
-			b.set("tool_name", String(spec[0]))
-		if "target_node" in b:
-			b.set("target_node", null)
-		var parent := prev.get_parent()
-		parent.add_child(b)
-		parent.move_child(b, prev.get_index() + 1)
-		prev = b
 
 func _on_theme_changed(_mode: String) -> void:
 	_aplicar_tema()

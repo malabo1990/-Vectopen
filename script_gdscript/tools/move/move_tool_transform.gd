@@ -477,6 +477,17 @@ func _snap_candidates_all() -> Array:
 				continue
 			if _sel_or_kin(ch, sel_set, anc_set):
 				continue
+			if ch is BulkTile:
+				# lote: atraen sus FIGURAS a la vista (la caja del bloque no es un objeto)
+				var tile := ch as BulkTile
+				var view := _visible_world_rect()
+				if view.size != Vector2.ZERO and tile.global_rect().intersects(view):
+					var gx: Transform2D = tile.get_global_transform()
+					for k in tile.count:
+						var ir := gx * tile.item_rect(k)
+						if ir.intersects(view):
+							out.append(ir)
+				continue
 			var cr: Rect2 = _global_rect(ch)
 			if cr.size != Vector2.ZERO:
 				out.append(cr)

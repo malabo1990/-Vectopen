@@ -70,18 +70,20 @@ func key(code: Key) -> void:
 		Input.parse_input_event(ev)
 		await K.frames(2)
 
+## Cuchillo y Tijeras viven en el panel «Bézier y nodos»; el Borrador
+## vectorial, en el panel Pincel (ya no sueltos en la barra).
 func press_tool(mode: String, tool_id: String) -> bool:
+	var panel := "brush" if tool_id == "vector_eraser" else "bezier"
+	root.get_node("GlobalEvents").emit_safe("request_tool_panel", panel)
+	await K.frames(6)
 	var btn: Button = null
-	if mode == "modern":
-		var bars := root.find_children("*", "PanelContainer", true, false).filter(func(n): return n.get_script() and n.get_script().get_global_name() == "ModernBottomToolbar")
-		if not bars.is_empty():
-			btn = (bars[0]._buttons as Dictionary).get(tool_id)
-	else:
-		btn = current_scene.find_child("button_tool" + tool_id, true, false) as Button
+	for b in root.find_children("Tool_" + tool_id, "Button", true, false):
+		if (b as Control).is_visible_in_tree():
+			btn = b
 	if btn == null:
-		K.check("%s: botón %s en la barra" % [mode, tool_id], false)
+		K.check("%s: botón %s en el panel %s" % [mode, tool_id, panel], false)
 		return false
-	K.check("%s: botón %s con icono" % [mode, tool_id], btn.icon != null and btn.is_visible_in_tree())
+	K.check("%s: botón %s con icono en el panel %s" % [mode, tool_id, panel], btn.icon != null)
 	btn.pressed.emit()
 	await K.frames(4)
 	return true
@@ -123,7 +125,8 @@ func _run() -> void:
 			var parts := pieces_named(ab, "Cable")
 			K.check("%s: las tijeras cortan la línea en dos" % mode, parts.size() == 2 and line.get_parent() == null, str(parts.size()))
 		# ── BORRADOR ──
-		var e = api.add_rect(Vector2(900, 250), Vector2(200, 200), 0.0, "Muro")
+		# a la izquierda: en Smart el panel Pincel (con el borrador) flota a la derecha
+		var e = api.add_rect(Vector2(600, 250), Vector2(200, 200), 0.0, "Muro")
 		e.fill_color = Color(0.3, 0.5, 0.9)
 		api.select([])
 		if await press_tool(mode, "vector_eraser"):
@@ -131,7 +134,7 @@ func _run() -> void:
 			var w0: float = t0.eraser_width
 			await key(KEY_BRACKETRIGHT)
 			K.check("%s: ] aumenta el grosor del borrador" % mode, t0.eraser_width > w0)
-			await drag(ab.to_global(Vector2(900, 120)), ab.to_global(Vector2(900, 380)))
+			await drag(ab.to_global(Vector2(600, 120)), ab.to_global(Vector2(600, 380)))
 			var walls := pieces_named(ab, "Muro")
 			K.check("%s: el borrador parte la figura en dos" % mode, walls.size() == 2 and e.get_parent() == null, str(walls.size()))
 			await K.shot("%s_borrador" % mode)

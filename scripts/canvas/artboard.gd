@@ -58,6 +58,7 @@ var background_color: Color:
 		bleed = maxf(0.0, v)
 		queue_redraw()
 
+const _BulkGeomA = preload("res://script_gdscript/canvas/bulk_geom.gd")
 const COLOR_GUIDE_MARGIN := Color(0.85, 0.2, 0.75, 0.75)   # magenta (márgenes)
 const COLOR_GUIDE_COLUMN := Color(0.45, 0.35, 0.95, 0.6)   # violeta (columnas)
 const COLOR_GUIDE_BLEED := Color(0.9, 0.2, 0.2, 0.7)       # rojo (sangrado)
@@ -197,10 +198,14 @@ func _resolve_lazy() -> void:
 	var off := int(_lazy_src.get("off", 0))
 	var clen := int(_lazy_src.get("len", 0))
 	var rlen := int(_lazy_src.get("rlen", 0))
+	var _t0 := Time.get_ticks_msec()
 	var raw := _CS.read_vtc_chunk_raw(path, off, clen, rlen)
+	var _t1 := Time.get_ticks_msec()
 	var parsed = null
 	if not raw.is_empty():
 		parsed = JSON.parse_string(raw.get_string_from_utf8())
+	if OS.has_environment("VECTOPEN_PERF"):
+		print("[perf] página %s: leer+descomprimir %d ms, JSON %d ms (%d MB)" % [name, _t1 - _t0, Time.get_ticks_msec() - _t1, raw.size() >> 20])
 	if parsed is Array:
 		_dormant = parsed
 	elif clen > 0:
@@ -313,11 +318,25 @@ func _process(_delta: float) -> void:
 	if _waking_queue.is_empty():
 		set_process(false)
 		return
-	var batch: Array = _waking_queue.slice(0, WAKE_BUDGET)
-	_waking_queue = _waking_queue.slice(WAKE_BUDGET)
+	# Un tramo de figuras sencillas va de una vez en LOTES (es barato).
+	var take := WAKE_BUDGET
+	var all_bulk := false
+	if _BulkGeomA.enabled:
+		var run := _BulkGeomA.run_length(_waking_queue, 0, 32768)
+		if run >= _BulkGeomA.MIN_RUN:
+			take = run
+			all_bulk = true
+	var batch: Array = _waking_queue.slice(0, take)
+	_waking_queue = _waking_queue.slice(take)
+	var _t0 := Time.get_ticks_msec()
 	_restoring = true
-	_CS.instantiate_elements(self, batch)
+	if all_bulk:   # ya comprobadas: directo a los lotes
+		_CS._instantiate_bulk(self, batch, true)
+	else:
+		_CS.instantiate_elements(self, batch)
 	_restoring = false
+	if OS.has_environment("VECTOPEN_PERF") and take > WAKE_BUDGET:
+		print("[perf] despertar %d figuras: %d ms (t=%d)" % [take, Time.get_ticks_msec() - _t0, Time.get_ticks_msec()])
 	queue_redraw()
 	if _waking_queue.is_empty():
 		set_process(false)

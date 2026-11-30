@@ -226,6 +226,9 @@ func text_on_path(text: String, size: float, color: Color, path: Node2D, params:
 func count_shapes(root_node: Node) -> int:
 	var n := 0
 	for c in root_node.find_children("*", "", true, false):
+		if c.has_meta(&"bulk_tile"):   # lote: sus figuras (bulk_tile.gd)
+			n += int(c.get("count"))
+			continue
 		if (c is VectorShape or c is Line2D or c is Path2D or c is Sprite2D or c.has_meta("shape_type")) and not String(c.name).begins_with("_") and not (c.get_parent() is Line2D) and not _internal_fx(c):
 			n += 1
 	return n

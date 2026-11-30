@@ -15,6 +15,12 @@ usvg = "0.45"
 ruzstd = "0.7"
 miniz_oxide = "0.8"
 lyon_tessellation = "1.0"
+# Lotes (bulk.rs): varios núcleos y JSON del serializador.
+rayon = "1.10"
+serde_json = "1.0"
+# Vía rápida de SVG planos (fast_svg.rs): las mismas versiones que usa usvg.
+svgtypes = "0.15"
+roxmltree = "0.20"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "tiff"] }
 
 [profile.release]

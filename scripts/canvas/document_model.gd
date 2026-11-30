@@ -28,12 +28,13 @@ var manifest := {}             # la cabecera tal cual se leyó del archivo
 var text_styles: Array = []
 var symbols: Dictionary = {}
 var doc_colors: Array = []
+var patterns: Dictionary = {}   # patrones del documento (patterns.gd)
 var loose: Array = []          # figuras fuera de las páginas
 ## Cada página: {name, size: Vector2, pos: Vector2, page: {}, src: {off,len,rlen}
 ## (perezosa) o {}, elements: Array (o null hasta leerla)}.
 var pages: Array = []
 
-const _MODEL_KEYS := ["v", "loose", "artboards", "text_styles", "symbols", "doc_colors"]
+const _MODEL_KEYS := ["v", "loose", "artboards", "text_styles", "symbols", "doc_colors", "patterns"]
 
 ## Lee la cabecera de un .vtc (sin descomprimir las páginas). null si no es un
 ## documento válido; el motivo queda en CanvasSerializer.last_read_error.
@@ -81,6 +82,7 @@ func _read_common(m: Dictionary) -> void:
 	text_styles = m.get("text_styles", []) if m.get("text_styles", []) is Array else []
 	symbols = m.get("symbols", {}) if m.get("symbols", {}) is Dictionary else {}
 	doc_colors = m.get("doc_colors", []) if m.get("doc_colors", []) is Array else []
+	patterns = m.get("patterns", {}) if m.get("patterns", {}) is Dictionary else {}
 	loose = m.get("loose", []) if m.get("loose", []) is Array else []
 	for k in m:
 		if not (String(k) in _MODEL_KEYS):
@@ -144,6 +146,8 @@ func to_data() -> Dictionary:
 		d["symbols"] = symbols
 	if not doc_colors.is_empty():
 		d["doc_colors"] = doc_colors
+	if not patterns.is_empty():
+		d["patterns"] = patterns
 	var abd: Array = []
 	for i in pages.size():
 		var pg: Dictionary = pages[i]

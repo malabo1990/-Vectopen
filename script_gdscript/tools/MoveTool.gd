@@ -725,6 +725,8 @@ func _on_release(gm: Vector2) -> bool:
 ## motion arrastra la selección y NADA más responde (ni panel de capas ni
 ## arrastre de artboard). Si el botón izquierdo NO está pulsado de verdad,
 ## cancelamos cualquier gesto en curso. Barato (una llamada nativa por evento).
+var _heal_strikes := 0
+
 func _heal_stuck_gesture() -> void:
 	if is_middle_dragging_3d and not Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE):
 		end_middle_drag_3d()
@@ -735,9 +737,27 @@ func _heal_stuck_gesture() -> void:
 
 	if not (is_dragging_shape or is_marquee or is_dragging_artboard \
 			or is_resizing_artboard or is_resizing or is_rotating):
+		_heal_strikes = 0
 		return
 	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		_heal_strikes = 0
 		return
+	# El estado del botón cambia al LLEGAR la suelta, pero el evento se entrega
+	# a los controles un poco después: si se cerraba ya, el arrastre acababa
+	# SIN commit (el movimiento no entraba en el historial). Solo es zombi si
+	# sigue así dos fotogramas seguidos.
+	_heal_strikes += 1
+	if _heal_strikes < 3:
+		return
+	_heal_strikes = 0
+	# Se perdió la SUELTA de un arrastre / giro / escalado (p. ej. el recuadro
+	# de selección se rehízo a mitad del gesto): se termina como una suelta
+	# normal, con su paso de deshacer. Antes se descartaba en silencio y el
+	# movimiento quedaba hecho pero fuera del historial.
+	if (is_dragging_shape or is_resizing or is_rotating) and not transform_initial_states.is_empty() and is_instance_valid(canvas):
+		_on_release(canvas.get_global_mouse_position())
+		if not (is_dragging_shape or is_resizing or is_rotating):
+			return
 	# El ratón no está pulsado pero seguimos "en gesto" → estado zombi. Cerramos.
 	_flush_doc_sync()
 	_bbox_pass(false)

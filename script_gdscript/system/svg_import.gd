@@ -672,12 +672,67 @@ static func build(data: Dictionary, group_name: String = "SVG") -> Node2D:
 	g.name = group_name
 	g.set_meta("shape_type", "group")
 	var taken := {}   # nombres ya usados en el grupo (O(1) por figura)
+	# Trazados SENCILLOS seguidos → datos del serializador → LOTES si son
+	# muchos (un SVG de 500 000 figuras ya no crea 500 000 nodos).
+	var bulk: bool = load("res://script_gdscript/canvas/bulk_geom.gd").enabled
+	var run: Array = []
 	for it in data["items"]:
+		var d := _simple_dict(it) if bulk else {}
+		if not d.is_empty():
+			d["name"] = NameUtils.unique_name_in(taken, String(d["name"]))
+			run.append(d)
+			continue
+		_flush_simple(g, run)
+		run = []
 		var n := _item_node(it)
 		if n:
 			n.name = NameUtils.unique_name_in(taken, String(n.name))
 			g.add_child(n)
+	_flush_simple(g, run)
 	return g
+
+static func _flush_simple(g: Node, run: Array) -> void:
+	if not run.is_empty():
+		load("res://scripts/canvas/canvas_serializer.gd").instantiate_elements(g, run)
+
+static func _pv(a: PackedVector2Array) -> Array:
+	var out: Array = []
+	out.resize(a.size())
+	for i in a.size():
+		out[i] = [a[i].x, a[i].y]
+	return out
+
+static func _cl(c) -> Array:
+	return [c.r, c.g, c.b, c.a] if c is Color else [0.0, 0.0, 0.0, 0.0]
+
+## Trazado importado como DATOS del serializador (lo mismo que haría
+## _vector_path) si es sencillo: un solo contorno, colores lisos, sin
+## degradado, discontinuo, opacidad ni efectos. {} si no lo es.
+static func _simple_dict(it: Dictionary) -> Dictionary:
+	if String(it.get("t", "")) != "path":
+		return {}
+	var subs: Array = it.get("subs", [])
+	if subs.size() != 1 or it.get("grad") is Dictionary or it.get("dash") is Array \
+			or float(it.get("opacity", 1.0)) < 0.999 or (it.get("effects", []) as Array).size() > 0:
+		return {}
+	var fill = it.get("fill")
+	var stroke = it.get("stroke")
+	if not (fill == null or fill is Color) or not (stroke == null or stroke is Color):
+		return {}
+	var first: Dictionary = subs[0]
+	var anchors: PackedVector2Array = first["anchors"]
+	var closed: bool = first["closed"] or (fill != null and anchors.size() > 2)
+	if not closed and stroke != null and int(it.get("cap", 0)) != 0:
+		return {}
+	var d := {"kind": "path", "name": String(it.get("name", "Trazado")), "pos": [0.0, 0.0], "rot": 0.0,
+		"scale": [1.0, 1.0], "visible": true, "pts": _pv(anchors), "in": _pv(first["ins"]),
+		"out": _pv(first["outs"]), "path_closed": closed, "fill": _cl(fill), "stroke": _cl(stroke),
+		"stroke_w": float(it.get("width", 1.0)) if stroke != null else 0.0}
+	if int(it.get("join", 0)) != 0:
+		d["stroke_join"] = int(it["join"])
+	if absf(float(it.get("miter", 4.0)) - 4.0) > 1e-6:
+		d["stroke_miter_limit"] = float(it["miter"])
+	return d
 
 ## Un elemento importado → nodo de Vectopen (null si no se puede crear).
 static func _item_node(it: Dictionary) -> Node2D:

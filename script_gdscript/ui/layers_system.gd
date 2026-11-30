@@ -130,7 +130,7 @@ static func _type_icon(clave: String) -> Texture2D:
 func _clave_icono(nodo: Node, tipo: String) -> String:
 	if tipo == "artboard":
 		return "artboard"
-	if tipo == "group":
+	if tipo == "group" or nodo is BulkTile:
 		return "group"
 	if String(tipo).begins_with("text"):
 		return "text"
@@ -1353,6 +1353,8 @@ func _nombre_visible_nodo(nodo: Node) -> String:
 	if not is_instance_valid(nodo):
 		return ""
 	var n := nodo.name
+	if nodo is BulkTile:   # lote: un bloque de figuras sencillas
+		return tr("Lote · %d figuras") % (nodo as BulkTile).count
 	if n.begins_with("@Line2D") or n == "Line2D":
 		return "Dibujo"
 	return n
