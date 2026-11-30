@@ -74,6 +74,15 @@ func open_panel(mode: String) -> Control:
 				await click(b)
 				var tp = b.get("target_panel")
 				print("DBG smart: destino=%s visible=%s en_árbol_visible=%s padre=%s rect=%s" % [tp, tp.visible if tp else null, tp.is_visible_in_tree() if tp else null, tp.get_parent().get_path() if tp else null, tp.get_global_rect() if tp else null])
+		"modern":
+			# ya NO va siempre en el inspector: botón Patrones de la barra
+			var mb: Button = null
+			for x in root.find_children("BtnPatterns", "Button", true, false):
+				if (x as Control).is_visible_in_tree():
+					mb = x
+			K.check("modern: botón Patrones en la barra de arriba", mb != null)
+			if mb:
+				await click(mb)
 		"professional":
 			var pro := root.find_children("*", "", true, false).filter(func(n): return n.get_script() and String(n.get_script().resource_path).ends_with("pro_studio.gd"))
 			if not pro.is_empty():

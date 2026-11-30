@@ -31,6 +31,7 @@ var btn_layers: Button
 ## tiene"). Aquí solo lo que no es una propiedad del objeto.
 const FLOATING_BUTTONS := [
 	["Panel_PREVIEW", "res://icon/UI/eye.svg", "Vista previa", "BtnPreview"],
+	["panel__patterns", "res://icon/UI/pattern.svg", "Patrones", "BtnPatterns"],
 ]
 var mode_selector: Control
 

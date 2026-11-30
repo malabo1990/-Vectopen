@@ -1058,7 +1058,6 @@ func _ensure_text_table_button(txt: Control) -> void:
 ## PANEL PATRONES (Smart): ventana flotante como la de Efectos y su botón en
 ## la barra de arriba, justo después del de Efectos. Creados aquí (las escenas
 ## .tscn no se editan a mano).
-const _PATTERN_ICON_SVG := '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><g fill="none" stroke="#000" stroke-width="1.6"><rect x="3" y="3" width="18" height="18" rx="3"/></g><g fill="#000"><circle cx="8" cy="8" r="1.8"/><circle cx="16" cy="8" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="8" cy="16" r="1.8"/><circle cx="16" cy="16" r="1.8"/></g></svg>'
 
 var _pattern_panel: Control = null
 
@@ -1099,9 +1098,7 @@ func _ensure_patterns_panel(bv: Node, main_root: Node) -> void:
 	b.custom_minimum_size = fx_btn.custom_minimum_size
 	b.tooltip_text = tr("Patterns")
 	b.name = "ButtonPatterns"
-	var img := Image.new()
-	if img.load_svg_from_string(_PATTERN_ICON_SVG, 1.0) == OK:
-		b.icon = ImageTexture.create_from_image(img)
+	b.icon = load("res://icon/UI/pattern.svg")
 	if "target_panel" in b:
 		b.set("target_panel", panel)
 	b.button_pressed = false
@@ -1140,6 +1137,12 @@ func _ensure_tool_panels_hosted() -> void:
 func _find_floating(panel_name: String) -> Control:
 	var main := layout_node.get_parent() if is_instance_valid(layout_node) else null
 	var p: Control = main.find_child(panel_name, true, false) as Control if main else null
+	if p == null and panel_name == "panel__patterns" and main:
+		# Modern / Pro lo abren con el botón de su barra: crearlo al pedirlo
+		_ensure_patterns_panel(null, main)
+		p = _pattern_panel if is_instance_valid(_pattern_panel) else null
+		if p and p.get_parent() == null:
+			main.add_child(p)   # aquí main ya no está ocupado
 	if p == null:
 		var phases := get_parent().get_node_or_null("StartupPhases") if get_parent() else null
 		if phases and phases.has_method("ensure"):

@@ -52,10 +52,10 @@ func _run() -> void:
 	K.check("logo de Vectopen en la barra de Pro (imagen)", logo is TextureRect and (logo as TextureRect).texture != null)
 	if logo:
 		var vw := root.get_visible_rect().size.x
-		K.check("el logo está arriba a la DERECHA", logo.get_global_rect().get_center().x > vw * 0.85, str(logo.get_global_rect()))
+		K.check("el logo está arriba a la IZQUIERDA (como Modern)", logo.get_global_rect().get_center().x < vw * 0.1, str(logo.get_global_rect()))
 	var pro: Node = root.find_children("*", "", true, false).filter(func(n): return n.get_script() and String(n.get_script().resource_path).ends_with("pro_studio.gd"))[0]
 	var bp: Button = bar.find_child("BtnPatterns", true, false) if bar else null
-	K.check("botón Patrones en la barra", bp != null and bp.icon != null)
+	K.check("botón Patrones en la barra con el icono de patrón", bp != null and bp.icon != null and String(bp.icon.resource_path).ends_with("pattern.svg"), str(bp.icon.resource_path if bp and bp.icon else ""))
 	if bp:
 		await click(bp)
 		var pat_visible := root.find_children("*", "PanelContainer", true, false).any(func(n): return n.get_script() and String(n.get_script().resource_path).ends_with("pattern_panel.gd") and (n as Control).is_visible_in_tree())
@@ -77,5 +77,28 @@ func _run() -> void:
 		var tab_tr: Button = pro._tab_button("a", "Trazo")
 		await click(tab_tr)
 		K.check("otra pestaña cambia sin plegar", body.visible and pro._tab_a == (pro.TAB_TITLES["a"] as Array).find("Trazo"))
+	# ── MODERN: Patrones NO está en el inspector; botón en la barra → panel ──
+	if not await K.boot("modern"):
+		quit(1)
+		return
+	var ab2: Node2D = await K.artboard(Vector2(900, 600), "Modern", Color.WHITE)
+	var r2 = K.api.add_rect(Vector2(300, 300), Vector2(200, 140))
+	K.api.select([r2])
+	await K.frames(10)
+	var in_insp := root.find_children("*", "", true, false).any(func(n): return n.get_script() and String(n.get_script().resource_path).ends_with("pattern_panel.gd") and (n as Control).is_visible_in_tree())
+	K.check("Modern: Patrones ya no está siempre en el inspector", not in_insp)
+	var mbar: Node = null
+	for n in root.find_children("*", "", true, false):
+		if n.get_script() and String(n.get_script().resource_path).ends_with("modern_top_bar.gd") and (n as Control).is_visible_in_tree():
+			mbar = n
+	var mbp: Button = mbar.find_child("BtnPatterns", true, false) if mbar else null
+	K.check("Modern: botón Patrones en la barra", mbp != null and mbp.is_visible_in_tree())
+	if mbp:
+		await click(mbp)
+		var fl: Control = root.find_child("panel__patterns", true, false)
+		K.check("Modern: el botón abre el panel Patrones", fl != null and fl.is_visible_in_tree())
+		await K.shot("modern_patrones")
+		await click(mbp)
+		K.check("Modern: pulsarlo otra vez lo cierra", fl != null and not fl.is_visible_in_tree())
 	print("RESULT: %s" % ("OK" if K.fails == 0 else "%d FAIL" % K.fails))
 	quit(1 if K.fails else 0)

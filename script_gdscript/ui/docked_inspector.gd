@@ -449,15 +449,7 @@ func _build_ui() -> void:
 	# ── SECCION G: EFECTOS (SHADOW - FILA COMPACTA) ──
 	_build_effects_section()
 	_embed_full(sec_effects, "res://scenes/ui/panels/effects/effects.tscn", "FullEffects")
-	# PATRONES, al lado (debajo) de Efectos
-	var sec_patterns := VBoxContainer.new()
-	sec_patterns.name = "SecPatterns"
-	sec_patterns.add_theme_constant_override("separation", 4)
-	content_container.add_child(sec_patterns)
-	sec_patterns.add_child(_create_section_header("PATTERNS"))
-	var pat := load("res://script_gdscript/ui/panels/patterns/pattern_panel.gd").new() as Control
-	pat.name = "PatternPanel"
-	sec_patterns.add_child(pat)
+	# (Patrones: botón «Patrones» de la barra de arriba → panel flotante)
 	# Filtros y Vectorizar también aquí (antes solo en la ventana de Smart).
 	content_container.add_child(InspectorFxSections.create(InspectorFxSections.FILTERS, "SecFilters"))
 	content_container.add_child(InspectorFxSections.create(InspectorFxSections.VECTORIZE, "SecVectorize"))

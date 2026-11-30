@@ -54,6 +54,20 @@ func _build() -> void:
 	_row.alignment = BoxContainer.ALIGNMENT_BEGIN
 	add_child(_row)
 
+	# LOGO de Vectopen a la IZQUIERDA, igual que en Modern (clic: Acerca de ·
+	# comunidad · actualizaciones)
+	var logo := TextureRect.new()
+	logo.name = "BrandLogo"
+	logo.custom_minimum_size = Vector2(20, 20)
+	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	if ResourceLoader.exists("res://icon/logo/logo_vectopen.png"):
+		logo.texture = load("res://icon/logo/logo_vectopen.png")
+	logo.tooltip_text = tr("Acerca de Vectopen")
+	_row.add_child(logo)
+	AboutPanel.register_anchor(logo)
+	_row.add_child(ProUIStyle.vsep())
+
 	_btn_undo = _action("↶", "", "Deshacer (Ctrl+Z)", "undo")
 	_btn_redo = _action("↷", "", "Rehacer (Ctrl+Y)", "redo")
 	for b in [_btn_undo, _btn_redo]:
@@ -103,9 +117,7 @@ func _build() -> void:
 	var btn_pat := ProUIStyle.action_button("", "", tr("Patrones"))
 	btn_pat.name = "BtnPatterns"
 	btn_pat.custom_minimum_size = Vector2(28, 26)
-	var pimg := Image.new()
-	if pimg.load_svg_from_string(_PATTERN_ICON, 1.0) == OK:
-		btn_pat.icon = ImageTexture.create_from_image(pimg)
+	btn_pat.icon = load("res://icon/UI/pattern.svg")
 	btn_pat.pressed.connect(func() -> void:
 		var pro := get_tree().root.find_children("*", "", true, false).filter(func(n): return n.get_script() and String(n.get_script().resource_path).ends_with("pro_studio.gd"))
 		if not pro.is_empty():
@@ -168,22 +180,6 @@ func _build() -> void:
 		_mode_selector = UIModeSelector.new()
 		_mode_selector.compact = true
 	_row.add_child(_mode_selector)
-	# LOGO de Vectopen arriba a la DERECHA (clic: Acerca de · comunidad ·
-	# actualizaciones), como pidió el usuario
-	_row.add_child(ProUIStyle.vsep())
-	var logo := TextureRect.new()
-	logo.name = "BrandLogo"
-	logo.texture = load("res://icon/logo/logo_vectopen.svg")
-	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	logo.custom_minimum_size = Vector2(34, 24)
-	logo.tooltip_text = tr("Acerca de Vectopen")
-	logo.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	if ProUIStyle.is_dark():
-		logo.modulate = Color(0.92, 0.92, 0.95)
-		logo.self_modulate = Color(1, 1, 1)
-	_row.add_child(logo)
-	AboutPanel.register_anchor(logo)
 
 	var ic := get_node_or_null("/root/InspectorCore")
 	var count: int = ic.selection().size() if ic and ic.has_method("selection") else 0
@@ -191,7 +187,6 @@ func _build() -> void:
 	var hm := get_node_or_null("/root/HistoryManager")
 	_update_history(hm.can_undo() if hm else false, hm.can_redo() if hm else false)
 
-const _PATTERN_ICON := '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><g fill="none" stroke="#000" stroke-width="1.6"><rect x="3" y="3" width="18" height="18" rx="3"/></g><g fill="#000"><circle cx="8" cy="8" r="1.8"/><circle cx="16" cy="8" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="8" cy="16" r="1.8"/><circle cx="16" cy="16" r="1.8"/></g></svg>'
 
 func _bar_style() -> StyleBoxFlat:
 	var sb := ProUIStyle.flat(ProUIStyle.col("PANEL_BG"), 0, Color(0, 0, 0, 0), 8, 3)
