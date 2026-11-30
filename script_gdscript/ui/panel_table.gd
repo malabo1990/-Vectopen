@@ -50,6 +50,8 @@ func _ready() -> void:
 			elif t == null and visible and _auto_opened:
 				visible = false
 				_auto_opened = false
+			if t != null and t != _last_table:
+				_keep_table_visible.call_deferred(t)
 			_last_table = t
 			_sync_soon())
 	var tm := get_node_or_null("/root/ThemeManager")
@@ -177,6 +179,7 @@ func _build() -> void:
 			["table_text_color", "Texto"], ["table_border_color", "Color bordes"]]:
 		var l := Label.new()
 		l.text = tr(String(it[1]))
+		l.custom_minimum_size.x = LABEL_W
 		l.add_theme_font_size_override("font_size", 11)
 		gc.add_child(l)
 		_labels.append(l)
@@ -247,9 +250,14 @@ func _btn(row: Control, nm: String, text: String, tip: String, cb: Callable) -> 
 	row.add_child(b)
 	_buttons.append(b)
 
+## Ancho fijo de la columna de etiquetas: todos los campos del panel quedan
+## alineados y con el mismo ancho (antes cada tarjeta tenía el suyo).
+const LABEL_W := 112.0
+
 func _num(grid: GridContainer, key: String, text: String, lo: float, hi: float, step: float, suffix: String) -> void:
 	var l := Label.new()
 	l.text = tr(text)
+	l.custom_minimum_size.x = LABEL_W
 	l.add_theme_font_size_override("font_size", 11)
 	grid.add_child(l)
 	_labels.append(l)
@@ -268,15 +276,69 @@ func _num(grid: GridContainer, key: String, text: String, lo: float, hi: float, 
 func _check(grid: GridContainer, key: String, text: String) -> void:
 	var l := Label.new()
 	l.text = tr(text)
+	l.custom_minimum_size.x = LABEL_W
 	l.add_theme_font_size_override("font_size", 11)
 	grid.add_child(l)
 	_labels.append(l)
 	var cb := CheckButton.new()
 	cb.name = "Table_" + key.trim_prefix("table_")
 	cb.focus_mode = Control.FOCUS_NONE
+	cb.size_flags_horizontal = Control.SIZE_SHRINK_END
+	# interruptor de la app (el panel flota fuera del tema: salía el de Godot,
+	# un hueco blanco con un punto)
+	cb.add_theme_icon_override("checked", _switch_icon(true))
+	cb.add_theme_icon_override("unchecked", _switch_icon(false))
+	for st in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
+		cb.add_theme_stylebox_override(st, StyleBoxEmpty.new())
 	cb.toggled.connect(func(on: bool) -> void: _apply(key, on))
 	grid.add_child(cb)
 	_checks[key] = cb
+
+static var _switch_cache := {}
+
+static func _switch_icon(on: bool) -> Texture2D:
+	if _switch_cache.has(on):
+		return _switch_cache[on]
+	var path := "res://assets/icons/toggle_on.png" if on else "res://assets/icons/toggle_off.png"
+	var img: Image = (load(path) as Texture2D).get_image()
+	img = img.duplicate()
+	if img.is_compressed():
+		img.decompress()
+	img.resize(34, 20, Image.INTERPOLATE_LANCZOS)
+	var tex := ImageTexture.create_from_image(img)
+	_switch_cache[on] = tex
+	return tex
+
+## Al seleccionar una tabla, si el panel la tapa, desplaza la VISTA lo justo
+## para que quede a la izquierda del panel (antes el panel cubría la tabla).
+func _keep_table_visible(t: Node2D) -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if not is_instance_valid(t) or not is_visible_in_tree():
+		return
+	var cam := get_viewport().get_camera_2d()
+	if cam == null:
+		return
+	var s: Dictionary = t.get_meta(Table.META)
+	var w := 0.0
+	for cw in s["col_w"]:
+		w += float(cw)
+	var h := float(s["row_h"]) * int(s["rows"])
+	var xf := get_viewport().get_canvas_transform() * t.get_global_transform()
+	var rect := Rect2(xf * Vector2.ZERO, Vector2.ZERO).expand(xf * Vector2(w, h))
+	var me := get_global_rect().grow(12.0)
+	if not me.intersects(rect):
+		return
+	var free_w := me.position.x - 24.0
+	var dx := 0.0   # píxeles de pantalla que hay que mover la tabla a la izquierda
+	if rect.size.x <= free_w - 24.0:
+		dx = rect.end.x - (me.position.x - 12.0)
+	else:
+		dx = rect.position.x - 24.0
+	if dx <= 0.0:
+		return
+	var tw := create_tween()
+	tw.tween_property(cam, "position:x", cam.position.x + dx / cam.zoom.x, 0.18).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 # ── acciones ─────────────────────────────────────────────────────────────────
 func _apply(prop: String, value) -> void:

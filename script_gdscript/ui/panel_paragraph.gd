@@ -158,8 +158,25 @@ func _style_tool_buttons() -> void:
 	var grid := _popup.get_node_or_null("MarginContainer/BoxContainer/GridContainer") as GridContainer
 	if grid == null:
 		return
-	grid.columns = 2
+	# Texto · Párrafo · Tabla en UNA fila y con el mismo estilo
+	grid.columns = 3 if grid.get_node_or_null("TableButton") else 2
 	grid.add_theme_constant_override("h_separation", 4)
+	var tb := grid.get_node_or_null("TableButton") as Button
+	if tb:
+		tb.text = tr("Tabla")
+		tb.expand_icon = false
+		tb.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		tb.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		tb.custom_minimum_size = Vector2(0, 28)
+		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tb.set_meta("icon_path", "res://icon/UI/menu/insert_table.svg")
+		tb.add_theme_constant_override("h_separation", 8)
+		_style_action(tb)
+		for k in ["normal", "hover", "pressed"]:
+			var sbt := tb.get_theme_stylebox(k) as StyleBoxFlat
+			if sbt:
+				sbt.content_margin_left = 10
+		tb.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE + 1)
 	var canvas = get_tree().get_first_node_in_group("_vectopen_canvas") if get_tree() else null
 	var cur := ""
 	var t = canvas.current_tool if canvas and "current_tool" in canvas else null

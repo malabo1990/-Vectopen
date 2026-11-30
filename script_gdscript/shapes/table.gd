@@ -41,10 +41,12 @@ static func default_spec(rows: int, cols: int, width: float) -> Dictionary:
 	var al: Array = []
 	for c in cols:
 		al.append("left")
-	return {"rows": rows, "cols": cols, "data": data, "col_w": cw, "row_h": 44.0, "header": true,
-		"font_size": 16, "align": al, "border": 1.0, "zebra": true,
-		"colors": {"header_bg": "#2b2d42", "header_fg": "#ffffff", "cell_bg": "#ffffff",
-			"zebra_bg": "#f2f4f8", "text": "#2b2d42", "border": "#c9ced8"}}
+	return {"rows": rows, "cols": cols, "data": data, "col_w": cw, "row_h": 40.0, "header": true,
+		"font_size": 15, "align": al, "border": 1.0, "zebra": true,
+		# sobria por defecto (cabecera clara y rejilla suave, como las tablas
+		# de Affinity / Figma; antes cabecera casi negra)
+		"colors": {"header_bg": "#eef1f6", "header_fg": "#1f2430", "cell_bg": "#ffffff",
+			"zebra_bg": "#f8f9fb", "text": "#2b2f3a", "border": "#dde1e8"}}
 
 static func _col(spec: Dictionary, key: String) -> Color:
 	return Color.html(String((spec.get("colors", {}) as Dictionary).get(key, "#000000")))

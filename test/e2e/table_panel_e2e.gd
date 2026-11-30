@@ -59,7 +59,7 @@ func run_mode(mode: String) -> void:
 	K.check("%s: el texto de las celdas se conserva" % mode, String(api.table_data(t)[2][1]) == "5")
 	api.undo()
 	await K.frames(3)
-	K.check("%s: deshacer la letra (un paso)" % mode, int(t.get_meta("table")["font_size"]) == 16, str(t.get_meta("table")["font_size"]))
+	K.check("%s: deshacer la letra (un paso)" % mode, int(t.get_meta("table")["font_size"]) == 15, str(t.get_meta("table")["font_size"]))
 	await K.shot("panel_" + mode)
 
 func _run() -> void:

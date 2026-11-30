@@ -5,10 +5,10 @@
 #
 # · Tarjeta con los colores del TEMA (claro / oscuro), esquinas redondeadas,
 #   sombra y fondo atenuado detrás.
-# · Botones con COLOR CON SIGNIFICADO (accesible: color + texto + posición):
-#     Guardar = verde (principal, Intro) · Cancelar = amarillo (Esc) ·
-#     No guardar = rojo, separado a la izquierda (pierde los cambios).
-#   Texto con contraste suficiente sobre cada color.
+# · Estilo sobrio de la app (como Affinity / macOS): UN solo botón principal
+#   (Guardar, color de ACENTO del tema, Intro); Cancelar y No guardar neutros.
+#   «No guardar» separado a la izquierda; solo se tiñe de rojo al pasar por
+#   encima. Sin anillo de foco doble. Icono: el logo de Vectopen.
 # =============================================================================
 extends CanvasLayer
 
@@ -16,10 +16,6 @@ signal save_chosen
 signal discard_chosen
 signal cancel_chosen
 
-const GREEN := Color("1e7d45")   # blanco encima: contraste 5,2 (WCAG AA)
-const AMBER := Color("d99a00")
-const AMBER_BORDER := Color("d99a00")
-const RED := Color("c53030")     # blanco encima: contraste 5,5
 
 var _card: PanelContainer
 var _title: Label
@@ -64,9 +60,13 @@ func _build() -> void:
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 14)
 	v.add_child(head)
-	var icon := _WarnIcon.new()
+	var icon := TextureRect.new()
 	icon.name = "Icon"
 	icon.custom_minimum_size = Vector2(36, 36)
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	if ResourceLoader.exists("res://icon/logo/logo_vectopen.png"):
+		icon.texture = load("res://icon/logo/logo_vectopen.png")
 	icon.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	head.add_child(icon)
 	var texts := VBoxContainer.new()
@@ -75,13 +75,13 @@ func _build() -> void:
 	head.add_child(texts)
 	_title = Label.new()
 	_title.name = "Title"
-	_title.add_theme_font_size_override("font_size", 15)
+	_title.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE + 2)
 	texts.add_child(_title)
 	_msg = Label.new()
 	_msg.name = "Message"
 	_msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_msg.custom_minimum_size = Vector2(340, 0)
-	_msg.add_theme_font_size_override("font_size", 13)
+	_msg.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE)
 	texts.add_child(_msg)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
@@ -112,79 +112,70 @@ func _button(n: String, text: String) -> Button:
 	var b := Button.new()
 	b.name = n
 	b.text = text
-	b.custom_minimum_size = Vector2(104, 32)
+	b.custom_minimum_size = Vector2(96, 28)
 	b.focus_mode = Control.FOCUS_ALL
-	b.add_theme_font_size_override("font_size", 13)
+	b.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE)
 	return b
 
-## Estilo sobrio (como Figma, Adobe o macOS): el color dice qué hace cada
-## botón sin gritar. Guardar = verde sólido (principal) · Cancelar = neutro
-## con borde ámbar · No guardar = rojo solo en texto y borde (destructivo).
-func _style_button(b: Button, fill: Color, border: Color, fg: Color, solid: bool) -> void:
+## Un estilo para los tres botones; solo cambia el color.
+## `primary`: relleno de acento y texto blanco. El foco (teclado) es un borde
+## fino de acento DENTRO del botón: sin anillo doble.
+func _style_button(b: Button, primary: bool, hover_fg: Color = Color(0, 0, 0, 0)) -> void:
+	var accent := ProUIStyle.col("ACCENT")
+	var bg := ProUIStyle.col("BUTTON_BG")
+	var border := ProUIStyle.col("BORDER")
+	var text := ProUIStyle.col("PANEL_TEXT")
 	for st in ["normal", "hover", "pressed", "focus"]:
 		var sb := StyleBoxFlat.new()
-		sb.set_corner_radius_all(6)
-		sb.content_margin_left = 16
-		sb.content_margin_right = 16
-		sb.content_margin_top = 6
-		sb.content_margin_bottom = 6
-		sb.bg_color = fill
-		sb.border_color = border
-		sb.set_border_width_all(0 if solid else 1)
+		sb.set_corner_radius_all(5)
+		sb.content_margin_left = 14
+		sb.content_margin_right = 14
+		sb.content_margin_top = 4
+		sb.content_margin_bottom = 4
+		sb.set_border_width_all(1)
+		if primary:
+			sb.bg_color = accent
+			sb.border_color = accent
+		else:
+			sb.bg_color = bg
+			sb.border_color = border
 		match st:
 			"hover":
-				sb.bg_color = fill.lightened(0.08) if solid else Color(border, 0.10)
+				sb.bg_color = ProUIStyle.col("ACCENT_HOVER") if primary else ProUIStyle.col("BUTTON_HOVER")
 			"pressed":
-				sb.bg_color = fill.darkened(0.12) if solid else Color(border, 0.18)
+				sb.bg_color = accent.darkened(0.15) if primary else ProUIStyle.col("BUTTON_PRESSED")
 			"focus":
 				sb.draw_center = false
-				sb.border_color = Color(border if not solid else fill, 0.55)
-				sb.set_border_width_all(2)
-				for side in ["expand_margin_left", "expand_margin_right", "expand_margin_top", "expand_margin_bottom"]:
-					sb.set(side, 3)
+				sb.border_color = accent.lightened(0.35) if primary else accent
 		b.add_theme_stylebox_override(st, sb)
-	for k in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+	var fg := Color.WHITE if primary else text
+	for k in ["font_color", "font_pressed_color", "font_focus_color"]:
 		b.add_theme_color_override(k, fg)
+	b.add_theme_color_override("font_hover_color", hover_fg if hover_fg.a > 0.0 else fg)
 
 func _apply_theme() -> void:
 	var bg := ProUIStyle.col("PANEL_BG")
 	var text := ProUIStyle.col("PANEL_TEXT")
-	var dark := bg.get_luminance() < 0.5
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
-	sb.set_corner_radius_all(10)
+	sb.set_corner_radius_all(8)
 	sb.border_color = ProUIStyle.col("BORDER")
 	sb.set_border_width_all(1)
-	sb.shadow_color = Color(0, 0, 0, 0.28)
-	sb.shadow_size = 28
-	sb.shadow_offset = Vector2(0, 10)
-	sb.content_margin_left = 24
-	sb.content_margin_right = 24
-	sb.content_margin_top = 22
-	sb.content_margin_bottom = 20
+	sb.shadow_color = Color(0, 0, 0, 0.25)
+	sb.shadow_size = 24
+	sb.shadow_offset = Vector2(0, 8)
+	sb.content_margin_left = 22
+	sb.content_margin_right = 22
+	sb.content_margin_top = 20
+	sb.content_margin_bottom = 18
 	_card.add_theme_stylebox_override("panel", sb)
 	_title.add_theme_color_override("font_color", text)
 	_msg.add_theme_color_override("font_color", ProUIStyle.col("TEXT_SECONDARY"))
 	(get_node("Dim") as ColorRect).color = Color(0, 0, 0, 0.40)
-	var red := RED.lightened(0.35) if dark else RED   # texto rojo legible sobre fondo oscuro
-	_style_button(find_child("BtnSave", true, false), GREEN, GREEN, Color.WHITE, true)
-	_style_button(find_child("BtnCancel", true, false), Color(0, 0, 0, 0), AMBER_BORDER, text, false)
-	_style_button(find_child("BtnDiscard", true, false), Color(0, 0, 0, 0), red, red, false)
-	var icon := find_child("Icon", true, false)
-	icon.set("tint", AMBER)
-	icon.queue_redraw()
-
-## Icono de aviso dibujado (nítido a cualquier escala): círculo suave ámbar
-## con el signo de exclamación.
-class _WarnIcon extends Control:
-	var tint := Color("d99a00")
-	func _draw() -> void:
-		var c := size / 2.0
-		var r := minf(size.x, size.y) / 2.0
-		draw_circle(c, r, Color(tint, 0.16))
-		draw_arc(c, r - 0.5, 0.0, TAU, 48, Color(tint, 0.55), 1.0, true)
-		draw_line(c + Vector2(0, -r * 0.42), c + Vector2(0, r * 0.12), tint, maxf(2.2, r * 0.14), true)
-		draw_circle(c + Vector2(0, r * 0.38), maxf(1.4, r * 0.09), tint)
+	_style_button(find_child("BtnSave", true, false), true)
+	_style_button(find_child("BtnCancel", true, false), false)
+	# destructivo: neutro; el rojo solo aparece al pasar por encima
+	_style_button(find_child("BtnDiscard", true, false), false, ProUIStyle.col("NEGATIVE"))
 
 func _input(event: InputEvent) -> void:   # modal: con prioridad sobre el lienzo y los paneles
 	if not visible:

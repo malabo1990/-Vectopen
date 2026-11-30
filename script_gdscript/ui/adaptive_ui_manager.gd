@@ -1037,23 +1037,23 @@ func _ensure_text_table_button(txt: Control) -> void:
 	var grid := txt.find_child("GridContainer", true, false) as GridContainer
 	if grid == null or grid.get_node_or_null("TableButton") != null:
 		return
+	# MISMO aspecto que «Texto» y «Párrafo» (icono + nombre, mismo estilo) y en
+	# su misma fila; antes era un icono suelto, gris y sin texto
+	# el estilo (como Texto / Párrafo) lo pone panel_paragraph._style_tool_buttons
 	var b := Button.new()
 	b.name = "TableButton"
-	b.custom_minimum_size = Vector2(32, 32)
-	b.expand_icon = true
+	b.text = tr("Tabla")
 	b.focus_mode = Control.FOCUS_NONE
 	b.tooltip_text = tr("Tabla: inserta una tabla en la página (doble clic en una celda para escribir)")
-	var ref := grid.get_child(0) as Button if grid.get_child_count() > 0 else null
-	if ref and ref.has_theme_stylebox_override("normal"):
-		b.add_theme_stylebox_override("normal", ref.get_theme_stylebox("normal"))
-	var FxIcons = load("res://script_gdscript/ui/panels/effects/fx_icons.gd")
-	var tex: Texture2D = FxIcons.icon("tool_table", Color(0.1, 0.1, 0.11), 24)
-	if tex:
-		b.icon = tex
+	grid.columns = 3
 	b.pressed.connect(func() -> void:
 		var host := get_tree().current_scene
 		load("res://script_gdscript/ui/context_menu_actions.gd").execute("insert_table", host))
 	grid.add_child(b)
+	for n in txt.find_children("*", "", true, false):
+		if n.has_method("_style_tool_buttons"):
+			n._style_tool_buttons()
+			break
 
 ## PANEL PATRONES (Smart): ventana flotante como la de Efectos y su botón en
 ## la barra de arriba, justo después del de Efectos. Creados aquí (las escenas
