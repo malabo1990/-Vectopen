@@ -129,7 +129,7 @@ func _build_ui() -> void:
 	root_vbox.add_child(_header_title)
 
 	# 0. Borrador VECTORIAL (antes, botón suelto en la barra de herramientas)
-	var sec_erase := _section(root_vbox, "Borrar")
+	var sec_erase := _section(root_vbox, "Borrador")
 	sec_erase.add_child(_PanelToolButtons.row([
 		["vector_eraser", "tool_eraser", "Borrador vectorial", "Borrador vectorial: arrastra para borrar zonas de las figuras ([ y ] cambian el grosor)"]]))
 

@@ -359,7 +359,18 @@ func _sheet_texture(pgs: Array, st: Dictionary) -> Texture2D:
 	var sh: Array = PS.sheets_for(pd, st2)
 	if sh.is_empty():
 		return null
-	var sheet: Dictionary = sh[0]
+	var sheet: Dictionary = sh[0].duplicate()
+	# el motor SVG de Godot no pinta <pattern>: en la VISTA PREVIA la figura
+	# lleva el color medio de su patrón (el PDF / la impresión sí lo llevan)
+	var items: Array = []
+	for it in sheet["items"]:
+		if it is Dictionary and it.has("pattern"):
+			var c: Dictionary = it.duplicate()
+			c.erase("pattern")
+			items.append(c)
+		else:
+			items.append(it)
+	sheet["items"] = items
 	var sz: Vector2 = sheet["size"]
 	var img := Image.new()
 	var k := 520.0 / maxf(sz.x, sz.y)

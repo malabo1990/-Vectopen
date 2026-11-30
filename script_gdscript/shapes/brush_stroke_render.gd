@@ -327,6 +327,10 @@ func _bounds_changed_notify() -> void:
 	_notify_pending = true
 	(func() -> void:
 		_notify_pending = false
+		# el trazo pudo salir del árbol entretanto (p. ej. «Relleno vectorial
+		# al terminar» lo cambia por una figura): entonces no hay nada que avisar
+		if not is_inside_tree():
+			return
 		var ge := get_node_or_null("/root/GlobalEvents")
 		if ge:
 			ge.object_style_changed.emit()).call_deferred()

@@ -706,9 +706,8 @@ func _refresh_status() -> void:
 	# Formas sueltas: no hay edición en vivo, el aviso sobraba.
 	_status.visible = kind != Kind.CUSTOM
 	var n := targets().size()
-	var label: String = String(KIND_INFO[kind]["label"]).to_lower()
-	_status.text = ("Editando en vivo: %d %s%s" % [n, label, "s" if n != 1 else ""]) if n > 0 \
-		else "Los cambios se aplican en vivo a las figuras de este tipo seleccionadas."
+	_status.text = (tr("Editando en vivo: %d %s") % [n, tr(String(KIND_INFO[kind]["label"]))]) if n > 0 \
+		else tr("Los cambios se aplican en vivo a las figuras de este tipo seleccionadas.")
 
 # ── crear ────────────────────────────────────────────────────────────────────
 func create_in_center() -> Node:

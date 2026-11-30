@@ -60,7 +60,7 @@ func _add_color_row(prop_name: String, label_text: String) -> void:
 	add_child(row)
 
 	var lbl := Label.new()
-	lbl.text = label_text
+	lbl.text = tr(label_text)
 	lbl.size_flags_horizontal = SIZE_EXPAND | SIZE_FILL
 	row.add_child(lbl)
 

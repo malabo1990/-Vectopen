@@ -167,7 +167,7 @@ func _thumb(id: String, title: String) -> Button:
 	var b := Button.new()
 	b.name = "Pat_" + id.replace(":", "_")
 	b.custom_minimum_size = Vector2(THUMB, THUMB)
-	b.tooltip_text = title
+	b.tooltip_text = tr(title)
 	b.focus_mode = Control.FOCUS_NONE
 	b.expand_icon = true
 	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER

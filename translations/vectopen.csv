@@ -657,7 +657,7 @@ Marco enlazado en una cadena,Frame linked in a chain,Marco enlazado en una caden
 Marco independiente,Independent frame,Marco independiente,Cadre indépendant,Unabhängiger Rahmen,Quadro independente,Независимая рамка,独立文本框,独立したフレーム,إطار مستقل,स्वतंत्र फ़्रेम
 Marco y flujo,Frame and flow,Marco y flujo,Cadre et chaînage,Rahmen und Fluss,Quadro e fluxo,Рамка и поток,文本框与串接,フレームと連結,الإطار والتدفق,फ़्रेम और प्रवाह
 Medianil,Gutter,Medianil,Gouttière,Spaltenabstand,Medianiz,Средник,栏间距,段間,الهامش بين الأعمدة,गटर
-Medio,Middle,Medio,Milieu,Mitte,Meio,Середина,中,中,الوسط,मध्य
+Medio,Medium,Medio,Milieu,Mitte,Meio,Середина,中,中,الوسط,मध्य
 Medio vertical,Vertical middle,Medio vertical,Milieu vertical,Vertikale Mitte,Meio vertical,Середина по вертикали,垂直居中,垂直中央,الوسط العمودي,ऊर्ध्वाधर मध्य
 Mejorar ×4 (IA),Upscale ×4 (AI),Mejorar ×4 (IA),Agrandir ×4 (IA),Hochskalieren ×4 (KI),Melhorar ×4 (IA),Улучшить ×4 (ИИ),放大 ×4（AI）,高画質化 ×4（AI）,تحسين ×4 (ذكاء اصطناعي),×4 बेहतर करें (AI)
 Miniaturas de Recursos,Asset thumbnails,Miniaturas de recursos,Miniatures des ressources,Asset-Miniaturen,Miniaturas dos recursos,Миниатюры ресурсов,素材缩略图,アセットのサムネイル,مصغرات الموارد,संसाधन थंबनेल
@@ -1421,3 +1421,106 @@ Paneles flotantes visibles en el modo Smart.,Floating panels shown in Smart mode
 Servidor MCP para que un agente de IA trabaje con Vectopen.,MCP server so an AI agent can work with Vectopen.,Servidor MCP para que un agente de IA trabaje con Vectopen.,Serveur MCP pour qu'un agent IA travaille avec Vectopen.,"MCP-Server, damit ein KI-Agent mit Vectopen arbeitet.",Servidor MCP para um agente de IA trabalhar com o Vectopen.,"Сервер MCP, чтобы ИИ-агент работал с Vectopen.",让 AI 代理使用 Vectopen 的 MCP 服务器。,AI エージェントが Vectopen で作業するための MCP サーバー。,خادم MCP ليعمل وكيل ذكاء اصطناعي مع Vectopen.,MCP सर्वर ताकि AI एजेंट Vectopen के साथ काम करे।
 Páginas y papel,Pages & paper,Páginas y papel,Pages et papier,Seiten und Papier,Páginas e papel,Страницы и бумага,页面与纸张,ページと用紙,الصفحات والورق,पृष्ठ और कागज़
 Acabado,Finishing,Acabado,Finition,Endbearbeitung,Acabamento,Отделка,装订与修整,仕上げ,التشطيب,फ़िनिशिंग
+Desde selección,From selection,Desde selección,Depuis la sélection,Aus Auswahl,Da seleção,Из выделения,从选区,選択から,من التحديد,चयन से
+Desde imagen…,From image…,Desde imagen…,Depuis une image…,Aus Bild…,Da imagem…,Из изображения…,从图像…,画像から…,من صورة…,छवि से…
+Del documento,In this document,Del documento,Du document,Im Dokument,Do documento,В документе,本文档,このドキュメント,في المستند,इस दस्तावेज़ में
+Aún no hay patrones propios: elige uno de serie o crea uno.,No custom patterns yet: pick a built-in one or create one.,Aún no hay patrones propios: elige uno de serie o crea uno.,Aucun motif personnalisé : choisissez-en un ou créez-en un.,Noch keine eigenen Muster: wähle ein vorhandenes oder erstelle eines.,Ainda sem padrões próprios: escolha um pronto ou crie um.,Своих узоров пока нет: выберите готовый или создайте.,还没有自定义图案：选择内置图案或新建一个。,独自パターンはまだありません：既定のものを選ぶか作成してください。,لا توجد أنماط خاصة بعد: اختر نمطًا جاهزًا أو أنشئ واحدًا.,अभी कोई अपना पैटर्न नहीं: तैयार पैटर्न चुनें या नया बनाएँ।
+Geométricos,Geometric,Geométricos,Géométriques,Geometrisch,Geométricos,Геометрические,几何,幾何学,هندسية,ज्यामितीय
+Decorativos,Decorative,Decorativos,Décoratifs,Dekorativ,Decorativos,Декоративные,装饰,装飾,زخرفية,सजावटी
+Texturas,Textures,Texturas,Textures,Texturen,Texturas,Текстуры,纹理,テクスチャ,ملمس,बनावट
+Materiales,Materials,Materiales,Matériaux,Materialien,Materiais,Материалы,材质,素材,خامات,सामग्री
+Patrón (todos los objetos que lo usan),Pattern (all objects using it),Patrón (todos los objetos que lo usan),Motif (tous les objets qui l'utilisent),"Muster (alle Objekte, die es nutzen)",Padrão (todos os objetos que o usam),Узор (все объекты с ним),图案（所有使用它的对象）,パターン（使用中のすべてのオブジェクト）,النمط (كل الكائنات التي تستخدمه),पैटर्न (इसे इस्तेमाल करने वाली सभी वस्तुएँ)
+Este objeto,This object,Este objeto,Cet objet,Dieses Objekt,Este objeto,Этот объект,此对象,このオブジェクト,هذا الكائن,यह वस्तु
+Variación,Variation,Variación,Variation,Variation,Variação,Вариация,变化,バリエーション,تنويع,विविधता
+Desplazar X,Offset X,Desplazar X,Décalage X,Versatz X,Deslocar X,Сдвиг X,偏移 X,オフセット X,إزاحة X,ऑफ़सेट X
+Desplazar Y,Offset Y,Desplazar Y,Décalage Y,Versatz Y,Deslocar Y,Сдвиг Y,偏移 Y,オフセット Y,إزاحة Y,ऑफ़सेट Y
+Selecciona una o más figuras para rellenarlas con un patrón.,Select one or more shapes to fill them with a pattern.,Selecciona una o más figuras para rellenarlas con un patrón.,Sélectionnez une ou plusieurs formes à remplir d'un motif.,"Wähle eine oder mehrere Formen, um sie mit einem Muster zu füllen.",Selecione uma ou mais formas para preenchê-las com um padrão.,"Выберите одну или несколько фигур, чтобы залить их узором.",选择一个或多个形状以填充图案。,図形を選択するとパターンで塗りつぶせます。,حدّد شكلًا أو أكثر لتعبئته بنمط.,पैटर्न से भरने के लिए एक या अधिक आकृतियाँ चुनें।
+%d figura(s): elige un patrón para rellenarlas.,%d shape(s): pick a pattern to fill them.,%d figura(s): elige un patrón para rellenarlas.,%d forme(s) : choisissez un motif pour les remplir.,%d Form(en): wähle ein Muster zum Füllen.,%d forma(s): escolha um padrão para preenchê-las.,Фигур: %d — выберите узор для заливки.,%d 个形状：选择图案进行填充。,%d 個の図形：パターンを選んで塗りつぶします。,%d شكل: اختر نمطًا لتعبئتها.,%d आकृति(याँ): भरने के लिए पैटर्न चुनें।
+"%d figura(s), %d con patrón.","%d shape(s), %d with a pattern.","%d figura(s), %d con patrón.","%d forme(s), %d avec motif.","%d Form(en), %d mit Muster.","%d forma(s), %d com padrão.","Фигур: %d, с узором: %d.",%d 个形状，%d 个有图案。,%d 個の図形、%d 個にパターン。,%d شكل، %d بنمط.,"%d आकृति(याँ), %d में पैटर्न।"
+Crea un patrón vectorial con los objetos seleccionados (el motivo se repite en mosaico),Creates a vector pattern from the selected objects (the motif repeats as tiles),Crea un patrón vectorial con los objetos seleccionados (el motivo se repite en mosaico),Crée un motif vectoriel à partir des objets sélectionnés (répété en mosaïque),Erstellt ein Vektormuster aus den gewählten Objekten (als Kacheln wiederholt),Cria um padrão vetorial com os objetos selecionados (repete em mosaico),Создаёт векторный узор из выбранных объектов (повторяется плиткой),用所选对象创建矢量图案（平铺重复）,選択したオブジェクトからベクターパターンを作成（タイル状に繰り返し）,ينشئ نمطًا متجهًا من الكائنات المحددة (يتكرر كبلاط),चयनित वस्तुओं से वेक्टर पैटर्न बनाता है (टाइल की तरह दोहराता है)
+"Crea un patrón con una imagen (PNG, JPG, WebP)","Creates a pattern from an image (PNG, JPG, WebP)","Crea un patrón con una imagen (PNG, JPG, WebP)","Crée un motif à partir d'une image (PNG, JPG, WebP)","Erstellt ein Muster aus einem Bild (PNG, JPG, WebP)","Cria um padrão com uma imagem (PNG, JPG, WebP)","Создаёт узор из изображения (PNG, JPG, WebP)",用图像创建图案（PNG、JPG、WebP）,画像からパターンを作成（PNG、JPG、WebP）,ينشئ نمطًا من صورة (PNG وJPG وWebP),"छवि से पैटर्न बनाता है (PNG, JPG, WebP)"
+Quita el patrón: vuelve el relleno que tenía,Removes the pattern and restores the previous fill,Quita el patrón: vuelve el relleno que tenía,Retire le motif et rétablit le remplissage précédent,Entfernt das Muster und stellt die vorige Füllung her,Remove o padrão e volta o preenchimento anterior,Убирает узор и возвращает прежнюю заливку,移除图案并恢复原来的填充,パターンを削除して元の塗りに戻します,يزيل النمط ويعيد التعبئة السابقة,पैटर्न हटाकर पहले वाला भराव लौटाता है
+Rayas diagonales,Diagonal stripes,Rayas diagonales,Rayures diagonales,Diagonale Streifen,Listras diagonais,Диагональные полосы,斜条纹,斜めストライプ,خطوط مائلة,तिरछी धारियाँ
+Cuadrícula,Grid,Cuadrícula,Grille,Raster,Grade,Сетка,网格,グリッド,شبكة,ग्रिड
+Cuadros,Checker,Cuadros,Damier,Schachbrett,Xadrez,Шахматка,棋盘格,市松模様,مربعات,चेकर
+Rombos,Diamonds,Rombos,Losanges,Rauten,Losangos,Ромбы,菱形,ダイヤ,معينات,हीरे
+Hexágonos,Hexagons,Hexágonos,Hexagones,Sechsecke,Hexágonos,Шестиугольники,六边形,六角形,سداسيات,षट्भुज
+Triángulos,Triangles,Triángulos,Triangles,Dreiecke,Triângulos,Треугольники,三角形,三角形,مثلثات,त्रिभुज
+Ondas,Waves,Ondas,Vagues,Wellen,Ondas,Волны,波浪,波,موجات,लहरें
+Tramado cruzado,Crosshatch,Tramado cruzado,Hachures croisées,Kreuzschraffur,Hachura cruzada,Перекрёстная штриховка,交叉线,クロスハッチ,تظليل متقاطع,क्रॉसहैच
+Círculos,Circles,Círculos,Cercles,Kreise,Círculos,Круги,圆圈,円,دوائر,वृत्त
+Estrellas,Stars,Estrellas,Étoiles,Sterne,Estrelas,Звёзды,星星,星,نجوم,तारे
+Corazones,Hearts,Corazones,Cœurs,Herzen,Corações,Сердца,爱心,ハート,قلوب,दिल
+Flores,Flowers,Flores,Fleurs,Blumen,Flores,Цветы,花朵,花,زهور,फूल
+Escamas,Scales,Escamas,Écailles,Schuppen,Escamas,Чешуя,鳞片,うろこ,حراشف,शल्क
+Confeti,Confetti,Confeti,Confettis,Konfetti,Confete,Конфетти,彩纸,紙吹雪,قصاصات ملونة,कंफ़ेटी
+Ruido,Noise,Ruido,Bruit,Rauschen,Ruído,Шум,噪点,ノイズ,تشويش,शोर
+Grano,Grain,Grano,Grain,Körnung,Grão,Зерно,颗粒,粒子,حبيبات,दाने
+Tela,Fabric,Tela,Tissu,Stoff,Tecido,Ткань,布料,布,قماش,कपड़ा
+Ladrillo,Brick,Ladrillo,Brique,Ziegel,Tijolo,Кирпич,砖块,レンガ,طوب,ईंट
+Madera,Wood,Madera,Bois,Holz,Madeira,Дерево,木材,木,خشب,लकड़ी
+Piedra,Stone,Piedra,Pierre,Stein,Pedra,Камень,石材,石,حجر,पत्थर
+Baldosas,Tiles,Baldosas,Carrelage,Fliesen,Azulejos,Плитка,瓷砖,タイル,بلاط,टाइलें
+Nombre,Name,Nombre,Nom,Name,Nome,Имя,名称,名前,الاسم,नाम
+Transformar,Transform,Transformar,Transformer,Transformieren,Transformar,Трансформация,变换,変形,تحويل,रूपांतरण
+Elipse completa,Full ellipse,Elipse completa,Ellipse complète,Volle Ellipse,Elipse completa,Полный эллипс,完整椭圆,楕円全体,قطع ناقص كامل,पूरा दीर्घवृत्त
+Anillo,Ring,Anillo,Anneau,Ring,Anel,Кольцо,圆环,リング,حلقة,वलय
+Tarta / sector,Pie / sector,Tarta / sector,Camembert / secteur,Torte / Sektor,Pizza / setor,Сектор,扇形,扇形,قطاع,पाई / सेक्टर
+Arco abierto,Open arc,Arco abierto,Arc ouvert,Offener Bogen,Arco aberto,Открытая дуга,开放弧,開いた円弧,قوس مفتوح,खुला चाप
+Imprimir,Print,Imprimir,Imprimer,Drucken,Imprimir,Печать,打印,印刷,طباعة,प्रिंट
+Impresora,Printer,Impresora,Imprimante,Drucker,Impressora,Принтер,打印机,プリンター,الطابعة,प्रिंटर
+Copias,Copies,Copias,Copies,Kopien,Cópias,Копии,份数,部数,النسخ,प्रतियाँ
+Intercaladas,Collate,Intercaladas,Assemblées,Sortiert,Agrupadas,По копиям,逐份打印,部単位,مرتبة,क्रम से
+Páginas,Pages,Páginas,Pages,Seiten,Páginas,Страницы,页面,ページ,الصفحات,पृष्ठ
+Todas,All,Todas,Toutes,Alle,Todas,Все,全部,すべて,الكل,सभी
+Página actual,Current page,Página actual,Page actuelle,Aktuelle Seite,Página atual,Текущая страница,当前页,現在のページ,الصفحة الحالية,वर्तमान पृष्ठ
+Rango,Range,Rango,Plage,Bereich,Intervalo,Диапазон,范围,範囲,نطاق,सीमा
+Tamaño del documento,Document size,Tamaño del documento,Taille du document,Dokumentgröße,Tamanho do documento,Размер документа,文档大小,ドキュメントサイズ,حجم المستند,दस्तावेज़ आकार
+Orientación,Orientation,Orientación,Orientation,Ausrichtung,Orientação,Ориентация,方向,向き,الاتجاه,अभिविन्यास
+Automática,Automatic,Automática,Automatique,Automatisch,Automática,Автоматически,自动,自動,تلقائي,स्वचालित
+Vertical,Portrait,Vertical,Portrait,Hochformat,Retrato,Книжная,纵向,縦,عمودي,पोर्ट्रेट
+Horizontal,Landscape,Horizontal,Paysage,Querformat,Paisagem,Альбомная,横向,横,أفقي,लैंडस्केप
+Escala,Scale,Escala,Échelle,Skalierung,Escala,Масштаб,缩放,拡大縮小,المقياس,स्केल
+Ajustar al papel,Fit to paper,Ajustar al papel,Ajuster au papier,An Papier anpassen,Ajustar ao papel,По размеру бумаги,适合纸张,用紙に合わせる,ملاءمة الورق,काग़ज़ में फ़िट
+Tamaño real (100 %),Actual size (100 %),Tamaño real (100 %),Taille réelle (100 %),Originalgröße (100 %),Tamanho real (100 %),Реальный размер (100 %),实际大小（100%）,実寸（100 %）,الحجم الفعلي (100 %),वास्तविक आकार (100 %)
+Mosaico (cartel en varias hojas),Tile (poster on several sheets),Mosaico (cartel en varias hojas),Mosaïque (affiche sur plusieurs feuilles),Kacheln (Poster auf mehreren Blättern),Mosaico (cartaz em várias folhas),Плитка (плакат на нескольких листах),拼贴（多张纸海报）,タイル（複数枚のポスター）,تجانب (ملصق على عدة أوراق),टाइल (कई शीटों पर पोस्टर)
+Doble cara,Double-sided,Doble cara,Recto verso,Beidseitig,Frente e verso,Двусторонняя,双面,両面,وجهان,दोनों तरफ़
+No,No,No,Non,Nein,Não,Нет,否,いいえ,لا,नहीं
+Borde largo,Long edge,Borde largo,Bord long,Lange Kante,Borda longa,По длинному краю,长边,長辺,الحافة الطويلة,लंबा किनारा
+Borde corto,Short edge,Borde corto,Bord court,Kurze Kante,Borda curta,По короткому краю,短边,短辺,الحافة القصيرة,छोटा किनारा
+Imprenta,Print shop,Imprenta,Imprimerie,Druckerei,Gráfica,Типография,印刷厂,印刷所,المطبعة,प्रिंटिंग प्रेस
+Marcas de corte,Crop marks,Marcas de corte,Traits de coupe,Schnittmarken,Marcas de corte,Метки обреза,裁切标记,トンボ,علامات القص,कट मार्क
+Con sangrado,With bleed,Con sangrado,Avec fond perdu,Mit Anschnitt,Com sangria,С вылетом,带出血,裁ち落としあり,مع النزف,ब्लीड के साथ
+Guardar PDF,Save PDF,Guardar PDF,Enregistrer le PDF,PDF speichern,Salvar PDF,Сохранить PDF,保存 PDF,PDF を保存,حفظ PDF,PDF सहेजें
+Guardar como PDF…,Save as PDF…,Guardar como PDF…,Enregistrer en PDF…,Als PDF speichern…,Salvar como PDF…,Сохранить как PDF…,另存为 PDF…,PDF として保存…,حفظ بتنسيق PDF…,PDF के रूप में सहेजें…
+%d página(s) · %d hoja(s) × %d copia(s),%d page(s) · %d sheet(s) × %d copy(ies),%d página(s) · %d hoja(s) × %d copia(s),%d page(s) · %d feuille(s) × %d copie(s),%d Seite(n) · %d Blatt × %d Kopie(n),%d página(s) · %d folha(s) × %d cópia(s),Страниц: %d · листов: %d × копий: %d,%d 页 · %d 张 × %d 份,%d ページ · %d 枚 × %d 部,%d صفحة · %d ورقة × %d نسخة,%d पृष्ठ · %d शीट × %d प्रति
+No hay impresoras instaladas (%s). Puedes guardar un PDF para imprimirlo después.,No printers installed (%s). You can save a PDF and print it later.,No hay impresoras instaladas (%s). Puedes guardar un PDF para imprimirlo después.,Aucune imprimante installée (%s). Vous pouvez enregistrer un PDF pour l'imprimer plus tard.,Keine Drucker installiert (%s). Du kannst ein PDF speichern und später drucken.,Nenhuma impressora instalada (%s). Você pode salvar um PDF e imprimir depois.,Принтеры не установлены (%s). Можно сохранить PDF и распечатать позже.,未安装打印机（%s）。可以保存为 PDF 稍后打印。,プリンターがありません（%s）。PDF を保存して後で印刷できます。,لا توجد طابعات مثبتة (%s). يمكنك حفظ PDF وطباعته لاحقًا.,कोई प्रिंटर स्थापित नहीं (%s)। PDF सहेजकर बाद में प्रिंट कर सकते हैं।
+ninguna en el sistema,none on this system,ninguna en el sistema,aucune sur le système,keine im System,nenhuma no sistema,в системе нет,系统中没有,システムにありません,لا شيء في النظام,सिस्टम में कोई नहीं
+No hay páginas que imprimir (revisa el rango).,Nothing to print (check the range).,No hay páginas que imprimir (revisa el rango).,Rien à imprimer (vérifiez la plage).,Nichts zu drucken (Bereich prüfen).,Nada para imprimir (verifique o intervalo).,Нечего печатать (проверьте диапазон).,没有可打印的页面（请检查范围）。,印刷するページがありません（範囲を確認）。,لا شيء للطباعة (تحقق من النطاق).,प्रिंट करने को कुछ नहीं (सीमा जाँचें)।
+No se pudo guardar el PDF.,Could not save the PDF.,No se pudo guardar el PDF.,Impossible d'enregistrer le PDF.,PDF konnte nicht gespeichert werden.,Não foi possível salvar o PDF.,Не удалось сохранить PDF.,无法保存 PDF。,PDF を保存できませんでした。,تعذّر حفظ PDF.,PDF सहेजा नहीं जा सका।
+No se pudo imprimir: %s,Could not print: %s,No se pudo imprimir: %s,Impossible d'imprimer : %s,Drucken fehlgeschlagen: %s,Não foi possível imprimir: %s,Не удалось напечатать: %s,无法打印：%s,印刷できませんでした：%s,تعذّرت الطباعة: %s,प्रिंट नहीं हो सका: %s
+PDF guardado: %s,PDF saved: %s,PDF guardado: %s,PDF enregistré : %s,PDF gespeichert: %s,PDF salvo: %s,PDF сохранён: %s,已保存 PDF：%s,PDF を保存しました：%s,تم حفظ PDF: %s,PDF सहेजा गया: %s
+Enviado a %s,Sent to %s,Enviado a %s,Envoyé à %s,An %s gesendet,Enviado para %s,Отправлено на %s,已发送到 %s,%s に送信しました,أُرسل إلى %s,%s पर भेजा गया
+Paneles,Panels,Paneles,Panneaux,Bedienfelder,Painéis,Панели,面板,パネル,اللوحات,पैनल
+Guía normal,Normal guide,Guía normal,Repère normal,Normale Hilfslinie,Guia normal,Обычная направляющая,普通参考线,通常のガイド,دليل عادي,सामान्य गाइड
+Guía seleccionada,Selected guide,Guía seleccionada,Repère sélectionné,Ausgewählte Hilfslinie,Guia selecionada,Выбранная направляющая,选中参考线,選択中のガイド,الدليل المحدد,चयनित गाइड
+Previsualización,Preview,Previsualización,Aperçu,Vorschau,Pré-visualização,Предпросмотр,预览,プレビュー,معاينة,पूर्वावलोकन
+Flash crear,Create flash,Flash crear,Flash de création,Erstellen-Blitz,Flash ao criar,Вспышка создания,创建闪烁,作成フラッシュ,وميض الإنشاء,बनाने का फ़्लैश
+Flash eliminar,Delete flash,Flash eliminar,Flash de suppression,Löschen-Blitz,Flash ao excluir,Вспышка удаления,删除闪烁,削除フラッシュ,وميض الحذف,हटाने का फ़्लैश
+Hueco del anillo,Ring hole,Hueco del anillo,Trou de l'anneau,Ringloch,Furo do anel,Отверстие кольца,圆环孔,リングの穴,فتحة الحلقة,वलय का छेद
+Ángulo inicio,Start angle,Ángulo inicio,Angle de départ,Startwinkel,Ângulo inicial,Начальный угол,起始角度,開始角度,زاوية البداية,आरंभ कोण
+Ángulo fin,End angle,Ángulo fin,Angle de fin,Endwinkel,Ângulo final,Конечный угол,结束角度,終了角度,زاوية النهاية,अंत कोण
+Desvincular,Unlink,Desvincular,Délier,Lösen,Desvincular,Отвязать,取消链接,リンク解除,فك الارتباط,अनलिंक
+Cortar trazados,Cut paths,Cortar trazados,Couper les tracés,Pfade schneiden,Cortar traçados,Разрезать контуры,切割路径,パスを切断,قص المسارات,पथ काटें
+Cuchillo,Knife,Cuchillo,Couteau,Messer,Faca,Нож,刀,ナイフ,سكين,चाकू
+Tijeras,Scissors,Tijeras,Ciseaux,Schere,Tesoura,Ножницы,剪刀,はさみ,مقص,कैंची
+Tipo de nodo,Node type,Tipo de nodo,Type de nœud,Knotentyp,Tipo de nó,Тип узла,节点类型,ノードの種類,نوع العقدة,नोड प्रकार
+Tiradores,Handles,Tiradores,Poignées,Griffe,Alças,Маркеры,手柄,ハンドル,المقابض,हैंडल
+Alto de fila,Row height,Alto de fila,Hauteur de ligne,Zeilenhöhe,Altura da linha,Высота строки,行高,行の高さ,ارتفاع الصف,पंक्ति ऊँचाई
+Filas alternas,Alternating rows,Filas alternas,Lignes alternées,Wechselnde Zeilen,Linhas alternadas,Чередование строк,隔行变色,交互の行,صفوف متناوبة,वैकल्पिक पंक्तियाँ
+Borde,Border,Borde,Bordure,Rahmen,Borda,Граница,边框,罫線,الحد,बॉर्डर
+Alineación,Alignment,Alineación,Alignement,Ausrichtung,Alinhamento,Выравнивание,对齐,配置,المحاذاة,संरेखण
+Borrador vectorial,Vector eraser,Borrador vectorial,Gomme vectorielle,Vektor-Radiergummi,Borracha vetorial,Векторный ластик,矢量橡皮擦,ベクター消しゴム,ممحاة متجهة,वेक्टर इरेज़र
+Selecciona una tabla (panel Texto ▸ «Tabla»). Doble clic en una celda para escribir.,Select a table (Text panel ▸ “Table”). Double-click a cell to type.,Selecciona una tabla (panel Texto ▸ «Tabla»). Doble clic en una celda para escribir.,Sélectionnez un tableau (panneau Texte ▸ « Tableau »). Double-cliquez sur une cellule pour écrire.,Wähle eine Tabelle (Textbedienfeld ▸ „Tabelle“). Doppelklick auf eine Zelle zum Schreiben.,Selecione uma tabela (painel Texto ▸ “Tabela”). Clique duas vezes numa célula para escrever.,Выберите таблицу (панель «Текст» ▸ «Таблица»). Двойной щелчок по ячейке — ввод текста.,选择表格（文本面板 ▸“表格”）。双击单元格输入文字。,表を選択（テキストパネル ▸「表」）。セルをダブルクリックで入力。,حدّد جدولًا (لوحة النص ▸ «جدول»). انقر نقرًا مزدوجًا على خلية للكتابة.,तालिका चुनें (टेक्स्ट पैनल ▸ “तालिका”)। लिखने के लिए सेल पर डबल-क्लिक करें।
+Los cambios se aplican en vivo a las figuras de este tipo seleccionadas.,Changes apply live to the selected shapes of this type.,Los cambios se aplican en vivo a las figuras de este tipo seleccionadas.,Les modifications s'appliquent en direct aux formes sélectionnées de ce type.,Änderungen gelten sofort für die ausgewählten Formen dieses Typs.,As alterações se aplicam ao vivo às formas selecionadas deste tipo.,Изменения сразу применяются к выбранным фигурам этого типа.,更改会实时应用到所选的此类形状。,変更は選択中のこの種類の図形にすぐ反映されます。,تُطبَّق التغييرات مباشرة على الأشكال المحددة من هذا النوع.,बदलाव इस प्रकार की चयनित आकृतियों पर तुरंत लागू होते हैं।
+Editando en vivo: %d %s,Live editing: %d × %s,Editando en vivo: %d %s,Édition en direct : %d × %s,Live-Bearbeitung: %d × %s,Editando ao vivo: %d × %s,Правка вживую: %d × %s,实时编辑：%d × %s,ライブ編集：%d × %s,تحرير مباشر: %d × %s,लाइव संपादन: %d × %s
