@@ -399,7 +399,7 @@ func sync() -> void:
 	for b in _buttons:
 		(b as Button).disabled = t == null
 	if t == null:
-		_info.text = tr("Selecciona una tabla (clic derecho ▸ «Insertar tabla»). Doble clic en una celda para escribir.")
+		_info.text = tr("Selecciona una tabla (panel Texto ▸ «Tabla»). Doble clic en una celda para escribir.")
 		_syncing = false
 		_apply_theme()
 		return

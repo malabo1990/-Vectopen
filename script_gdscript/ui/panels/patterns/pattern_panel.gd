@@ -210,6 +210,10 @@ func _style_thumb(b: Button, active: bool) -> void:
 	b.add_theme_stylebox_override("hover", FxUI.flat(FxUI.c("BUTTON_HOVER"), 5, FxUI.c("BORDER_STRONG"), 2, 2))
 	b.add_theme_stylebox_override("pressed", FxUI.flat(FxUI.c("BUTTON_PRESSED"), 5, FxUI.c("ICON_PRIMARY"), 2, 2))
 	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	# la miniatura es el patrón EN COLOR: sin teñir (el tema de Pro tiñe los
+	# iconos de los botones y las oscurecía)
+	for k in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_hover_pressed_color", "icon_focus_color", "icon_disabled_color"]:
+		b.add_theme_color_override(k, Color.WHITE)
 
 func _row(label: String) -> HBoxContainer:
 	var r := HBoxContainer.new()
@@ -308,7 +312,7 @@ func _sync_from_selection() -> void:
 	_f["opacity"].set_value_no_signal(float(fill.get("opacity", 1.0)) * 100.0)
 	var proc_def := String(def.get("kind", "")) == "procedural"
 	for k in ["fg", "bg", "thick", "seed"]:
-		(_f[k] as Control).get_parent().visible = proc_def or def.is_empty()
+		(_f[k] as Control).get_parent().visible = proc_def
 	(_f["size"] as Control).get_parent().visible = not def.is_empty()
 	_syncing = false
 	_restyle()

@@ -133,6 +133,44 @@ func _build_ui() -> void:
 	sec_erase.add_child(_PanelToolButtons.row([
 		["vector_eraser", "tool_eraser", "Borrador vectorial", "Borrador vectorial: arrastra para borrar zonas de las figuras ([ y ] cambian el grosor)"]]))
 
+	# 0 b. RELLENO VECTORIAL: dibujar con el pincel y quedarse con una figura
+	# rellena (SVG) en vez de un trazo (pedido del usuario)
+	var sec_fill := _section(root_vbox, "Relleno vectorial")
+	var chk_fill := CheckBox.new()
+	chk_fill.name = "AutoFill"
+	chk_fill.text = tr("Al terminar, convertir en relleno (SVG)")
+	chk_fill.tooltip_text = tr("Cada trazo se convierte al soltar en una figura rellena editable, con su misma forma")
+	chk_fill.focus_mode = Control.FOCUS_NONE
+	chk_fill.add_theme_font_size_override("font_size", 11)
+	chk_fill.button_pressed = BrushTool.auto_fill
+	chk_fill.toggled.connect(func(on: bool) -> void:
+		BrushTool.auto_fill = on
+		var cfg := ConfigFile.new()
+		cfg.load(BrushTool.PRESSURE_CFG)
+		cfg.set_value("brush", "auto_fill", on)
+		cfg.save(BrushTool.PRESSURE_CFG))
+	sec_fill.add_child(chk_fill)
+	var to_fill := Button.new()
+	to_fill.name = "ToFill"
+	to_fill.text = tr("Convertir trazos seleccionados en relleno")
+	to_fill.tooltip_text = tr("Los trazos de pincel seleccionados pasan a ser figuras rellenas (Ctrl+Mayús+O)")
+	to_fill.focus_mode = Control.FOCUS_NONE
+	to_fill.add_theme_font_size_override("font_size", 11)
+	to_fill.pressed.connect(func() -> void:
+		var pm := get_node_or_null("/root/PluginManager")
+		var sm := get_node_or_null("/root/SelectionManager")
+		if pm == null or sm == null:
+			return
+		var out: Array = []
+		for n in sm.get_selected():
+			if n is Line2D:
+				var shp = pm.api.stroke_to_outline(n)
+				if shp:
+					out.append(shp)
+		if not out.is_empty():
+			sm.set_selection(out))
+	sec_fill.add_child(to_fill)
+
 	# 1. Estilo (dos columnas: nombre + muestra real del trazo) y dureza
 	var sec_style := _section(root_vbox, "Estilo")
 	var grid := GridContainer.new()

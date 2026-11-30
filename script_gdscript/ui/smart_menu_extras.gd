@@ -9,7 +9,7 @@ const _ITEMS := [
 	["ReleaseTextOnPath", "release_text_on_path", "Separar texto del trazado"],
 	["EditShape", "edit_shape", "Forma de la figura…"],
 	["ToBezier", "to_bezier", "Convertir en trazado Bézier"],
-	["InsertTable", "insert_table", "Insertar tabla"],
+	# «Insertar tabla» está en el panel Texto (pedido del usuario: no en el clic derecho)
 	["TableAddRow", "table_add_row", "Tabla: añadir fila"],
 	["TableAddCol", "table_add_col", "Tabla: añadir columna"],
 	["TableDeleteRow", "table_delete_row", "Tabla: borrar fila"],

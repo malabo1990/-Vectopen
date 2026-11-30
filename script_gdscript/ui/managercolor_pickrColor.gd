@@ -67,6 +67,7 @@ func _ready() -> void:
 			tm.color_slot_changed.connect(_on_color_slot_changed)
 
 	_build_eyedropper_button()
+	_ensure_fill_stroke_swatches.call_deferred()
 	_conectar_controles_ui()
 	_aplicar_tema()
 	var pal := get_node_or_null("palleteColor") as Control
@@ -786,3 +787,23 @@ func _on_global_gradient_changed(gradient: Gradient) -> void:
 			if nodo_color_rect.color != primer_color:
 				nodo_color_rect.color = primer_color
 				color_actualizado.emit(primer_color)
+
+
+## RELLENO / TRAZO arriba del selector (como en Pro). En Pro no: el estudio
+## ya pone el suyo encima de este mismo selector.
+func _ensure_fill_stroke_swatches() -> void:
+	if not is_inside_tree() or find_child("FillStrokeSwatches", true, false) != null:
+		return
+	var p: Node = get_parent()
+	while p:
+		var sc: Script = p.get_script()
+		# Pro pone su par encima; Modern abre el selector por color (popover)
+		if sc and (String(sc.resource_path).ends_with("pro_studio.gd") or String(sc.resource_path).ends_with("docked_inspector.gd")):
+			return
+		p = p.get_parent()
+	var box := get_node_or_null("MarginContainer/BoxContainer") as Container
+	if box == null:
+		return
+	var sw: Control = load("res://script_gdscript/ui/components/fill_stroke_swatches.gd").new()
+	box.add_child(sw)
+	box.move_child(sw, 0)

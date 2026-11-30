@@ -387,7 +387,18 @@ func _tab_group(titles: Array, pages: Array[Control], out_tabs: Array[Button], a
 		t.custom_minimum_size = Vector2(0, 24)
 		t.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE)
 		var idx: int = i
-		t.pressed.connect(func(): on_select.call(idx))
+		# Como Affinity: pulsar la pestaña YA activa pliega / despliega el grupo
+		# (el selector de color ocupaba media columna y empujaba el resto).
+		t.pressed.connect(func():
+			var bd: Control = group.get_meta("body") if group.has_meta("body") else null
+			if bd and int(group.get_meta("active_tab", -1)) == idx:
+				bd.visible = not bd.visible
+				t.tooltip_text = tr("Pulsa para desplegar") if not bd.visible else tr("Pulsa la pestaña activa para plegar el grupo")
+				return
+			if bd:
+				bd.visible = true
+			group.set_meta("active_tab", idx)
+			on_select.call(idx))
 		if gid != "":
 			# Arrastrar para reordenar; soltar fuera del lateral = flotar (UX-09).
 			t.name = "Tab_" + String(titles[i])
@@ -412,6 +423,10 @@ func _tab_group(titles: Array, pages: Array[Control], out_tabs: Array[Button], a
 		_stacks[gid] = stack
 	for p in pages:
 		stack.add_child(p)
+	group.set_meta("body", body)
+	group.set_meta("active_tab", active)
+	if gid != "":
+		_groups[gid] = group
 	_apply_tab_state(out_tabs, pages, active)
 	return group
 
@@ -694,12 +709,24 @@ func _restore_tab_layout() -> void:
 		if e.size() >= 3 and not _float_wins.has(t):
 			float_tab(String(e[0]), String(t), e[1], e[2])
 
+var _groups := {}   # "a" / "b" → grupo de pestañas (plegable)
+
+func _sync_group(gid: String, idx: int) -> void:
+	var g: Control = _groups.get(gid)
+	if is_instance_valid(g):
+		g.set_meta("active_tab", idx)
+		var bd: Control = g.get_meta("body") if g.has_meta("body") else null
+		if bd:
+			bd.visible = true
+
 func _select_tab_a(idx: int) -> void:
 	_tab_a = idx
+	_sync_group("a", idx)
 	_apply_tab_state(_tabs_a, _pages_a, idx)
 
 func _select_tab_b(idx: int) -> void:
 	_tab_b = idx
+	_sync_group("b", idx)
 	_apply_tab_state(_tabs_b, _pages_b, idx)
 
 # ── PÁGINAS QUE NO APLICAN A LA SELECCIÓN (UX-12) ──

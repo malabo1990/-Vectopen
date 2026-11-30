@@ -23,6 +23,7 @@ var _capture_action: String = ""
 var _capture_index: int = -1
 var _capture_label: Label
 var _current_filter: String = ""
+var _scheme_opt: OptionButton
 
 const CONFIG_PATH := "user://vectopen_inputmap.cfg"
 const PANEL_SIZE := Vector2(820, 540)
@@ -120,6 +121,12 @@ var _ui_built := false
 func _ready() -> void:
 	if Engine.is_editor_hint():
 		return
+	# Mismo tamaño de letra que Capas y el resto de paneles (ProUIStyle): todo
+	# lo que no fija el suyo lo hereda de aquí. Más grande: Configuración ▸
+	# Interfaz (escala de la interfaz), igual para todos.
+	var th := Theme.new()
+	th.default_font_size = ProUIStyle.FONT_SIZE
+	theme = th
 	if filter_line_edit:
 		filter_line_edit.text_changed.connect(_on_filter_changed)
 		filter_line_edit.placeholder_text = tr("Buscar atajo…")
@@ -175,6 +182,34 @@ func _build_ui() -> void:
 		b.pressed.connect(func() -> void: show_tab(id))
 		tabs.add_child(b)
 		_tabs[id] = b
+	# Esquema de atajos: Vectopen, Affinity, Illustrator o Inkscape
+	var srow := HBoxContainer.new()
+	srow.name = "SchemeRow"
+	srow.add_theme_constant_override("separation", 8)
+	var sl := Label.new()
+	sl.text = tr("Esquema de atajos")
+	srow.add_child(sl)
+	var opt := OptionButton.new()
+	opt.name = "Scheme"
+	opt.focus_mode = Control.FOCUS_NONE
+	opt.tooltip_text = tr("Atajos como en tu programa de siempre (sustituye los que hayas cambiado)")
+	var vi := _get_vi()
+	var keys: Array = vi.SCHEMES.keys() if vi else []
+	for i in keys.size():
+		opt.add_item(String(vi.SCHEMES[keys[i]]["name"]), i)
+		opt.set_item_metadata(i, keys[i])
+		if vi and keys[i] == vi.current_scheme():
+			opt.select(i)
+	opt.item_selected.connect(func(i: int) -> void:
+		if vi:
+			vi.apply_scheme(String(opt.get_item_metadata(i)))
+			_build_action_list(_current_filter)
+			if has_method("_refresh_keyboard"):
+				_refresh_keyboard())
+	srow.add_child(opt)
+	box.add_child(srow)
+	box.move_child(srow, tabs.get_index() + 1)
+	_scheme_opt = opt
 	var list_page := VBoxContainer.new()
 	list_page.name = "PageList"
 	list_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -249,13 +284,13 @@ func _build_keyboard_page(box: Control) -> Control:
 		sw.add_child(dot)
 		var lb := Label.new()
 		lb.text = tr(String(l[1]))
-		lb.add_theme_font_size_override("font_size", 11)
+		lb.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE)
 		sw.add_child(lb)
 		_legend.add_child(sw)
 	_info = Label.new()
 	_info.name = "KeyInfo"
 	_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_info.add_theme_font_size_override("font_size", 12)
+	_info.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE)
 	_info.text = tr("Pasa el ratón por una tecla para ver qué hace. Clic en una tecla ocupada: la busca en Atajos.")
 	page.add_child(_info)
 	return page
@@ -284,7 +319,7 @@ func _add_key(code: int, label: String, pos: Vector2, sz: Vector2) -> void:
 	act.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	act.clip_text = true
 	act.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	act.add_theme_font_size_override("font_size", 8)
+	act.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE_SMALL)
 	act.custom_minimum_size = Vector2(sz.x - 6.0, 0)
 	act.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(act)
@@ -330,12 +365,12 @@ func _build_mouse_page(box: Control) -> Control:
 		g.text = tr(String(m[0]))
 		g.custom_minimum_size = Vector2(240, 0)
 		g.set_meta("chip", true)
-		g.add_theme_font_size_override("font_size", 12)
+		g.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE)
 		row.add_child(g)
 		var d := Label.new()
 		d.text = tr(String(m[1]))
 		d.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		d.add_theme_font_size_override("font_size", 12)
+		d.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE)
 		row.add_child(d)
 	return page
 
@@ -726,6 +761,12 @@ func _restyle() -> void:
 	var sec := ProUIStyle.col("TEXT_SECONDARY")
 	var border := ProUIStyle.col("BORDER")
 	var accent := ProUIStyle.col("ACCENT")
+	if is_instance_valid(_scheme_opt):
+		ProUIStyle.style_option(_scheme_opt)
+		_scheme_opt.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE)
+		var sl := _scheme_opt.get_parent().get_child(0) as Label
+		if sl:
+			sl.add_theme_color_override("font_color", sec)
 	var bad := Color("#e5484d")
 	var sb := ProUIStyle.flat(bg, 12, border, 0, 0)
 	sb.shadow_color = Color(0, 0, 0, 0.3 if ProUIStyle.is_dark() else 0.12)
@@ -733,7 +774,7 @@ func _restyle() -> void:
 	add_theme_stylebox_override("panel", sb)
 	if _title:
 		_title.add_theme_color_override("font_color", text)
-		_title.add_theme_font_size_override("font_size", 14)
+		_title.add_theme_font_size_override("font_size", 12)
 	var hover := surface.lerp(text, 0.08)
 	for k in _tabs:
 		var b: Button = _tabs[k]
@@ -795,4 +836,4 @@ func _style_btn(b: Button, bg: Color, hover: Color, border: Color, fg: Color) ->
 	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	for k in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
 		b.add_theme_color_override(k, fg)
-	b.add_theme_font_size_override("font_size", 12)
+	b.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE)

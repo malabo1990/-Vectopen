@@ -42,6 +42,65 @@ const DEFAULTS: Dictionary = {
 	"text_to_curves": [{"key": KEY_O, "shift": true, "ctrl": true}],
 }
 
+## ESQUEMAS DE ATAJOS (como en Affinity, Illustrator o Inkscape): solo cambian
+## las acciones que difieren de Vectopen; donde ese programa no tiene
+## equivalente se queda el de Vectopen (sin crear conflictos).
+const SCHEMES := {
+	"vectopen": {"name": "Vectopen", "binds": {}},
+	"affinity": {"name": "Affinity Designer", "binds": {
+		"tool_select": [{"key": KEY_V}], "tool_rectangle": [{"key": KEY_M}], "tool_ellipse": [{"key": KEY_E}],
+		"tool_bezier": [{"key": KEY_P}], "tool_brush": [{"key": KEY_B}], "tool_text": [{"key": KEY_T}],
+		"tool_paragraph": [], "tool_hand": [{"key": KEY_H}],
+		"canvas_reset_zoom": [{"key": KEY_1, "ctrl": true}],
+		"duplicate": [{"key": KEY_J, "ctrl": true}],
+		"text_to_curves": [{"key": KEY_ENTER, "ctrl": true}],
+		"delete": [{"key": KEY_DELETE}, {"key": KEY_BACKSPACE}]}},
+	"illustrator": {"name": "Adobe Illustrator", "binds": {
+		"tool_select": [{"key": KEY_V}], "tool_rectangle": [{"key": KEY_M}], "tool_ellipse": [{"key": KEY_L}],
+		"tool_star": [], "tool_bezier": [{"key": KEY_P}], "tool_brush": [{"key": KEY_B}],
+		"tool_text": [{"key": KEY_T}], "tool_paragraph": [], "tool_artboard": [{"key": KEY_O, "shift": true}],
+		"tool_hand": [{"key": KEY_H}], "canvas_reset_zoom": [{"key": KEY_1, "ctrl": true}],
+		"text_to_curves": [{"key": KEY_O, "shift": true, "ctrl": true}],
+		"delete": [{"key": KEY_DELETE}, {"key": KEY_BACKSPACE}]}},
+	"inkscape": {"name": "Inkscape", "binds": {
+		"tool_select": [{"key": KEY_S}, {"key": KEY_F1}], "tool_rectangle": [{"key": KEY_R}, {"key": KEY_F4}],
+		"tool_ellipse": [{"key": KEY_E}, {"key": KEY_F5}], "tool_star": [{"key": KEY_ASTERISK}],
+		"tool_bezier": [{"key": KEY_B}, {"key": KEY_F6}], "tool_brush": [{"key": KEY_C}],
+		"tool_text": [{"key": KEY_T}, {"key": KEY_F8}], "tool_paragraph": [], "tool_artboard": [{"key": KEY_P, "shift": true}],
+		"tool_hand": [], "canvas_zoom_in": [{"key": KEY_PLUS}, {"key": KEY_EQUAL}],
+		"canvas_zoom_out": [{"key": KEY_MINUS}], "canvas_reset_zoom": [{"key": KEY_1}],
+		"redo": [{"key": KEY_Z, "shift": true, "ctrl": true}, {"key": KEY_Y, "ctrl": true}],
+		"text_to_curves": [{"key": KEY_C, "shift": true, "ctrl": true}],
+		"delete": [{"key": KEY_DELETE}, {"key": KEY_BACKSPACE}]}},
+}
+
+## Teclas de un esquema para `action` (las de Vectopen si no las cambia).
+func scheme_binds(scheme: String, action: String) -> Array:
+	var b: Dictionary = (SCHEMES.get(scheme, SCHEMES["vectopen"]) as Dictionary)["binds"]
+	return b.get(action, DEFAULTS.get(action, []))
+
+func current_scheme() -> String:
+	var cfg := ConfigFile.new()
+	cfg.load(CONFIG_PATH)
+	return String(cfg.get_value("scheme", "name", "vectopen"))
+
+## Aplica un esquema entero (sustituye los atajos personalizados) y lo guarda.
+func apply_scheme(scheme: String) -> void:
+	if not SCHEMES.has(scheme):
+		return
+	var cfg := ConfigFile.new()
+	cfg.load(CONFIG_PATH)
+	for action in DEFAULTS:
+		if not InputMap.has_action(action):
+			InputMap.add_action(action)
+		InputMap.action_erase_events(action)
+		var binds: Array = scheme_binds(scheme, action)
+		for entry in binds:
+			_add_event_from_dict(action, entry)
+		cfg.set_value("rebinds", action, binds)
+	cfg.set_value("scheme", "name", scheme)
+	cfg.save(CONFIG_PATH)
+
 ## Acción de herramienta → id de herramienta del canvas.
 const TOOL_ACTIONS := {
 	"tool_select": "select", "tool_rectangle": "rectangle", "tool_ellipse": "ellipse",

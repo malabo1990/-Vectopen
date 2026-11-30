@@ -776,6 +776,10 @@ func _finalizar_trazo_actual() -> void:
 		var sm = get_node_or_null("/root/SelectionManager")
 		if is_instance_valid(sm) and sm.has_method("set_selection"):
 			sm.set_selection([current_line])
+		# «Relleno vectorial al terminar» (panel Pincel): el trazo pasa a ser
+		# una figura rellena (SVG) — un solo paso de deshacer con el dibujo.
+		if auto_fill:
+			_to_fill_later.call_deferred(current_line)
 
 	if _settings_dirty:
 		save_pressure_settings()
@@ -1065,6 +1069,20 @@ func _track_pen(event: InputEventMouseMotion) -> void:
 		pen_detected = true
 	live_pressure = p
 
+## Convertir cada trazo en RELLENO vectorial al soltar (panel Pincel).
+static var auto_fill := false
+
+func _to_fill_later(line: Node2D) -> void:
+	if not is_instance_valid(line) or line.get_parent() == null:
+		return
+	var pm := get_node_or_null("/root/PluginManager")
+	if pm == null:
+		return
+	var shape: Node2D = pm.api.stroke_to_outline(line)
+	var hm := get_node_or_null("/root/HistoryManager")
+	if shape and hm and hm.has_method("merge_last_two"):
+		hm.merge_last_two("Dibujar Trazo", "Dibujar relleno")
+
 func save_pressure_settings() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("pressure", "size", pressure_size_enabled)
@@ -1078,6 +1096,7 @@ func save_pressure_settings() -> void:
 	cfg.set_value("brush", "color", brush_color)
 	cfg.set_value("brush", "style", brush_style)
 	cfg.set_value("brush", "grade", pencil_grade)
+	cfg.set_value("brush", "auto_fill", auto_fill)
 	cfg.set_value("brush", "object", JSON.stringify(ObjectBrush.to_data(object_source)))
 	cfg.set_value("brush", "object_params", object_params)
 	cfg.save(PRESSURE_CFG)
@@ -1097,6 +1116,7 @@ func _load_pressure_settings() -> void:
 		if st != "" and st != "eraser":
 			apply_brush_style(st)
 		pencil_grade = String(cfg.get_value("brush", "grade", pencil_grade))
+		auto_fill = bool(cfg.get_value("brush", "auto_fill", false))
 		object_source = ObjectBrush.from_data(JSON.parse_string(String(cfg.get_value("brush", "object", "[]"))))
 		var op = cfg.get_value("brush", "object_params", {})
 		if op is Dictionary:
