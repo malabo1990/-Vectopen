@@ -131,8 +131,14 @@ func _build() -> void:
 		var b := ProUIStyle.action_button("", icon_path, tip)
 		b.custom_minimum_size = Vector2(24, 22)
 		return b, Vector2(24, 22)))
-	var btn_export := ProUIStyle.action_button("", "res://icon/UI/Export.svg", tr("Exportar"))
-	btn_export.custom_minimum_size = Vector2(24, 22)
+	# «Exportar» con texto, como en Modern (el icono parecía una mancha)
+	var btn_export := Button.new()
+	btn_export.text = tr("Exportar")
+	btn_export.tooltip_text = tr("Exportar diseño (SVG, PNG, JPG, PDF)")
+	btn_export.focus_mode = Control.FOCUS_NONE
+	btn_export.custom_minimum_size = Vector2(60, 22)
+	load("res://script_gdscript/ui/components/tool_panel_style.gd").style_action(btn_export)
+	btn_export.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE)
 	btn_export.name = "BtnExport"
 	btn_export.pressed.connect(func() -> void:
 		var ge := get_node_or_null("/root/GlobalEvents")

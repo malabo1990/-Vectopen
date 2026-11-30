@@ -55,8 +55,9 @@ func _on_tab_changed(index: int) -> void:
 # la categoría activa: título, descripción y sus ajustes en secciones, con
 # desplazamiento. Antes: pestañas pequeñas arriba con nombres mezclados
 # («reglas», «snap»), textos en inglés y ventana de 480 × 480.
-const WIN_SIZE := Vector2(780, 540)
-const SIDEBAR_W := 200.0
+## Compacta (antes 780 × 540 se veía demasiado grande).
+const WIN_SIZE := Vector2(680, 480)
+const SIDEBAR_W := 176.0
 ## Categorías en el orden de la barra lateral: [página, nombre, icono, descripción].
 ## Las páginas «dibujo», «edicion» e «ia» salen de repartir la antigua
 ## pestaña Tema, que lo mezclaba todo (como en Blender: cada cosa en su sitio).
@@ -115,6 +116,13 @@ func _build_layout() -> void:
 		var lbl := header.get_node_or_null("Label") as Label
 		if lbl:
 			lbl.text = tr("Configuración")
+		# ARRASTRAR la ventana desde la cabecera (como una ventana normal)
+		hm.mouse_filter = Control.MOUSE_FILTER_STOP
+		hm.mouse_default_cursor_shape = Control.CURSOR_MOVE
+		header.mouse_filter = Control.MOUSE_FILTER_PASS
+		if lbl:
+			lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+		hm.gui_input.connect(_on_header_input)
 	var tabs := box.get_node_or_null("tab") as Control
 	if tabs:
 		tabs.visible = false
@@ -180,7 +188,13 @@ func _build_layout() -> void:
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	rv.add_child(scroll)
-	cont.reparent(scroll)
+	# margen a la derecha: la barra de desplazamiento no pisa los controles
+	var pad := MarginContainer.new()
+	pad.name = "PagePad"
+	pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pad.add_theme_constant_override("margin_right", 14)
+	scroll.add_child(pad)
+	cont.reparent(pad)
 	cont.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var sc := scroll.get_v_scroll_bar()
 	if sc:
@@ -305,6 +319,26 @@ func _split_theme_page() -> void:
 	for c in slots.get_children():
 		if c is HSeparator and c.get_index() == slots.get_child_count() - 1:
 			c.queue_free()
+
+var _dragging := false
+## Posición que dejó el usuario al arrastrar (se respeta al volver a abrir).
+var user_moved := false
+
+func _on_header_input(ev: InputEvent) -> void:
+	if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
+		_dragging = ev.pressed
+		accept_event()
+	elif ev is InputEventMouseMotion and _dragging:
+		var vp := get_viewport_rect().size
+		var sz := size
+		var x := clampf(offset_left + ev.relative.x, 8.0 - sz.x + 120.0, vp.x - 120.0)
+		var y := clampf(offset_top + ev.relative.y, 0.0, vp.y - 40.0)
+		offset_left = x
+		offset_top = y
+		offset_right = x + sz.x
+		offset_bottom = y + sz.y
+		user_moved = true
+		accept_event()
 
 func _select_category(i: int) -> void:
 	_active_tab_index = i

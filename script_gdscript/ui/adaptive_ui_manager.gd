@@ -324,12 +324,20 @@ func _position_settings_dialog() -> void:
 		return
 	var dialog_w: float = ManagerWindowsRegla.WIN_SIZE.x
 	var dialog_h: float = ManagerWindowsRegla.WIN_SIZE.y
+	# si el usuario la arrastró, se queda donde la dejó
+	if manager_windws_regla.get("user_moved"):
+		return
 	# centrada en la ventana, como las preferencias de Blender / Godot
 	var vp := get_viewport().get_visible_rect().size if get_viewport() else Vector2(1920, 1080)
 	dialog_w = minf(dialog_w, vp.x - 32.0)
 	dialog_h = minf(dialog_h, vp.y - 32.0)
-	var x := roundf((vp.x - dialog_w) / 2.0)
-	var y := roundf(maxf(16.0, (vp.y - dialog_h) / 2.0))
+	# centro de la PANTALLA (el contenedor de Pro/Modern empieza bajo la barra)
+	var origin := Vector2.ZERO
+	var par := manager_windws_regla.get_parent() as Control
+	if par:
+		origin = par.global_position
+	var x := roundf((vp.x - dialog_w) / 2.0 - origin.x)
+	var y := roundf(maxf(16.0, (vp.y - dialog_h) / 2.0) - origin.y)
 	manager_windws_regla.offset_left = x
 	manager_windws_regla.offset_right = x + dialog_w
 	manager_windws_regla.offset_top = y
