@@ -82,7 +82,7 @@ func _run() -> void:
 		for n in ab.find_children("*", "", true, false):
 			if n.has_method("is_extruded") and n.is_extruded():
 				m = n
-		K.check("%s: la estrella es ahora un modelo 3D" % mode, m != null and not star.is_inside_tree())
+		K.check("%s: la estrella es ahora un modelo 3D (y se guarda dentro)" % mode, m != null and star.get_parent() == m and not star.visible)
 		if m == null:
 			continue
 		api.select([m])
@@ -109,6 +109,6 @@ func _run() -> void:
 		K.check("%s: Ctrl+Z vuelve a la profundidad anterior" % mode, is_equal_approx(m.extrude_depth, d0) and m.extrude_material == "glossy", "%.1f %s" % [m.extrude_depth, m.extrude_material])
 		api.undo()
 		await K.frames(6)
-		K.check("%s: otro Ctrl+Z devuelve la estrella 2D" % mode, star.is_inside_tree() and not m.is_inside_tree())
+		K.check("%s: otro Ctrl+Z devuelve la estrella 2D" % mode, star.is_inside_tree() and star.visible and star.get_parent() == ab.get_node_or_null("VectorDrawingLayer") if ab.get_node_or_null("VectorDrawingLayer") else star.visible and not m.is_inside_tree())
 	print("RESULT: %s" % ("OK" if K.fails == 0 else "%d FAIL" % K.fails))
 	quit(1 if K.fails else 0)

@@ -54,7 +54,7 @@ func _run() -> void:
 		return
 	print("BENCH to_3d_ms=%.1f malla_ms=%.1f" % [conv_ms, m.extrude_build_ms])
 	K.check("4+ piezas (anillo, estrella, su trazo, onda)", m.extrude_pieces.size() >= 4, str(m.extrude_pieces.size()))
-	K.check("el grupo original se quitó del lienzo", not g.is_inside_tree())
+	K.check("no destructivo: el grupo original se guarda dentro del modelo, oculto", g.get_parent() == m and not g.visible and m.source_2d() == g)
 	for i in 30:
 		await process_frame
 	await RenderingServer.frame_post_draw
@@ -132,5 +132,29 @@ func _run() -> void:
 	var hms := (Time.get_ticks_usec() - t1) / 1000.0
 	print("BENCH flor_2000_to_3d_ms=%.1f malla_ms=%.1f" % [hms, hm.extrude_build_ms if hm else -1.0])
 	K.check("2000 puntos: la malla en < 120 ms", hm != null and hm.extrude_build_ms < 120.0, "%.1f ms" % (hm.extrude_build_ms if hm else -1.0))
+	# degradado: la textura del degradado va a la malla (cara y paredes)
+	var ab4: Node2D = await K.artboard(Vector2(800, 600), "Degradado", Color.WHITE)
+	await K.look_at(ab4, 0.8)
+	var gr = api.add_rect(Vector2(400, 300), Vector2(420, 260), 30.0, "Degradado")
+	var grad := Gradient.new()
+	grad.set_color(0, Color("#e53e3e"))
+	grad.set_color(1, Color("#ecc94b"))
+	gr.fill_gradient = grad
+	gr.fill_gradient_type = 0
+	api.set_props(gr, {"stroke_width": 0.0})
+	await K.frames(4)
+	var gm = api.to_3d(gr)
+	var mi: MeshInstance3D = gm._current_imported_scene.get_child(0) if gm else null
+	var mat: StandardMaterial3D = mi.mesh.surface_get_material(0) if mi and mi.mesh else null
+	K.check("degradado: la malla lleva la textura del degradado", gm != null and gm.extrude_pieces[0].has("tex") and mat != null and mat.albedo_texture != null)
+	for i in 25:
+		await process_frame
+	await RenderingServer.frame_post_draw
+	var img4 := root.get_texture().get_image()
+	var vp4: Transform2D = K.canvas.get_viewport().get_canvas_transform()
+	var lc := img4.get_pixelv(Vector2i(vp4 * ab4.to_global(Vector2(260, 300))))
+	var rc := img4.get_pixelv(Vector2i(vp4 * ab4.to_global(Vector2(540, 300))))
+	K.check("degradado: rojo a la izquierda, amarillo a la derecha", lc.g < rc.g - 0.15 and lc.r > 0.6, "%s → %s" % [lc, rc])
+	await K.shot("degradado_3d")
 	print("RESULT: %s" % ("OK" if K.fails == 0 else "%d FAIL" % K.fails))
 	quit(1 if K.fails else 0)

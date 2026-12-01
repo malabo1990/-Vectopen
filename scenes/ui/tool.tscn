@@ -23,6 +23,7 @@
 [ext_resource type="Script" path="res://script_gdscript/ui/panel_blend.gd" id="107_blend"]
 [ext_resource type="Script" path="res://script_gdscript/ui/panel_layout.gd" id="108_layout"]
 [ext_resource type="Script" path="res://script_gdscript/ui/panel_table.gd" id="109_table"]
+[ext_resource type="Script" path="res://script_gdscript/ui/panel_3d.gd" id="110_model3d"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_av7yx"]
 bg_color = Color(0.973, 0.973, 0.98, 1)
@@ -117,14 +118,15 @@ expand_icon = true
 script = ExtResource("99_new")
 tool_name = "image"
 
-[node name="button_tool3d" type="Button" parent="PanelContainer/MarginContainer/ToolbarContainer_button_tool" unique_id=789123456]
+[node name="button_tool3d" type="Button" parent="PanelContainer/MarginContainer/ToolbarContainer_button_tool" unique_id=789123456 node_paths=PackedStringArray("target_node")]
 custom_minimum_size = Vector2(34, 34)
 layout_mode = 2
-tooltip_text = "Modelo 3D (.glb / .gltf)"
+tooltip_text = "3D: extruir, revolución, importar"
 icon = ExtResource("23_cube")
 expand_icon = true
 script = ExtResource("99_new")
 tool_name = "3d"
+target_node = NodePath("../../../../model3d")
 
 [node name="button_toolbshapes" type="Button" parent="PanelContainer/MarginContainer/ToolbarContainer_button_tool" unique_id=1479071363 node_paths=PackedStringArray("trigger_node", "target_node")]
 custom_minimum_size = Vector2(34, 34)
@@ -225,3 +227,12 @@ offset_top = 21.0
 offset_right = -15.0
 offset_bottom = 300.0
 script = ExtResource("109_table")
+
+[node name="model3d" type="PanelContainer" parent="."]
+visible = false
+layout_mode = 0
+offset_left = -325.0
+offset_top = 21.0
+offset_right = -15.0
+offset_bottom = 420.0
+script = ExtResource("110_model3d")

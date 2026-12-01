@@ -2826,14 +2826,95 @@ func to_3d(node: Node, params: Dictionary = {}) -> Node2D:
 	var depth := float(params.get("depth", clampf(side * 0.12, 4.0, 400.0)))
 	var bevel := float(params.get("bevel", depth * 0.12))
 	m.light_preset = "Gráfico"
+	m.light_rotation = Vector3(-42.0, -35.0, 0.0)   # luz de arriba a la izquierda (la sombra cae abajo a la derecha)
 	m.fit_on_build = true
+	m.mode3d = String(params.get("mode", "extrude"))
 	m.set_extrude(pieces, depth, bevel, String(params.get("material", "glossy")))
 	m.model_rotation = params.get("rotation", Vector3(-18.0, 26.0, 0.0))
-	_replace_pieces([[n2, [m], parent]], "Convertir en 3D")
+	# NO DESTRUCTIVO: el dibujo original se guarda DENTRO del modelo (oculto);
+	# «Editar forma» lo enseña y el 3D se rehace desde él.
+	var idx := n2.get_index()
+	var gxf := n2.global_transform
 	var sm := _n("SelectionManager")
+	var put := func() -> void:
+		if sm and sm.has_method("is_selected") and sm.is_selected(n2):
+			sm.deselect(n2)
+		parent.add_child(m)
+		parent.move_child(m, mini(idx, parent.get_child_count() - 1))
+		m.owner = parent if "artboard_size" in parent else parent.owner
+		n2.get_parent().remove_child(n2)
+		m.add_child(n2)
+		n2.global_transform = gxf
+		n2.owner = m.owner
+		m.set_source(n2)
+	var take := func() -> void:
+		if sm and sm.has_method("is_selected") and sm.is_selected(m):
+			sm.deselect(m)
+		if n2.get_parent():
+			n2.get_parent().remove_child(n2)
+		parent.add_child(n2)
+		parent.move_child(n2, mini(idx, parent.get_child_count() - 1))
+		n2.global_transform = gxf
+		n2.visible = true
+		n2.modulate.a = 1.0
+		if n2.has_meta(&"source_2d"):
+			n2.remove_meta(&"source_2d")
+		if m.get_parent():
+			m.get_parent().remove_child(m)
+	put.call()
+	_record("Convertir en 3D", put, take, false)
 	if sm and sm.has_method("select"):
 		sm.select(m)
 	return m
+
+## «Volver a 2D»: saca el dibujo original del modelo (tal cual, editable) y
+## quita el modelo. Un Ctrl+Z lo devuelve.
+func release_3d(model: Node) -> Node2D:
+	if not is_instance_valid(model) or not model.has_method("source_2d") or model.source_2d() == null:
+		error("release_3d: el modelo no guarda su dibujo 2D")
+		return null
+	if model.editing_source:
+		model.set_editing(false)
+	var src: Node2D = model.source_2d()
+	var parent: Node = model.get_parent()
+	var idx: int = model.get_index()
+	var gxf := src.global_transform
+	var sm := _n("SelectionManager")
+	var out := func() -> void:
+		if sm and sm.has_method("is_selected") and sm.is_selected(model):
+			sm.deselect(model)
+		src.get_parent().remove_child(src)
+		parent.add_child(src)
+		parent.move_child(src, mini(idx, parent.get_child_count() - 1))
+		src.global_transform = gxf
+		src.visible = true
+		src.modulate.a = 1.0
+		src.owner = parent if "artboard_size" in parent else parent.owner
+		parent.remove_child(model)
+	var back := func() -> void:
+		if sm and sm.has_method("is_selected") and sm.is_selected(src):
+			sm.deselect(src)
+		parent.add_child(model)
+		parent.move_child(model, mini(idx, parent.get_child_count() - 1))
+		src.get_parent().remove_child(src)
+		model.add_child(src)
+		src.global_transform = gxf
+		model.set_source(src)
+	out.call()
+	_record("Volver a 2D", out, back, false)
+	if sm and sm.has_method("select"):
+		sm.select(src)
+	return src
+
+## Editar el dibujo 2D de un modelo 3D en vivo (true) o terminar (false).
+func edit_3d_source(model: Node, on: bool = true) -> bool:
+	if not is_instance_valid(model) or not model.has_method("set_editing") or model.source_2d() == null:
+		return false
+	model.set_editing(on)
+	var sm := _n("SelectionManager")
+	if sm and sm.has_method("select"):
+		sm.select(model.source_2d() if on else model)
+	return true
 
 ## Exporta un modelo 3D a .glb (con materiales) o .obj (solo geometría).
 func export_3d(model: Node, path: String) -> bool:

@@ -168,6 +168,53 @@ var extrude_pieces: Array = []
 	set(v):
 		extrude_material = v if v in ["matte", "glossy", "metal", "plastic"] else "glossy"
 		_rebuild_extrude()
+## Tipo: "extrude" (extruir) o "revolve" (revolución alrededor de un eje).
+@export var mode3d: String = "extrude":
+	set(v):
+		var nv := "revolve" if v == "revolve" else "extrude"
+		var changed := nv != mode3d
+		mode3d = nv
+		if changed and not extrude_pieces.is_empty() and not editing_source:
+			# la revolución dobla el ancho: encuadrar de nuevo
+			_extrude_base_scale = 0.0
+			fit_on_build = true
+		_rebuild_extrude()
+## Revolución: ángulo (°), desplazamiento del eje (px a la izquierda) y lados.
+@export var revolve_angle: float = 360.0:
+	set(v):
+		revolve_angle = clampf(v, 1.0, 360.0)
+		_rebuild_extrude()
+@export var revolve_axis: float = 0.0:
+	set(v):
+		revolve_axis = clampf(v, 0.0, 5000.0)
+		_rebuild_extrude()
+@export var revolve_sides: int = 48:
+	set(v):
+		revolve_sides = clampi(v, 6, 256)
+		_rebuild_extrude()
+## Forma del bisel: "round" (redondo), "flat" (chaflán) o "none".
+@export var bevel_shape: String = "round":
+	set(v):
+		bevel_shape = v if v in ["round", "flat", "none"] else "round"
+		_rebuild_extrude()
+## Sombra en el suelo (solo la sombra, fondo transparente).
+@export var ground_shadow: bool = false:
+	set(v):
+		ground_shadow = v
+		_apply_ground()
+		request_render_update()
+@export var ground_shadow_strength: float = 0.45:
+	set(v):
+		ground_shadow_strength = clampf(v, 0.0, 1.0)
+		_apply_ground()
+		request_render_update()
+## Nombre del hijo con el dibujo 2D ORIGINAL (no destructivo): el 3D se
+## rehace desde él. Vacío = piezas fijas (modelos antiguos).
+var source_name: String = ""
+var editing_source := false
+var _edit_saved := {}
+var _src_dirty := false
+var _ground: MeshInstance3D = null
 var extrude_build_ms := 0.0
 ## Al convertir: encuadrar la cámara para que la cara mida como el dibujo.
 var fit_on_build := false
@@ -189,12 +236,140 @@ func set_extrude(pieces: Array, depth: float = -1.0, bevel: float = -1.0, mat: S
 	model_path = ""
 	_rebuild_extrude()
 
+# ── dibujo 2D de origen (no destructivo) ────────────────────────────────────
+func source_2d() -> Node2D:
+	if source_name == "":
+		return null
+	return get_node_or_null(NodePath(source_name)) as Node2D
+
+## Guarda `n` como el dibujo de origen (hijo oculto) y rehace el 3D desde él.
+func set_source(n: Node2D) -> void:
+	source_name = String(n.name)
+	n.visible = false
+	n.set_meta(&"source_2d", true)
+	refresh_from_source()
+
+## Rehace las piezas desde el dibujo de origen (en el espacio local).
+func refresh_from_source() -> void:
+	var src := source_2d()
+	if src == null:
+		return
+	var was := src.visible
+	src.visible = true      # pieces_of ignora lo oculto
+	var pcs: Array = load("res://script_gdscript/shapes/extrude3d.gd").pieces_of(src, self)
+	src.visible = was
+	if pcs.is_empty():
+		return
+	extrude_pieces = pcs
+	_rebuild_extrude()
+
+## «Editar forma»: el modelo se pone de FRENTE (ortográfico, la cara coincide
+## con el dibujo) y el dibujo 2D se ve encima, editable con cualquier
+## herramienta; el 3D se rehace en vivo. Al terminar vuelve la vista.
+func set_editing(on: bool) -> void:
+	var src := source_2d()
+	if src == null or on == editing_source:
+		return
+	editing_source = on
+	if on:
+		_edit_saved = {"rot": model_rotation, "ortho": camera_ortho, "dist": camera_distance,
+			"yaw": view_yaw, "pitch": view_pitch, "target": view_target}
+		view_yaw = 0.0
+		view_pitch = 0.0
+		view_target = Vector3.ZERO
+		model_rotation = Vector3.ZERO
+		camera_ortho = true
+		# 1 px del recuadro = 1 px del dibujo
+		camera_distance = size.y * _model_base_scale / (2.0 * tan(deg_to_rad(camera_fov) * 0.5))
+		src.visible = true
+		src.modulate.a = 0.35
+		_watch_source(src, true)
+	else:
+		_watch_source(src, false)
+		src.visible = false
+		src.modulate.a = 1.0
+		refresh_from_source()
+		if not _edit_saved.is_empty():
+			view_yaw = _edit_saved["yaw"]
+			view_pitch = _edit_saved["pitch"]
+			view_target = _edit_saved["target"]
+			camera_ortho = _edit_saved["ortho"]
+			camera_distance = _edit_saved["dist"]
+			model_rotation = _edit_saved["rot"]
+	queue_redraw()
+	request_render_update()
+
+func _watch_source(n: Node, on: bool) -> void:
+	if n is CanvasItem:
+		var ci := n as CanvasItem
+		if on and not ci.draw.is_connected(_on_source_drawn):
+			ci.draw.connect(_on_source_drawn)
+		elif not on and ci.draw.is_connected(_on_source_drawn):
+			ci.draw.disconnect(_on_source_drawn)
+	for c in n.get_children():
+		if c is CanvasItem and not c.has_meta(&"_vectopen_internal"):
+			_watch_source(c, on)
+
+func _on_source_drawn() -> void:
+	if _src_dirty:
+		return
+	_src_dirty = true
+	(func() -> void:
+		_src_dirty = false
+		if editing_source:
+			refresh_from_source()
+			var src := source_2d()
+			if src:
+				_watch_source(src, true)   # figuras nuevas dentro
+	).call_deferred()
+
+## SOMBRA PROYECTADA: un fondo detrás del modelo, de cara a la cámara, que
+## solo muestra la sombra (lo demás, transparente): una sombra 3D real como
+## la de un objeto delante de una pared.
+func _apply_ground() -> void:
+	if not is_instance_valid(_model_container):
+		return
+	if not ground_shadow:
+		if is_instance_valid(_ground):
+			_ground.visible = false
+		return
+	if not is_instance_valid(_ground):
+		_ground = MeshInstance3D.new()
+		_ground.name = "ShadowCatcher"
+		var pm := PlaneMesh.new()
+		pm.size = Vector2(16, 16)
+		pm.orientation = PlaneMesh.FACE_Z
+		_ground.mesh = pm
+		_ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var sh := Shader.new()
+		# solo la sombra: transparente donde da la luz, opaco donde no
+		# (shadow_to_opacity no funciona con el renderizador móvil)
+		sh.code = "shader_type spatial;\nrender_mode cull_disabled, specular_disabled, depth_draw_never;\nuniform float strength = 0.45;\nvoid fragment(){ ALBEDO = vec3(0.0); ALPHA = 0.0; }\nvoid light(){ DIFFUSE_LIGHT = vec3(0.0); ALPHA = max(ALPHA, (1.0 - clamp(ATTENUATION, 0.0, 1.0)) * strength); }\n"
+		var mat := ShaderMaterial.new()
+		mat.shader = sh
+		_ground.material_override = mat
+		_world_node.add_child(_ground)
+	_ground.visible = true
+	(_ground.material_override as ShaderMaterial).set_shader_parameter("strength", ground_shadow_strength)
+	var depth_w := 0.0
+	if is_instance_valid(_current_imported_scene):
+		for mi in _current_imported_scene.find_children("*", "MeshInstance3D", true, false):
+			var bb := (mi as MeshInstance3D).get_aabb()
+			depth_w = maxf(depth_w, maxf(bb.size.x, maxf(bb.size.y, bb.size.z)))
+	# detrás del modelo (lo bastante para que al girarlo no lo corte)
+	# separado del modelo: la luz viene de delante-arriba y la sombra cae
+	# desplazada (abajo a la derecha) como una sombra paralela de verdad
+	_ground.position = view_target - Vector3(0, 0, maxf(depth_w * _model_base_scale * 0.35, 0.25) + 0.02)
+	_light.shadow_enabled = true
+	_light.shadow_blur = 3.0   # borde suave
+
 func _rebuild_extrude() -> void:
 	if extrude_pieces.is_empty() or not is_instance_valid(_model_container):
 		return
 	var t0 := Time.get_ticks_usec()
 	var mesh: ArrayMesh = load("res://script_gdscript/shapes/extrude3d.gd").build(extrude_pieces,
-		{"depth": extrude_depth, "bevel": extrude_bevel, "segments": 4, "material": extrude_material})
+		{"depth": extrude_depth, "bevel": extrude_bevel, "segments": 4, "material": extrude_material,
+		"mode": mode3d, "bevel_shape": bevel_shape, "angle": revolve_angle, "axis": revolve_axis, "sides": revolve_sides})
 	extrude_build_ms = (Time.get_ticks_usec() - t0) / 1000.0
 	var holder := Node3D.new()
 	holder.name = "Extrusion"
@@ -215,7 +390,13 @@ func _rebuild_extrude() -> void:
 		_extrude_base_scale = 2.2 / maxf(0.001, maxf(aabb.size.x, aabb.size.y))
 	_model_base_scale = _extrude_base_scale
 	var c := aabb.get_center()
-	holder.position = -Vector3(c.x, c.y, 0.0) * _model_base_scale
+	# Extruir: las piezas ya van en el espacio del objeto (el origen es su
+	# centro) → sin recentrar, la cara coincide con el dibujo al editar.
+	# Revolución: la forma gira alrededor del eje → se centra.
+	if mode3d == "revolve":
+		holder.position = -c * _model_base_scale
+	else:
+		holder.position = Vector3(0, 0, -c.z * _model_base_scale)
 	holder.scale = Vector3.ONE * _model_base_scale
 	if first_fit and fit_on_build:
 		fit_on_build = false
@@ -225,6 +406,7 @@ func _rebuild_extrude() -> void:
 		var asp := size.x / maxf(1.0, size.y)
 		camera_distance = maxf(fh, fw / asp) * 1.35 / (2.0 * tan(deg_to_rad(camera_fov) * 0.5)) + aabb.size.z * _model_base_scale * 0.5
 	_apply_model_transform()
+	_apply_ground()
 	request_render_update()
 
 ## Exporta la malla a .glb (geometría + materiales, con el giro del modelo)
@@ -905,4 +1087,11 @@ func get_state() -> Dictionary:
 	s["extrude_depth"] = extrude_depth
 	s["extrude_bevel"] = extrude_bevel
 	s["extrude_material"] = extrude_material
+	s["mode3d"] = mode3d
+	s["revolve_angle"] = revolve_angle
+	s["revolve_axis"] = revolve_axis
+	s["revolve_sides"] = revolve_sides
+	s["bevel_shape"] = bevel_shape
+	s["ground_shadow"] = ground_shadow
+	s["ground_shadow_strength"] = ground_shadow_strength
 	return s

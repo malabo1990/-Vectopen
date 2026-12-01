@@ -66,9 +66,13 @@ func _on_pressed() -> void:
 	if tool_name.is_empty():
 		return
 	if tool_name == "3d" or tool_name == "model3d":
-		var im = get_node_or_null("/root/ImportExportManager")
-		if is_instance_valid(im) and im.has_method("import_3d_model"):
-			im.import_3d_model()
+		# Panel 3D (extruir, revolución, importar y todos los parámetros)
+		if is_instance_valid(target_node) and "visible" in target_node:
+			target_node.visible = not target_node.visible
+		else:
+			var ge3 = get_node_or_null("/root/GlobalEvents")
+			if ge3 and ge3.has_signal("request_tool_panel"):
+				ge3.emit_safe("request_tool_panel", "model3d")
 		return
 	if not is_instance_valid(canvas_editor):
 		_find_canvas_editor()

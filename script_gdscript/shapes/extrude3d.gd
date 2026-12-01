@@ -78,9 +78,16 @@ static func orient(rings: Array) -> Array:
 ## Malla de varias piezas: `pieces` = [{rings: [PackedVector2Array], color}].
 ## `p`: {depth, bevel, segments, material}.
 static func build(pieces: Array, p: Dictionary) -> ArrayMesh:
+	if String(p.get("mode", "extrude")) == "revolve":
+		return build_revolve(pieces, p)
 	var mesh := ArrayMesh.new()
 	var depth := maxf(0.5, float(p.get("depth", 40.0)))
 	var mat_key := String(p.get("material", "glossy"))
+	var bshape := String(p.get("bevel_shape", "round"))
+	var segs_req := int(p.get("segments", 4))
+	if bshape == "flat":
+		segs_req = 1
+	var bev_req := 0.0 if bshape == "none" else float(p.get("bevel", 4.0))
 	for pc in pieces:
 		var rings: Array = []
 		for r in pc.get("rings", []):
@@ -93,11 +100,123 @@ static func build(pieces: Array, p: Dictionary) -> ArrayMesh:
 		var d := depth * float(pc.get("depth_scale", 1.0))
 		# orden de capas: lo de arriba sale un poco por delante (sin parpadeo)
 		var z0 := float(pc.get("z", 0.0)) * maxf(0.6, depth * 0.012)
-		var arrays := _piece(rings, d, float(p.get("bevel", 4.0)), int(p.get("segments", 4)), z0)
+		var arrays := _piece(rings, d, bev_req, segs_req, z0)
 		if arrays.is_empty():
 			continue
+		_add_uv(arrays, pc)
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-		mesh.surface_set_material(mesh.get_surface_count() - 1, material(pc.get("color", Color.WHITE), mat_key))
+		mesh.surface_set_material(mesh.get_surface_count() - 1, piece_material(pc, mat_key))
+	return mesh
+
+## Material de una pieza: su color o su DEGRADADO (la textura del degradado
+## de la figura, con UV en el espacio de la figura: sigue por las paredes).
+static func piece_material(pc: Dictionary, key: String) -> StandardMaterial3D:
+	var m := material(pc.get("color", Color.WHITE), key)
+	var tex = pc.get("tex")
+	if tex is Texture2D:
+		m.albedo_texture = tex
+		m.albedo_color = Color(1, 1, 1, m.albedo_color.a)
+		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
+	return m
+
+## UV del degradado: cada vértice → su punto 2D por la transformación de la
+## pieza (espacio de la figura normalizado a su caja).
+static func _add_uv(arrays: Array, pc: Dictionary) -> void:
+	if not (pc.get("tex") is Texture2D):
+		return
+	var uvx: Transform2D = pc.get("uv_xf", Transform2D.IDENTITY)
+	var vs: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var uv := PackedVector2Array()
+	uv.resize(vs.size())
+	var rev := bool(pc.get("revolve", false))
+	var ax := float(pc.get("_axis", 0.0))
+	for i in vs.size():
+		var q: Vector3 = vs[i]
+		var p2 := Vector2(ax + Vector2(q.x, q.z).length(), -q.y) if rev else Vector2(q.x, -q.y)
+		uv[i] = uvx * p2
+	arrays[Mesh.ARRAY_TEX_UV] = uv
+
+## REVOLUCIÓN (como Illustrator): cada contorno gira alrededor de un eje
+## vertical. p: {angle (°), axis (px a la izquierda del borde izquierdo),
+## sides, material}. Con ángulo < 360 se cierran los extremos.
+static func build_revolve(pieces: Array, p: Dictionary) -> ArrayMesh:
+	var mesh := ArrayMesh.new()
+	var ang := deg_to_rad(clampf(float(p.get("angle", 360.0)), 1.0, 360.0))
+	var sides := clampi(int(p.get("sides", 48)), 6, 256)
+	var full := ang >= TAU - 0.001
+	var minx := INF
+	for pc in pieces:
+		for r in pc.get("rings", []):
+			for q in (r as PackedVector2Array):
+				minx = minf(minx, q.x)
+	if minx == INF:
+		return mesh
+	var axis := minx - maxf(0.0, float(p.get("axis", 0.0)))
+	var mat_key := String(p.get("material", "glossy"))
+	for pc in pieces:
+		var rings: Array = []
+		for r in pc.get("rings", []):
+			var c := clean_ring(r)
+			if c.size() >= 3 and absf(_area(c)) > 0.5:
+				rings.append(c)
+		if rings.is_empty():
+			continue
+		rings = orient(rings)
+		var verts := PackedVector3Array()
+		var norms := PackedVector3Array()
+		var idx := PackedInt32Array()
+		for ring in rings:
+			var rr: PackedVector2Array = ring
+			var n := rr.size()
+			var en := PackedVector2Array()
+			en.resize(n)
+			for i in n:
+				var dd := rr[(i + 1) % n] - rr[i]
+				en[i] = Vector2(dd.y, -dd.x).normalized()
+			for i in n:
+				var j := (i + 1) % n
+				var e0 := en[(i - 1 + n) % n]
+				var ni := (e0 + en[i]).normalized() if e0.dot(en[i]) >= SHARP_DOT else en[i]
+				var nj := (en[i] + en[j]).normalized() if en[i].dot(en[j]) >= SHARP_DOT else en[i]
+				for k in sides:
+					var t1 := ang * k / sides
+					var t2 := ang * (k + 1) / sides
+					var base := verts.size()
+					for pr in [[rr[i], ni, t1], [rr[j], nj, t1], [rr[j], nj, t2], [rr[i], ni, t2]]:
+						var p2: Vector2 = pr[0]
+						var rad := p2.x - axis
+						var th: float = pr[2]
+						verts.append(Vector3(rad * cos(th), -p2.y, rad * sin(th)))
+						var nn: Vector2 = pr[1]
+						norms.append(Vector3(nn.x * cos(th), -nn.y, nn.x * sin(th)).normalized())
+					var tm2 := (t1 + t2) * 0.5
+					_quad(idx, verts, base, Vector3(en[i].x * cos(tm2), -en[i].y, en[i].x * sin(tm2)))
+		if not full:
+			var tm := _triangulate(rings)
+			var cp: PackedVector2Array = tm["points"]
+			var ci: PackedInt32Array = tm["indices"]
+			for th in [0.0, ang]:
+				var base := verts.size()
+				var nrm := Vector3(sin(th), 0, -cos(th)) * (1.0 if th == 0.0 else -1.0)
+				for q in cp:
+					var rad := q.x - axis
+					verts.append(Vector3(rad * cos(th), -q.y, rad * sin(th)))
+					norms.append(nrm)
+				for t in range(0, ci.size(), 3):
+					_tri(idx, verts, base + ci[t], base + ci[t + 1], base + ci[t + 2], nrm)
+		if idx.is_empty():
+			continue
+		var arr := []
+		arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = verts
+		arr[Mesh.ARRAY_NORMAL] = norms
+		arr[Mesh.ARRAY_INDEX] = idx
+		var pc2: Dictionary = pc.duplicate()
+		pc2["revolve"] = true
+		pc2["_axis"] = axis
+		_add_uv(arr, pc2)
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		mesh.surface_set_material(mesh.get_surface_count() - 1, piece_material(pc, mat_key))
 	return mesh
 
 static func material(col: Color, key: String) -> StandardMaterial3D:
@@ -312,8 +431,17 @@ static func _add_shape(n: Node2D, root: Node2D, out: Array, order: Array) -> voi
 	var k := xf.get_scale().x
 	order[0] += 1
 	var z := float(order[0])    # orden de capas (build lo escala con la profundidad)
-	if closed and fill.a > 0.0:
-		out.append({"rings": rings_t, "color": fill, "z": z})
+	var has_grad: bool = n.has_method("has_gradient_fill") and n.has_gradient_fill()
+	if closed and (fill.a > 0.0 or has_grad):
+		var piece := {"rings": rings_t, "color": fill if fill.a > 0.0 else Color.WHITE, "z": z, "node": n, "prop": "fill_color"}
+		if has_grad and n.has_method("_ensure_grad_tex") and not rings.is_empty():
+			var tex: Texture2D = n._ensure_grad_tex()
+			var bb := _bounds(rings[0])
+			if tex and bb.size.x > 0.001 and bb.size.y > 0.001:
+				piece["tex"] = tex
+				# pieza (espacio de root) → espacio de la figura → caja 0..1
+				piece["uv_xf"] = Transform2D(0.0, Vector2(1.0 / bb.size.x, 1.0 / bb.size.y), 0.0, Vector2.ZERO) * Transform2D(0.0, -bb.position) * xf.affine_inverse()
+		out.append(piece)
 	if sw > 0.0 and sc.a > 0.0:
 		var half := sw * 0.5 * absf(k)
 		var srings: Array = []
@@ -330,4 +458,4 @@ static func _add_shape(n: Node2D, root: Node2D, out: Array, order: Array) -> voi
 				for o in Geometry2D.offset_polyline(rr, half, Geometry2D.JOIN_ROUND, Geometry2D.END_ROUND):
 					srings.append(o)
 		if not srings.is_empty():
-			out.append({"rings": srings, "color": sc, "z": z + 0.5, "depth_scale": 1.0})
+			out.append({"rings": srings, "color": sc, "z": z + 0.5, "depth_scale": 1.0, "node": n, "prop": "stroke_color"})

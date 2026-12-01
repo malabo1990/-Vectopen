@@ -588,7 +588,10 @@ static func _serialize_element(node: Node2D) -> Dictionary:
 						flat.append(snappedf(q.y, 0.01))
 					rs.append(flat)
 				pcs.append({"rings": rs, "color": _col(pc.get("color", Color.WHITE)), "z": float(pc.get("z", 0.0)), "ds": float(pc.get("depth_scale", 1.0))})
-			base["extrude"] = {"pieces": pcs, "depth": node.extrude_depth, "bevel": node.extrude_bevel, "material": node.extrude_material}
+			base["extrude"] = {"pieces": pcs, "depth": node.extrude_depth, "bevel": node.extrude_bevel, "material": node.extrude_material,
+				"mode": node.mode3d, "angle": node.revolve_angle, "axis": node.revolve_axis, "sides": node.revolve_sides,
+				"bevel_shape": node.bevel_shape, "ground": node.ground_shadow, "ground_k": node.ground_shadow_strength,
+				"source": node.source_name}
 		return base
 	# GRUPO: cualquier Node2D con hijos Node2D que no sea un tipo conocido.
 	if base.has("children"):
@@ -1497,6 +1500,14 @@ static func _element_from(d: Dictionary) -> Node2D:
 							r.append(Vector2(float(flat[i]), float(flat[i + 1])))
 						rs.append(r)
 					pcs.append({"rings": rs, "color": _to_col(pc.get("color", [1, 1, 1, 1])), "z": float(pc.get("z", 0.0)), "depth_scale": float(pc.get("ds", 1.0))})
+				m3d.mode3d = String(ex.get("mode", "extrude"))
+				m3d.revolve_angle = float(ex.get("angle", 360.0))
+				m3d.revolve_axis = float(ex.get("axis", 0.0))
+				m3d.revolve_sides = int(ex.get("sides", 48))
+				m3d.bevel_shape = String(ex.get("bevel_shape", "round"))
+				m3d.ground_shadow = bool(ex.get("ground", false))
+				m3d.ground_shadow_strength = float(ex.get("ground_k", 0.45))
+				m3d.source_name = String(ex.get("source", ""))
 				m3d.set_extrude(pcs, float(ex.get("depth", 40.0)), float(ex.get("bevel", 4.0)), String(ex.get("material", "glossy")))
 			elif not mp.is_empty() and _safe_path(mp):
 				m3d.model_path = mp

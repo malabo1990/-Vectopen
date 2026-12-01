@@ -110,7 +110,7 @@ func _build_ui() -> void:
 		# usuario: no sueltos en la barra)
 		{"name": "text", "label": "T", "tooltip": "Text (T)", "icon": "res://icon/UI/text-square.svg"},
 		{"name": "image", "label": "🖼", "tooltip": "Image", "icon": "res://icon/UI/media-image.svg"},
-		{"name": "model3d", "label": "3D", "tooltip": "Import 3D Model (.glb / .gltf)", "icon": "res://icon/UI/cube.svg"}
+		{"name": "model3d", "label": "3D", "tooltip": "3D: extruir, revolución, importar", "icon": "res://icon/UI/cube.svg"}
 	]
 
 	for t in tools:
@@ -200,6 +200,7 @@ func _style_zoom_btn(btn: Button) -> void:
 
 func _create_tool_button(tool_id: String, fallback_label: String, tooltip: String, icon_path: String) -> Button:
 	var btn := Button.new()
+	btn.name = "Tool_" + tool_id
 	btn.tooltip_text = tr(tooltip)
 	btn.set_meta("tooltip_key", tooltip)
 	btn.focus_mode = Control.FOCUS_NONE
@@ -308,9 +309,10 @@ func _find_canvas():
 
 func _on_tool_button_pressed(tool_id: String) -> void:
 	if tool_id == "model3d":
-		var im = get_node_or_null("/root/ImportExportManager")
-		if is_instance_valid(im) and im.has_method("import_3d_model"):
-			im.import_3d_model()
+		# Panel 3D (extruir, revolución, importar y todos los parámetros)
+		var ge3 = get_node_or_null("/root/GlobalEvents")
+		if is_instance_valid(ge3) and ge3.has_signal("request_tool_panel"):
+			ge3.emit_safe("request_tool_panel", "model3d")
 		return
 
 	if tool_id == "text":

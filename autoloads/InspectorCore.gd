@@ -62,6 +62,7 @@ const PROPS := [
 	"model_path", "model_rotation_x", "model_rotation_y", "model_rotation_z", "camera_distance", "camera_fov", "light_energy", "light_rotation_x", "light_rotation_y",
 	"light_preset", "model_shadows", "light_color", "ambient_energy", "camera_ortho",
 	"extrude_depth", "extrude_bevel", "extrude_material",
+	"mode3d", "revolve_angle", "revolve_axis", "revolve_sides", "bevel_shape", "ground_shadow", "ground_shadow_strength",
 	"path_text_align", "path_text_offset", "path_text_flip",
 	"path_text_content", "path_text_size", "path_text_spacing", "path_text_start", "path_text_end",
 	"path_text_range", "path_text_valign", "path_text_reverse",
@@ -604,7 +605,9 @@ func _read(shape, prop):
 			return null
 		"light_preset", "model_shadows", "light_color", "ambient_energy", "camera_ortho":
 			return shape.get(prop) if prop in shape else null
-		"extrude_depth", "extrude_bevel", "extrude_material":
+		"ground_shadow", "ground_shadow_strength":
+			return shape.get(prop) if prop in shape else null
+		"extrude_depth", "extrude_bevel", "extrude_material", "mode3d", "revolve_angle", "revolve_axis", "revolve_sides", "bevel_shape":
 			# solo los modelos que salen de un vector (no un .glb importado)
 			if shape.has_method("is_extruded") and shape.is_extruded():
 				return shape.get(prop)
@@ -1809,7 +1812,8 @@ func _write_prop(shape, prop, value) -> void:
 				if shape.has_method("load_model") and not String(value).is_empty():
 					shape.load_model(String(value))
 		"light_preset", "model_shadows", "light_color", "ambient_energy", "camera_ortho", \
-				"extrude_depth", "extrude_bevel", "extrude_material":
+				"extrude_depth", "extrude_bevel", "extrude_material", "mode3d", "revolve_angle", "revolve_axis", \
+				"revolve_sides", "bevel_shape", "ground_shadow", "ground_shadow_strength":
 			if prop in shape:
 				shape.set(prop, value)
 		"model_rotation_x":
