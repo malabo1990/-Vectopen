@@ -204,12 +204,6 @@ func _build_level_2_contextual_items(kind: String) -> void:
 				_add_menu_item("outline_stroke", "Contornear trazo", "")
 			if ContextMenuActions.has_shape_fx(self):
 				_add_menu_item("expand_shape_fx", "Expandir efectos de forma", "")
-			if ContextMenuActions.can_mask_by_stroke(self):
-				_add_menu_item("mask_by_stroke", "Máscara: recortar con el trazo", "")
-			if ContextMenuActions.can_mask_by_fill(self):
-				_add_menu_item("mask_by_fill", "Máscara: recortar con el relleno", "")
-			if ContextMenuActions.mask_selected(self) != null:
-				_add_menu_item("release_mask", "Quitar máscara", "")
 			_add_menu_item("recolor", "Recolorear ilustración…", "")
 			if ContextMenuActions.can_make_slice(self):
 				_add_menu_item("make_slice", "Convertir en sector de exportación", "")
@@ -248,10 +242,6 @@ func _build_level_2_contextual_items(kind: String) -> void:
 			_add_menu_item("ungroup_all", "Desagrupar todo", "Ctrl+Shift+G")
 			_add_separator()
 		"multi":
-			if ContextMenuActions.can_make_mask(self):
-				_add_menu_item("make_mask", "Crear máscara de recorte", "")
-			if ContextMenuActions.can_make_stroke_mask(self):
-				_add_menu_item("make_mask_stroke", "Crear máscara con el trazo", "")
 			if not ContextMenuActions.text_on_path_pair(self).is_empty():
 				_add_menu_item("text_on_path", "Texto en trazado", "")
 			if not ContextMenuActions.blend_parts(self).is_empty():

@@ -48,8 +48,7 @@ func _run() -> void:
 	# a relleno desde el menú contextual
 	api.select([mask])
 	await K.frames(2)
-	K.check("el menú ofrece «recortar con el relleno»", ContextMenuActions.can_mask_by_fill(K.canvas) and not ContextMenuActions.can_mask_by_stroke(K.canvas))
-	ContextMenuActions.execute("mask_by_fill", K.canvas)
+	K.check("set_mask_by(\"both\") vuelve a relleno y trazo", api.set_mask_by(mask, "both"))
 	await K.frames(6)
 	center = await px(mask, Vector2(0, 0))
 	K.check("con el relleno, el interior SÍ recorta (se ve el contenido o la máscara)", String(mask.get_meta("mask_by", "fill")) != "stroke", str(center))

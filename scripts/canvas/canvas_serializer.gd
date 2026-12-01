@@ -1049,8 +1049,8 @@ static func _add_visual_state(d: Dictionary, node: CanvasItem) -> void:
 	# CLIPPING / MÁSCARA de recorte (un grupo con clip_children recorta a sus hijos)
 	if "clip_children" in node and int(node.clip_children) != 0:
 		d["clip"] = int(node.clip_children)
-		if String(node.get_meta("mask_by", "")) == "stroke":
-			d["mask_by"] = "stroke"   # máscara de trazo (0.2.6)
+		if String(node.get_meta("mask_by", "")) in ["fill", "stroke"]:
+			d["mask_by"] = String(node.get_meta("mask_by"))   # modo de máscara (0.2.6, mask_mode.gd)
 	# MÁSCARA STENCIL de grupo/texto: el contenido se movió bajo un nodo-máscara.
 	if node.has_meta("clip_mask") and bool(node.get_meta("clip_mask")):
 		d["clip_mask"] = true
@@ -1157,8 +1157,8 @@ static func _read_visual_state(node: CanvasItem, d: Dictionary) -> void:
 		node.z_as_relative = false
 	if d.has("clip") and "clip_children" in node:
 		node.clip_children = int(d["clip"]) as CanvasItem.ClipChildrenMode
-	if String(d.get("mask_by", "")) == "stroke":
-		node.set_meta("mask_by", "stroke")
+	if String(d.get("mask_by", "")) in ["fill", "stroke"]:
+		node.set_meta("mask_by", String(d["mask_by"]))
 	if d.has("light_mask"):
 		node.light_mask = int(d["light_mask"])
 	if d.has("vis_layer") and "visibility_layer" in node:

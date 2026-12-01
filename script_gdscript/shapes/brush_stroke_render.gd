@@ -219,7 +219,13 @@ func _set_group(alpha: float) -> void:
 
 func _hide_native() -> void:
 	if is_instance_valid(line):
-		line.self_modulate.a = 0.0
+		# Como MÁSCARA, el Line2D tiene que pintarse: Godot recorta con lo que
+		# dibuja el padre (con alfa 0 no se veía nada del contenido).
+		line.self_modulate.a = 1.0 if is_mask() else 0.0
+
+## ¿El trazo de pincel hace de máscara de recorte?
+func is_mask() -> bool:
+	return is_instance_valid(line) and line.clip_children != CanvasItem.CLIP_CHILDREN_DISABLED
 
 # ── dibujo ───────────────────────────────────────────────────────────────────
 func _draw() -> void:
@@ -230,6 +236,11 @@ func _draw() -> void:
 	var pts := line.points
 	if pts.is_empty() or line.width <= 0.0:
 		return
+	if is_mask():
+		_hide_native()
+		return   # la máscara no se ve: solo recorta (su Line2D da la forma)
+	if line.self_modulate.a != 0.0:
+		line.self_modulate.a = 0.0   # dejó de ser máscara
 	# VGSE: geometría DERIVADA en caché (eje, malla, UV). Solo se recalcula
 	# si cambia lo que la define; color, degradado u opacidad solo repintan.
 	var key := _geom_key()

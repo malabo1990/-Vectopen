@@ -1116,6 +1116,11 @@ func get_svg_filter_attr() -> String:
 func mask_by_stroke() -> bool:
 	return clip_children != CanvasItem.CLIP_CHILDREN_DISABLED and String(get_meta(&"mask_by", "")) == "stroke"
 
+## Máscara de RELLENO: recorta solo con el área (su trazo no recorta; se
+## sigue viendo encima gracias a mask_stroke.gd).
+func mask_by_fill_only() -> bool:
+	return clip_children != CanvasItem.CLIP_CHILDREN_DISABLED and String(get_meta(&"mask_by", "")) == "fill"
+
 func draw_fill(points: PackedVector2Array) -> void:
 	if points.size() < 3 or mask_by_stroke():
 		return
@@ -1148,7 +1153,7 @@ func _get_rendered_stroke_params(w: float = -1.0, col: Color = Color(-1, -1, -1,
 
 ## Dibuja el contorno cerrado soportando estilos de trazo (Solid, Dashed, Dotted, Double).
 func draw_stroke_ring(points: PackedVector2Array) -> void:
-	if stroke_width <= 0.0 or points.size() < 2:
+	if stroke_width <= 0.0 or points.size() < 2 or mask_by_fill_only():
 		return
 	var ring := PackedVector2Array(points)
 	if not ring[0].is_equal_approx(ring[-1]):

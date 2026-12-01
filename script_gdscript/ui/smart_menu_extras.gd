@@ -30,11 +30,6 @@ const _ITEMS := [
 	["Recolor", "recolor", "Recolorear ilustración…"],
 	["MakeSlice", "make_slice", "Convertir en sector de exportación"],
 	["ExportSlices", "export_slices", "Exportar sectores…"],
-	["MakeMask", "make_mask", "Crear máscara de recorte"],
-	["MakeMaskStroke", "make_mask_stroke", "Crear máscara con el trazo"],
-	["ReleaseMask", "release_mask", "Quitar máscara"],
-	["MaskByStroke", "mask_by_stroke", "Máscara: recortar con el trazo"],
-	["MaskByFill", "mask_by_fill", "Máscara: recortar con el relleno"],
 ]
 const _Symbols = preload("res://script_gdscript/shapes/symbols.gd")
 const _Table = preload("res://script_gdscript/shapes/table.gd")
@@ -105,16 +100,6 @@ func _applies(action: String) -> bool:
 		return sel.is_empty() and ContextMenuActions.has_slices(_menu)
 	if action == "outline_stroke":
 		return ContextMenuActions.can_outline_stroke(_menu)
-	if action == "make_mask":
-		return ContextMenuActions.can_make_mask(_menu)
-	if action == "make_mask_stroke":
-		return ContextMenuActions.can_make_stroke_mask(_menu)
-	if action == "release_mask":
-		return ContextMenuActions.mask_selected(_menu) != null
-	if action == "mask_by_stroke":
-		return ContextMenuActions.can_mask_by_stroke(_menu)
-	if action == "mask_by_fill":
-		return ContextMenuActions.can_mask_by_fill(_menu)
 	if action == "expand_shape_fx":
 		return ContextMenuActions.has_shape_fx(_menu)
 	if action == "make_symbol":

@@ -388,6 +388,10 @@ func _is_mask() -> bool:
 func mask_by_stroke() -> bool:
 	return _is_mask() and String(get_meta(&"mask_by", "")) == "stroke"
 
+## Máscara de RELLENO: el trazo no recorta (se ve encima, mask_stroke.gd).
+func mask_by_fill_only() -> bool:
+	return _is_mask() and String(get_meta(&"mask_by", "")) == "fill"
+
 func _area_color() -> Color:
 	if mask_by_stroke():
 		return Color(0, 0, 0, 0)
@@ -551,6 +555,8 @@ func _style_and_profile() -> Array:
 	return [stroke_style, stroke_profile if stroke_style == 0 else PackedVector2Array()]
 
 func _draw_stroke_mesh(pts: PackedVector2Array, is_closed: bool) -> void:
+	if mask_by_fill_only():
+		return
 	var wc := _render_width_color()
 	var sp := _style_and_profile()
 	var m := StrokeGeom.build(pts, is_closed, int(sp[0]), float(wc[0]),

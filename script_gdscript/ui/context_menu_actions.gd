@@ -64,7 +64,7 @@ const NEEDS_SELECTION: Array[String] = [
 	"bring_to_front", "bring_forward", "send_backward", "send_to_back",
 	"flip_h", "flip_v", "rotate_cw", "rotate_ccw", "group", "ungroup", "ungroup_all", "rename",
 	"make_blend", "expand_blend", "make_layout", "release_layout", "data_merge",
-	"outline_stroke", "expand_shape_fx", "recolor", "make_slice", "mask_by_stroke", "mask_by_fill", "make_mask", "make_mask_stroke", "release_mask",
+	"outline_stroke", "expand_shape_fx", "recolor", "make_slice",
 	"toggle_visibility", "toggle_lock", "invert_fill_stroke",
 	"align_left", "align_center_h", "align_right", "align_top", "align_middle", "align_bottom",
 	"align_text_left", "align_text_center", "align_text_right",
@@ -140,11 +140,6 @@ static func execute(id: String, host: Node) -> void:
 				fd.queue_free())
 			fd.canceled.connect(fd.queue_free)
 			fd.popup_centered(Vector2i(800, 520))
-		"mask_by_stroke", "mask_by_fill":
-			var pmk := host.get_node_or_null("/root/PluginManager")
-			var mk := mask_selected(host)
-			if pmk and pmk.api and mk:
-				pmk.api.set_mask_by(mk, "stroke" if id == "mask_by_stroke" else "fill")
 		"recolor":
 			var selr := selection(host)
 			if not selr.is_empty():
@@ -201,14 +196,15 @@ static func execute(id: String, host: Node) -> void:
 				var ge7 := host.get_node_or_null("/root/GlobalEvents")
 				if ge7 and ge7.has_signal("user_notice"):
 					ge7.user_notice.emit("info", "Simplificado: %d nodos menos." % removed)
-		"make_mask", "make_mask_stroke":
+		"make_mask":
 			# La figura de ARRIBA de la selección recorta al resto (como Ctrl+7
-			# en Illustrator); con «…con el trazo», recorta con su línea.
+			# en Illustrator).
 			var pm5 := host.get_node_or_null("/root/PluginManager")
-			var top: Node2D = mask_candidate(host)
-			if pm5 and pm5.api and top:
-				var rest := selection(host).filter(func(n) -> bool: return is_instance_valid(n) and n != top)
-				if pm5.api.make_mask(top, rest, "stroke" if id == "make_mask_stroke" else "fill"):
+			var sel5 := selection(host).filter(func(n) -> bool: return is_instance_valid(n))
+			if pm5 and pm5.api and sel5.size() >= 2:
+				sel5.sort_custom(func(a, b) -> bool: return a.get_index() < b.get_index() if a.get_parent() == b.get_parent() else false)
+				var top: Node2D = sel5.back()
+				if pm5.api.make_mask(top, sel5.slice(0, sel5.size() - 1)):
 					pm5.api.select([top])
 		"release_mask":
 			var pm6 := host.get_node_or_null("/root/PluginManager")
@@ -689,52 +685,6 @@ static func can_outline_stroke(host: Node) -> bool:
 	return selection(host).any(func(n) -> bool: return PC.editable(n) and float(n.get("stroke_width")) > 0.0)
 
 ## ¿Algún objeto de la selección con efectos de forma?
-## La figura de ARRIBA de una selección de 2 o más que puede hacer de
-## máscara (figura o trazado que aún no recorta), o null.
-static func mask_candidate(host: Node) -> Node2D:
-	var sel := selection(host).filter(func(n) -> bool: return is_instance_valid(n) and n is Node2D)
-	if sel.size() < 2:
-		return null
-	var top: Node2D = sel[0]
-	for n in sel:
-		if n.get_parent() == top.get_parent():
-			if n.get_index() > top.get_index():
-				top = n
-		elif top.is_greater_than(n) == false:
-			top = n
-	if not (top is VectorShape or top is Path2D):
-		return null
-	if "clip_children" in top and int(top.clip_children) != 0:
-		return null
-	return top
-
-static func can_make_mask(host: Node) -> bool:
-	return mask_candidate(host) != null
-
-## ¿La de arriba tiene grosor de trazo para recortar con él?
-static func can_make_stroke_mask(host: Node) -> bool:
-	var t := mask_candidate(host)
-	return t != null and float(t.get("stroke_width") if "stroke_width" in t else 0.0) > 0.0
-
-## La máscara seleccionada (una figura / trazado que recorta), o null.
-static func mask_selected(host: Node) -> Node2D:
-	var sel := selection(host)
-	if sel.size() != 1 or not is_instance_valid(sel[0]):
-		return null
-	var n = sel[0]
-	if "clip_children" in n and int(n.clip_children) != 0 and (n is VectorShape or n is Path2D):
-		return n
-	return null
-
-## ¿Se puede pasar a máscara de TRAZO? (tiene grosor y aún recorta por área)
-static func can_mask_by_stroke(host: Node) -> bool:
-	var m := mask_selected(host)
-	return m != null and float(m.get("stroke_width") if "stroke_width" in m else 0.0) > 0.0 and String(m.get_meta("mask_by", "")) != "stroke"
-
-static func can_mask_by_fill(host: Node) -> bool:
-	var m := mask_selected(host)
-	return m != null and String(m.get_meta("mask_by", "")) == "stroke"
-
 static func has_shape_fx(host: Node) -> bool:
 	return selection(host).any(func(n) -> bool: return load("res://script_gdscript/api/vectopen_api.gd").node_has_shape_fx(n))
 

@@ -1782,31 +1782,21 @@ func _notice(level: String, msg: String) -> void:
 ## Máscara de recorte: mete `nodes` dentro de `mask_shape` (conservando su
 ## posición en pantalla) y activa el recorte. Con relleno la máscara se ve;
 ## sin relleno solo recorta (como Illustrator). Un paso de deshacer.
-## Máscara de TRAZO: `by` = "stroke" recorta con la línea de la máscara (con
-## su grosor) en vez de con su área; "fill" = como siempre. Un deshacer.
+## Modo de una máscara: "fill" (su relleno), "stroke" (su trazo con su
+## grosor) o "both" (relleno y trazo, lo normal). "" la quita. Un deshacer.
 func set_mask_by(mask_shape: Node2D, by: String = "stroke") -> bool:
-	if not is_instance_valid(mask_shape) or not ("clip_children" in mask_shape) or int(mask_shape.clip_children) == 0:
-		error("set_mask_by: el objeto no es una máscara")
+	var MM = load("res://script_gdscript/shapes/mask_mode.gd")
+	if not is_instance_valid(mask_shape) or not ("clip_children" in mask_shape):
+		error("set_mask_by: el objeto no puede ser máscara")
 		return false
-	var before := String(mask_shape.get_meta("mask_by", "fill"))
-	var before_clip := int(mask_shape.clip_children)
-	var apply := func(v: String, clip: int) -> void:
-		if v == "stroke":
-			mask_shape.set_meta("mask_by", "stroke")
-		elif mask_shape.has_meta("mask_by"):
-			mask_shape.remove_meta("mask_by")
-		mask_shape.clip_children = clip as CanvasItem.ClipChildrenMode
-		mask_shape.queue_redraw()
-		if mask_shape.get_parent():
-			load("res://script_gdscript/shapes/mask_stroke.gd").refresh_under(mask_shape.get_parent())
-	# con el trazo, la máscara no se dibuja (solo recorta): se ve el contenido
-	# dentro de la línea
-	var fill_vis: bool = "fill_color" in mask_shape and (mask_shape.fill_color as Color).a > 0.0
-	var new_clip := CanvasItem.CLIP_CHILDREN_ONLY if (by == "stroke" or not fill_vis) else CanvasItem.CLIP_CHILDREN_AND_DRAW
-	apply.call(by, new_clip)
-	_record("Máscara de trazo" if by == "stroke" else "Máscara de relleno",
-		func() -> void: apply.call(by, new_clip),
-		func() -> void: apply.call(before, before_clip), false)
+	if by != "" and not (by in MM.allowed(mask_shape)):
+		error("set_mask_by: modo «%s» no válido para este objeto (posibles: %s)" % [by, MM.allowed(mask_shape)])
+		return false
+	var before: String = MM.mode_of(mask_shape)
+	MM.apply(mask_shape, by)
+	_record({"fill": "Máscara de relleno", "stroke": "Máscara de trazo", "both": "Máscara de relleno y trazo"}.get(by, "Quitar máscara"),
+		func() -> void: MM.apply(mask_shape, by),
+		func() -> void: MM.apply(mask_shape, before), false)
 	return true
 
 func make_mask(mask_shape: Node2D, nodes: Variant, by: String = "fill") -> bool:

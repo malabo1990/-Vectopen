@@ -74,12 +74,6 @@ func rebuild() -> void:
 				_add(self, "outline_stroke", "Contornear trazo")
 			if ContextMenuActions.has_shape_fx(self):
 				_add(self, "expand_shape_fx", "Expandir efectos de forma")
-			if ContextMenuActions.can_mask_by_stroke(self):
-				_add(self, "mask_by_stroke", "Máscara: recortar con el trazo")
-			if ContextMenuActions.can_mask_by_fill(self):
-				_add(self, "mask_by_fill", "Máscara: recortar con el relleno")
-			if ContextMenuActions.mask_selected(self) != null:
-				_add(self, "release_mask", "Quitar máscara")
 			_add(self, "recolor", "Recolorear ilustración…")
 			if ContextMenuActions.can_make_slice(self):
 				_add(self, "make_slice", "Convertir en sector de exportación")
@@ -91,12 +85,6 @@ func rebuild() -> void:
 				_add(self, "release_text_on_path", "Separar texto del trazado")
 			add_separator()
 		"multi":
-			if ContextMenuActions.can_make_mask(self):
-				_add(self, "make_mask", "Crear máscara de recorte")
-			if ContextMenuActions.can_make_stroke_mask(self):
-				_add(self, "make_mask_stroke", "Crear máscara con el trazo")
-			if ContextMenuActions.can_make_mask(self):
-				add_separator()
 			if not ContextMenuActions.text_on_path_pair(self).is_empty():
 				_add(self, "text_on_path", "Texto en trazado")
 				add_separator()

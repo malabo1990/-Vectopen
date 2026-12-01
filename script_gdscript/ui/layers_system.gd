@@ -1619,6 +1619,11 @@ func _on_tree_button_clicked(item: TreeItem, _column: int, id: int, mouse_button
 				else:
 					_activar_mascara(item, nodo)
 				return
+			# Figura, trazado o pincel: selector rápido de tipo (relleno / trazo /
+			# relleno y trazo), mask_picker.gd.
+			if not _MaskMode.allowed(nodo).is_empty():
+				_abrir_selector_mascara(item, nodo)
+				return
 			# Figura con geometría propia: recorte directo (recorta a su forma).
 			var antes: int = int(nodo.clip_children)
 			var despues: int = 0 if antes != 0 else _modo_clip(nodo)
@@ -1824,7 +1829,59 @@ func _crear_menu_contextual() -> void:
 	_ctx_align.id_pressed.connect(_on_ctx_menu_id)
 	_ctx_menu.add_child(_ctx_align)
 
+## Objeto que haría de máscara al hacer clic derecho en `nodo`: él mismo si
+## tiene capas dentro, o su padre si `nodo` está dentro de una figura.
+func _objetivo_mascara(nodo: Node) -> Node:
+	if not is_instance_valid(nodo):
+		return null
+	for cand in [nodo, nodo.get_parent()]:
+		if cand == null or _MaskMode.allowed(cand).is_empty():
+			continue
+		for h in cand.get_children():
+			if h is Node2D and _es_capa(h):
+				return cand
+	return null
+
+## Selector rápido de máscara sobre `nodo` (en la posición del ratón).
+func _abrir_selector_mascara(item: TreeItem, nodo: Node, more: Callable = Callable()) -> void:
+	# justo debajo de la fila (bajo el botón de máscara), dentro del panel
+	var at := get_tree().root.get_mouse_position() + Vector2(8, 8)
+	if is_instance_valid(item) and is_instance_valid(layer_tree):
+		var r: Rect2 = layer_tree.get_item_area_rect(item)
+		var g: Vector2 = layer_tree.get_global_rect().position
+		at = Vector2(g.x + 6.0, g.y + r.end.y + 4.0 - layer_tree.get_scroll().y)
+	load("res://script_gdscript/ui/mask_picker.gd").open(self, nodo, at,
+		func(mode: String) -> void: _aplicar_modo_mascara(item, nodo, mode), more)
+
+func _aplicar_modo_mascara(item: TreeItem, nodo: Node, mode: String) -> void:
+	if not is_instance_valid(nodo):
+		return
+	var antes: String = _MaskMode.mode_of(nodo)
+	if antes == mode:
+		return
+	var nombre: String = {"fill": "Máscara de relleno", "stroke": "Máscara de trazo", "both": "Máscara de relleno y trazo"}.get(mode, "Quitar máscara de recorte")
+	var aplicar := func(m: String) -> void:
+		_MaskMode.apply(nodo, m)
+		if is_instance_valid(item) and item.get_metadata(1) == nodo:
+			_refrescar_boton_clip(item, nodo)
+		_repintar_canvas()
+	_accion_undo(nombre, func() -> void: aplicar.call(mode), func() -> void: aplicar.call(antes))
+
 func _mostrar_menu_contextual(item: TreeItem, pos: Vector2) -> void:
+	if not is_instance_valid(item) or not is_instance_valid(_ctx_menu):
+		return
+	# Elemento dentro de una figura (o figura con hijos): primero el selector
+	# rápido de máscara; «Más opciones…» abre el menú de siempre.
+	var obj := _objetivo_mascara(item.get_metadata(1))
+	if obj:
+		var it_obj := item
+		if obj != item.get_metadata(1) and item.get_parent() and item.get_parent().get_metadata(1) == obj:
+			it_obj = item.get_parent()
+		_abrir_selector_mascara(it_obj, obj, func() -> void: _mostrar_menu_normal(item, pos))
+		return
+	_mostrar_menu_normal(item, pos)
+
+func _mostrar_menu_normal(item: TreeItem, pos: Vector2) -> void:
 	if not is_instance_valid(item) or not is_instance_valid(_ctx_menu):
 		return
 	_ctx_item = item
@@ -2624,6 +2681,7 @@ func _wire_panel_toggle() -> void:
 		_switch_left_tab(t)
 
 const LayersSettings = preload("res://script_gdscript/ui/panels/layers_settings.gd")
+const _MaskMode = preload("res://script_gdscript/shapes/mask_mode.gd")
 const LayerIcons = preload("res://script_gdscript/ui/panels/layer_icons.gd")
 const LayerThumbs = preload("res://script_gdscript/ui/panels/layer_thumbs.gd")
 
