@@ -54,6 +54,31 @@ func picker() -> Node:
 	await K.frames(4)
 	return root.get_node_or_null("MaskPicker")
 
+## Posición en pantalla del botón de máscara (id 3) de la fila de `n`.
+func clip_btn_pos(n: Node) -> Vector2:
+	var tree: Tree = ls.get("layer_tree")
+	var it := item_of(n)
+	tree.scroll_to_item(it)
+	var r: Rect2 = tree.get_item_area_rect(it)
+	var y := r.get_center().y - tree.get_scroll().y
+	for x in range(int(tree.size.x) - 2, 0, -1):
+		if tree.get_button_id_at_position(Vector2(x, y)) == 3:
+			return tree.get_global_rect().position + Vector2(x - 6, y)
+	return Vector2(-1, -1)
+
+func click_at(at: Vector2, button: int) -> void:
+	await move(at, false)
+	for down in [true, false]:
+		var mb := InputEventMouseButton.new()
+		mb.position = at
+		mb.global_position = at
+		mb.button_index = button
+		mb.pressed = down
+		mb.button_mask = (MOUSE_BUTTON_MASK_LEFT if button == MOUSE_BUTTON_LEFT else MOUSE_BUTTON_MASK_RIGHT) if down else 0
+		_send(mb)
+		await process_frame
+	await K.frames(4)
+
 func item_of(n: Node) -> TreeItem:
 	return ls.get("_node_to_item_map").get(n)
 
@@ -76,10 +101,24 @@ func _run() -> void:
 	await K.frames(10)
 	var it := item_of(frame)
 	K.check("la figura con un hijo tiene fila en Capas", it != null)
-	# 1) botón de máscara de la fila → selector
-	ls._on_tree_button_clicked(it, 2, 3, MOUSE_BUTTON_LEFT)
+	var MM = load("res://script_gdscript/shapes/mask_mode.gd")
+	# 0) clic IZQUIERDO real en el botón: activa / desactiva
+	var bp := clip_btn_pos(frame)
+	K.check("se encuentra el botón de máscara de la fila", bp.x >= 0, str(bp))
+	await click_at(bp, MOUSE_BUTTON_LEFT)
+	K.check("clic izquierdo activa la máscara (relleno y trazo)", MM.mode_of(frame) == "both", MM.mode_of(frame))
+	K.check("clic izquierdo no abre el selector", root.get_node_or_null("MaskPicker") == null)
+	await click_at(clip_btn_pos(frame), MOUSE_BUTTON_LEFT)
+	K.check("otro clic izquierdo la desactiva", MM.mode_of(frame) == "")
+	# 1) clic DERECHO real en el botón → selector
+	await click_at(clip_btn_pos(frame), MOUSE_BUTTON_RIGHT)
 	var pk = await picker()
-	K.check("el botón de máscara abre el selector de 3 tipos", pk != null and pk.tiles.size() == 3)
+	K.check("clic derecho en el botón abre el selector de 3 tipos", pk != null and pk.tiles.size() == 3)
+	var cm0: PopupMenu = ls.find_child("LayerContextMenu", true, false)
+	K.check("y no abre también el menú de la capa", cm0 == null or not cm0.visible)
+	if pk:
+		print("BENCH selector_px=%s" % pk.size)
+		K.check("selector compacto (≤ 220 × 80 px)", pk.size.x <= 220 and pk.size.y <= 80, str(pk.size))
 	await K.frames(4)
 	await K.shot("selector_boton")
 	pk.tiles["stroke"].pressed.emit()
@@ -97,7 +136,7 @@ func _run() -> void:
 	K.check("Relleno: fuera de la figura no se ve", not is_red(await px(frame, Vector2(-260, 0))))
 	await K.shot("modo_relleno")
 	# 3) relleno y trazo
-	ls._on_tree_button_clicked(item_of(frame), 2, 3, MOUSE_BUTTON_LEFT)
+	ls._on_tree_button_clicked(item_of(frame), 2, 3, MOUSE_BUTTON_RIGHT)
 	pk = await picker()
 	pk.tiles["both"].pressed.emit()
 	await K.frames(6)
@@ -150,7 +189,7 @@ func _run() -> void:
 		bg.reparent(line, true)
 		ls._marcar_arbol_sucio()
 		await K.frames(10)
-		ls._on_tree_button_clicked(item_of(line), 2, 3, MOUSE_BUTTON_LEFT)
+		ls._on_tree_button_clicked(item_of(line), 2, 3, MOUSE_BUTTON_RIGHT)
 		pk = await picker()
 		K.check("pincel: solo «Trazo» activo", pk != null and not pk.tiles["stroke"].disabled and pk.tiles["fill"].disabled and pk.tiles["both"].disabled)
 		await K.shot("selector_pincel")

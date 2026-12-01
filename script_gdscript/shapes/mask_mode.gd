@@ -38,10 +38,21 @@ static func allowed(n: Node) -> Array:
 		return []
 	return MODES.duplicate() if has_stroke(n) else ["fill"]
 
+## Tipo al activar con un clic: el último usado en este objeto, o
+## «relleno y trazo» (lo de siempre); el pincel, «trazo».
+static func default_mode(n: Node) -> String:
+	var ok := allowed(n)
+	var last := String(n.get_meta("mask_last", "both"))
+	if last in ok:
+		return last
+	return "both" if "both" in ok else (ok[0] if not ok.is_empty() else "")
+
 ## Pone el modo (sin deshacer: quien llama lo registra).
 static func apply(n: Node, mode: String) -> void:
 	if not is_instance_valid(n) or not ("clip_children" in n):
 		return
+	if mode != "":
+		n.set_meta("mask_last", mode)
 	var clip := CanvasItem.CLIP_CHILDREN_DISABLED
 	if mode != "":
 		var fill_vis: bool = "fill_color" in n and (n.get("fill_color") as Color).a > 0.0

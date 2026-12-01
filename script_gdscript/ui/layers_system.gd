@@ -1590,10 +1590,16 @@ func _indice_boton(item: TreeItem, column: int, id: int) -> int:
 
 ## El usuario pulsó un botón de fila del árbol: ojo / candado / máscara.
 func _on_tree_button_clicked(item: TreeItem, _column: int, id: int, mouse_button_index: int) -> void:
-	if mouse_button_index != MOUSE_BUTTON_LEFT:
-		return
 	var nodo = item.get_metadata(1)
 	if not is_instance_valid(nodo):
+		return
+	# Botón de máscara con clic DERECHO: selector de tipo (relleno / trazo /
+	# relleno y trazo).
+	if mouse_button_index == MOUSE_BUTTON_RIGHT and id == _BTN_CLIP:
+		if not _MaskMode.allowed(nodo).is_empty():
+			_abrir_selector_mascara(item, nodo)
+		return
+	if mouse_button_index != MOUSE_BUTTON_LEFT:
 		return
 
 	match id:
@@ -1619,10 +1625,10 @@ func _on_tree_button_clicked(item: TreeItem, _column: int, id: int, mouse_button
 				else:
 					_activar_mascara(item, nodo)
 				return
-			# Figura, trazado o pincel: selector rápido de tipo (relleno / trazo /
-			# relleno y trazo), mask_picker.gd.
+			# Figura, trazado o pincel: clic izquierdo = activar / desactivar
+			# (con el último tipo usado); el tipo se elige con clic derecho.
 			if not _MaskMode.allowed(nodo).is_empty():
-				_abrir_selector_mascara(item, nodo)
+				_aplicar_modo_mascara(item, nodo, "" if _MaskMode.mode_of(nodo) != "" else _MaskMode.default_mode(nodo))
 				return
 			# Figura con geometría propia: recorte directo (recorta a su forma).
 			var antes: int = int(nodo.clip_children)
@@ -1843,7 +1849,16 @@ func _objetivo_mascara(nodo: Node) -> Node:
 	return null
 
 ## Selector rápido de máscara sobre `nodo` (en la posición del ratón).
+var _selector_frame := -1
+
 func _abrir_selector_mascara(item: TreeItem, nodo: Node, more: Callable = Callable()) -> void:
+	# el clic derecho del botón también llega como clic derecho de la fila:
+	# un solo selector y sin el menú de la capa encima
+	if _selector_frame == Engine.get_process_frames() and get_tree().root.get_node_or_null("MaskPicker"):
+		return
+	_selector_frame = Engine.get_process_frames()
+	if is_instance_valid(_ctx_menu) and _ctx_menu.visible:
+		_ctx_menu.hide()
 	# justo debajo de la fila (bajo el botón de máscara), dentro del panel
 	var at := get_tree().root.get_mouse_position() + Vector2(8, 8)
 	if is_instance_valid(item) and is_instance_valid(layer_tree):
@@ -1884,6 +1899,8 @@ func _mostrar_menu_contextual(item: TreeItem, pos: Vector2) -> void:
 func _mostrar_menu_normal(item: TreeItem, pos: Vector2) -> void:
 	if not is_instance_valid(item) or not is_instance_valid(_ctx_menu):
 		return
+	if _selector_frame == Engine.get_process_frames():
+		return   # este clic derecho ya abrió el selector de máscara
 	_ctx_item = item
 	var nodo = item.get_metadata(1)
 	var tipo := str(item.get_metadata(0))

@@ -14,11 +14,11 @@ const ICONS := {
 	"stroke": "res://icon/UI/menu/mask_by_stroke.svg",
 	"both": "res://icon/UI/menu/mask_by_both.svg",
 }
-const LABELS := {"fill": "Relleno", "stroke": "Trazo", "both": "Relleno y trazo"}
+const LABELS := {"fill": "Relleno", "stroke": "Trazo", "both": "Ambos"}
 const TIPS := {
 	"fill": "Recorta con el área de la figura (su trazo no recorta)",
 	"stroke": "Recorta con la línea del trazo, con su grosor",
-	"both": "Recorta con el área y el trazo",
+	"both": "Relleno y trazo: recorta con el área y el trazo",
 }
 
 ## Se llama con el modo elegido ("" = quitar).
@@ -48,17 +48,12 @@ static func open(host: Node, node: Node, screen_pos: Vector2, pick: Callable, mo
 
 func _build() -> void:
 	var bg := ProUIStyle.col("PANEL_BG")
-	add_theme_stylebox_override("panel", ProUIStyle.flat(bg, 10, ProUIStyle.col("BORDER"), 10, 10))
+	add_theme_stylebox_override("panel", ProUIStyle.flat(bg, 7, ProUIStyle.col("BORDER"), 4, 4))
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 8)
+	v.add_theme_constant_override("separation", 3)
 	add_child(v)
-	var head := Label.new()
-	head.text = tr("Máscara de recorte")
-	head.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE)
-	head.add_theme_color_override("font_color", ProUIStyle.col("TEXT_SECONDARY"))
-	v.add_child(head)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 6)
+	row.add_theme_constant_override("separation", 3)
 	v.add_child(row)
 	var cur := MM.mode_of(target)
 	var ok: Array = MM.allowed(target)
@@ -75,12 +70,12 @@ func _build() -> void:
 		var hint := Label.new()
 		hint.text = tr("Arrastra capas dentro de este elemento (en Capas) para recortarlas.")
 		hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		hint.custom_minimum_size.x = 260
+		hint.custom_minimum_size.x = 190
 		hint.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE_SMALL)
 		hint.add_theme_color_override("font_color", ProUIStyle.col("TEXT_SECONDARY"))
 		v.add_child(hint)
 	var foot := HBoxContainer.new()
-	foot.add_theme_constant_override("separation", 6)
+	foot.add_theme_constant_override("separation", 2)
 	v.add_child(foot)
 	if cur != "":
 		foot.add_child(_link("Quitar máscara", func() -> void: _pick("")))
@@ -97,7 +92,7 @@ func _tile(kind: String, key: int, active: bool, enabled: bool) -> Button:
 	var b := Button.new()
 	b.name = "Mask_" + kind
 	b.focus_mode = Control.FOCUS_NONE
-	b.custom_minimum_size = Vector2(88, 78)
+	b.custom_minimum_size = Vector2(62, 44)
 	b.disabled = not enabled
 	if enabled:
 		b.tooltip_text = "%s  (%d)" % [tr(TIPS[kind]), key]
@@ -109,22 +104,22 @@ func _tile(kind: String, key: int, active: bool, enabled: bool) -> Button:
 	var surf := ProUIStyle.col("PANEL_SURFACE")
 	var brd := acc if active else ProUIStyle.col("BORDER")
 	var base := surf.lerp(acc, 0.14) if active else surf
-	b.add_theme_stylebox_override("normal", ProUIStyle.flat(base, 8, brd, 6, 6))
-	b.add_theme_stylebox_override("hover", ProUIStyle.flat(base.lerp(acc, 0.10), 8, acc, 6, 6))
-	b.add_theme_stylebox_override("pressed", ProUIStyle.flat(base.lerp(acc, 0.22), 8, acc, 6, 6))
-	b.add_theme_stylebox_override("disabled", ProUIStyle.flat(surf, 8, ProUIStyle.col("BORDER"), 6, 6))
+	b.add_theme_stylebox_override("normal", ProUIStyle.flat(base, 5, brd, 3, 3))
+	b.add_theme_stylebox_override("hover", ProUIStyle.flat(base.lerp(acc, 0.10), 5, acc, 3, 3))
+	b.add_theme_stylebox_override("pressed", ProUIStyle.flat(base.lerp(acc, 0.22), 5, acc, 3, 3))
+	b.add_theme_stylebox_override("disabled", ProUIStyle.flat(surf, 5, ProUIStyle.col("BORDER"), 3, 3))
 	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	var col := ProUIStyle.col("PANEL_TEXT")
 	var dim := ProUIStyle.col("TEXT_SECONDARY")
 	var box := VBoxContainer.new()
 	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
-	box.add_theme_constant_override("separation", 6)
+	box.add_theme_constant_override("separation", 2)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var ic := TextureRect.new()
-	ic.texture = ProUIStyle.icon(ICONS[kind], (acc if active else col) if enabled else dim.darkened(0.2), 28)
+	ic.texture = ProUIStyle.icon(ICONS[kind], (acc if active else col) if enabled else dim.darkened(0.2), 18)
 	ic.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
-	ic.custom_minimum_size = Vector2(28, 28)
+	ic.custom_minimum_size = Vector2(18, 18)
 	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if not enabled:
 		ic.modulate.a = 0.45
@@ -132,7 +127,7 @@ func _tile(kind: String, key: int, active: bool, enabled: bool) -> Button:
 	var l := Label.new()
 	l.text = tr(LABELS[kind])
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	l.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE)
+	l.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE_SMALL)
 	l.add_theme_color_override("font_color", (col if enabled else dim) if not active else acc.lightened(0.15) if acc.get_luminance() < 0.5 else acc)
 	if not enabled:
 		l.modulate.a = 0.6
@@ -149,12 +144,12 @@ func _link(text: String, cb: Callable) -> Button:
 	b.text = tr(text)
 	b.flat = true
 	b.focus_mode = Control.FOCUS_NONE
-	b.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE)
+	b.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE_SMALL)
 	b.add_theme_color_override("font_color", ProUIStyle.col("TEXT_SECONDARY"))
 	b.add_theme_color_override("font_hover_color", ProUIStyle.col("PANEL_TEXT"))
-	b.add_theme_stylebox_override("hover", ProUIStyle.flat(ProUIStyle.col("BUTTON_HOVER"), 5, Color(0, 0, 0, 0), 6, 2))
-	b.add_theme_stylebox_override("normal", ProUIStyle.flat(Color(0, 0, 0, 0), 5, Color(0, 0, 0, 0), 6, 2))
-	b.add_theme_stylebox_override("pressed", ProUIStyle.flat(ProUIStyle.col("BUTTON_HOVER"), 5, Color(0, 0, 0, 0), 6, 2))
+	b.add_theme_stylebox_override("hover", ProUIStyle.flat(ProUIStyle.col("BUTTON_HOVER"), 4, Color(0, 0, 0, 0), 4, 1))
+	b.add_theme_stylebox_override("normal", ProUIStyle.flat(Color(0, 0, 0, 0), 4, Color(0, 0, 0, 0), 4, 1))
+	b.add_theme_stylebox_override("pressed", ProUIStyle.flat(ProUIStyle.col("BUTTON_HOVER"), 4, Color(0, 0, 0, 0), 4, 1))
 	b.pressed.connect(cb)
 	return b
 
