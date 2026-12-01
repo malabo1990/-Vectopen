@@ -31,3 +31,22 @@ Cómo se hace (30 s, 16:9 y 9:16):
 No se usan logotipos de marcas ajenas. Otras ilustraciones válidas para más
 piezas: [Open Peeps](https://www.openpeeps.com/) y
 [Open Doodles](https://www.opendoodles.com/) (CC0, dominio público).
+
+## Vídeo de la 0.2.5-beta (motion graphics)
+
+Montaje nuevo, animado fotograma a fotograma (`make_promo_025.py`, Pillow +
+NumPy → ffmpeg): fondo oscuro de marca con brillos, la app en una ventana
+flotante con sombra y acercamiento a la zona de interés, capítulos numerados,
+cifras animadas, comparativa, «se buscan desarrolladores» y cierre. Sin
+música (se puede añadir con `--music pista.mp3`; usar solo pistas con licencia
+libre y anotarlas aquí). Logo y tipografía Inter: los del propio proyecto.
+
+```bash
+# 1. grabar (interfaz en en / es)
+E2E_TIMEOUT=1200 E2E_ENV="PROMO_LANG=en" \
+E2E_ARGS="--write-movie $HOME/.cache/vectopen_tests/promo025_en/f.png --fixed-fps 30" \
+    test/run_e2e.sh promo_025_e2e
+grep '^MARK' ~/.cache/vectopen_tests/promo_025_e2e.log > ~/.cache/vectopen_tests/promo025_en/marks.txt
+# 2. montar (16:9 y 9:16); --stills 3,10.5 saca fotogramas sueltos para revisar
+python3 tools/promo/make_promo_025.py ~/.cache/vectopen_tests/promo025_en en ~/Vídeos/Vectopen_0.2.5
+```
