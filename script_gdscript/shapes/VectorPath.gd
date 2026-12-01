@@ -232,7 +232,7 @@ func _draw() -> void:
 			# UX-18: con «detrás del relleno» se pinta el trazo primero.
 			if stroke_behind_fill and stroke_width > 0.0:
 				_draw_stroke_mesh(pts, true)
-			if has_meta(&"fill_pattern") and pts.size() >= 3 and _Patterns.has_fill(self):
+			if has_meta(&"fill_pattern") and pts.size() >= 3 and _Patterns.has_fill(self) and not mask_by_stroke():
 				var pm := _cached_evenodd_mesh([pts], false)
 				if not pm.is_empty():
 					_Patterns.draw_fill_mesh(self, pm["indices"], pm["points"])
@@ -259,7 +259,7 @@ func _draw() -> void:
 			if stroke_behind_fill and stroke_width > 0.0:
 				for r in rings:
 					_draw_stroke_mesh(r, true)
-			if has_meta(&"fill_pattern") and _Patterns.has_fill(self):
+			if has_meta(&"fill_pattern") and _Patterns.has_fill(self) and not mask_by_stroke():
 				var pm2 := _cached_evenodd_mesh(rings)
 				if not pm2.is_empty():
 					_Patterns.draw_fill_mesh(self, pm2["indices"], pm2["points"])
@@ -280,7 +280,7 @@ func _draw() -> void:
 	else:
 		# Trazado ABIERTO usado como máscara: recorta su área implícita (como
 		# Illustrator), cerrando con una recta del último punto al primero.
-		if _is_mask() and pts.size() >= 3:
+		if _is_mask() and not mask_by_stroke() and pts.size() >= 3:
 			for poly in fill_polygons(pts):
 				_FlatFill.draw(self, poly, _area_color())
 		if stroke_width > 0.0:
@@ -384,7 +384,13 @@ func _is_mask() -> bool:
 ## Color del área. Una máscara SIN relleno recorta igual por su geometría
 ## (el recorte de Godot usa el alfa de lo que dibuja el padre: sin nada
 ## dibujado, los hijos se veían enteros, sin recortar).
+## MÁSCARA DE TRAZO (0.2.6): recorta con su línea, no con el área.
+func mask_by_stroke() -> bool:
+	return _is_mask() and String(get_meta(&"mask_by", "")) == "stroke"
+
 func _area_color() -> Color:
+	if mask_by_stroke():
+		return Color(0, 0, 0, 0)
 	if fill_color.a <= 0.0 and _is_mask():
 		return Color(1, 1, 1, 1)
 	return fill_color
@@ -551,6 +557,8 @@ func _draw_stroke_mesh(pts: PackedVector2Array, is_closed: bool) -> void:
 		stroke_cap_start, stroke_cap_end, sp[1], stroke_dash_len, stroke_dash_gap,
 		stroke_join, stroke_miter_limit, stroke_dash_offset, stroke_dash_pattern)
 	if (m["indices"] as PackedInt32Array).is_empty():
+		return
+	if has_meta(&"stroke_pattern") and _Patterns.draw_stroke_mesh(self, m["indices"], m["points"]):
 		return
 	var cols := PackedColorArray([wc[1]])
 	if has_gradient_stroke():

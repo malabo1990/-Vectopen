@@ -23,6 +23,9 @@ static func wants(m: Node) -> bool:
 		return false
 	if String(m.name).begins_with("_"):
 		return false
+	# máscara de TRAZO: su línea ES el recorte; no se pinta encima
+	if String(m.get_meta("mask_by", "")) == "stroke":
+		return false
 	if not ("stroke_width" in m) or float(m.get("stroke_width")) <= 0.0:
 		return false
 	var c = m.get("stroke_color")

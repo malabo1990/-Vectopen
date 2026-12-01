@@ -71,6 +71,10 @@ func _find_brush_at_global(gm: Vector2) -> Line2D:
 
 # ── Selección y Hit-Testing ──────────────────────────────────────────────────
 var selected_nodes: Array[int] = []
+## PAREJA DE UNIÓN (0.2.6): nodo de OTRO elemento marcado con Mayús+clic
+## (trazado abierto o cerrado, o una figura: se convierte al unir).
+## {node, index, nodes (en el espacio del otro), closed} o {}.
+var join_partner := {}
 var selected_handle_type: String = "" # "", "in", "out"
 var selected_handle_idx: int = -1
 
@@ -415,6 +419,8 @@ func handle_input(event: InputEvent) -> bool:
 func wants_shift_press(global_pos: Vector2) -> bool:
 	if not is_instance_valid(edit_path) or not (edit_path.curve is Curve2D):
 		return false
+	if selected_nodes.size() == 1 and not _partner_at(global_pos).is_empty():
+		return true
 	var curve: Curve2D = edit_path.curve
 	var vp := canvas.get_viewport() if is_instance_valid(canvas) else null
 	var zoom: float = vp.get_canvas_transform().get_scale().x if vp else 1.0
@@ -521,8 +527,22 @@ func _on_press(path_local_mouse: Vector2) -> bool:
 			canvas.queue_redraw()
 			return true
 
-	# Opción D: Si se pulsó sobre OTRO path, cambiar a ese path
+	# Opción D.1: Mayús+clic en un nodo de OTRO elemento con un nodo propio
+	# seleccionado = marcarlo como PAREJA para «Unir» (sin convertir a mano)
 	var mouse_global := edit_path.to_global(path_local_mouse)
+	if Input.is_key_pressed(KEY_SHIFT) and selected_nodes.size() == 1:
+		var cand := _partner_at(mouse_global)
+		if not cand.is_empty():
+			join_partner = cand
+			if is_inside_tree():
+				var ge2 = get_node_or_null("/root/GlobalEvents")
+				if ge2 and ge2.has_signal("request_bezier_panel"):
+					ge2.emit_safe("request_bezier_panel")
+			canvas.queue_redraw()
+			return true
+	join_partner = {}
+
+	# Opción D: Si se pulsó sobre OTRO path, cambiar a ese path
 	var other_path := _find_path_at_global(mouse_global)
 	if is_instance_valid(other_path) and other_path != edit_path:
 		edit_path = other_path
@@ -1155,6 +1175,8 @@ func join_kind() -> String:
 	var n: int = edit_path.curve.point_count
 	var closed := _is_closed()
 	var sel := selected_nodes.duplicate()
+	if sel.size() == 1 and _partner_ok():
+		return "partner"
 	if sel.size() == 2:
 		var a: int = sel[0]
 		var b: int = sel[1]
@@ -1196,6 +1218,46 @@ func _join_candidate() -> Dictionary:
 				best = {"path": o, "end": e[0], "dist": d}
 	return best
 
+## Nodo de OTRO elemento bajo el cursor (≤ 10 px de pantalla): trazados
+## (abiertos o cerrados) y figuras del mismo contenedor.
+func _partner_at(gm: Vector2) -> Dictionary:
+	if not is_instance_valid(edit_path) or edit_path.get_parent() == null:
+		return {}
+	var vp := canvas.get_viewport() if is_instance_valid(canvas) else null
+	var zoom: float = vp.get_canvas_transform().get_scale().x if vp else 1.0
+	var tol: float = 10.0 / maxf(zoom, 0.0001)
+	var API = load("res://script_gdscript/api/vectopen_api.gd")
+	var best := {}
+	var best_d := tol
+	for o in edit_path.get_parent().get_children():
+		if o == edit_path or not (o is Node2D) or not o.visible:
+			continue
+		var nodes: Array = []
+		var closed := false
+		if o is Path2D and o.curve != null and o.curve.point_count >= 2:
+			if o.name == BrushNodes.PROXY_NAME:
+				continue
+			nodes = NodeOps.nodes_of(o.curve)
+			closed = bool(o.closed) if "closed" in o else (o.has_meta("is_closed") and bool(o.get_meta("is_closed")))
+		elif o is VectorShape:
+			var sc: Dictionary = API.shape_curve(o)
+			if sc.is_empty():
+				continue
+			nodes = NodeOps.nodes_of(sc["curve"])
+			closed = bool(sc["closed"])
+		else:
+			continue
+		for k in nodes.size():
+			var d: float = gm.distance_to((o as Node2D).to_global(nodes[k][0]))
+			if d <= best_d:
+				best_d = d
+				best = {"node": o, "index": k, "nodes": nodes, "closed": closed}
+	return best
+
+func _partner_ok() -> bool:
+	return not join_partner.is_empty() and is_instance_valid(join_partner.get("node")) \
+		and (join_partner["node"] as Node).get_parent() == edit_path.get_parent()
+
 ## UNIR. mode "merge": los extremos pasan a ser un nodo · "line": se conectan
 ## con un tramo recto nuevo.
 func join_selected(mode: String = "merge") -> void:
@@ -1225,6 +1287,46 @@ func join_selected(mode: String = "merge") -> void:
 			var keep_i: int = n - 2 if (a + b == n - 1 and mini(a, b) == 0 and n > 2) else mini(a, b)
 			selected_nodes.clear()
 			selected_nodes.append(keep_i)
+		"partner":
+			var i: int = selected_nodes[0]
+			var my_nodes: Array = nodes
+			var my_end := "start"
+			if _is_closed():
+				my_nodes = NodeOps.open_at(nodes, i)
+			elif i == nodes.size() - 1:
+				my_end = "end"
+			elif i != 0:
+				_tx_cancel()
+				_notice(tr("Para unir con otro elemento, elige un extremo de este trazado (o un nodo de un trazado cerrado)."))
+				return
+			var P: Node2D = join_partner["node"]
+			var xfp: Transform2D = edit_path.global_transform.affine_inverse() * P.global_transform
+			var pn: Array = []
+			for nd in join_partner["nodes"]:
+				pn.append([xfp * (nd[0] as Vector2), xfp.basis_xform(nd[1]), xfp.basis_xform(nd[2])])
+			var pj: int = join_partner["index"]
+			var o_end := "start"
+			if bool(join_partner["closed"]):
+				pn = NodeOps.open_at(pn, pj)
+			elif pj == pn.size() - 1:
+				o_end = "end"
+			elif pj != 0:
+				_tx_cancel()
+				_notice(tr("En un trazado abierto, la pareja tiene que ser uno de sus extremos."))
+				return
+			var joined_p := NodeOps.combine(my_nodes, my_end, pn, o_end, mode)
+			_set_nodes(joined_p)
+			_set_closed(false)
+			P.set_meta("_ns_parent", P.get_parent())
+			P.set_meta("_ns_index", P.get_index())
+			P.get_parent().remove_child(P)
+			removed.append(P)
+			var at_j: int = my_nodes.size() - 1
+			selected_nodes.clear()
+			selected_nodes.append(at_j)
+			if mode == "line":
+				selected_nodes.append(at_j + 1)
+			join_partner = {}
 		"other":
 			var cand := _join_candidate()
 			var other: Path2D = cand["path"]
@@ -1432,6 +1534,16 @@ func draw_preview(c: Node2D) -> void:
 		return
 
 	var curve: Curve2D = edit_path.curve
+
+	# Pareja de unión: anillo naranja y línea discontinua hasta el nodo propio
+	if _partner_ok() and selected_nodes.size() == 1:
+		var P: Node2D = join_partner["node"]
+		var pp: Vector2 = c.to_local(P.to_global(join_partner["nodes"][int(join_partner["index"])][0]))
+		var mine: Vector2 = c.to_local(edit_path.to_global(curve.get_point_position(selected_nodes[0])))
+		var orange := Color(1.0, 0.55, 0.1)
+		c.draw_dashed_line(mine, pp, Color(orange, 0.8), thickness * 1.5, 6.0 * inv)
+		c.draw_arc(pp, r_node * 2.2, 0, TAU, 24, orange, thickness * 2.0, true)
+		c.draw_circle(pp, r_node * 1.1, orange)
 
 	# Dibujar líneas guía por teclado (Grab mode)
 	if current_mode == EditMode.GRAB_MODE and grab_axis != "":

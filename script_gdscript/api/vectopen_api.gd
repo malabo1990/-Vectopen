@@ -868,12 +868,15 @@ func text_to_curves(node: Node2D) -> Node2D:
 ## editable con la misma forma, relleno, borde y posición (un paso de
 ## deshacer). Lados rectos: un nodo por esquina, exactos; curvas (elipse,
 ## esquinas redondeadas): cúbicas ajustadas que respetan las esquinas.
-func shape_to_path(shape: Node2D) -> Node2D:
-	if not (shape is VectorShape) or not shape.has_method("get_effect_points") or shape.get_parent() == null:
-		return null
+## Curva Bézier de una figura (la misma que da «Convertir en trazado Bézier»),
+## sin crear nada: {curve, closed} o {}. La usa también «Unir» entre nodos
+## de dos elementos (la figura se convierte en el mismo paso).
+static func shape_curve(shape: Node2D) -> Dictionary:
+	if not (shape is VectorShape) or not shape.has_method("get_effect_points"):
+		return {}
 	var pts: PackedVector2Array = shape.get_effect_points()
 	if pts.size() < 3:
-		return null
+		return {}
 	var CF := load("res://script_gdscript/shapes/curve_fit.gd")
 	var c := Curve2D.new()
 	var closed := true
@@ -896,6 +899,16 @@ func shape_to_path(shape: Node2D) -> Node2D:
 			c = Curve2D.new()
 			for q in pts:
 				c.add_point(q)
+	return {"curve": c, "closed": closed}
+
+func shape_to_path(shape: Node2D) -> Node2D:
+	if not (shape is VectorShape) or not shape.has_method("get_effect_points") or shape.get_parent() == null:
+		return null
+	var sc := shape_curve(shape)
+	if sc.is_empty():
+		return null
+	var c: Curve2D = sc["curve"]
+	var closed: bool = sc["closed"]
 	var parent := shape.get_parent()
 	var idx := shape.get_index()
 	var p := Path2D.new()
@@ -1256,6 +1269,19 @@ func pattern_ids() -> Array:
 
 ## Rellena `node` (o un grupo: sus figuras) con el patrón `id`. `params`:
 ## scale (1 = 100 %), rot (grados), off [x, y], opacity. Un paso de deshacer.
+## Patrón en el TRAZO (como set_pattern, que es para el relleno).
+func set_stroke_pattern(node: Node, id: String, params: Dictionary = {}) -> bool:
+	var P = load("res://script_gdscript/shapes/patterns.gd")
+	if P.get_def(id).is_empty():
+		error("set_stroke_pattern: patrón desconocido «%s». Usa pattern_ids()" % id)
+		return false
+	var PP = load("res://script_gdscript/ui/panels/patterns/pattern_panel.gd")
+	var ts: Array = PP.targets([node])
+	if ts.is_empty():
+		return false
+	PP.apply_with_undo(ts, id, params, "stroke")
+	return true
+
 func set_pattern(node: Node, id: String, params: Dictionary = {}) -> bool:
 	var P = load("res://script_gdscript/shapes/patterns.gd")
 	if P.get_def(id).is_empty():
@@ -1756,7 +1782,37 @@ func _notice(level: String, msg: String) -> void:
 ## Máscara de recorte: mete `nodes` dentro de `mask_shape` (conservando su
 ## posición en pantalla) y activa el recorte. Con relleno la máscara se ve;
 ## sin relleno solo recorta (como Illustrator). Un paso de deshacer.
-func make_mask(mask_shape: Node2D, nodes: Variant) -> bool:
+## Máscara de TRAZO: `by` = "stroke" recorta con la línea de la máscara (con
+## su grosor) en vez de con su área; "fill" = como siempre. Un deshacer.
+func set_mask_by(mask_shape: Node2D, by: String = "stroke") -> bool:
+	if not is_instance_valid(mask_shape) or not ("clip_children" in mask_shape) or int(mask_shape.clip_children) == 0:
+		error("set_mask_by: el objeto no es una máscara")
+		return false
+	var before := String(mask_shape.get_meta("mask_by", "fill"))
+	var before_clip := int(mask_shape.clip_children)
+	var apply := func(v: String, clip: int) -> void:
+		if v == "stroke":
+			mask_shape.set_meta("mask_by", "stroke")
+		elif mask_shape.has_meta("mask_by"):
+			mask_shape.remove_meta("mask_by")
+		mask_shape.clip_children = clip as CanvasItem.ClipChildrenMode
+		mask_shape.queue_redraw()
+		if mask_shape.get_parent():
+			load("res://script_gdscript/shapes/mask_stroke.gd").refresh_under(mask_shape.get_parent())
+	# con el trazo, la máscara no se dibuja (solo recorta): se ve el contenido
+	# dentro de la línea
+	var fill_vis: bool = "fill_color" in mask_shape and (mask_shape.fill_color as Color).a > 0.0
+	var new_clip := CanvasItem.CLIP_CHILDREN_ONLY if (by == "stroke" or not fill_vis) else CanvasItem.CLIP_CHILDREN_AND_DRAW
+	apply.call(by, new_clip)
+	_record("Máscara de trazo" if by == "stroke" else "Máscara de relleno",
+		func() -> void: apply.call(by, new_clip),
+		func() -> void: apply.call(before, before_clip), false)
+	return true
+
+func make_mask(mask_shape: Node2D, nodes: Variant, by: String = "fill") -> bool:
+	if by == "stroke" and float(mask_shape.get("stroke_width") if "stroke_width" in mask_shape else 0.0) <= 0.0:
+		error("make_mask: para recortar con el trazo, la máscara necesita grosor de trazo")
+		return false
 	if not _can_mask(mask_shape):
 		error("make_mask: la máscara tiene que ser una figura o un trazado")
 		return false
@@ -1769,7 +1825,7 @@ func make_mask(mask_shape: Node2D, nodes: Variant) -> bool:
 	var recs := []
 	for n in list:
 		recs.append({"n": n, "parent": n.get_parent(), "idx": n.get_index(), "xf": (n as Node2D).global_transform})
-	var mode: int = CanvasItem.CLIP_CHILDREN_ONLY if ("fill_color" in mask_shape and (mask_shape.fill_color as Color).a <= 0.0) else CanvasItem.CLIP_CHILDREN_AND_DRAW
+	var mode: int = CanvasItem.CLIP_CHILDREN_ONLY if (by == "stroke" or ("fill_color" in mask_shape and (mask_shape.fill_color as Color).a <= 0.0)) else CanvasItem.CLIP_CHILDREN_AND_DRAW
 	var before_clip: int = int(mask_shape.clip_children)
 	var had_meta: bool = mask_shape.has_meta("clip_mask")
 	var do_fn := func() -> void:
@@ -1784,6 +1840,8 @@ func make_mask(mask_shape: Node2D, nodes: Variant) -> bool:
 				n.doc_position = DVec2.from_v2(n.position)
 		mask_shape.clip_children = mode as CanvasItem.ClipChildrenMode
 		mask_shape.set_meta("clip_mask", true)
+		if by == "stroke":
+			mask_shape.set_meta("mask_by", "stroke")
 		mask_shape.queue_redraw()
 	var undo_fn := func() -> void:
 		for i in range(recs.size() - 1, -1, -1):
@@ -1798,6 +1856,8 @@ func make_mask(mask_shape: Node2D, nodes: Variant) -> bool:
 			if n is VectorShape:
 				n.doc_position = DVec2.from_v2(n.position)
 		mask_shape.clip_children = before_clip as CanvasItem.ClipChildrenMode
+		if by == "stroke" and mask_shape.has_meta("mask_by"):
+			mask_shape.remove_meta("mask_by")
 		if had_meta: mask_shape.set_meta("clip_mask", before_clip != 0)
 		elif mask_shape.has_meta("clip_mask"): mask_shape.remove_meta("clip_mask")
 		mask_shape.queue_redraw()

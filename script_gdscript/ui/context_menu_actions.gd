@@ -64,7 +64,7 @@ const NEEDS_SELECTION: Array[String] = [
 	"bring_to_front", "bring_forward", "send_backward", "send_to_back",
 	"flip_h", "flip_v", "rotate_cw", "rotate_ccw", "group", "ungroup", "ungroup_all", "rename",
 	"make_blend", "expand_blend", "make_layout", "release_layout", "data_merge",
-	"outline_stroke", "expand_shape_fx", "recolor", "make_slice",
+	"outline_stroke", "expand_shape_fx", "recolor", "make_slice", "mask_by_stroke", "mask_by_fill",
 	"toggle_visibility", "toggle_lock", "invert_fill_stroke",
 	"align_left", "align_center_h", "align_right", "align_top", "align_middle", "align_bottom",
 	"align_text_left", "align_text_center", "align_text_right",
@@ -140,6 +140,11 @@ static func execute(id: String, host: Node) -> void:
 				fd.queue_free())
 			fd.canceled.connect(fd.queue_free)
 			fd.popup_centered(Vector2i(800, 520))
+		"mask_by_stroke", "mask_by_fill":
+			var pmk := host.get_node_or_null("/root/PluginManager")
+			var mk := mask_selected(host)
+			if pmk and pmk.api and mk:
+				pmk.api.set_mask_by(mk, "stroke" if id == "mask_by_stroke" else "fill")
 		"recolor":
 			var selr := selection(host)
 			if not selr.is_empty():
@@ -685,6 +690,25 @@ static func can_outline_stroke(host: Node) -> bool:
 	return selection(host).any(func(n) -> bool: return PC.editable(n) and float(n.get("stroke_width")) > 0.0)
 
 ## ¿Algún objeto de la selección con efectos de forma?
+## La máscara seleccionada (una figura / trazado que recorta), o null.
+static func mask_selected(host: Node) -> Node2D:
+	var sel := selection(host)
+	if sel.size() != 1 or not is_instance_valid(sel[0]):
+		return null
+	var n = sel[0]
+	if "clip_children" in n and int(n.clip_children) != 0 and (n is VectorShape or n is Path2D):
+		return n
+	return null
+
+## ¿Se puede pasar a máscara de TRAZO? (tiene grosor y aún recorta por área)
+static func can_mask_by_stroke(host: Node) -> bool:
+	var m := mask_selected(host)
+	return m != null and float(m.get("stroke_width") if "stroke_width" in m else 0.0) > 0.0 and String(m.get_meta("mask_by", "")) != "stroke"
+
+static func can_mask_by_fill(host: Node) -> bool:
+	var m := mask_selected(host)
+	return m != null and String(m.get_meta("mask_by", "")) == "stroke"
+
 static func has_shape_fx(host: Node) -> bool:
 	return selection(host).any(func(n) -> bool: return load("res://script_gdscript/api/vectopen_api.gd").node_has_shape_fx(n))
 

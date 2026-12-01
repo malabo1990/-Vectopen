@@ -1111,8 +1111,13 @@ func get_svg_filter_attr() -> String:
 
 ## Dibuja el relleno del polígono dado: degradado si hay `fill_gradient`,
 ## si no el `fill_color` plano. Las subclases lo llaman desde su `_draw()`.
+## MÁSCARA DE TRAZO (0.2.6): recorta con su LÍNEA (con su grosor), no con
+## el área: mientras hace de máscara no pinta el relleno.
+func mask_by_stroke() -> bool:
+	return clip_children != CanvasItem.CLIP_CHILDREN_DISABLED and String(get_meta(&"mask_by", "")) == "stroke"
+
 func draw_fill(points: PackedVector2Array) -> void:
-	if points.size() < 3:
+	if points.size() < 3 or mask_by_stroke():
 		return
 	# PATRÓN (recurso del documento, patterns.gd): sustituye al relleno sin
 	# tocar el color guardado.
@@ -1171,6 +1176,8 @@ func _draw_patterned_ring(ring: PackedVector2Array, rend_w: float, rend_col: Col
 		stroke_dash_offset, stroke_dash_pattern)
 	if (m["indices"] as PackedInt32Array).is_empty():
 		return
+	if has_meta(&"stroke_pattern") and _Patterns.draw_stroke_mesh(self, m["indices"], m["points"]):
+		return
 	var cols := PackedColorArray([rend_col])
 	if has_gradient_stroke():
 		cols = stroke_colors_for(m["points"])
@@ -1182,6 +1189,8 @@ func draw_joined_ring(ring: PackedVector2Array, rend_w: float, rend_col: Color) 
 	var m := StrokeGeomJ.build(ring, true, 0, rend_w, 0, 0, PackedVector2Array(), 1.0, 1.0,
 		stroke_join, stroke_miter_limit)
 	if (m["indices"] as PackedInt32Array).is_empty():
+		return
+	if has_meta(&"stroke_pattern") and _Patterns.draw_stroke_mesh(self, m["indices"], m["points"]):
 		return
 	var cols := PackedColorArray([rend_col])
 	if has_gradient_stroke():

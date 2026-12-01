@@ -5,10 +5,18 @@
 # DE TRAZO en tiempo real, como el pincel: proporcional, derecha / arriba =
 # más grueso, izquierda / abajo = más fino. Un solo paso de deshacer al soltar.
 # Mayús + arrastrar FUERA de la selección sigue dibujando proporcional.
+#
+# GROSOR POR NODO (0.2.6): con la herramienta de nodos y NODOS seleccionados,
+# Mayús (o Ctrl+Mayús) + arrastrar cambia el grosor SOLO en esos nodos: se
+# escriben puntos del perfil de grosor en su posición a lo largo del trazo;
+# si algún nodo supera el grosor general, se reescala todo para que el resto
+# no cambie. Un solo paso de deshacer (perfil + grosor).
 # =============================================================================
 extends RefCounted
 
 const RATE := 1.03
+## Grosor por nodo: más fino (≈1,2 % por píxel), se ajusta con precisión.
+const NODE_RATE := 1.012
 const MAX_W := 500.0
 ## Herramientas en las que vale el gesto (Mover usa Mayús para restringir).
 const TOOLS := ["CircleTool.gd", "PentagonTool.gd", "StarTool.gd", "Star4Tool.gd", "Star5Tool.gd",
@@ -19,6 +27,13 @@ var active := false
 var _start := Vector2.ZERO
 var _before := {}   # nodo → grosor inicial
 var _label: Label = null
+# grosor por nodo
+var _node_mode := false
+var _np_path: Node2D = null
+var _np_base_abs: PackedFloat32Array   # grosor absoluto en cada punto del perfil
+var _np_ts: PackedFloat32Array         # posiciones t de los puntos del perfil
+var _np_sel: PackedInt32Array          # índices (en _np_ts) que se cambian
+var _np_before := {}
 
 func _init(cv: Node2D) -> void:
 	canvas = cv
@@ -51,11 +66,18 @@ static func grect(n: Node2D, pad: float) -> Rect2:
 ## true = el evento es del gesto (el lienzo no lo pasa a la herramienta).
 func handle(event: InputEvent) -> bool:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		if event.pressed and event.shift_pressed and not event.ctrl_pressed and not event.alt_pressed and not active:
-			return _try_begin(event)
+		if event.pressed and event.shift_pressed and not event.alt_pressed and not active:
+			if _try_begin_nodes(event):
+				return true
+			if not event.ctrl_pressed:
+				return _try_begin(event)
 		if not event.pressed and active:
 			_end()
 			return true
+	elif event is InputEventMouseMotion and active and _node_mode:
+		var dn: float = (event.position.x - _start.x) + (_start.y - event.position.y)
+		_apply_nodes(dn)
+		return true
 	elif event is InputEventMouseMotion and active:
 		var d: float = (event.position.x - _start.x) + (_start.y - event.position.y)
 		var ic := _ic()
@@ -98,7 +120,126 @@ func _try_begin(event: InputEventMouseButton) -> bool:
 	Input.set_default_cursor_shape(Input.CURSOR_HSIZE)
 	return true
 
+## t (0..1, por longitud) de cada nodo del trazado, como lo dibuja el perfil
+## (en un trazado cerrado el tramo de cierre cuenta y el nodo 0 vale 0 y 1).
+static func node_ts(path: Node2D) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	var curve: Curve2D = path.curve
+	if curve == null or curve.point_count < 2:
+		return out
+	var closed: bool = bool(path.closed) if "closed" in path else false
+	var open_len := curve.get_baked_length()
+	var close_len := 0.0
+	if closed:
+		var a := curve.get_point_position(curve.point_count - 1)
+		var b := curve.get_point_position(0)
+		var c1 := a + curve.get_point_out(curve.point_count - 1)
+		var c2 := b + curve.get_point_in(0)
+		var prev := a
+		for k in range(1, 17):
+			var u := k / 16.0
+			var q := a.bezier_interpolate(c1, c2, b, u)
+			close_len += q.distance_to(prev)
+			prev = q
+	var total := maxf(open_len + close_len, 0.0001)
+	for i in curve.point_count:
+		var off := 0.0 if i == 0 else curve.get_closest_offset(curve.get_point_position(i))
+		out.append(clampf(off / total, 0.0, 1.0))
+	return out
+
+func _try_begin_nodes(event: InputEventMouseButton) -> bool:
+	var t = canvas.current_tool
+	if t == null or t.get_script() == null or String(t.get_script().resource_path).get_file() != "NodeSelectionTool.gd":
+		return false
+	if not ("selected_nodes" in t) or (t.selected_nodes as Array).is_empty():
+		return false
+	var path = t.get("edit_path")
+	if not is_instance_valid(path) or not ("stroke_profile" in path) or not ("stroke_width" in path):
+		return false
+	var gm: Vector2 = canvas.get_canvas_transform().affine_inverse() * event.position
+	if t.has_method("wants_shift_press") and t.wants_shift_press(gm):
+		return false   # Mayús+clic sobre un nodo: selección múltiple
+	var ts := node_ts(path)
+	if ts.is_empty():
+		return false
+	var SP = load("res://script_gdscript/shapes/stroke_profile.gd")
+	var prof: PackedVector2Array = SP.normalize(path.stroke_profile)
+	var sw := maxf(float(path.stroke_width), 0.01)
+	# puntos del perfil = los existentes + uno en cada nodo (con su valor actual)
+	var pts := {}
+	for q in prof:
+		pts[snappedf(q.x, 0.0001)] = q.y
+	var closed: bool = bool(path.closed) if "closed" in path else false
+	var all_t := Array(ts)
+	if closed:
+		all_t.append(1.0)
+	else:
+		all_t.append(0.0)
+		all_t.append(1.0)
+	for tt in all_t:
+		var key := snappedf(float(tt), 0.0001)
+		if not pts.has(key):
+			pts[key] = SP.sample(prof, float(tt)) if prof.size() >= 2 else 1.0
+	var keys := pts.keys()
+	keys.sort()
+	_np_ts = PackedFloat32Array()
+	_np_base_abs = PackedFloat32Array()
+	for k in keys:
+		_np_ts.append(float(k))
+		_np_base_abs.append(float(pts[k]) * sw)
+	_np_sel = PackedInt32Array()
+	for ni in t.selected_nodes:
+		var want := snappedf(ts[int(ni)], 0.0001)
+		for j in _np_ts.size():
+			if is_equal_approx(_np_ts[j], want):
+				_np_sel.append(j)
+		if closed and int(ni) == 0:
+			_np_sel.append(_np_ts.size() - 1)   # el nodo 0 también es t = 1
+	if _np_sel.is_empty():
+		return false
+	_np_path = path
+	_np_before = {"stroke_profile": {path: PackedVector2Array(prof)}, "stroke_width": {path: float(path.stroke_width)}}
+	_node_mode = true
+	_start = event.position
+	active = true
+	Input.set_default_cursor_shape(Input.CURSOR_HSIZE)
+	return true
+
+func _apply_nodes(d: float) -> void:
+	if not is_instance_valid(_np_path):
+		return
+	var absw := _np_base_abs.duplicate()
+	var shown := 0.0
+	for j in _np_sel:
+		absw[j] = clampf(maxf(_np_base_abs[j], 0.2) * pow(NODE_RATE, d), 0.0, MAX_W)
+		shown = absw[j]
+	var mx := 0.01
+	for w in absw:
+		mx = maxf(mx, w)
+	var prof := PackedVector2Array()
+	for j in _np_ts.size():
+		prof.append(Vector2(_np_ts[j], clampf(absw[j] / mx, 0.0, 1.0)))
+	var ic := _ic()
+	ic._write(_np_path, "stroke_width", mx)
+	ic._write(_np_path, "stroke_profile", prof)
+	ic.post_write_live(false)
+	_show(canvas.get_viewport().get_mouse_position() if canvas.get_viewport() else _start, shown, true)
+
 func _end() -> void:
+	if _node_mode:
+		_node_mode = false
+		active = false
+		Input.set_default_cursor_shape(Input.CURSOR_ARROW)
+		var ic0 := _ic()
+		if ic0 and is_instance_valid(_np_path):
+			ic0.commit_live_multi(_np_before, "Grosor en los nodos")
+			ic0.post_write_live(true)
+		_np_path = null
+		_np_before = {}
+		if is_instance_valid(_label):
+			_label.get_parent().queue_free()
+		_label = null
+		return
 	active = false
 	Input.set_default_cursor_shape(Input.CURSOR_ARROW)
 	var ic := _ic()
@@ -110,7 +251,7 @@ func _end() -> void:
 		_label.get_parent().queue_free()
 	_label = null
 
-func _show(at: Vector2, w: float) -> void:
+func _show(at: Vector2, w: float, at_nodes: bool = false) -> void:
 	if not is_instance_valid(_label):
 		var layer := CanvasLayer.new()
 		layer.layer = 120
@@ -126,5 +267,6 @@ func _show(at: Vector2, w: float) -> void:
 		_label.add_theme_stylebox_override("normal", sb)
 		layer.add_child(_label)
 		canvas.add_child(layer)
-	_label.text = ("Grosor %s px" % (String.num(w, 2) if w < 10.0 else String.num(w, 1))).replace(".", ",")
+	var num := (String.num(w, 2) if w < 10.0 else String.num(w, 1))
+	_label.text = (tr("Grosor en los nodos: %s px") if at_nodes else tr("Grosor %s px")) % num
 	_label.position = at + Vector2(16, -30)

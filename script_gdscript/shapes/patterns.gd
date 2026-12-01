@@ -22,6 +22,10 @@ extends RefCounted
 const META_DOC := "doc_patterns"     # {id: definición}
 const META_ORDER := "doc_patterns_order"
 const META_FILL := "fill_pattern"    # en el objeto: {id, scale, rot, off, opacity}
+const META_STROKE := "stroke_pattern"   # lo mismo para el TRAZO (0.2.6)
+
+static func meta_for(slot: String) -> String:
+	return META_STROKE if slot == "stroke" else META_FILL
 
 static var _tex_cache := {}          # clave → ImageTexture
 
@@ -427,34 +431,43 @@ static func texture(id: String, px_per_unit: float = 1.0) -> Texture2D:
 	return tex
 
 # ── uso en los objetos ──────────────────────────────────────────────────────
-static func fill_of(n: Object) -> Dictionary:
-	if n == null or not n.has_meta(META_FILL):
+static func fill_of(n: Object, slot: String = "fill") -> Dictionary:
+	var mk := meta_for(slot)
+	if n == null or not n.has_meta(mk):
 		return {}
-	var f = n.get_meta(META_FILL)
+	var f = n.get_meta(mk)
 	return f if f is Dictionary and String((f as Dictionary).get("id", "")) != "" else {}
 
-static func has_fill(n: Object) -> bool:
-	return not fill_of(n).is_empty() and not get_def(String(fill_of(n)["id"])).is_empty()
+static func has_fill(n: Object, slot: String = "fill") -> bool:
+	return not fill_of(n, slot).is_empty() and not get_def(String(fill_of(n, slot)["id"])).is_empty()
+
+## ¿Tiene patrón en el trazo?
+static func has_stroke(n: Object) -> bool:
+	return has_fill(n, "stroke")
 
 ## Pone el patrón `id` como relleno de `n` (no destructivo: su color sigue
 ## guardado y vuelve al quitarlo). `params`: scale, rot (grados), off [x,y],
 ## opacity.
-static func apply(n: Node, id: String, params: Dictionary = {}) -> void:
-	var prev := fill_of(n)
+static func apply(n: Node, id: String, params: Dictionary = {}, slot: String = "fill") -> void:
+	var prev := fill_of(n, slot)
 	var f := {"id": id, "scale": float(params.get("scale", prev.get("scale", 1.0))),
 		"rot": float(params.get("rot", prev.get("rot", 0.0))),
 		"off": params.get("off", prev.get("off", [0.0, 0.0])),
 		"opacity": float(params.get("opacity", prev.get("opacity", 1.0)))}
-	n.set_meta(META_FILL, f)
+	n.set_meta(meta_for(slot), f)
 	if n is CanvasItem:
 		(n as CanvasItem).texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 		(n as CanvasItem).texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		(n as CanvasItem).queue_redraw()
 	_watch(n)
 
-static func clear(n: Node) -> void:
-	if n.has_meta(META_FILL):
-		n.remove_meta(META_FILL)
+static func clear(n: Node, slot: String = "fill") -> void:
+	if n.has_meta(meta_for(slot)):
+		n.remove_meta(meta_for(slot))
+	if n.has_meta(META_FILL) or n.has_meta(META_STROKE):
+		if n is CanvasItem:
+			(n as CanvasItem).queue_redraw()
+		return   # la otra ranura sigue usando la textura repetida
 	if n is CanvasItem:
 		(n as CanvasItem).texture_repeat = CanvasItem.TEXTURE_REPEAT_PARENT_NODE
 		(n as CanvasItem).texture_filter = CanvasItem.TEXTURE_FILTER_PARENT_NODE
@@ -486,9 +499,16 @@ static func draw_fill(ci: CanvasItem, polys: Array) -> bool:
 			draw_fill_mesh(ci, idx, pts)
 	return true
 
+## Patrón en el TRAZO: la malla del trazo (tira de triángulos) con la
+## textura del patrón. false si no hay patrón de trazo válido.
+static func draw_stroke_mesh(ci: CanvasItem, idx: PackedInt32Array, pts: PackedVector2Array) -> bool:
+	if not has_stroke(ci):
+		return false
+	return draw_fill_mesh(ci, idx, pts, "stroke")
+
 ## Igual con una malla ya teselada (trazados con huecos: par-impar de lyon).
-static func draw_fill_mesh(ci: CanvasItem, idx: PackedInt32Array, pts: PackedVector2Array) -> bool:
-	var f := fill_of(ci)
+static func draw_fill_mesh(ci: CanvasItem, idx: PackedInt32Array, pts: PackedVector2Array, slot: String = "fill") -> bool:
+	var f := fill_of(ci, slot)
 	if f.is_empty():
 		return false
 	var id := String(f["id"])
@@ -538,13 +558,13 @@ static func _refresh_users(id: String) -> void:
 		var n = (_users[k] as WeakRef).get_ref()
 		if n == null:
 			_users.erase(k)
-		elif String(fill_of(n).get("id", "")) == id:
+		elif String(fill_of(n).get("id", "")) == id or String(fill_of(n, "stroke").get("id", "")) == id:
 			(n as CanvasItem).queue_redraw()
 
 static func users_of(id: String) -> Array:
 	var out: Array = []
 	for k in _users.keys():
 		var n = (_users[k] as WeakRef).get_ref()
-		if n and String(fill_of(n).get("id", "")) == id:
+		if n and (String(fill_of(n).get("id", "")) == id or String(fill_of(n, "stroke").get("id", "")) == id):
 			out.append(n)
 	return out

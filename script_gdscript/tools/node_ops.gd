@@ -125,6 +125,20 @@ static func close_ends(nodes: Array, mode: String) -> Array:
 		last[2] = Vector2.ZERO
 	return out
 
+## ABRE un trazado cerrado por el nodo `i`: empieza en `i`, da la vuelta y
+## acaba en una copia de `i` (no se pierde ningún tramo).
+static func open_at(nodes: Array, i: int) -> Array:
+	var n := nodes.size()
+	var out: Array = []
+	if n == 0:
+		return out
+	for k in n:
+		out.append((nodes[(i + k) % n] as Array).duplicate())
+	out.append((nodes[i] as Array).duplicate())
+	out[0][1] = Vector2.ZERO
+	out[out.size() - 1][2] = Vector2.ZERO
+	return out
+
 ## Combina dos trazados abiertos: `a` por su extremo `a_end` ("start"/"end")
 ## con `b` por `b_end`. Mismo espacio de coordenadas.
 static func combine(a: Array, a_end: String, b: Array, b_end: String, mode: String) -> Array:

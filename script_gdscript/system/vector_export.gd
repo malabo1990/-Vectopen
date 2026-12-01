@@ -496,9 +496,21 @@ static func _item(subs: Array, fill: Variant, stroke: Variant, width: float, op:
 ## <pattern>; los formatos sin patrones (PDF, EPS) usan su color medio.
 static func _add_pattern(it: Dictionary, n: Node, xf: Transform2D) -> void:
 	var P = load("res://script_gdscript/shapes/patterns.gd")
+	if P.has_stroke(n) and it.get("stroke") != null:
+		var sp := _pattern_dict(P, P.fill_of(n, "stroke"), xf)
+		if not sp.is_empty():
+			it["spattern"] = sp
+			it["stroke"] = P.average_color(String(P.fill_of(n, "stroke")["id"]))
 	if not P.has_fill(n):
 		return
-	var f: Dictionary = P.fill_of(n)
+	var pat := _pattern_dict(P, P.fill_of(n), xf)
+	if pat.is_empty():
+		return
+	it["pattern"] = pat
+	it["fill"] = P.average_color(String(P.fill_of(n)["id"]))
+
+## {tile, xf, opacity, svg|png} del patrón `f` (relleno o trazo) o {}.
+static func _pattern_dict(P, f: Dictionary, xf: Transform2D) -> Dictionary:
 	var id := String(f["id"])
 	var def: Dictionary = P.get_def(id)
 	var tsz: Vector2 = P.tile_size(def)
@@ -507,14 +519,13 @@ static func _add_pattern(it: Dictionary, n: Node, xf: Transform2D) -> void:
 		var tex: Texture2D = P.texture(id, 4.0)
 		var img := tex.get_image() if tex else null
 		if img == null:
-			return
+			return {}
 		img = img.duplicate()
 		img.clear_mipmaps()
 		pat["png"] = Marshalls.raw_to_base64(img.save_png_to_buffer())
 	else:
 		pat["svg"] = P.tile_svg(def)
-	it["pattern"] = pat
-	it["fill"] = P.average_color(id)
+	return pat
 
 const _JOIN_NAMES := ["miter", "round", "bevel"]
 
@@ -1174,6 +1185,11 @@ static func to_svg(data: Dictionary) -> String:
 					gid += 1
 					defs.append(_svg_stroke_gradient("g%d" % gid, it["sgrad"], _subs_bounds(it["subs"])))
 					extra += ' stroke="url(#g%d)" stroke-width="%s"' % [gid, _n(it["width"])] + _svg_join(it)
+					extra += [' stroke-linecap="butt"', ' stroke-linecap="round"', ' stroke-linecap="square"'][clampi(int(it["cap"]), 0, 2)]
+				elif it["stroke"] != null and it.get("spattern") != null:
+					gid += 1
+					defs.append(_svg_pattern("pt%d" % gid, it["spattern"]))
+					extra += ' stroke="url(#pt%d)" stroke-width="%s"' % [gid, _n(it["width"])] + _svg_join(it)
 					extra += [' stroke-linecap="butt"', ' stroke-linecap="round"', ' stroke-linecap="square"'][clampi(int(it["cap"]), 0, 2)]
 				elif it["stroke"] != null:
 					extra += _paint("stroke", it["stroke"]) + ' stroke-width="%s"' % _n(it["width"]) + _svg_join(it)

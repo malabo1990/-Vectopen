@@ -475,6 +475,8 @@ static func _serialize_element(node: Node2D) -> Dictionary:
 			base["subs"] = sl
 		if node.has_meta(_Patterns.META_FILL):
 			base["fill_pattern"] = (node.get_meta(_Patterns.META_FILL) as Dictionary).duplicate(true)
+		if node.has_meta(_Patterns.META_STROKE):
+			base["stroke_pattern"] = (node.get_meta(_Patterns.META_STROKE) as Dictionary).duplicate(true)
 		if "fill_color" in node:
 			base["fill"] = _col(node.get("fill_color"))
 		if "stroke_color" in node:
@@ -585,6 +587,8 @@ static func _serialize_element(node: Node2D) -> Dictionary:
 static func _add_style(d: Dictionary, s: VectorShape) -> void:
 	if s.has_meta(_Patterns.META_FILL):
 		d["fill_pattern"] = (s.get_meta(_Patterns.META_FILL) as Dictionary).duplicate(true)
+	if s.has_meta(_Patterns.META_STROKE):
+		d["stroke_pattern"] = (s.get_meta(_Patterns.META_STROKE) as Dictionary).duplicate(true)
 	d["fill"] = _col(s.fill_color)
 	d["stroke"] = _col(s.stroke_color)
 	d["stroke_w"] = s.stroke_width
@@ -1045,6 +1049,8 @@ static func _add_visual_state(d: Dictionary, node: CanvasItem) -> void:
 	# CLIPPING / MÁSCARA de recorte (un grupo con clip_children recorta a sus hijos)
 	if "clip_children" in node and int(node.clip_children) != 0:
 		d["clip"] = int(node.clip_children)
+		if String(node.get_meta("mask_by", "")) == "stroke":
+			d["mask_by"] = "stroke"   # máscara de trazo (0.2.6)
 	# MÁSCARA STENCIL de grupo/texto: el contenido se movió bajo un nodo-máscara.
 	if node.has_meta("clip_mask") and bool(node.get_meta("clip_mask")):
 		d["clip_mask"] = true
@@ -1151,6 +1157,8 @@ static func _read_visual_state(node: CanvasItem, d: Dictionary) -> void:
 		node.z_as_relative = false
 	if d.has("clip") and "clip_children" in node:
 		node.clip_children = int(d["clip"]) as CanvasItem.ClipChildrenMode
+	if String(d.get("mask_by", "")) == "stroke":
+		node.set_meta("mask_by", "stroke")
 	if d.has("light_mask"):
 		node.light_mask = int(d["light_mask"])
 	if d.has("vis_layer") and "visibility_layer" in node:
@@ -1374,6 +1382,9 @@ static func _element_from(d: Dictionary) -> Node2D:
 			if d.get("fill_pattern") is Dictionary:
 				var fpp: Dictionary = d["fill_pattern"]
 				_Patterns.apply(vp, String(fpp.get("id", "")), fpp)
+			if d.get("stroke_pattern") is Dictionary:
+				var spp: Dictionary = d["stroke_pattern"]
+				_Patterns.apply(vp, String(spp.get("id", "")), spp, "stroke")
 			vp.name = d.get("name", "Trazo")
 			return vp
 		"line":
@@ -1631,6 +1642,9 @@ static func _read_style(s: VectorShape, d: Dictionary) -> void:
 	if d.get("fill_pattern") is Dictionary:
 		var fp: Dictionary = d["fill_pattern"]
 		_Patterns.apply(s, String(fp.get("id", "")), fp)
+	if d.get("stroke_pattern") is Dictionary:
+		var sp2: Dictionary = d["stroke_pattern"]
+		_Patterns.apply(s, String(sp2.get("id", "")), sp2, "stroke")
 	s.fill_color = _to_col(d.get("fill", [1, 1, 1, 1]))
 	s.stroke_color = _to_col(d.get("stroke", [0, 0, 0, 1]))
 	s.stroke_width = d.get("stroke_w", 2.0)

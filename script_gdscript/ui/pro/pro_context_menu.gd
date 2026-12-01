@@ -74,6 +74,10 @@ func rebuild() -> void:
 				_add(self, "outline_stroke", "Contornear trazo")
 			if ContextMenuActions.has_shape_fx(self):
 				_add(self, "expand_shape_fx", "Expandir efectos de forma")
+			if ContextMenuActions.can_mask_by_stroke(self):
+				_add(self, "mask_by_stroke", "Máscara: recortar con el trazo")
+			if ContextMenuActions.can_mask_by_fill(self):
+				_add(self, "mask_by_fill", "Máscara: recortar con el relleno")
 			_add(self, "recolor", "Recolorear ilustración…")
 			if ContextMenuActions.can_make_slice(self):
 				_add(self, "make_slice", "Convertir en sector de exportación")

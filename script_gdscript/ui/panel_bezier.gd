@@ -151,7 +151,7 @@ func _build_ui() -> void:
 	_btn_simplify.name = "NodeSimplify"
 	_btn_simplify.pressed.connect(_on_btn_simplify_pressed)
 	grid.add_child(_btn_simplify)
-	_btn_join = _create_action_button(tr("Unir"), tr("Une dos extremos en un solo nodo (cierra el trazado o lo junta con el extremo libre más cercano de otro trazado), o junta dos nodos vecinos (Mayús+J)."), IC + "node_join.svg")
+	_btn_join = _create_action_button(tr("Unir"), tr("Une dos extremos en un solo nodo (cierra el trazado o lo junta con el extremo libre más cercano de otro trazado), o junta dos nodos vecinos (Mayús+J). Para elegir con qué nodo de OTRO elemento (trazado o figura) se une: Mayús+clic en ese nodo."), IC + "node_join.svg")
 	_btn_join.name = "NodeJoin"
 	_btn_join.pressed.connect(_on_btn_join_pressed)
 	grid.add_child(_btn_join)

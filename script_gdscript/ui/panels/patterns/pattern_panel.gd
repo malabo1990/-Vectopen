@@ -28,6 +28,9 @@ var _f := {}                     # campos por clave
 var _syncing := false
 var _current_id := ""            # patrón de la selección (o el último elegido)
 var _thumb_buttons := {}         # id → Button
+## A qué se aplica el panel: "fill" (relleno) o "stroke" (trazo, 0.2.6).
+var _slot := "fill"
+var _slot_btns := {}
 
 func _ready() -> void:
 	if String(name) == "":
@@ -90,6 +93,22 @@ func _build() -> void:
 	_sel_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	FxUI.style_row_label(_sel_info)
 	_body.add_child(_sel_info)
+	# Relleno / Trazo: a qué se aplica el patrón
+	var seg := HBoxContainer.new()
+	seg.name = "SlotRow"
+	seg.add_theme_constant_override("separation", 4)
+	for spec in [["fill", "Relleno"], ["stroke", "Trazo"]]:
+		var sb := Button.new()
+		sb.name = "Slot_" + spec[0]
+		sb.text = tr(spec[1])
+		sb.toggle_mode = true
+		sb.focus_mode = Control.FOCUS_NONE
+		sb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var key: String = spec[0]
+		sb.pressed.connect(func() -> void: set_slot(key))
+		seg.add_child(sb)
+		_slot_btns[key] = sb
+	_body.add_child(seg)
 	# acciones
 	var acts := HBoxContainer.new()
 	acts.add_theme_constant_override("separation", 4)
@@ -253,8 +272,20 @@ func _color_row(key: String, label: String) -> Control:
 	_f[key] = cp
 	return r
 
+## Cambia a qué se aplica el panel (relleno o trazo).
+func set_slot(slot: String) -> void:
+	_slot = "stroke" if slot == "stroke" else "fill"
+	_sync_from_selection()
+
 func _restyle() -> void:
 	add_theme_stylebox_override("panel", FxUI.flat(FxUI.c("PANEL_BG"), 12 if floating else 0, FxUI.c("BORDER") if floating else Color(0, 0, 0, 0), 10, 8))
+	for k in _slot_btns:
+		var b: Button = _slot_btns[k]
+		if is_instance_valid(b):
+			b.set_pressed_no_signal(k == _slot)
+			ProUIStyle.style_toggle(b, k == _slot)
+			b.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE)
+			b.custom_minimum_size.y = 26
 	for id in _thumb_buttons:
 		if is_instance_valid(_thumb_buttons[id]):
 			_style_thumb(_thumb_buttons[id], id == _current_id)
@@ -286,7 +317,7 @@ func _sync_from_selection() -> void:
 		return
 	var ts := targets(_selected())
 	var n_sel := ts.size()
-	var withp := ts.filter(func(n): return P.has_fill(n))
+	var withp := ts.filter(func(n): return P.has_fill(n, _slot))
 	if n_sel == 0:
 		_sel_info.text = tr("Selecciona una o más figuras para rellenarlas con un patrón.")
 	elif withp.is_empty():
@@ -294,7 +325,7 @@ func _sync_from_selection() -> void:
 	else:
 		_sel_info.text = tr("%d figura(s), %d con patrón.") % [n_sel, withp.size()]
 	if not withp.is_empty():
-		_current_id = String(P.fill_of(withp[0])["id"])
+		_current_id = String(P.fill_of(withp[0], _slot)["id"])
 	_syncing = true
 	var def := P.get_def(_current_id)
 	if not def.is_empty():
@@ -303,7 +334,7 @@ func _sync_from_selection() -> void:
 		_f["size"].set_value_no_signal(P.tile_size(def).x if def.has("tile") else float(def.get("size", 40.0)))
 		_f["thick"].set_value_no_signal(float(def.get("thick", 0.5)) * 100.0)
 		_f["seed"].set_value_no_signal(float(def.get("seed", 7)))
-	var fill := P.fill_of(withp[0]) if not withp.is_empty() else {}
+	var fill := P.fill_of(withp[0], _slot) if not withp.is_empty() else {}
 	_f["scale"].set_value_no_signal(float(fill.get("scale", 1.0)) * 100.0)
 	_f["rot"].set_value_no_signal(float(fill.get("rot", 0.0)))
 	var off = fill.get("off", [0.0, 0.0])
@@ -334,25 +365,25 @@ func _choose(id: String) -> void:
 	_current_id = id
 	var ts := targets(_selected())
 	if not ts.is_empty():
-		apply_with_undo(ts, id, {})
+		apply_with_undo(ts, id, {}, _slot)
 	_sync_from_selection()
 
 ## Pone el patrón en `nodes` (un paso de deshacer).
-static func apply_with_undo(nodes: Array, id: String, params: Dictionary) -> void:
-	var before := nodes.map(func(n): return P.fill_of(n).duplicate(true))
+static func apply_with_undo(nodes: Array, id: String, params: Dictionary, slot: String = "fill") -> void:
+	var before := nodes.map(func(n): return P.fill_of(n, slot).duplicate(true))
 	var doit := func() -> void:
 		for n in nodes:
 			if is_instance_valid(n):
-				P.apply(n, id, params)
+				P.apply(n, id, params, slot)
 	var undo := func() -> void:
 		for i in nodes.size():
 			if not is_instance_valid(nodes[i]):
 				continue
 			var b: Dictionary = before[i]
 			if b.is_empty():
-				P.clear(nodes[i])
+				P.clear(nodes[i], slot)
 			else:
-				P.apply(nodes[i], String(b["id"]), b)
+				P.apply(nodes[i], String(b["id"]), b, slot)
 	_commit("Patrón", doit, undo)
 
 static func _commit(action: String, doit: Callable, undo: Callable) -> void:
@@ -369,18 +400,19 @@ static func _commit(action: String, doit: Callable, undo: Callable) -> void:
 		ge.emit_safe("object_style_changed")
 
 func _remove() -> void:
-	var ts := targets(_selected()).filter(func(n): return P.has_fill(n))
+	var slot := _slot
+	var ts := targets(_selected()).filter(func(n): return P.has_fill(n, slot))
 	if ts.is_empty():
 		return
-	var before := ts.map(func(n): return P.fill_of(n).duplicate(true))
+	var before := ts.map(func(n): return P.fill_of(n, slot).duplicate(true))
 	_commit("Quitar patrón", func() -> void:
 		for n in ts:
 			if is_instance_valid(n):
-				P.clear(n),
+				P.clear(n, slot),
 		func() -> void:
 			for i in ts.size():
 				if is_instance_valid(ts[i]):
-					P.apply(ts[i], String(before[i]["id"]), before[i]))
+					P.apply(ts[i], String(before[i]["id"]), before[i], slot))
 	_sync_from_selection()
 
 ## Patrón vectorial con los objetos seleccionados (su SVG es el motivo).
@@ -465,9 +497,9 @@ func _edit_pattern(key: String, v, commit: bool) -> void:
 	if _current_id.begins_with("lib:"):
 		var copy := P.get_def(_current_id).duplicate(true)
 		var new_id := P.put(copy)
-		var ts := targets(_selected()).filter(func(n): return String(P.fill_of(n).get("id", "")) == _current_id)
+		var ts := targets(_selected()).filter(func(n): return String(P.fill_of(n, _slot).get("id", "")) == _current_id)
 		for n in ts:
-			P.apply(n, new_id, P.fill_of(n))
+			P.apply(n, new_id, P.fill_of(n, _slot), _slot)
 		_current_id = new_id
 		_refresh_doc()
 	var id := _current_id
@@ -499,13 +531,14 @@ func _edit_pattern(key: String, v, commit: bool) -> void:
 
 ## Edita el uso en los OBJETOS seleccionados (escala, giro…).
 func _edit_object(key: String, v, commit: bool) -> void:
-	var ts := targets(_selected()).filter(func(n): return P.has_fill(n))
+	var slot := _slot
+	var ts := targets(_selected()).filter(func(n): return P.has_fill(n, slot))
 	if ts.is_empty():
 		return
 	if _live_before.is_empty() or not _live_before.has("_obj"):
-		_live_before["_obj"] = ts.map(func(n): return P.fill_of(n).duplicate(true))
+		_live_before["_obj"] = ts.map(func(n): return P.fill_of(n, slot).duplicate(true))
 	for n in ts:
-		var f := P.fill_of(n).duplicate(true)
+		var f := P.fill_of(n, slot).duplicate(true)
 		match key:
 			"scale":
 				f["scale"] = maxf(float(v) / 100.0, 0.001)
@@ -517,16 +550,16 @@ func _edit_object(key: String, v, commit: bool) -> void:
 				f["off"] = [float((f.get("off", [0, 0]) as Array)[0]), float(v)]
 			"opacity":
 				f["opacity"] = clampf(float(v) / 100.0, 0.0, 1.0)
-		P.apply(n, String(f["id"]), f)
+		P.apply(n, String(f["id"]), f, slot)
 	if commit:
 		var before: Array = _live_before["_obj"]
 		_live_before.erase("_obj")
-		var after := ts.map(func(n): return P.fill_of(n).duplicate(true))
+		var after := ts.map(func(n): return P.fill_of(n, slot).duplicate(true))
 		_commit("Ajustar patrón", func() -> void:
 			for i in ts.size():
 				if is_instance_valid(ts[i]):
-					P.apply(ts[i], String(after[i]["id"]), after[i]),
+					P.apply(ts[i], String(after[i]["id"]), after[i], slot),
 			func() -> void:
 				for i in ts.size():
 					if is_instance_valid(ts[i]):
-						P.apply(ts[i], String(before[i]["id"]), before[i]))
+						P.apply(ts[i], String(before[i]["id"]), before[i], slot))
