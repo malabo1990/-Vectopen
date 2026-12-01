@@ -1202,6 +1202,9 @@ func _build_3d_model_section() -> void:
 	lbl_3d_path.clip_text = true
 	row_file.add_child(_wrap_input_pill(lbl_3d_path))
 
+	# Vector → 3D: profundidad, bisel y material (solo en los modelos que salen
+	# de un vector; las filas se ocultan solas en un .glb).
+	sec_3d_model.add_child(InspectorExtraProps.create(["extrude_depth", "extrude_bevel", "extrude_material"], "Extrude3D"))
 	btn_3d_change_file = _create_chip_button("📂", "Cambiar archivo 3D (.glb / .gltf)", Vector2(24, 24))
 	btn_3d_change_file.pressed.connect(_on_change_3d_file_pressed)
 	row_file.add_child(btn_3d_change_file)
@@ -1260,6 +1263,7 @@ func _build_3d_model_section() -> void:
 	opt_3d_preset.tooltip_text = "Esquema de luces (Alt + arrastrar sobre el modelo gira la luz)"
 	opt_3d_preset.focus_mode = Control.FOCUS_NONE
 	opt_3d_preset.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	opt_3d_preset.add_theme_font_size_override("font_size", 10)
 	for preset in VectorModel3D.LIGHT_PRESETS.keys():
 		opt_3d_preset.add_item(String(preset))
 	opt_3d_preset.item_selected.connect(func(i: int): _set_3d_param("light_preset", opt_3d_preset.get_item_text(i)))
@@ -1369,11 +1373,17 @@ func _on_3d_reset_view_pressed() -> void:
 		for s in sel:
 			_sync_3d_controls(s)
 
+## Origen del modelo: su archivo, «Desde vector» o el cubo de ejemplo.
+func _model_source_text(model) -> String:
+	if model.has_method("is_extruded") and model.is_extruded():
+		return tr("Desde vector (extrusión)")
+	var mp: String = model.model_path if "model_path" in model else ""
+	return mp.get_file() if not mp.is_empty() else tr("Cubo (básico)")
+
 func _sync_3d_controls(model) -> void:
 	_syncing = true
 	if is_instance_valid(lbl_3d_path):
-		var mp: String = model.model_path if "model_path" in model else ""
-		lbl_3d_path.text = mp.get_file() if not mp.is_empty() else "Cubo (básico)"
+		lbl_3d_path.text = _model_source_text(model)
 	if is_instance_valid(spin_3d_rot_x) and "model_rotation" in model:
 		spin_3d_rot_x.value = model.model_rotation.x
 	if is_instance_valid(spin_3d_rot_y) and "model_rotation" in model:
@@ -2166,7 +2176,9 @@ func _on_inspector_changed(props: Dictionary) -> void:
 	if props.has("model_path") and not props["model_path"].get("mixed", false):
 		var mp: String = str(props["model_path"]["value"])
 		if is_instance_valid(lbl_3d_path):
-			lbl_3d_path.text = mp.get_file() if not mp.is_empty() else "Cubo (básico)"
+			var ic3 = get_node_or_null("/root/InspectorCore")
+			var sel3: Array = ic3.selection() if ic3 and ic3.has_method("selection") else []
+			lbl_3d_path.text = _model_source_text(sel3[0]) if sel3.size() == 1 and is_instance_valid(sel3[0]) and "model_path" in sel3[0] else (mp.get_file() if not mp.is_empty() else tr("Cubo (básico)"))
 	if props.has("model_rotation_x") and not props["model_rotation_x"].get("mixed", false):
 		if is_instance_valid(spin_3d_rot_x):
 			spin_3d_rot_x.value = float(props["model_rotation_x"]["value"])

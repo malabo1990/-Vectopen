@@ -2780,6 +2780,68 @@ func outline_stroke(node: Node) -> Node2D:
 	return result
 
 
+# ── VECTOR → 3D (extrude3d.gd) ───────────────────────────────────────────────
+## Convierte una figura, trazado o GRUPO en un modelo 3D real (extrusión con
+## bisel): cada pieza conserva su color (relleno y trazo). Sustituye al
+## original en el mismo sitio; un Ctrl+Z lo devuelve. params: {depth, bevel,
+## material ("matte" | "glossy" | "metal" | "plastic"), rotation: Vector3}.
+## Devuelve el VectorModel3D o null.
+func to_3d(node: Node, params: Dictionary = {}) -> Node2D:
+	if not is_instance_valid(node) or not (node is Node2D) or not (node.get_parent() is Node2D):
+		error("to_3d: hace falta una figura, un trazado o un grupo del lienzo")
+		return null
+	var n2 := node as Node2D
+	var parent := n2.get_parent() as Node2D
+	var X = load("res://script_gdscript/shapes/extrude3d.gd")
+	var pieces: Array = X.pieces_of(n2, parent)
+	if pieces.is_empty():
+		error("to_3d: «%s» no tiene relleno ni trazo que extruir" % n2.name)
+		return null
+	var bb := Rect2()
+	var first := true
+	for pc in pieces:
+		for r in pc["rings"]:
+			for q in (r as PackedVector2Array):
+				if first:
+					bb = Rect2(q, Vector2.ZERO)
+					first = false
+				else:
+					bb = bb.expand(q)
+	var c := bb.get_center()
+	for pc in pieces:
+		var moved: Array = []
+		for r in pc["rings"]:
+			var t := PackedVector2Array(r)
+			for i in t.size():
+				t[i] -= c
+			moved.append(t)
+		pc["rings"] = moved
+	var side := maxf(bb.size.x, bb.size.y)
+	var m = load("res://script_gdscript/shapes/VectorModel3D.gd").new()
+	m.name = "%s 3D" % n2.name
+	m.size = Vector2(maxf(48.0, bb.size.x * 1.35), maxf(48.0, bb.size.y * 1.35))
+	m.position = c
+	if "doc_position" in m:
+		m.doc_position = DVec2.from_v2(c)
+	var depth := float(params.get("depth", clampf(side * 0.12, 4.0, 400.0)))
+	var bevel := float(params.get("bevel", depth * 0.12))
+	m.light_preset = "Gráfico"
+	m.fit_on_build = true
+	m.set_extrude(pieces, depth, bevel, String(params.get("material", "glossy")))
+	m.model_rotation = params.get("rotation", Vector3(-18.0, 26.0, 0.0))
+	_replace_pieces([[n2, [m], parent]], "Convertir en 3D")
+	var sm := _n("SelectionManager")
+	if sm and sm.has_method("select"):
+		sm.select(m)
+	return m
+
+## Exporta un modelo 3D a .glb (con materiales) o .obj (solo geometría).
+func export_3d(model: Node, path: String) -> bool:
+	if not is_instance_valid(model) or not model.has_method("export_mesh"):
+		error("export_3d: el objeto no es un modelo 3D")
+		return false
+	return model.export_mesh(path)
+
 # ── RECOLOREAR ILUSTRACIÓN (recolor.gd) ──────────────────────────────────────
 const _Recolor = preload("res://script_gdscript/shapes/recolor.gd")
 

@@ -64,7 +64,7 @@ const NEEDS_SELECTION: Array[String] = [
 	"bring_to_front", "bring_forward", "send_backward", "send_to_back",
 	"flip_h", "flip_v", "rotate_cw", "rotate_ccw", "group", "ungroup", "ungroup_all", "rename",
 	"make_blend", "expand_blend", "make_layout", "release_layout", "data_merge",
-	"outline_stroke", "expand_shape_fx", "recolor", "make_slice",
+	"outline_stroke", "expand_shape_fx", "recolor", "make_slice", "to_3d", "export_3d",
 	"toggle_visibility", "toggle_lock", "invert_fill_stroke",
 	"align_left", "align_center_h", "align_right", "align_top", "align_middle", "align_bottom",
 	"align_text_left", "align_text_center", "align_text_right",
@@ -140,6 +140,34 @@ static func execute(id: String, host: Node) -> void:
 				fd.queue_free())
 			fd.canceled.connect(fd.queue_free)
 			fd.popup_centered(Vector2i(800, 520))
+		"export_3d":
+			var sel_e := selection(host)
+			var model: Node = sel_e[0] if sel_e.size() == 1 and sel_e[0].has_method("export_mesh") else null
+			if model:
+				var fd3 := FileDialog.new()
+				fd3.file_mode = FileDialog.FILE_MODE_SAVE_FILE
+				fd3.access = FileDialog.ACCESS_FILESYSTEM
+				fd3.title = TranslationServer.translate("Exportar modelo 3D")
+				fd3.filters = PackedStringArray(["*.glb ; GLB (Blender, web, AR)", "*.obj ; OBJ (+ .mtl)"])
+				fd3.current_file = String(model.name).validate_filename() + ".glb"
+				host.get_tree().root.add_child(fd3)
+				fd3.file_selected.connect(func(p: String) -> void:
+					var pme := host.get_node_or_null("/root/PluginManager")
+					var ok: bool = pme != null and pme.api != null and pme.api.export_3d(model, p)
+					var un3 := host.get_node_or_null("/root/UserNotices")
+					if un3 and un3.has_method("show_notice"):
+						un3.show_notice("info" if ok else "error", (TranslationServer.translate("Exportado «%s».") if ok else TranslationServer.translate("No se pudo exportar «%s».")) % p.get_file())
+					fd3.queue_free())
+				fd3.canceled.connect(fd3.queue_free)
+				fd3.popup_centered(Vector2i(800, 520))
+		"to_3d":
+			# Vector → 3D: con varias, primero se agrupan (un modelo con todas)
+			var pm3 := host.get_node_or_null("/root/PluginManager")
+			var sel3 := selection(host).filter(func(n) -> bool: return is_instance_valid(n))
+			if pm3 and pm3.api and not sel3.is_empty():
+				var src: Node = sel3[0] if sel3.size() == 1 else pm3.api.group(sel3, "Grupo 3D")
+				if src:
+					pm3.api.to_3d(src)
 		"recolor":
 			var selr := selection(host)
 			if not selr.is_empty():
@@ -685,6 +713,24 @@ static func can_outline_stroke(host: Node) -> bool:
 	return selection(host).any(func(n) -> bool: return PC.editable(n) and float(n.get("stroke_width")) > 0.0)
 
 ## ¿Algún objeto de la selección con efectos de forma?
+## ¿Se puede convertir la selección en un modelo 3D (figuras, trazados,
+## grupos; no modelos 3D, imágenes ni textos)?
+## ¿Hay un modelo 3D seleccionado (para exportarlo a GLB / OBJ)?
+static func can_export_3d(host: Node) -> bool:
+	var sel := selection(host)
+	return sel.size() == 1 and is_instance_valid(sel[0]) and sel[0].has_method("export_mesh")
+
+static func can_to_3d(host: Node) -> bool:
+	var sel := selection(host)
+	if sel.is_empty():
+		return false
+	for n in sel:
+		if not is_instance_valid(n) or n.has_method("is_extruded") or n is Sprite2D or n is Line2D:
+			return false
+		if n.has_meta("shape_type") and String(n.get_meta("shape_type")).begins_with("text"):
+			return false
+	return true
+
 static func has_shape_fx(host: Node) -> bool:
 	return selection(host).any(func(n) -> bool: return load("res://script_gdscript/api/vectopen_api.gd").node_has_shape_fx(n))
 

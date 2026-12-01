@@ -91,6 +91,10 @@ var _is_capturing: bool = false
 
 # ── Iluminación ─────────────────────────────────────────────────────────────
 const LIGHT_PRESETS := {
+	# GRÁFICO (vector → 3D): la cara frontal conserva el color del diseño
+	# (luz + ambiente ≈ 1, tono lineal) y los lados se oscurecen con el volumen.
+	"Gráfico": {"key": [0.95, Color(1, 1, 1), Vector3(-52, 38, 0)], "fill": [0.22, Color(1, 1, 1), Vector3(-10, -60, 0)],
+		"rim": [0.35, Color(1, 1, 1), Vector3(-10, 175, 0)], "ambient": 0.5, "sky_top": Color(0.55, 0.56, 0.58), "sky_horizon": Color(0.62, 0.62, 0.63), "ground": Color(0.3, 0.3, 0.3), "linear": true},
 	"Estudio": {"key": [1.35, Color(1.0, 0.97, 0.92), Vector3(-40, 35, 0)], "fill": [0.45, Color(0.85, 0.9, 1.0), Vector3(-15, -60, 0)],
 		"rim": [0.8, Color(1, 1, 1), Vector3(-10, 175, 0)], "ambient": 0.35, "sky_top": Color(0.62, 0.66, 0.72), "sky_horizon": Color(0.8, 0.8, 0.82), "ground": Color(0.25, 0.24, 0.23)},
 	"Exterior": {"key": [2.0, Color(1.0, 0.95, 0.85), Vector3(-55, 30, 0)], "fill": [0.0, Color.WHITE, Vector3.ZERO],
@@ -145,6 +149,159 @@ var _current_imported_scene: Node = null
 # Dimensiones base del AABB normalizado
 var _model_base_scale: float = 1.0
 
+# ── VECTOR → 3D (0.2.6, extrude3d.gd) ──────────────────────────────────────
+## Piezas 2D de las que sale la malla: [{rings: [PackedVector2Array], color,
+## z, depth_scale}]. Vacío = modelo importado (.glb) o cubo de ejemplo.
+var extrude_pieces: Array = []
+## Profundidad de la extrusión (px del lienzo).
+@export var extrude_depth: float = 40.0:
+	set(v):
+		extrude_depth = clampf(v, 0.5, 5000.0)
+		_rebuild_extrude()
+## Bisel redondeado del borde (px). 0 = arista viva.
+@export var extrude_bevel: float = 4.0:
+	set(v):
+		extrude_bevel = clampf(v, 0.0, 2000.0)
+		_rebuild_extrude()
+## Material: matte · glossy · metal · plastic.
+@export var extrude_material: String = "glossy":
+	set(v):
+		extrude_material = v if v in ["matte", "glossy", "metal", "plastic"] else "glossy"
+		_rebuild_extrude()
+var extrude_build_ms := 0.0
+## Al convertir: encuadrar la cámara para que la cara mida como el dibujo.
+var fit_on_build := false
+var _extrude_base_scale := 0.0
+
+func is_extruded() -> bool:
+	return not extrude_pieces.is_empty()
+
+## Convierte este objeto en la extrusión de `pieces` (ver extrude3d.pieces_of).
+func set_extrude(pieces: Array, depth: float = -1.0, bevel: float = -1.0, mat: String = "") -> void:
+	extrude_pieces = pieces
+	_extrude_base_scale = 0.0
+	if depth > 0.0:
+		extrude_depth = depth
+	if bevel >= 0.0:
+		extrude_bevel = bevel
+	if mat != "":
+		extrude_material = mat
+	model_path = ""
+	_rebuild_extrude()
+
+func _rebuild_extrude() -> void:
+	if extrude_pieces.is_empty() or not is_instance_valid(_model_container):
+		return
+	var t0 := Time.get_ticks_usec()
+	var mesh: ArrayMesh = load("res://script_gdscript/shapes/extrude3d.gd").build(extrude_pieces,
+		{"depth": extrude_depth, "bevel": extrude_bevel, "segments": 4, "material": extrude_material})
+	extrude_build_ms = (Time.get_ticks_usec() - t0) / 1000.0
+	var holder := Node3D.new()
+	holder.name = "Extrusion"
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	holder.add_child(mi)
+	if is_instance_valid(_current_imported_scene):
+		_current_imported_scene.queue_free()
+	_current_imported_scene = holder
+	if is_instance_valid(_fallback_mesh):
+		_fallback_mesh.visible = false
+	_model_container.add_child(holder)
+	# Encaje por la CARA (no por la profundidad): cambiar la profundidad no
+	# encoge el dibujo.
+	var aabb := mesh.get_aabb() if mesh and mesh.get_surface_count() > 0 else AABB(Vector3(-1, -1, -1), Vector3(2, 2, 2))
+	var first_fit := _extrude_base_scale <= 0.0
+	if first_fit:
+		_extrude_base_scale = 2.2 / maxf(0.001, maxf(aabb.size.x, aabb.size.y))
+	_model_base_scale = _extrude_base_scale
+	var c := aabb.get_center()
+	holder.position = -Vector3(c.x, c.y, 0.0) * _model_base_scale
+	holder.scale = Vector3.ONE * _model_base_scale
+	if first_fit and fit_on_build:
+		fit_on_build = false
+		# la cara ocupa en el recuadro lo mismo que el dibujo 2D (margen 1,35)
+		var fw := aabb.size.x * _model_base_scale
+		var fh := aabb.size.y * _model_base_scale
+		var asp := size.x / maxf(1.0, size.y)
+		camera_distance = maxf(fh, fw / asp) * 1.35 / (2.0 * tan(deg_to_rad(camera_fov) * 0.5)) + aabb.size.z * _model_base_scale * 0.5
+	_apply_model_transform()
+	request_render_update()
+
+## Exporta la malla a .glb (geometría + materiales, con el giro del modelo)
+## o .obj (+ .mtl con los colores). Unidades: 1 = 1 px del lienzo.
+func export_mesh(path: String) -> bool:
+	if not is_instance_valid(_current_imported_scene):
+		return false
+	var ext := path.get_extension().to_lower()
+	# copia sin la escala de encuadre: tamaño real (px), con el giro del modelo
+	var root := Node3D.new()
+	root.name = String(name).validate_node_name()
+	var copy := _current_imported_scene.duplicate() as Node3D
+	copy.position = Vector3.ZERO
+	copy.scale = Vector3.ONE if is_extruded() else copy.scale
+	copy.rotation_degrees = model_rotation
+	root.add_child(copy)
+	var ok := false
+	if ext == "glb" or ext == "gltf":
+		var doc := GLTFDocument.new()
+		var st := GLTFState.new()
+		if doc.append_from_scene(root, st) == OK:
+			ok = doc.write_to_filesystem(st, path) == OK
+	elif ext == "obj":
+		ok = _write_obj(copy, path)
+	root.free()
+	return ok
+
+func _write_obj(node: Node3D, path: String) -> bool:
+	var obj := PackedStringArray(["# Vectopen — %s" % name, "mtllib %s" % path.get_file().get_basename() + ".mtl"])
+	var mtl := PackedStringArray()
+	var vbase := 1
+	var mi_list: Array = node.find_children("*", "MeshInstance3D", true, false)
+	if node is MeshInstance3D:
+		mi_list.push_front(node)
+	var mcount := 0
+	for mi in mi_list:
+		var mesh: Mesh = (mi as MeshInstance3D).mesh
+		if mesh == null:
+			continue
+		var xf: Transform3D = node.global_transform.affine_inverse() * (mi as MeshInstance3D).global_transform if node.is_inside_tree() else (mi as MeshInstance3D).transform
+		for si in mesh.get_surface_count():
+			var arr := mesh.surface_get_arrays(si)
+			var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			var ns = arr[Mesh.ARRAY_NORMAL]
+			var ids = arr[Mesh.ARRAY_INDEX]
+			mcount += 1
+			var mname := "m%d" % mcount
+			var mat := mesh.surface_get_material(si) as BaseMaterial3D
+			var col := mat.albedo_color if mat else Color.WHITE
+			mtl.append("newmtl %s\nKd %.4f %.4f %.4f\nd %.4f\n" % [mname, col.r, col.g, col.b, col.a])
+			obj.append("usemtl %s" % mname)
+			for v in vs:
+				var w: Vector3 = xf * v
+				obj.append("v %.4f %.4f %.4f" % [w.x, w.y, w.z])
+			if ns is PackedVector3Array:
+				for nn in ns:
+					var wn: Vector3 = (xf.basis * nn).normalized()
+					obj.append("vn %.4f %.4f %.4f" % [wn.x, wn.y, wn.z])
+			var tri: PackedInt32Array = ids if ids is PackedInt32Array else PackedInt32Array(range(vs.size()))
+			for t in range(0, tri.size() - 2, 3):
+				# OBJ: antihorario de frente (Godot dibuja horario)
+				var a2 := tri[t] + vbase
+				var b2 := tri[t + 2] + vbase
+				var c2 := tri[t + 1] + vbase
+				obj.append("f %d//%d %d//%d %d//%d" % [a2, a2, b2, b2, c2, c2])
+			vbase += vs.size()
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		return false
+	f.store_string("\n".join(obj) + "\n")
+	f.close()
+	var fm := FileAccess.open(path.get_basename() + ".mtl", FileAccess.WRITE)
+	if fm:
+		fm.store_string("\n".join(mtl))
+		fm.close()
+	return mcount > 0
+
 func _init() -> void:
 	_register_doc_extent("size")
 	_setup_3d_pipeline()
@@ -155,7 +312,9 @@ func _exit_tree() -> void:
 
 func _ready() -> void:
 	_update_viewport_size()
-	if not model_path.is_empty() and not is_instance_valid(_current_imported_scene):
+	if is_extruded() and not is_instance_valid(_current_imported_scene):
+		_rebuild_extrude()
+	elif not model_path.is_empty() and not is_instance_valid(_current_imported_scene):
 		load_model(model_path)
 	elif not is_instance_valid(_current_imported_scene):
 		_show_fallback_cube()
@@ -333,6 +492,7 @@ func _apply_lighting() -> void:
 		var top: Color = pr["sky_top"]
 		_env.ambient_light_color = top.lerp(pr["sky_horizon"], 0.5).lerp(pr["ground"], 0.2)
 		_env.ambient_light_energy = float(pr["ambient"]) * ambient_energy
+		_env.tonemap_mode = Environment.TONE_MAPPER_LINEAR if bool(pr.get("linear", false)) else Environment.TONE_MAPPER_FILMIC
 
 func _apply_model_transform() -> void:
 	if not is_instance_valid(_model_container):
@@ -742,4 +902,7 @@ func get_state() -> Dictionary:
 	s["model_shadows"] = model_shadows
 	s["light_color"] = light_color
 	s["ambient_energy"] = ambient_energy
+	s["extrude_depth"] = extrude_depth
+	s["extrude_bevel"] = extrude_bevel
+	s["extrude_material"] = extrude_material
 	return s

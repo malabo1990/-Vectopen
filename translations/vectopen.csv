@@ -1550,3 +1550,17 @@ Este objeto no tiene trazo,This object has no stroke,Este objeto no tiene trazo,
 Máscara de recorte,Clipping mask,Máscara de recorte,Masque d'écrêtage,Schnittmaske,Máscara de recorte,Обтравочная маска,剪切蒙版,クリッピングマスク,قناع القص,क्लिपिंग मास्क
 Ambos,Both,Ambos,Les deux,Beides,Ambos,Оба,两者,両方,كلاهما,दोनों
 Relleno y trazo: recorta con el área y el trazo,Fill and stroke: clips with the area and the stroke,Relleno y trazo: recorta con el área y el trazo,Remplissage et contour : découpe avec la surface et le contour,Füllung und Kontur: schneidet mit Fläche und Kontur zu,Preenchimento e traço: recorta com a área e o traço,Заливка и обводка: обрезает по площади и обводке,填充和描边：用区域和描边裁剪,塗りと線：面と線で切り抜きます,التعبئة والحد: يقص بالمساحة والحد,भराव और स्ट्रोक: क्षेत्र और स्ट्रोक से काटता है
+Convertir en 3D,Convert to 3D,Convertir en 3D,Convertir en 3D,In 3D umwandeln,Converter em 3D,Преобразовать в 3D,转换为 3D,3D に変換,تحويل إلى ثلاثي الأبعاد,3D में बदलें
+Profundidad,Depth,Profundidad,Profondeur,Tiefe,Profundidade,Глубина,深度,奥行き,العمق,गहराई
+Bisel,Bevel,Bisel,Biseau,Fase,Bisel,Фаска,倒角,ベベル,الشطف,बेवल
+Material,Material,Material,Matériau,Material,Material,Материал,材质,マテリアル,المادة,सामग्री
+Brillante,Glossy,Brillante,Brillant,Glänzend,Brilhante,Глянцевый,光泽,光沢,لامع,चमकदार
+Mate,Matte,Mate,Mat,Matt,Fosco,Матовый,哑光,マット,مطفي,मैट
+Plástico,Plastic,Plástico,Plastique,Kunststoff,Plástico,Пластик,塑料,プラスチック,بلاستيك,प्लास्टिक
+Metal,Metal,Metal,Métal,Metall,Metal,Металл,金属,メタル,معدن,धातु
+Gráfico,Graphic,Gráfico,Graphique,Grafisch,Gráfico,Графика,图形,グラフィック,رسومي,ग्राफ़िक
+Desde vector (extrusión),From vector (extrusion),Desde vector (extrusión),Depuis un vecteur (extrusion),Aus Vektor (Extrusion),De vetor (extrusão),Из вектора (выдавливание),来自矢量（挤出）,ベクターから（押し出し）,من متجه (بثق),वेक्टर से (एक्सट्रूज़न)
+Exportar modelo 3D…,Export 3D model…,Exportar modelo 3D…,Exporter le modèle 3D…,3D-Modell exportieren…,Exportar modelo 3D…,Экспорт 3D-модели…,导出 3D 模型…,3D モデルを書き出し…,تصدير النموذج ثلاثي الأبعاد…,3D मॉडल निर्यात करें…
+Exportar modelo 3D,Export 3D model,Exportar modelo 3D,Exporter le modèle 3D,3D-Modell exportieren,Exportar modelo 3D,Экспорт 3D-модели,导出 3D 模型,3D モデルを書き出し,تصدير النموذج ثلاثي الأبعاد,3D मॉडल निर्यात करें
+Exportado «%s».,Exported “%s”.,Exportado «%s».,« %s » exporté.,„%s“ exportiert.,«%s» exportado.,«%s» экспортирован.,已导出“%s”。,「%s」を書き出しました。,تم تصدير «%s».,«%s» निर्यात किया गया।
+No se pudo exportar «%s».,Couldn't export “%s”.,No se pudo exportar «%s».,Impossible d'exporter « %s ».,„%s“ konnte nicht exportiert werden.,Não foi possível exportar «%s».,Не удалось экспортировать «%s».,无法导出“%s”。,「%s」を書き出せませんでした。,تعذر تصدير «%s».,«%s» निर्यात नहीं हो सका।

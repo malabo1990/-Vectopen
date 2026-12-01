@@ -205,6 +205,10 @@ func _build_level_2_contextual_items(kind: String) -> void:
 			if ContextMenuActions.has_shape_fx(self):
 				_add_menu_item("expand_shape_fx", "Expandir efectos de forma", "")
 			_add_menu_item("recolor", "Recolorear ilustración…", "")
+			if ContextMenuActions.can_to_3d(self):
+				_add_menu_item("to_3d", "Convertir en 3D", "")
+			if ContextMenuActions.can_export_3d(self):
+				_add_menu_item("export_3d", "Exportar modelo 3D…", "")
 			if ContextMenuActions.can_make_slice(self):
 				_add_menu_item("make_slice", "Convertir en sector de exportación", "")
 			if ContextMenuActions.can_make_layout(self):
@@ -239,6 +243,8 @@ func _build_level_2_contextual_items(kind: String) -> void:
 			elif ContextMenuActions.can_make_layout(self):
 				_add_menu_item("make_layout", "Convertir en contenedor (Auto Layout)", "")
 			_add_menu_item("recolor", "Recolorear ilustración…", "")
+			if ContextMenuActions.can_to_3d(self):
+				_add_menu_item("to_3d", "Convertir en 3D", "")
 			_add_menu_item("ungroup_all", "Desagrupar todo", "Ctrl+Shift+G")
 			_add_separator()
 		"multi":
@@ -248,6 +254,8 @@ func _build_level_2_contextual_items(kind: String) -> void:
 				_add_menu_item("make_blend", "Crear fusión (Blend)", "")
 			if ContextMenuActions.can_make_layout(self):
 				_add_menu_item("make_layout", "Convertir en contenedor (Auto Layout)", "")
+			if ContextMenuActions.can_to_3d(self):
+				_add_menu_item("to_3d", "Convertir en 3D", "")
 			_add_menu_item("distribute_horizontal", "Distribuir horizontal", "")
 			_add_menu_item("distribute_vertical", "Distribuir vertical", "")
 			_add_separator()

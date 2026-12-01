@@ -576,6 +576,19 @@ static func _serialize_element(node: Node2D) -> Dictionary:
 			"target": [node.view_target.x, node.view_target.y, node.view_target.z], "ortho": node.camera_ortho}
 		base["lighting"] = {"preset": node.light_preset, "shadows": node.model_shadows,
 			"color": _col(node.light_color), "ambient": node.ambient_energy}
+		if node.is_extruded():
+			# VECTOR → 3D: las piezas 2D y los parámetros (la malla se rehace al abrir)
+			var pcs: Array = []
+			for pc in node.extrude_pieces:
+				var rs: Array = []
+				for r in pc.get("rings", []):
+					var flat: Array = []
+					for q in (r as PackedVector2Array):
+						flat.append(snappedf(q.x, 0.01))
+						flat.append(snappedf(q.y, 0.01))
+					rs.append(flat)
+				pcs.append({"rings": rs, "color": _col(pc.get("color", Color.WHITE)), "z": float(pc.get("z", 0.0)), "ds": float(pc.get("depth_scale", 1.0))})
+			base["extrude"] = {"pieces": pcs, "depth": node.extrude_depth, "bevel": node.extrude_bevel, "material": node.extrude_material}
 		return base
 	# GRUPO: cualquier Node2D con hijos Node2D que no sea un tipo conocido.
 	if base.has("children"):
@@ -1473,7 +1486,19 @@ static func _element_from(d: Dictionary) -> Node2D:
 				m3d.light_color = _to_col(l.get("color", [1, 1, 1, 1]))
 				m3d.ambient_energy = float(l.get("ambient", 1.0))
 			var mp: String = String(d.get("model_path", ""))
-			if not mp.is_empty() and _safe_path(mp):
+			if d.get("extrude") is Dictionary:
+				var ex: Dictionary = d["extrude"]
+				var pcs: Array = []
+				for pc in ex.get("pieces", []):
+					var rs: Array = []
+					for flat in pc.get("rings", []):
+						var r := PackedVector2Array()
+						for i in range(0, (flat as Array).size() - 1, 2):
+							r.append(Vector2(float(flat[i]), float(flat[i + 1])))
+						rs.append(r)
+					pcs.append({"rings": rs, "color": _to_col(pc.get("color", [1, 1, 1, 1])), "z": float(pc.get("z", 0.0)), "depth_scale": float(pc.get("ds", 1.0))})
+				m3d.set_extrude(pcs, float(ex.get("depth", 40.0)), float(ex.get("bevel", 4.0)), String(ex.get("material", "glossy")))
+			elif not mp.is_empty() and _safe_path(mp):
 				m3d.model_path = mp
 			return m3d
 		"group":

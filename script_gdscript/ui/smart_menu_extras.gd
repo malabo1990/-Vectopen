@@ -28,6 +28,8 @@ const _ITEMS := [
 	["OutlineStroke", "outline_stroke", "Contornear trazo"],
 	["ExpandShapeFx", "expand_shape_fx", "Expandir efectos de forma"],
 	["Recolor", "recolor", "Recolorear ilustración…"],
+	["To3D", "to_3d", "Convertir en 3D"],
+	["Export3D", "export_3d", "Exportar modelo 3D…"],
 	["MakeSlice", "make_slice", "Convertir en sector de exportación"],
 	["ExportSlices", "export_slices", "Exportar sectores…"],
 ]
@@ -98,6 +100,10 @@ func _applies(action: String) -> bool:
 		return ContextMenuActions.can_make_slice(_menu)
 	if action == "export_slices":
 		return sel.is_empty() and ContextMenuActions.has_slices(_menu)
+	if action == "export_3d":
+		return ContextMenuActions.can_export_3d(_menu)
+	if action == "to_3d":
+		return ContextMenuActions.can_to_3d(_menu)
 	if action == "outline_stroke":
 		return ContextMenuActions.can_outline_stroke(_menu)
 	if action == "expand_shape_fx":

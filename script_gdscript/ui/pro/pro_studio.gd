@@ -1065,6 +1065,7 @@ func _build_transform_page() -> void:
 		"points_count", "inner_radius_ratio", "inner_corner_radius", "star_angle",
 		"shape_mode", "start_angle_deg", "end_angle_deg", "drop_curvature",
 		"columns", "column_gap",
+		"extrude_depth", "extrude_bevel", "extrude_material",
 		"model_rotation_x", "model_rotation_y", "model_rotation_z", "camera_distance", "camera_fov",
 		"camera_ortho", "light_preset", "light_energy", "light_rotation_x", "light_rotation_y",
 		"light_color", "ambient_energy", "model_shadows",

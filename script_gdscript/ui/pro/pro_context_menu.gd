@@ -75,6 +75,10 @@ func rebuild() -> void:
 			if ContextMenuActions.has_shape_fx(self):
 				_add(self, "expand_shape_fx", "Expandir efectos de forma")
 			_add(self, "recolor", "Recolorear ilustración…")
+			if ContextMenuActions.can_to_3d(self):
+				_add(self, "to_3d", "Convertir en 3D")
+			if ContextMenuActions.can_export_3d(self):
+				_add(self, "export_3d", "Exportar modelo 3D…")
 			if ContextMenuActions.can_make_slice(self):
 				_add(self, "make_slice", "Convertir en sector de exportación")
 			add_separator()
@@ -93,6 +97,8 @@ func rebuild() -> void:
 				add_separator()
 			if ContextMenuActions.can_make_layout(self):
 				_add(self, "make_layout", "Convertir en contenedor (Auto Layout)")
+			if ContextMenuActions.can_to_3d(self):
+				_add(self, "to_3d", "Convertir en 3D")
 		"none":
 			_add(self, "insert_toc", "Insertar índice de páginas")
 			if ContextMenuActions.has_slices(self):
@@ -108,6 +114,8 @@ func rebuild() -> void:
 			elif ContextMenuActions.can_make_layout(self):
 				_add(self, "make_layout", "Convertir en contenedor (Auto Layout)")
 			_add(self, "recolor", "Recolorear ilustración…")
+			if ContextMenuActions.can_to_3d(self):
+				_add(self, "to_3d", "Convertir en 3D")
 			_add(self, "ungroup", "Desagrupar", KEY_G | KEY_MASK_CTRL | KEY_MASK_SHIFT)
 			add_separator()
 
