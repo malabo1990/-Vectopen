@@ -1,0 +1,171 @@
+# =============================================================================
+# RUTA: res://script_gdscript/shapes/mannequin3d.gd
+# MANIQUÍ 3D DE PERSONAJE (0.2.6), como el de Clip Studio Paint: una figura
+# articulada para usar de referencia al dibujar. Se construye por código
+# (cápsulas y esferas) con un esqueleto de articulaciones (Node3D anidados):
+# cada articulación gira (X, Y, Z en grados). Poses listas y complexión.
+#   datos: {pose: {articulación: [x, y, z]}, build: 0.8..1.4, head: 0.8..1.3}
+# Unidades: metros (la altura ronda 1,75); VectorModel3D la encaja.
+# =============================================================================
+extends RefCounted
+
+## articulación: [padre, posición respecto al padre, largo del segmento que
+## cuelga (hacia -Y salvo los pies), radio]
+const JOINTS := {
+	"pelvis": ["", Vector3(0, 0.95, 0), 0.0, 0.13],
+	"spine": ["pelvis", Vector3(0, 0.06, 0), 0.24, 0.12],
+	"chest": ["spine", Vector3(0, 0.24, 0), 0.2, 0.15],
+	"neck": ["chest", Vector3(0, 0.22, 0), 0.08, 0.05],
+	"head": ["neck", Vector3(0, 0.09, 0), 0.0, 0.11],
+	"shoulder_l": ["chest", Vector3(0.19, 0.18, 0), 0.29, 0.05],
+	"elbow_l": ["shoulder_l", Vector3(0, -0.29, 0), 0.26, 0.042],
+	"wrist_l": ["elbow_l", Vector3(0, -0.26, 0), 0.09, 0.035],
+	"shoulder_r": ["chest", Vector3(-0.19, 0.18, 0), 0.29, 0.05],
+	"elbow_r": ["shoulder_r", Vector3(0, -0.29, 0), 0.26, 0.042],
+	"wrist_r": ["elbow_r", Vector3(0, -0.26, 0), 0.09, 0.035],
+	"hip_l": ["pelvis", Vector3(0.1, -0.04, 0), 0.44, 0.07],
+	"knee_l": ["hip_l", Vector3(0, -0.44, 0), 0.42, 0.055],
+	"ankle_l": ["knee_l", Vector3(0, -0.42, 0), 0.0, 0.045],
+	"hip_r": ["pelvis", Vector3(-0.1, -0.04, 0), 0.44, 0.07],
+	"knee_r": ["hip_r", Vector3(0, -0.44, 0), 0.42, 0.055],
+	"ankle_r": ["knee_r", Vector3(0, -0.42, 0), 0.0, 0.045],
+}
+## orden de construcción (padres antes que hijos) y nombres en la interfaz
+const ORDER := ["pelvis", "spine", "chest", "neck", "head", "shoulder_l", "elbow_l", "wrist_l",
+	"shoulder_r", "elbow_r", "wrist_r", "hip_l", "knee_l", "ankle_l", "hip_r", "knee_r", "ankle_r"]
+const LABELS := {"pelvis": "Cadera (todo)", "spine": "Columna", "chest": "Pecho", "neck": "Cuello", "head": "Cabeza",
+	"shoulder_l": "Hombro izq.", "elbow_l": "Codo izq.", "wrist_l": "Muñeca izq.",
+	"shoulder_r": "Hombro der.", "elbow_r": "Codo der.", "wrist_r": "Muñeca der.",
+	"hip_l": "Cadera izq.", "knee_l": "Rodilla izq.", "ankle_l": "Tobillo izq.",
+	"hip_r": "Cadera der.", "knee_r": "Rodilla der.", "ankle_r": "Tobillo der."}
+
+## Poses (grados). Lo que no aparece, a 0. Brazos: Z abre / cierra, X
+## adelante / atrás; piernas: X adelante (negativo) / atrás.
+const POSES := {
+	"stand": {"shoulder_l": [0, 0, 8], "shoulder_r": [0, 0, -8], "elbow_l": [-8, 0, 0], "elbow_r": [-8, 0, 0]},
+	"tpose": {"shoulder_l": [0, 0, 90], "shoulder_r": [0, 0, -90]},
+	"walk": {"shoulder_l": [25, 0, 6], "shoulder_r": [-25, 0, -6], "elbow_l": [-20, 0, 0], "elbow_r": [-30, 0, 0],
+		"hip_l": [-25, 0, 0], "hip_r": [18, 0, 0], "knee_l": [10, 0, 0], "knee_r": [28, 0, 0], "ankle_r": [-12, 0, 0], "chest": [0, 6, 0]},
+	"run": {"spine": [-12, 0, 0], "shoulder_l": [55, 0, 10], "shoulder_r": [-50, 0, -10], "elbow_l": [-85, 0, 0], "elbow_r": [-85, 0, 0],
+		"hip_l": [-60, 0, 0], "hip_r": [30, 0, 0], "knee_l": [70, 0, 0], "knee_r": [80, 0, 0], "ankle_l": [-15, 0, 0], "head": [10, 0, 0]},
+	"sit": {"pelvis": [0, 0, 0], "hip_l": [-90, 0, 4], "hip_r": [-90, 0, -4], "knee_l": [90, 0, 0], "knee_r": [90, 0, 0],
+		"shoulder_l": [-15, 0, 10], "shoulder_r": [-15, 0, -10], "elbow_l": [-50, 0, 0], "elbow_r": [-50, 0, 0]},
+	"wave": {"shoulder_l": [0, 0, 8], "elbow_l": [-8, 0, 0], "shoulder_r": [0, 0, -150], "elbow_r": [0, 0, -35], "head": [0, -10, 4], "chest": [0, -6, 0]},
+	"think": {"shoulder_l": [0, 0, 10], "shoulder_r": [-40, 0, -5], "elbow_r": [-140, 0, 0], "wrist_r": [0, 0, -20],
+		"head": [8, 0, -10], "neck": [6, 0, 0], "hip_l": [-4, 0, 0], "hip_r": [6, 0, 0]},
+	"jump": {"spine": [-6, 0, 0], "shoulder_l": [0, 0, 150], "shoulder_r": [0, 0, -150], "elbow_l": [0, 0, 20], "elbow_r": [0, 0, -20],
+		"hip_l": [-35, 0, 6], "hip_r": [-20, 0, -6], "knee_l": [70, 0, 0], "knee_r": [55, 0, 0], "head": [-8, 0, 0]},
+	"hero": {"shoulder_l": [0, 0, 30], "elbow_l": [0, 0, 90], "shoulder_r": [0, 0, -30], "elbow_r": [0, 0, -90],
+		"hip_l": [0, 0, 8], "hip_r": [0, 0, -8], "chest": [-4, 0, 0], "head": [-6, 0, 0]},
+}
+const POSE_LABELS := [["stand", "De pie"], ["walk", "Caminar"], ["run", "Correr"], ["sit", "Sentado"],
+	["wave", "Saludar"], ["think", "Pensar"], ["jump", "Saltar"], ["hero", "Héroe"], ["tpose", "En T"]]
+
+static func default_data() -> Dictionary:
+	return {"pose": pose_copy("stand"), "build": 1.0, "head": 1.0}
+
+static func pose_copy(name: String) -> Dictionary:
+	var out := {}
+	var p: Dictionary = POSES.get(name, {})
+	for k in p:
+		out[k] = [float(p[k][0]), float(p[k][1]), float(p[k][2])]
+	return out
+
+static func joint_rot(data: Dictionary, j: String) -> Vector3:
+	var a = (data.get("pose", {}) as Dictionary).get(j)
+	return Vector3(float(a[0]), float(a[1]), float(a[2])) if a is Array and a.size() >= 3 else Vector3.ZERO
+
+## Construye la figura. Devuelve el nodo raíz (los pies tocan y = 0).
+static func build(data: Dictionary, mat: Material) -> Node3D:
+	var root := Node3D.new()
+	root.name = "Mannequin"
+	var bk := clampf(float(data.get("build", 1.0)), 0.6, 1.6)
+	var headk := clampf(float(data.get("head", 1.0)), 0.7, 1.4)
+	var nodes := {}
+	var joint_mat := mat
+	for j in ORDER:
+		var spec: Array = JOINTS[j]
+		var n := Node3D.new()
+		n.name = j
+		n.position = spec[1]
+		var r := joint_rot(data, j)
+		n.rotation_degrees = r
+		var parent: Node3D = root if String(spec[0]) == "" else nodes[String(spec[0])]
+		parent.add_child(n)
+		nodes[j] = n
+		var rad := float(spec[3]) * bk
+		var length := float(spec[2])
+		# esfera de la articulación (la cabeza, más grande). El torso no
+		# lleva bolas (la del pecho quedaba como un globo en medio).
+		if j in ["spine", "chest"]:
+			pass
+		else:
+			_add_joint_ball(n, j, rad, headk, joint_mat)
+		# segmento (cápsula) que cuelga de la articulación
+		if length > 0.0:
+			var c := MeshInstance3D.new()
+			var cm := CapsuleMesh.new()
+			var seg_r := rad * (0.82 if j in ["spine", "neck"] else 0.9)
+			if j == "chest":
+				seg_r = rad
+			cm.radius = seg_r
+			cm.height = maxf(length + seg_r * 0.6, seg_r * 2.05)
+			cm.radial_segments = 20
+			cm.rings = 6
+			c.mesh = cm
+			c.material_override = mat
+			var up: bool = j in ["spine", "chest", "neck"]
+			c.position = Vector3(0, length * 0.5 if up else -length * 0.5, 0)
+			if j == "chest":
+				c.scale = Vector3(1.45, 1.0, 0.85)   # pecho más ancho que hondo
+			n.add_child(c)
+		# manos y pies
+		if j.begins_with("wrist"):
+			var h := MeshInstance3D.new()
+			var hb := BoxMesh.new()
+			hb.size = Vector3(0.05, 0.1, 0.025) * Vector3(bk, 1, bk)
+			h.mesh = hb
+			h.position = Vector3(0, -0.07, 0)
+			h.material_override = mat
+			n.add_child(h)
+		if j.begins_with("ankle"):
+			var f := MeshInstance3D.new()
+			var fb := CapsuleMesh.new()
+			fb.radius = 0.042 * bk
+			fb.height = 0.22
+			f.mesh = fb
+			f.rotation_degrees = Vector3(90, 0, 0)
+			f.position = Vector3(0, -0.04, 0.06)
+			f.material_override = mat
+			n.add_child(f)
+	return root
+
+static func _add_joint_ball(n: Node3D, j: String, rad: float, headk: float, mat: Material) -> void:
+	var s := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radial_segments = 24
+	sm.rings = 12
+	if j == "head":
+		var sr := rad * headk
+		sm.radius = sr
+		sm.height = sr * 2.3   # algo ovalada
+		s.position = Vector3(0, sr * 0.9, 0)
+	elif j == "pelvis":
+		# pelvis: ancha y plana
+		sm.radius = rad
+		sm.height = rad * 2.0
+		s.scale = Vector3(1.35, 0.75, 0.85)
+	else:
+		sm.radius = rad * 1.05
+		sm.height = rad * 2.1
+	s.mesh = sm
+	s.material_override = mat
+	n.add_child(s)
+
+## Material del maniquí: gris claro mate (como Clip Studio) o el del modelo.
+static func material(col: Color = Color(0.82, 0.8, 0.77)) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col
+	m.roughness = 0.7
+	m.metallic_specular = 0.25
+	return m

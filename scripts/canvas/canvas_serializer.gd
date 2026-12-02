@@ -577,6 +577,9 @@ static func _serialize_element(node: Node2D) -> Dictionary:
 			"target": [node.view_target.x, node.view_target.y, node.view_target.z], "ortho": node.camera_ortho}
 		base["lighting"] = {"preset": node.light_preset, "shadows": node.model_shadows,
 			"color": _col(node.light_color), "ambient": node.ambient_energy}
+		if node.is_mannequin():
+			base["mannequin"] = (node.mannequin as Dictionary).duplicate(true)
+			base["mannequin_color"] = _col(node.mannequin_color)
 		if node.is_extruded():
 			# VECTOR → 3D: las piezas 2D y los parámetros (la malla se rehace al abrir)
 			var pcs: Array = []
@@ -1523,7 +1526,11 @@ static func _element_from(d: Dictionary) -> Node2D:
 				m3d.light_color = _to_col(l.get("color", [1, 1, 1, 1]))
 				m3d.ambient_energy = float(l.get("ambient", 1.0))
 			var mp: String = String(d.get("model_path", ""))
-			if d.get("extrude") is Dictionary:
+			if d.get("mannequin") is Dictionary:
+				if d.has("mannequin_color"):
+					m3d.mannequin_color = _to_col(d["mannequin_color"])
+				m3d.set_mannequin(d["mannequin"])
+			elif d.get("extrude") is Dictionary:
 				var ex: Dictionary = d["extrude"]
 				var pcs: Array = []
 				for pc in ex.get("pieces", []):

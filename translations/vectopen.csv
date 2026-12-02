@@ -1621,3 +1621,34 @@ Pulsa «Crear malla» o haz clic dentro de la figura con esta herramienta.,Press
 Color del punto,Point color,Color del punto,Couleur du point,Punktfarbe,Cor do ponto,Цвет точки,点的颜色,点の色,لون النقطة,बिंदु का रंग
 También sirve el color de relleno del inspector o la ventana de color.,The inspector's fill color or the color window also work.,También sirve el color de relleno del inspector o la ventana de color.,La couleur de remplissage de l'inspecteur ou la fenêtre de couleur fonctionnent aussi.,Auch die Füllfarbe im Inspektor oder das Farbfenster funktionieren.,Também serve a cor de preenchimento do inspetor ou a janela de cor.,Также подходит цвет заливки в инспекторе или окно цвета.,也可以用检查器的填充颜色或颜色窗口。,インスペクターの塗り色やカラーウィンドウも使えます。,يمكن أيضًا استخدام لون التعبئة في المفتش أو نافذة الألوان.,इंस्पेक्टर का भराव रंग या रंग विंडो भी काम करते हैं।
 Haz clic en un punto de la malla (doble clic = elegir su color al momento).,Click a mesh point (double-click = pick its color right away).,Haz clic en un punto de la malla (doble clic = elegir su color al momento).,Cliquez sur un point du filet (double-clic = choisir sa couleur aussitôt).,Klicke einen Gitterpunkt (Doppelklick = Farbe sofort wählen).,Clique num ponto da malha (duplo clique = escolher a cor de imediato).,Щёлкните точку сетки (двойной щелчок — сразу выбрать цвет).,单击网格点（双击 = 立即选择颜色）。,メッシュの点をクリック（ダブルクリックですぐに色を選択）。,انقر نقطة في الشبكة (نقر مزدوج = اختيار لونها فورًا).,मेश के किसी बिंदु पर क्लिक करें (डबल-क्लिक = तुरंत रंग चुनें)।
+Maniquí 3D,3D mannequin,Maniquí 3D,Mannequin 3D,3D-Gliederpuppe,Manequim 3D,3D-манекен,3D 人偶,3D デッサン人形,مانيكان ثلاثي الأبعاد,3D पुतला
+Una figura humana articulada de referencia para dibujar (como Clip Studio): poses y articulaciones,A posable human figure as a drawing reference (like Clip Studio): poses and joints,Una figura humana articulada de referencia para dibujar (como Clip Studio): poses y articulaciones,Une figure humaine articulée de référence pour dessiner (comme Clip Studio) : poses et articulations,Eine bewegliche Menschenfigur als Zeichenreferenz (wie Clip Studio): Posen und Gelenke,Uma figura humana articulada de referência para desenhar (como o Clip Studio): poses e articulações,Шарнирная фигура человека для рисования (как в Clip Studio): позы и суставы,可摆姿势的人体参考模型（类似 Clip Studio）：姿势与关节,描画用の可動人体モデル（Clip Studio のような）：ポーズと関節,مجسم بشري متحرك مرجعًا للرسم (مثل Clip Studio): وضعيات ومفاصل,ड्रॉइंग के लिए जोड़दार मानव आकृति (Clip Studio जैसी): मुद्राएँ और जोड़
+Pose,Pose,Pose,Pose,Pose,Pose,Поза,姿势,ポーズ,الوضعية,मुद्रा
+Articulación,Joint,Articulación,Articulation,Gelenk,Articulação,Сустав,关节,関節,المفصل,जोड़
+Complexión,Build,Complexión,Corpulence,Statur,Compleição,Телосложение,体型,体格,البنية,शरीर-गठन
+Cabeza,Head,Cabeza,Tête,Kopf,Cabeça,Голова,头部,頭,الرأس,सिर
+De pie,Standing,De pie,Debout,Stehend,De pé,Стоя,站立,立ち,واقف,खड़े
+Caminar,Walk,Caminar,Marcher,Gehen,Caminhar,Шаг,行走,歩く,مشي,चलना
+Correr,Run,Correr,Courir,Laufen,Correr,Бег,奔跑,走る,جري,दौड़ना
+Sentado,Sitting,Sentado,Assis,Sitzend,Sentado,Сидя,坐姿,座り,جالس,बैठे
+Saludar,Wave,Saludar,Saluer,Winken,Acenar,Приветствие,挥手,手を振る,تلويح,हाथ हिलाना
+Pensar,Think,Pensar,Réfléchir,Nachdenken,Pensar,Раздумье,思考,考える,تفكير,सोचना
+Saltar,Jump,Saltar,Sauter,Springen,Saltar,Прыжок,跳跃,ジャンプ,قفز,कूदना
+Héroe,Hero,Héroe,Héros,Held,Herói,Герой,英雄,ヒーロー,بطل,नायक
+En T,T-pose,En T,Pose en T,T-Pose,Pose em T,T-поза,T 字姿势,T ポーズ,وضعية T,टी-पोज़
+Cadera (todo),Hips (whole body),Cadera (todo),Hanches (corps entier),Hüfte (ganzer Körper),Anca (corpo todo),Таз (всё тело),髋部（整体）,腰（全身）,الورك (الجسم كله),कूल्हे (पूरा शरीर)
+Pecho,Chest,Pecho,Poitrine,Brust,Peito,Грудь,胸部,胸,الصدر,छाती
+Cuello,Neck,Cuello,Cou,Hals,Pescoço,Шея,颈部,首,الرقبة,गर्दन
+Hombro izq.,Left shoulder,Hombro izq.,Épaule g.,Linke Schulter,Ombro esq.,Левое плечо,左肩,左肩,الكتف الأيسر,बायाँ कंधा
+Codo izq.,Left elbow,Codo izq.,Coude g.,Linker Ellbogen,Cotovelo esq.,Левый локоть,左肘,左肘,المرفق الأيسر,बायीं कोहनी
+Muñeca izq.,Left wrist,Muñeca izq.,Poignet g.,Linkes Handgelenk,Pulso esq.,Левое запястье,左腕,左手首,المعصم الأيسر,बायीं कलाई
+Hombro der.,Right shoulder,Hombro der.,Épaule d.,Rechte Schulter,Ombro dir.,Правое плечо,右肩,右肩,الكتف الأيمن,दायाँ कंधा
+Codo der.,Right elbow,Codo der.,Coude d.,Rechter Ellbogen,Cotovelo dir.,Правый локоть,右肘,右肘,المرفق الأيمن,दायीं कोहनी
+Muñeca der.,Right wrist,Muñeca der.,Poignet d.,Rechtes Handgelenk,Pulso dir.,Правое запястье,右腕,右手首,المعصم الأيمن,दायीं कलाई
+Cadera izq.,Left hip,Cadera izq.,Hanche g.,Linke Hüfte,Anca esq.,Левое бедро,左髋,左股関節,الورك الأيسر,बायाँ कूल्हा
+Rodilla izq.,Left knee,Rodilla izq.,Genou g.,Linkes Knie,Joelho esq.,Левое колено,左膝,左膝,الركبة اليسرى,बायाँ घुटना
+Tobillo izq.,Left ankle,Tobillo izq.,Cheville g.,Linker Knöchel,Tornozelo esq.,Левая лодыжка,左踝,左足首,الكاحل الأيسر,बायाँ टखना
+Cadera der.,Right hip,Cadera der.,Hanche d.,Rechte Hüfte,Anca dir.,Правое бедро,右髋,右股関節,الورك الأيمن,दायाँ कूल्हा
+Rodilla der.,Right knee,Rodilla der.,Genou d.,Rechtes Knie,Joelho dir.,Правое колено,右膝,右膝,الركبة اليمنى,दायाँ घुटना
+Tobillo der.,Right ankle,Tobillo der.,Cheville d.,Rechter Knöchel,Tornozelo dir.,Правая лодыжка,右踝,右足首,الكاحل الأيمن,दायाँ टखना
+Maniquí: elige una pose o gira cada articulación. Arrastra la bola para girarlo entero.,Mannequin: pick a pose or rotate each joint. Drag the ball to turn the whole figure.,Maniquí: elige una pose o gira cada articulación. Arrastra la bola para girarlo entero.,Mannequin : choisissez une pose ou tournez chaque articulation. Faites glisser la boule pour tourner la figure.,"Gliederpuppe: Pose wählen oder Gelenke drehen. Die Kugel ziehen, um die ganze Figur zu drehen.",Manequim: escolha uma pose ou gire cada articulação. Arraste a bola para girar a figura.,"Манекен: выберите позу или поверните суставы. Тяните шар, чтобы вращать фигуру.",人偶：选择姿势或旋转各关节。拖动球体旋转整体。,人形：ポーズを選ぶか関節を回します。ボールをドラッグで全体を回転。,المانيكان: اختر وضعية أو دوّر كل مفصل. اسحب الكرة لتدوير الشكل كله.,पुतला: मुद्रा चुनें या हर जोड़ घुमाएँ। पूरी आकृति घुमाने के लिए गेंद खींचें।

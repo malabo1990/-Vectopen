@@ -64,6 +64,12 @@ var _btn_revolve: Button
 var _syncing := false
 var _live_orig := {}
 var _ball: Control
+var _card_pose: Control
+var _card_joint: Control
+var _opt_joint: OptionButton
+var _joint_nums := {}
+var _man_nums := {}
+var _man_before = null
 var _icon_title: TextureRect
 var _fold_btns: Array = []
 var _icon_buttons := {}       # Button → ruta del icono (se tiñe con el tema)
@@ -134,11 +140,89 @@ func _build() -> void:
 		if im and im.has_method("import_3d_model"):
 			im.import_3d_model())
 	imp.name = "Import3D"
+	var man := _action(_empty, "Maniquí 3D", "Una figura humana articulada de referencia para dibujar (como Clip Studio): poses y articulaciones", func() -> void:
+		var api = _api()
+		if api:
+			api.add_mannequin()
+		_sync_soon(), "res://icon/UI/menu/mannequin.svg")
+	man.name = "AddMannequin"
 	# con modelo
 	_body = VBoxContainer.new()
 	_body.name = "Body"
 	_body.add_theme_constant_override("separation", 4)
 	outer.add_child(_body)
+	# MANIQUÍ: pose, articulación y complexión
+	_card_pose = _card(_body, "Pose")
+	var pg := GridContainer.new()
+	pg.columns = 3
+	pg.add_theme_constant_override("h_separation", 4)
+	pg.add_theme_constant_override("v_separation", 4)
+	_card_pose.add_child(pg)
+	var MQ = load("res://script_gdscript/shapes/mannequin3d.gd")
+	for pl in MQ.POSE_LABELS:
+		var pb := Button.new()
+		pb.name = "Pose_" + String(pl[0])
+		pb.text = tr(String(pl[1]))
+		pb.focus_mode = Control.FOCUS_NONE
+		pb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pb.custom_minimum_size.y = 24
+		pb.add_theme_font_size_override("font_size", 11)
+		var pk: String = pl[0]
+		pb.pressed.connect(func() -> void:
+			var api = _api()
+			var mm := model()
+			if api and mm:
+				api.set_mannequin_pose(mm, pk)
+			_sync_soon())
+		pg.add_child(pb)
+		_actions.append(pb)
+	_card_joint = _card(_body, "Articulación")
+	_opt_joint = OptionButton.new()
+	_opt_joint.name = "Joint"
+	_opt_joint.focus_mode = Control.FOCUS_NONE
+	_opt_joint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for j in MQ.ORDER:
+		_opt_joint.add_item(tr(String(MQ.LABELS[j])))
+		_opt_joint.set_item_metadata(_opt_joint.item_count - 1, j)
+	_opt_joint.item_selected.connect(func(_i: int) -> void: _sync_soon())
+	_card_joint.add_child(_opt_joint)
+	var jr := HBoxContainer.new()
+	jr.add_theme_constant_override("separation", 4)
+	_card_joint.add_child(jr)
+	for ax in ["X", "Y", "Z"]:
+		var jn := NF.new(ax, "°", -180.0, 180.0, 1.0)
+		jn.name = "Joint_" + ax
+		jn.decimals = 0
+		jn.custom_minimum_size = Vector2(60, 22)
+		jn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var axis: String = ax
+		jn.value_changed.connect(func(_v: float) -> void:
+			_joint_change(not jn.get("_is_dragging")))
+		jn.drag_ended.connect(func() -> void: _joint_change(true))
+		jr.add_child(jn)
+		_joint_nums[axis] = jn
+	var gb := _grid(_card_joint)
+	for spec in [["build", "Complexión", 0.6, 1.6, 0.05], ["head", "Cabeza", 0.7, 1.4, 0.05]]:
+		var lb := Label.new()
+		lb.text = tr(String(spec[1]))
+		lb.custom_minimum_size.x = LABEL_W
+		lb.add_theme_font_size_override("font_size", 11)
+		_labels.append(lb)
+		gb.add_child(lb)
+		var bn := NF.new("", "", float(spec[2]), float(spec[3]), float(spec[4]))
+		bn.name = "Man_" + String(spec[0])
+		bn.decimals = 2
+		bn.custom_minimum_size = Vector2(90, 22)
+		bn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var key: String = spec[0]
+		bn.value_changed.connect(func(v: float) -> void:
+			if not bn.get("_is_dragging"):
+				_man_prop(key, v, true)
+			else:
+				_man_prop(key, v, false))
+		bn.drag_ended.connect(func() -> void: _man_prop(key, bn.value, true))
+		gb.add_child(bn)
+		_man_nums[key] = bn
 	var tipo := _card(_body, "Tipo")
 	_toggle_row(tipo, "mode3d", MODES)
 	_card_shape = _card(_body, "Forma")
@@ -486,6 +570,48 @@ func _put_shadow(m: Node, on: bool) -> void:
 		hm.add_undo(apply_s.bind(before))
 		hm.commit()
 
+## Articulación elegida → girar (vista previa) y, al soltar, un deshacer.
+func _joint_change(commit: bool) -> void:
+	var mm := model()
+	if _syncing or mm == null or not mm.is_mannequin():
+		return
+	var j := String(_opt_joint.get_item_metadata(_opt_joint.selected))
+	if _man_before == null:
+		_man_before = (mm.mannequin as Dictionary).duplicate(true)
+	var r := Vector3(_joint_nums["X"].value, _joint_nums["Y"].value, _joint_nums["Z"].value)
+	mm.set_joint(j, r)
+	if commit:
+		_man_commit(mm, "Articulación del maniquí")
+
+func _man_prop(key: String, v: float, commit: bool) -> void:
+	var mm := model()
+	if _syncing or mm == null or not mm.is_mannequin():
+		return
+	if _man_before == null:
+		_man_before = (mm.mannequin as Dictionary).duplicate(true)
+	var d: Dictionary = (mm.mannequin as Dictionary).duplicate(true)
+	d[key] = v
+	mm.set_mannequin(d)
+	if commit:
+		_man_commit(mm, "Complexión del maniquí")
+
+func _man_commit(mm: Node, label: String) -> void:
+	var before: Dictionary = _man_before
+	_man_before = null
+	var after: Dictionary = (mm.mannequin as Dictionary).duplicate(true)
+	if before == after:
+		return
+	var hm := get_node_or_null("/root/HistoryManager")
+	if hm:
+		hm.register_action(label)
+		hm.add_do(func() -> void:
+			if is_instance_valid(mm):
+				mm.set_mannequin(after))
+		hm.add_undo(func() -> void:
+			if is_instance_valid(mm):
+				mm.set_mannequin(before))
+		hm.commit()
+
 func _sync_rot_fields(r: Vector3) -> void:
 	for pair in [["model_rotation_x", r.x], ["model_rotation_y", r.y], ["model_rotation_z", r.z]]:
 		if _nums.has(pair[0]):
@@ -641,6 +767,8 @@ func sync() -> void:
 		_hint.text = tr("Selecciona una figura, un trazado o un grupo y pulsa «Extruir» o «Revolución». El dibujo original se conserva: puedes editarlo después.") if nsel == 0 else tr("Convierte lo seleccionado en 3D:")
 	elif m.editing_source:
 		_hint.text = tr("Editando la forma: usa cualquier herramienta sobre el dibujo; el 3D se actualiza en vivo. Pulsa «Editar forma» otra vez para terminar.")
+	elif m.is_mannequin():
+		_hint.text = tr("Maniquí: elige una pose o gira cada articulación. Arrastra la bola para girarlo entero.")
 	elif ext:
 		_hint.text = tr("Modelo 3D paramétrico: todo se puede cambiar.")
 	else:
@@ -668,6 +796,17 @@ func sync() -> void:
 		_card_of(_card_material).visible = ext
 		if _ball:
 			_ball.rotation_deg = m.model_rotation
+		var man: bool = m.is_mannequin()
+		_card_of(_card_pose).visible = man
+		_card_of(_card_joint).visible = man
+		if man:
+			var j := String(_opt_joint.get_item_metadata(_opt_joint.selected))
+			var jr: Vector3 = load("res://script_gdscript/shapes/mannequin3d.gd").joint_rot(m.mannequin, j)
+			_joint_nums["X"].set_value_silent(jr.x)
+			_joint_nums["Y"].set_value_silent(jr.y)
+			_joint_nums["Z"].set_value_silent(jr.z)
+			_man_nums["build"].set_value_silent(float(m.mannequin.get("build", 1.0)))
+			_man_nums["head"].set_value_silent(float(m.mannequin.get("head", 1.0)))
 		var lp := String(m.light_preset)
 		for i in _opt_light.item_count:
 			if String(_opt_light.get_item_metadata(i)) == lp:

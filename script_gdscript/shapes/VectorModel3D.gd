@@ -223,6 +223,58 @@ var _extrude_base_scale := 0.0
 func is_extruded() -> bool:
 	return not extrude_pieces.is_empty()
 
+# ── MANIQUÍ 3D (mannequin3d.gd) ─────────────────────────────────────────────
+## {pose: {articulación: [x,y,z]}, build, head} — vacío = no es maniquí.
+var mannequin: Dictionary = {}
+@export var mannequin_color: Color = Color(0.82, 0.8, 0.77):
+	set(v):
+		mannequin_color = v
+		if is_mannequin():
+			_rebuild_mannequin()
+
+func is_mannequin() -> bool:
+	return not mannequin.is_empty()
+
+func set_mannequin(d: Dictionary) -> void:
+	mannequin = d.duplicate(true)
+	model_path = ""
+	extrude_pieces = []
+	_rebuild_mannequin()
+
+## Gira una articulación sin rehacer la figura (rápido, para arrastrar).
+func set_joint(j: String, rot: Vector3) -> void:
+	if not is_mannequin():
+		return
+	var pose: Dictionary = mannequin.get("pose", {})
+	pose[j] = [rot.x, rot.y, rot.z]
+	mannequin["pose"] = pose
+	var holder := _current_imported_scene as Node3D
+	var n: Node3D = holder.find_child(j, true, false) as Node3D if holder else null
+	if n:
+		n.rotation_degrees = rot
+		request_render_update()
+	else:
+		_rebuild_mannequin()
+
+func _rebuild_mannequin() -> void:
+	if not is_mannequin() or not is_instance_valid(_model_container):
+		return
+	var M = load("res://script_gdscript/shapes/mannequin3d.gd")
+	var fig: Node3D = M.build(mannequin, M.material(mannequin_color))
+	if is_instance_valid(_current_imported_scene):
+		_current_imported_scene.queue_free()
+	_current_imported_scene = fig
+	if is_instance_valid(_fallback_mesh):
+		_fallback_mesh.visible = false
+	_model_container.add_child(fig)
+	# 1,8 m de alto → 2,2 unidades, centrado (los pies en su sitio)
+	_model_base_scale = 2.2 / 1.8
+	fig.scale = Vector3.ONE * _model_base_scale
+	fig.position = Vector3(0, -0.9 * _model_base_scale, 0)
+	_apply_model_transform()
+	_apply_ground()
+	request_render_update()
+
 ## Convierte este objeto en la extrusión de `pieces` (ver extrude3d.pieces_of).
 func set_extrude(pieces: Array, depth: float = -1.0, bevel: float = -1.0, mat: String = "") -> void:
 	extrude_pieces = pieces
@@ -497,7 +549,9 @@ func _exit_tree() -> void:
 
 func _ready() -> void:
 	_update_viewport_size()
-	if is_extruded() and not is_instance_valid(_current_imported_scene):
+	if is_mannequin() and not is_instance_valid(_current_imported_scene):
+		_rebuild_mannequin()
+	elif is_extruded() and not is_instance_valid(_current_imported_scene):
 		_rebuild_extrude()
 	elif not model_path.is_empty() and not is_instance_valid(_current_imported_scene):
 		load_model(model_path)

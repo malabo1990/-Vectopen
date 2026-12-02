@@ -2916,6 +2916,56 @@ func edit_3d_source(model: Node, on: bool = true) -> bool:
 		sm.select(model.source_2d() if on else model)
 	return true
 
+## MANIQUÍ 3D de personaje (como Clip Studio): una figura articulada de
+## referencia en la página activa. pose: "stand", "walk", "run", "sit",
+## "wave", "think", "jump", "hero", "tpose". Devuelve el modelo.
+func add_mannequin(pos: Vector2 = Vector2.INF, pose: String = "stand", height_px: float = 420.0) -> Node2D:
+	var ab: Node2D = artboard()
+	if ab == null:
+		error("add_mannequin: no hay página activa")
+		return null
+	var M = load("res://script_gdscript/shapes/mannequin3d.gd")
+	var m = load("res://script_gdscript/shapes/VectorModel3D.gd").new()
+	m.name = "Maniquí"
+	m.size = Vector2(height_px * 0.75, height_px)
+	var parent: Node2D = ab.get_node_or_null("VectorDrawingLayer") if ab.get_node_or_null("VectorDrawingLayer") else ab
+	var at: Vector2 = pos if pos != Vector2.INF else (ab.get("artboard_size") * 0.5 if "artboard_size" in ab else Vector2(400, 300))
+	m.position = at
+	if "doc_position" in m:
+		m.doc_position = DVec2.from_v2(at)
+	m.light_preset = "Estudio"
+	m.camera_distance = 3.2
+	var d: Dictionary = M.default_data()
+	d["pose"] = M.pose_copy(pose)
+	m.set_mannequin(d)
+	m.model_rotation = Vector3(0, 20, 0)
+	var sm := _n("SelectionManager")
+	var put := func() -> void:
+		parent.add_child(m)
+		m.owner = parent if "artboard_size" in parent else parent.owner
+	var take := func() -> void:
+		if sm and sm.has_method("is_selected") and sm.is_selected(m):
+			sm.deselect(m)
+		if m.get_parent():
+			m.get_parent().remove_child(m)
+	put.call()
+	_record("Añadir maniquí", put, take, false)
+	if sm and sm.has_method("select"):
+		sm.select(m)
+	return m
+
+## Pose del maniquí (con deshacer).
+func set_mannequin_pose(model: Node, pose: String) -> bool:
+	if not is_instance_valid(model) or not model.has_method("is_mannequin") or not model.is_mannequin():
+		return false
+	var M = load("res://script_gdscript/shapes/mannequin3d.gd")
+	var before: Dictionary = (model.mannequin as Dictionary).duplicate(true)
+	var after: Dictionary = before.duplicate(true)
+	after["pose"] = M.pose_copy(pose)
+	model.set_mannequin(after)
+	_record("Pose del maniquí", func() -> void: model.set_mannequin(after), func() -> void: model.set_mannequin(before), false)
+	return true
+
 ## Exporta un modelo 3D a .glb (con materiales) o .obj (solo geometría).
 func export_3d(model: Node, path: String) -> bool:
 	if not is_instance_valid(model) or not model.has_method("export_mesh"):
