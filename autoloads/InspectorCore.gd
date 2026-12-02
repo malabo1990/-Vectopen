@@ -48,6 +48,7 @@ const PROPS := [
 	"columns", "column_gap",
 	"font_family", "font_weight", "font_italic",
 	"fill_paint", "stroke_paint", "text_align", "text_valign", "text",
+	"text_direction", "text_language", "ot_liga", "ot_dlig", "ot_smcp", "ot_onum", "ot_tnum", "ot_frac", "ot_zero", "ot_ss01", "ot_swsh",
 	"corner_tl", "corner_tr", "corner_br", "corner_bl", "corner_style",
 	"corner_style_tl", "corner_style_tr", "corner_style_br", "corner_style_bl",
 	"stroke_cap_start", "stroke_cap_end", "stroke_style",
@@ -237,6 +238,16 @@ const _PATH_TEXT_REDIRECT := ["text", "font_size", "font_family", "font_weight",
 	"letter_spacing", "line_spacing", "text_align", "fill_color",
 	"letter_proportions", "letter_wave", "letter_tracking_ramp"]
 
+func _apply_script_to_text(shape) -> void:
+	var vrt = shape.get_node_or_null("VectorRichText")
+	if vrt:
+		load("res://script_gdscript/text/text_core.gd").apply_script_settings(shape, vrt)
+	var dl = shape.get_node_or_null("DisplayLabel")
+	if dl is Control:
+		# la etiqueta de medidas (y el respaldo sin nativo) con la misma dirección
+		(dl as Control).text_direction = [Control.TEXT_DIRECTION_AUTO, Control.TEXT_DIRECTION_LTR, Control.TEXT_DIRECTION_RTL][int(load("res://script_gdscript/text/text_core.gd").DIRECTIONS.get(String(shape.get_meta("text_direction", "auto")), 0))]
+		(dl as Control).language = String(shape.get_meta("text_language", ""))
+
 func _path_text_redirect(shape, prop) -> Node:
 	if prop in _PATH_TEXT_REDIRECT and shape is Line2D and shape.has_meta("brush_ref"):
 		return path_text_source(shape)
@@ -335,6 +346,16 @@ func _read(shape, prop):
 				return float(shape.get_meta("text_outline", 0))
 			if "stroke_width" in shape: return shape.stroke_width
 			if shape is Line2D: return shape.width
+			return null
+		"text_direction":
+			if _is_text(shape): return String(shape.get_meta("text_direction", "auto"))
+			return null
+		"text_language":
+			if _is_text(shape): return String(shape.get_meta("text_language", ""))
+			return null
+		"ot_liga", "ot_dlig", "ot_smcp", "ot_onum", "ot_tnum", "ot_frac", "ot_zero", "ot_ss01", "ot_swsh":
+			if _is_text(shape):
+				return bool((shape.get_meta("ot_features", {}) as Dictionary).get(prop, prop == "ot_liga"))
 			return null
 		"text_align":
 			if _is_text(shape): return String(shape.get_meta("text_align", "left"))
@@ -1608,6 +1629,19 @@ func _write_prop(shape, prop, value) -> void:
 			_write_fill_paint(shape, value)
 		"stroke_paint":
 			_write_stroke_paint(shape, value)
+		"text_direction", "text_language":
+			if _is_text(shape):
+				shape.set_meta(prop, String(value))
+				# derecha → izquierda: alineado a la derecha si no se eligió otro
+				if prop == "text_direction" and String(value) == "rtl" and String(shape.get_meta("text_align", "left")) == "left":
+					_write_text_align(shape, "right")
+				_apply_script_to_text(shape)
+		"ot_liga", "ot_dlig", "ot_smcp", "ot_onum", "ot_tnum", "ot_frac", "ot_zero", "ot_ss01", "ot_swsh":
+			if _is_text(shape):
+				var of: Dictionary = (shape.get_meta("ot_features", {}) as Dictionary).duplicate()
+				of[prop] = bool(value)
+				shape.set_meta("ot_features", of)
+				_apply_script_to_text(shape)
 		"text_align":
 			_write_text_align(shape, value)
 		"text_valign":

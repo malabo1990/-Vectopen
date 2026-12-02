@@ -443,6 +443,29 @@ static func ensure_vrt(shape: Node2D) -> Object:
 		dl.self_modulate = Color(1, 1, 1, 0)   # el nativo pinta; la etiqueta queda para medidas
 	return vrt
 
+## ESCRITURAS Y OPENTYPE (0.2.6): dirección (auto / izq.→der. / der.→izq.),
+## idioma (forma de las letras y corrector) y funciones OpenType.
+const OT_FEATURES := {"ot_liga": "liga", "ot_dlig": "dlig", "ot_smcp": "smcp", "ot_onum": "onum",
+	"ot_tnum": "tnum", "ot_frac": "frac", "ot_zero": "zero", "ot_ss01": "ss01", "ot_swsh": "swsh"}
+const DIRECTIONS := {"auto": 0, "ltr": 1, "rtl": 2}
+
+static func apply_script_settings(shape: Node, vrt) -> void:
+	if vrt == null:
+		return
+	if vrt.has_method("set_text_direction"):
+		vrt.set_text_direction(int(DIRECTIONS.get(String(shape.get_meta("text_direction", "auto")), 0)))
+	if vrt.has_method("set_language"):
+		vrt.set_language(String(shape.get_meta("text_language", "")))
+	if vrt.has_method("set_opentype_features"):
+		var feats := {}
+		var saved: Dictionary = shape.get_meta("ot_features", {})
+		for k in saved:
+			var tag := String(OT_FEATURES.get(k, ""))
+			if tag != "":
+				# «liga» viene encendida en la fuente: guardar 0 la apaga
+				feats[tag] = 1 if bool(saved[k]) else 0
+		vrt.set_opentype_features(feats)
+
 ## Estado completo del nativo desde las metas del texto.
 static func sync_vrt_from_meta(shape: Node2D, vrt) -> void:
 	apply_vrt_fonts(vrt, shape)
@@ -467,6 +490,7 @@ static func sync_vrt_from_meta(shape: Node2D, vrt) -> void:
 			float(shape.get_meta("indent_right", 0.0)), float(shape.get_meta("indent_first", 0.0)))
 	if shape.has_meta("columns") and vrt.has_method("set_columns"):
 		vrt.set_columns(int(shape.get_meta("columns")), float(shape.get_meta("column_gap", 20.0)))
+	apply_script_settings(shape, vrt)
 	var runs: Array = shape.get_meta("runs", [])
 	if not runs.is_empty() and TextRuns.runs_len(runs) == txt.length():
 		set_vrt_runs(vrt, runs)

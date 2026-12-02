@@ -1666,3 +1666,15 @@ Sombra interior,Inner shadow,Sombra interior,Ombre intérieure,Innerer Schatten,
 Contorno,Outline,Contorno,Contour,Kontur,Contorno,Обводка,轮廓,輪郭,الحد,रूपरेखा
 Añadir efecto,Add effect,Añadir efecto,Ajouter un effet,Effekt hinzufügen,Adicionar efeito,Добавить эффект,添加效果,エフェクトを追加,إضافة تأثير,प्रभाव जोड़ें
 Efecto en el lienzo,On-canvas effect,Efecto en el lienzo,Effet sur le canevas,Effekt auf der Leinwand,Efeito na tela,Эффект на холсте,画布效果,キャンバス上のエフェクト,تأثير على اللوحة,कैनवास प्रभाव
+Izquierda → derecha,Left → right,Izquierda → derecha,Gauche → droite,Links → rechts,Esquerda → direita,Слева направо,从左到右,左から右,من اليسار لليمين,बाएँ → दाएँ
+Derecha → izquierda,Right → left,Derecha → izquierda,Droite → gauche,Rechts → links,Direita → esquerda,Справа налево,从右到左,右から左,من اليمين لليسار,दाएँ → बाएँ
+Automático,Automatic,Automático,Automatique,Automatisch,Automático,Авто,自动,自動,تلقائي,स्वचालित
+Ligaduras,Ligatures,Ligaduras,Ligatures,Ligaturen,Ligaduras,Лигатуры,连字,合字,الحروف المركبة,संयुक्ताक्षर
+Ligaduras especiales,Discretionary ligatures,Ligaduras especiales,Ligatures facultatives,Bedingte Ligaturen,Ligaduras especiais,Дискреционные лигатуры,自选连字,任意合字,حروف مركبة اختيارية,विशेष संयुक्ताक्षर
+Versalitas,Small caps,Versalitas,Petites capitales,Kapitälchen,Versaletes,Капитель,小型大写,スモールキャップ,أحرف كبيرة صغيرة,छोटे बड़े अक्षर
+Números de estilo antiguo,Old-style numerals,Números de estilo antiguo,Chiffres elzéviriens,Mediävalziffern,Algarismos de estilo antigo,Старинные цифры,旧式数字,オールドスタイル数字,أرقام قديمة الطراز,पुरानी शैली के अंक
+Números tabulares,Tabular numerals,Números tabulares,Chiffres tabulaires,Tabellenziffern,Algarismos tabulares,Табличные цифры,等宽数字,等幅数字,أرقام جدولية,सारणीबद्ध अंक
+Fracciones,Fractions,Fracciones,Fractions,Brüche,Frações,Дроби,分数,分数,الكسور,भिन्न
+Cero con barra,Slashed zero,Cero con barra,Zéro barré,Durchgestrichene Null,Zero cortado,Перечёркнутый ноль,带斜线的零,スラッシュ付きゼロ,صفر مشطوب,कटा शून्य
+Conjunto estilístico 1,Stylistic set 1,Conjunto estilístico 1,Jeu stylistique 1,Stilsatz 1,Conjunto estilístico 1,Стилистический набор 1,风格集 1,スタイルセット 1,مجموعة أسلوبية 1,शैली सेट 1
+Floreos (swash),Swashes,Floreos (swash),Ornements (swash),Zierbuchstaben,Floreios (swash),Росчерки,花饰字,スワッシュ,زخارف,सजावटी अक्षर

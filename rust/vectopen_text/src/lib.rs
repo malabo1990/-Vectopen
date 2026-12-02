@@ -1093,6 +1093,44 @@ impl VectorRichText {
 
     // ── Formato de párrafo ─────────────────────────────────────────────────────
 
+    /// Dirección: 0 automática, 1 izquierda → derecha, 2 derecha → izquierda.
+    #[func]
+    pub fn set_text_direction(&mut self, dir: i64) {
+        self.layout.direction = dir.clamp(0, 2) as i32;
+        self.recalculate();
+        self.base_mut().queue_redraw();
+    }
+
+    #[func]
+    pub fn get_text_direction(&self) -> i64 {
+        self.layout.direction as i64
+    }
+
+    /// Idioma del texto (BCP-47): da la forma correcta de las letras.
+    #[func]
+    pub fn set_language(&mut self, lang: GString) {
+        self.layout.language = lang.to_string();
+        self.recalculate();
+        self.base_mut().queue_redraw();
+    }
+
+    #[func]
+    pub fn get_language(&self) -> GString {
+        GString::from(self.layout.language.as_str())
+    }
+
+    /// Funciones OpenType {etiqueta: valor} (liga, smcp, onum, tnum, frac…).
+    #[func]
+    pub fn set_opentype_features(&mut self, feats: VarDictionary) {
+        let mut v: Vec<(String, i64)> = Vec::new();
+        for (k, val) in feats.iter_shared() {
+            v.push((k.to_string(), val.try_to::<i64>().unwrap_or(1)));
+        }
+        self.layout.features = v;
+        self.recalculate();
+        self.base_mut().queue_redraw();
+    }
+
     #[func]
     pub fn set_paragraph_align(&mut self, align: GString) {
         self.doc.para_style.align = HAlign::from_str(&align.to_string());

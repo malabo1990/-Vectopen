@@ -420,7 +420,7 @@ func _build_ui() -> void:
 	content_container.add_child(InspectorExtraProps.create(["name", "visible", "corner_style", "corner_style_tl", "corner_style_tr", "corner_style_br", "corner_style_bl",
 		"is_regular", "poly_angle", "poly_aspect", "inner_corner_radius", "star_angle",
 		"drop_curvature", "text_align", "text_valign", "indent_left", "indent_right", "indent_first",
-		"columns", "column_gap", "light_rotation_x", "light_rotation_y",
+		"columns", "column_gap", "text_direction", "text_language", "ot_liga", "ot_dlig", "ot_smcp", "ot_onum", "ot_tnum", "ot_frac", "ot_zero", "ot_ss01", "ot_swsh", "light_rotation_x", "light_rotation_y",
 		"path_text_content", "path_text_size", "path_text_spacing",
 		"path_text_align", "path_text_offset", "path_text_start", "path_text_end",
 		"path_text_valign", "path_text_reverse", "path_text_flip",

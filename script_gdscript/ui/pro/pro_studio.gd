@@ -1064,7 +1064,7 @@ func _build_transform_page() -> void:
 		"sides", "is_regular", "poly_angle", "poly_aspect",
 		"points_count", "inner_radius_ratio", "inner_corner_radius", "star_angle",
 		"shape_mode", "start_angle_deg", "end_angle_deg", "drop_curvature",
-		"columns", "column_gap",
+		"columns", "column_gap", "text_direction", "text_language", "ot_liga", "ot_dlig", "ot_smcp", "ot_onum", "ot_tnum", "ot_frac", "ot_zero", "ot_ss01", "ot_swsh",
 		"extrude_depth", "extrude_bevel", "extrude_material",
 		"model_rotation_x", "model_rotation_y", "model_rotation_z", "camera_distance", "camera_fov",
 		"camera_ortho", "light_preset", "light_energy", "light_rotation_x", "light_rotation_y",

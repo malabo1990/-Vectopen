@@ -58,6 +58,13 @@ pub struct LayoutEngine {
     pub lines: Vec<LineInfo>,
     pub paragraphs: Vec<Gd<TextParagraph>>,
     pub is_overset: bool,
+    /// Dirección del texto: 0 automática (según la escritura), 1 izquierda →
+    /// derecha, 2 derecha → izquierda (árabe, hebreo).
+    pub direction: i32,
+    /// Idioma (BCP-47: "es", "ar", "hi", "ja"…): forma de las letras.
+    pub language: String,
+    /// Funciones OpenType: [(etiqueta, valor)] — liga, smcp, onum, tnum…
+    pub features: Vec<(String, i64)>,
 }
 
 impl Default for LayoutEngine {
@@ -73,6 +80,9 @@ impl Default for LayoutEngine {
             lines: Vec::new(),
             paragraphs: Vec::new(),
             is_overset: false,
+            direction: 0,
+            language: String::new(),
+            features: Vec::new(),
         }
     }
 }
@@ -141,6 +151,12 @@ impl LayoutEngine {
             HAlign::Justify => HorizontalAlignment::FILL,
         };
         tp.set_alignment(halign);
+        // Dirección (derecha a izquierda para árabe / hebreo)
+        tp.set_direction(match self.direction {
+            1 => godot::classes::text_server::Direction::LTR,
+            2 => godot::classes::text_server::Direction::RTL,
+            _ => godot::classes::text_server::Direction::AUTO,
+        });
 
         // Interlineado
         let line_spacing = doc.para_style.line_spacing;
@@ -158,15 +174,26 @@ impl LayoutEngine {
                 continue;
             }
             let slice: String = doc_chars[char_offset..char_offset + take].iter().collect();
-            let run_font = Self::resolve_font_variation(&font, style_fonts, &r.style);
+            let mut run_font = Self::resolve_font_variation(&font, style_fonts, &r.style);
+            if !self.features.is_empty() {
+                // funciones OpenType sobre la fuente del run
+                let mut fv = FontVariation::new_gd();
+                fv.set_base_font(&run_font);
+                let mut d = Dictionary::<Variant, Variant>::new();
+                for (tag, val) in &self.features {
+                    d.set(&GString::from(tag.as_str()).to_variant(), &val.to_variant());
+                }
+                fv.set_opentype_features(&d);
+                run_font = fv.upcast();
+            }
             let fs = r.style.font_size.round().max(4.0) as i32;
 
             let gslice = GString::from(slice.as_str());
-            tp.add_string(
+            tp.add_string_ex(
                 &gslice,
                 &run_font,
                 fs,
-            );
+            ).language(self.language.as_str()).done();
 
             char_offset += take;
         }

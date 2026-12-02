@@ -263,6 +263,7 @@ func get_font(spec: Dictionary) -> Font:
 
 	var stf := _static_font(fam, weight, italic)
 	if stf:
+		_with_script_fallbacks(stf)
 		_font_cache[key] = stf
 		return stf
 	# Google aún no descargada: se pide y, mientras, se usa la del sistema
@@ -299,8 +300,46 @@ func get_font(spec: Dictionary) -> Font:
 		font = load(BUNDLED[DEFAULT_FAMILY]) as Font
 		if font is FontFile:
 			setup_canvas_font(font)
+	_with_script_fallbacks(font)
 	_font_cache[key] = font
 	return font
+
+## ESCRITURAS DEL MUNDO (0.2.6): cadena de respaldo explícita con las Noto de
+## cada escritura (devanagari, árabe, hebreo, CJK, tailandés…). El respaldo
+## automático del sistema fallaba con algunas letras (en Flatpak, «न» y «म»
+## de «नमस्ते» salían en blanco).
+const SCRIPT_FALLBACKS := [
+	["Noto Sans Devanagari", "Noto Serif Devanagari", "Lohit Devanagari", "Mangal", "Nirmala UI", "Kohinoor Devanagari"],
+	["Noto Sans Arabic", "Noto Naskh Arabic", "Vazirmatn", "Segoe UI", "Geeza Pro", "Arial"],
+	["Noto Sans Hebrew", "Arial Hebrew", "Segoe UI", "David"],
+	["Noto Sans CJK JP", "Noto Sans CJK SC", "Source Han Sans", "Yu Gothic", "Microsoft YaHei", "Hiragino Sans", "PingFang SC"],
+	["Noto Sans CJK KR", "Malgun Gothic", "Apple SD Gothic Neo"],
+	["Noto Sans Thai", "Leelawadee UI", "Thonburi"],
+	["Noto Sans Bengali", "Vrinda", "Kohinoor Bangla"],
+	["Noto Sans Tamil", "Latha", "Tamil MN"],
+	["Noto Sans Ethiopic", "Nyala", "Kefa"],
+	["Noto Sans Symbols", "Noto Sans Symbols2", "Segoe UI Symbol"],
+	["Noto Color Emoji", "Segoe UI Emoji", "Apple Color Emoji"],
+]
+static var _script_fb: Array = []
+
+func _with_script_fallbacks(f: Font) -> void:
+	if f == null or f is SystemFont:
+		return
+	if _script_fb.is_empty():
+		for names in SCRIPT_FALLBACKS:
+			var sf := SystemFont.new()
+			sf.font_names = PackedStringArray(names)
+			sf.allow_system_fallback = false
+			setup_canvas_font(sf)
+			_script_fb.append(sf)
+	if f.fallbacks.is_empty():
+		var arr: Array[Font] = []
+		for sf in _script_fb:
+			arr.append(sf)
+		f.fallbacks = arr
+	if f is FontVariation and (f as FontVariation).base_font and (f as FontVariation).base_font.fallbacks.is_empty():
+		_with_script_fallbacks((f as FontVariation).base_font)
 
 ## Ruta del archivo estático de la familia más cercano a `weight` (y cursiva).
 func static_font_path(fam: String, weight: int, italic: bool) -> String:
