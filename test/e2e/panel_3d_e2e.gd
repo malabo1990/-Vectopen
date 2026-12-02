@@ -104,6 +104,28 @@ func _run() -> void:
 	api.undo()
 	await K.frames(4)
 	K.check("Ctrl+Z deshace la sombra", not m.ground_shadow)
+	# rendimiento: 30 cambios seguidos de profundidad (como arrastrar el número)
+	root.get_node("PerformanceManager").set_idle_render(false)
+	Engine.max_fps = 0
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	for i in 30:
+		await process_frame
+	var c0: int = m.capture_count
+	var t0 := Time.get_ticks_usec()
+	for i in 30:
+		panel._preview("extrude_depth", 20.0 + i * 2.0)
+		await process_frame
+	var ms := (Time.get_ticks_usec() - t0) / 1000.0 / 30.0
+	var caps: int = m.capture_count - c0
+	panel._put("extrude_depth", 80.0)
+	for i in 30:
+		await process_frame
+	await create_timer(0.5).timeout
+	print("BENCH arrastre_ms_fotograma=%.2f copias=%d copias_al_parar=%d" % [ms, caps, m.capture_count - c0 - caps])
+	K.check("arrastrar: sin copias a la CPU mientras dura (sin parpadeo)", caps == 0, str(caps))
+	K.check("arrastrar: < 8 ms por fotograma (rehacer malla + 3D en vivo)", ms < 8.0, "%.2f ms" % ms)
+	K.check("al soltar: una copia final", m.capture_count - c0 - caps >= 1)
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED)
 	# 4) Editar forma: mover un nodo y cambiar color
 	await press(btn(panel, "EditShape"))
 	K.check("«Editar forma»: el dibujo se ve encima y el modelo de frente", m.editing_source and star.visible and m.model_rotation == Vector3.ZERO)

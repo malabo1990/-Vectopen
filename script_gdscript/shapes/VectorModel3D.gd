@@ -371,17 +371,20 @@ func _rebuild_extrude() -> void:
 		{"depth": extrude_depth, "bevel": extrude_bevel, "segments": 4, "material": extrude_material,
 		"mode": mode3d, "bevel_shape": bevel_shape, "angle": revolve_angle, "axis": revolve_axis, "sides": revolve_sides})
 	extrude_build_ms = (Time.get_ticks_usec() - t0) / 1000.0
-	var holder := Node3D.new()
-	holder.name = "Extrusion"
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
-	holder.add_child(mi)
-	if is_instance_valid(_current_imported_scene):
-		_current_imported_scene.queue_free()
-	_current_imported_scene = holder
+	# Reutilizar el nodo: solo se cambia la malla (sin crear / borrar nodos
+	# en cada cambio: menos trabajo y ningún fotograma vacío).
+	var holder: Node3D = _current_imported_scene as Node3D if is_instance_valid(_current_imported_scene) and String(_current_imported_scene.name) == "Extrusion" else null
+	if holder == null:
+		holder = Node3D.new()
+		holder.name = "Extrusion"
+		holder.add_child(MeshInstance3D.new())
+		if is_instance_valid(_current_imported_scene):
+			_current_imported_scene.queue_free()
+		_current_imported_scene = holder
+		_model_container.add_child(holder)
+	(holder.get_child(0) as MeshInstance3D).mesh = mesh
 	if is_instance_valid(_fallback_mesh):
 		_fallback_mesh.visible = false
-	_model_container.add_child(holder)
 	# Encaje por la CARA (no por la profundidad): cambiar la profundidad no
 	# encoge el dibujo.
 	var aabb := mesh.get_aabb() if mesh and mesh.get_surface_count() > 0 else AABB(Vector3(-1, -1, -1), Vector3(2, 2, 2))
@@ -831,6 +834,8 @@ func capture_high_quality() -> void:
 	queue_redraw()
 
 var _capture_wait := 0
+## Copias GPU → CPU hechas (para medir: deben ser pocas al arrastrar).
+var capture_count := 0
 
 func _on_post_draw_capture() -> void:
 	_capture_wait -= 1
@@ -848,6 +853,7 @@ func _do_capture() -> void:
 		_is_capturing = false
 		return
 	var tex := _viewport.get_texture()
+	capture_count += 1
 	if tex:
 		var img := tex.get_image()
 		if img and not img.is_empty():
@@ -1016,13 +1022,46 @@ func set_3d_editing(active: bool) -> void:
 		capture_high_quality()
 	queue_redraw()
 
+## Rendimiento (sin parpadeo): mientras se cambian parámetros se dibuja la
+## imagen VIVA del visor 3D (sin copiarla a la CPU); la copia en caché solo
+## se hace cuando los cambios paran (LIVE_SETTLE s). Antes cada cambio
+## leía la imagen de la GPU (lento) y al arrastrar un número se notaba.
+const LIVE_SETTLE := 0.25
+var _live_until := 0
+var _settle_token := 0
+
+## Mientras dura el modo vivo, redibujar en cada fotograma desde
+## process_frame (NUNCA pedir redibujo desde _draw: Godot retenía cada
+## fotograma ~250 ms y llegó a cerrarse).
+func _start_live_ticks() -> void:
+	if is_inside_tree() and not get_tree().process_frame.is_connected(_live_tick):
+		get_tree().process_frame.connect(_live_tick)
+
+func _live_tick() -> void:
+	queue_redraw()
+	if not _is_live() and is_inside_tree() and get_tree().process_frame.is_connected(_live_tick):
+		get_tree().process_frame.disconnect(_live_tick)
+
+func _is_live() -> bool:
+	return is_interactive_rotating or is_interactive_zooming or editing_source or Time.get_ticks_msec() < _live_until
+
 func request_render_update() -> void:
+	if not is_instance_valid(_viewport):
+		return
+	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	if is_interactive_rotating or is_interactive_zooming:
-		if is_instance_valid(_viewport):
-			_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 		queue_redraw()
-	else:
-		capture_high_quality()
+		return
+	if not is_inside_tree() or _cached_render_texture == null:
+		capture_high_quality()   # primera imagen (o fuera de escena): copia directa
+		return
+	_live_until = Time.get_ticks_msec() + int(LIVE_SETTLE * 1000.0)
+	_settle_token += 1
+	var tok := _settle_token
+	queue_redraw()
+	get_tree().create_timer(LIVE_SETTLE + 0.05).timeout.connect(func() -> void:
+		if tok == _settle_token and is_inside_tree() and not editing_source:
+			capture_high_quality())
 
 func get_effect_points() -> PackedVector2Array:
 	var rect := Rect2(-size * 0.5, size)
@@ -1038,13 +1077,14 @@ func _draw() -> void:
 	var pts := get_effect_points()
 	draw_effects_shadows(pts)
 
-	if is_interactive_rotating or is_interactive_zooming:
+	if _is_live():
 		if is_instance_valid(_viewport):
 			var tex: Texture2D = _viewport.get_texture()
 			if tex:
 				draw_texture_rect(tex, rect, false)
 			elif _cached_render_texture:
 				draw_texture_rect(_cached_render_texture, rect, false)
+		_start_live_ticks()
 	elif _cached_render_texture:
 		draw_texture_rect(_cached_render_texture, rect, false)
 	elif is_instance_valid(_viewport):

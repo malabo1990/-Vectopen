@@ -31,7 +31,12 @@ const NUMS := {
 	"ground_shadow_strength": ["Intensidad sombra", 0.0, 100.0, 1.0, "%", 0],
 }
 const MATERIALS := [["glossy", "Brillante"], ["matte", "Mate"], ["plastic", "Plástico"], ["metal", "Metal"]]
-const BEVELS := [["round", "Redondo"], ["flat", "Plano"], ["none", "Ninguno"]]
+const BEVELS := [["round", "Redondo", "res://icon/UI/menu/bevel_round.svg"], ["flat", "Plano", "res://icon/UI/menu/bevel_flat.svg"], ["none", "Ninguno", "res://icon/UI/menu/bevel_none.svg"]]
+const MODES := [["extrude", "Extruir", "res://icon/UI/menu/to_3d.svg"], ["revolve", "Revolución", "res://icon/UI/menu/revolve_3d.svg"]]
+const RotBall = preload("res://script_gdscript/ui/components/rot_ball.gd")
+const MatSwatch = preload("res://script_gdscript/ui/components/material_swatch.gd")
+## secciones plegadas (se recuerda mientras dura la sesión)
+static var _folded := {}
 ## vistas rápidas: [nombre, giro X, Y, Z]
 const VIEWS := [["Frente", 0, 0, 0], ["Iso", -30, 40, 0], ["Arriba", -70, 0, 0], ["Lado", 0, 75, 0]]
 
@@ -58,6 +63,10 @@ var _btn_extrude: Button
 var _btn_revolve: Button
 var _syncing := false
 var _live_orig := {}
+var _ball: Control
+var _icon_title: TextureRect
+var _fold_btns: Array = []
+var _icon_buttons := {}       # Button → ruta del icono (se tiñe con el tema)
 
 func _ready() -> void:
 	name = "model3d"
@@ -91,9 +100,17 @@ func _build() -> void:
 	var outer := VBoxContainer.new()
 	outer.add_theme_constant_override("separation", 6)
 	m.add_child(outer)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 6)
+	outer.add_child(head)
+	_icon_title = TextureRect.new()
+	_icon_title.custom_minimum_size = Vector2(16, 16)
+	_icon_title.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+	_icon_title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(_icon_title)
 	_title = Label.new()
 	_title.text = tr("3D")
-	outer.add_child(_title)
+	head.add_child(_title)
 	_hint = Label.new()
 	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_hint.add_theme_font_size_override("font_size", 10)
@@ -106,10 +123,12 @@ func _build() -> void:
 	var conv := HBoxContainer.new()
 	conv.add_theme_constant_override("separation", 6)
 	_empty.add_child(conv)
-	_btn_extrude = _action(conv, "Extruir", "Convierte lo seleccionado en 3D con volumen (profundidad y bisel)", func() -> void: _convert("extrude"))
+	_btn_extrude = _action(conv, "Extruir", "Convierte lo seleccionado en 3D con volumen (profundidad y bisel)", func() -> void: _convert("extrude"), "res://icon/UI/menu/to_3d.svg")
 	_btn_extrude.name = "ConvertExtrude"
-	_btn_revolve = _action(conv, "Revolución", "Gira el perfil seleccionado alrededor de un eje vertical (jarrones, copas, botellas)", func() -> void: _convert("revolve"))
+	_btn_extrude.custom_minimum_size.y = 30
+	_btn_revolve = _action(conv, "Revolución", "Gira el perfil seleccionado alrededor de un eje vertical (jarrones, copas, botellas)", func() -> void: _convert("revolve"), "res://icon/UI/menu/revolve_3d.svg")
 	_btn_revolve.name = "ConvertRevolve"
+	_btn_revolve.custom_minimum_size.y = 30
 	var imp := _action(_empty, "Importar modelo (.glb / .gltf)…", "Coloca un modelo 3D de Blender u otro programa", func() -> void:
 		var im := get_node_or_null("/root/ImportExportManager")
 		if im and im.has_method("import_3d_model"):
@@ -121,7 +140,7 @@ func _build() -> void:
 	_body.add_theme_constant_override("separation", 4)
 	outer.add_child(_body)
 	var tipo := _card(_body, "Tipo")
-	_toggle_row(tipo, "mode3d", [["extrude", "Extruir"], ["revolve", "Revolución"]])
+	_toggle_row(tipo, "mode3d", MODES)
 	_card_shape = _card(_body, "Forma")
 	var g := _grid(_card_shape)
 	for k in ["extrude_depth", "extrude_bevel"]:
@@ -137,12 +156,27 @@ func _build() -> void:
 		_num_row(g2, k)
 	var rot := _card(_body, "Rotación")
 	var gr := HBoxContainer.new()
-	gr.add_theme_constant_override("separation", 4)
+	gr.add_theme_constant_override("separation", 10)
 	rot.add_child(gr)
+	# bola de rotación (arrastrar) + X / Y / Z
+	_ball = RotBall.new()
+	_ball.name = "RotBall"
+	_ball.preview.connect(func(r: Vector3) -> void:
+		var mm := model()
+		if mm:
+			mm.model_rotation = r
+			_sync_rot_fields(r))
+	_ball.committed.connect(func(b: Vector3, a: Vector3) -> void: _apply_rotation(a, b))
+	gr.add_child(_ball)
+	var xyz := VBoxContainer.new()
+	xyz.add_theme_constant_override("separation", 4)
+	xyz.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	xyz.alignment = BoxContainer.ALIGNMENT_CENTER
+	gr.add_child(xyz)
 	for k in ["model_rotation_x", "model_rotation_y", "model_rotation_z"]:
 		var nf := _make_num(k)
 		nf.custom_minimum_size = Vector2(60, 22)
-		gr.add_child(nf)
+		xyz.add_child(nf)
 	var views := HBoxContainer.new()
 	views.add_theme_constant_override("separation", 4)
 	rot.add_child(views)
@@ -157,7 +191,29 @@ func _build() -> void:
 	_colors_box.add_theme_constant_override("separation", 3)
 	_card_colors.add_child(_colors_box)
 	_card_material = _card(_body, "Material")
-	_toggle_row(_card_material, "extrude_material", MATERIALS)
+	var mrow := HBoxContainer.new()
+	mrow.name = "Row_extrude_material"
+	mrow.add_theme_constant_override("separation", 4)
+	_card_material.add_child(mrow)
+	_toggles["extrude_material"] = {}
+	for mt in MATERIALS:
+		var mb := Button.new()
+		mb.name = "extrude_material_" + String(mt[0])
+		mb.text = tr(String(mt[1]))
+		mb.toggle_mode = true
+		mb.focus_mode = Control.FOCUS_NONE
+		mb.icon = MatSwatch.texture(String(mt[0]), 30)
+		mb.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		mb.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+		mb.expand_icon = false
+		mb.custom_minimum_size = Vector2(0, 56)
+		mb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		mb.add_theme_font_size_override("font_size", 10)
+		mb.tooltip_text = tr(String(mt[1]))
+		var mk: String = mt[0]
+		mb.pressed.connect(func() -> void: _put("extrude_material", mk))
+		mrow.add_child(mb)
+		_toggles["extrude_material"][mk] = mb
 	var luz := _card(_body, "Luz y sombra")
 	var gl := _grid(luz)
 	var ll := Label.new()
@@ -187,31 +243,51 @@ func _build() -> void:
 	var acts := HBoxContainer.new()
 	acts.add_theme_constant_override("separation", 6)
 	_body.add_child(acts)
-	_btn_edit = _action(acts, "Editar forma", "Muestra el dibujo 2D encima (de frente): edita nodos, colores o degradados con cualquier herramienta y el 3D se actualiza en vivo", _toggle_edit)
+	_btn_edit = _action(acts, "Editar forma", "Muestra el dibujo 2D encima (de frente): edita nodos, colores o degradados con cualquier herramienta y el 3D se actualiza en vivo", _toggle_edit, "res://icon/UI/menu/edit_shape.svg")
 	_btn_edit.name = "EditShape"
 	_btn_edit.toggle_mode = true
 	_btn_release = _action(acts, "Volver a 2D", "Quita el 3D y devuelve el dibujo original, intacto", func() -> void:
 		var api = _api()
 		var mm := model()
 		if api and mm:
-			api.release_3d(mm))
+			api.release_3d(mm), "res://icon/UI/menu/back_2d.svg")
 	_btn_release.name = "Release2D"
 	var btn_exp := _action(acts, "Exportar…", "Exportar el modelo a GLB u OBJ", func() -> void:
-		ContextMenuActions.execute("export_3d", self))
+		ContextMenuActions.execute("export_3d", self), "res://icon/UI/menu/export_3d.svg")
 	btn_exp.name = "Export3D"
 
+## La tarjeta (PanelContainer) de una caja de contenido de _card.
+func _card_of(content: Control) -> Control:
+	return content.get_parent().get_parent() as Control
+
+## Sección plegable (cabecera con flecha, como Capas / Efectos). Devuelve
+## la caja del contenido.
 func _card(parent: Control, title: String) -> VBoxContainer:
 	var pc := PanelContainer.new()
 	pc.name = "Card_" + title.replace(" ", "_")
 	parent.add_child(pc)
 	_cards.append(pc)
+	var outer := VBoxContainer.new()
+	outer.add_theme_constant_override("separation", 6)
+	pc.add_child(outer)
+	var hb := Button.new()
+	hb.name = "Fold"
+	hb.flat = true
+	hb.focus_mode = Control.FOCUS_NONE
+	hb.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	hb.add_theme_font_size_override("font_size", TPS.SECTION_FONT)
+	outer.add_child(hb)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 4)
-	pc.add_child(v)
-	var l := Label.new()
-	l.text = tr(title)
-	v.add_child(l)
-	_sections.append(l)
+	v.add_theme_constant_override("separation", 5)
+	outer.add_child(v)
+	var key := title
+	var set_fold := func(folded: bool) -> void:
+		_folded[key] = folded
+		v.visible = not folded
+		hb.text = ("▸  " if folded else "▾  ") + tr(title)
+	hb.pressed.connect(func() -> void: set_fold.call(not bool(_folded.get(key, false))))
+	set_fold.call(bool(_folded.get(key, false)))
+	_fold_btns.append(hb)
 	return v
 
 func _grid(parent: Control) -> GridContainer:
@@ -222,9 +298,11 @@ func _grid(parent: Control) -> GridContainer:
 	parent.add_child(g)
 	return g
 
-func _action(parent: Control, text: String, tip: String, cb: Callable) -> Button:
+func _action(parent: Control, text: String, tip: String, cb: Callable, icon_path: String = "") -> Button:
 	var b := Button.new()
 	b.text = tr(text)
+	if icon_path != "":
+		b.set_meta("tps_icon", icon_path)
 	b.tooltip_text = tr(tip)
 	b.focus_mode = Control.FOCUS_NONE
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -244,6 +322,8 @@ func _toggle_row(parent: Control, prop: String, opts: Array) -> void:
 		var b := Button.new()
 		b.name = "%s_%s" % [prop, o[0]]
 		b.text = tr(String(o[1]))
+		if o.size() > 2:
+			_icon_buttons[b] = String(o[2])
 		b.toggle_mode = true
 		b.focus_mode = Control.FOCUS_NONE
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -406,11 +486,16 @@ func _put_shadow(m: Node, on: bool) -> void:
 		hm.add_undo(apply_s.bind(before))
 		hm.commit()
 
-func _apply_rotation(r: Vector3) -> void:
+func _sync_rot_fields(r: Vector3) -> void:
+	for pair in [["model_rotation_x", r.x], ["model_rotation_y", r.y], ["model_rotation_z", r.z]]:
+		if _nums.has(pair[0]):
+			(_nums[pair[0]] as NF).set_value_silent(float(pair[1]))
+
+func _apply_rotation(r: Vector3, before_opt = null) -> void:
 	var m := model()
 	if m == null:
 		return
-	var before: Vector3 = m.model_rotation
+	var before: Vector3 = before_opt if before_opt is Vector3 else m.model_rotation
 	var hm := get_node_or_null("/root/HistoryManager")
 	m.model_rotation = r
 	if hm:
@@ -526,7 +611,7 @@ func _rebuild_colors(m: Node) -> void:
 		row.add_child(cp)
 		if count >= 12:
 			break
-	_card_colors.get_parent().visible = count > 0
+	_card_of(_card_colors).visible = count > 0
 
 # ── sincronizar ──────────────────────────────────────────────────────────────
 var _sync_pending := false
@@ -578,9 +663,11 @@ func sync() -> void:
 			for c in _rows.get(k, []):
 				(c as Control).visible = ext and mode == "revolve"
 		for c in _rows.get("mode3d", []):
-			(c as Control).get_parent().get_parent().visible = ext
-		_card_shape.get_parent().visible = ext
-		_card_material.get_parent().visible = ext
+			_card_of((c as Control).get_parent()).visible = ext
+		_card_of(_card_shape).visible = ext
+		_card_of(_card_material).visible = ext
+		if _ball:
+			_ball.rotation_deg = m.model_rotation
 		var lp := String(m.light_preset)
 		for i in _opt_light.item_count:
 			if String(_opt_light.get_item_metadata(i)) == lp:
@@ -596,13 +683,27 @@ func sync() -> void:
 		if has_src:
 			_rebuild_colors(m)
 		else:
-			_card_colors.get_parent().visible = false
+			_card_of(_card_colors).visible = false
 	_syncing = false
 	_apply_theme()
 
 func _apply_theme() -> void:
 	TPS.apply_frame(self)
 	TPS.style_title(_title)
+	if _icon_title:
+		_icon_title.texture = ProUIStyle.icon("res://icon/UI/cube.svg", ProUIStyle.col("ICON_PRIMARY"), 16)
+	for hb in _fold_btns:
+		var fb: Button = hb
+		for k in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+			fb.add_theme_color_override(k, ProUIStyle.col("PANEL_TEXT"))
+		for st in ["normal", "hover", "pressed", "focus"]:
+			fb.add_theme_stylebox_override(st, StyleBoxEmpty.new())
+	if _ball:
+		_ball.accent = ProUIStyle.col("ACCENT")
+		_ball.line = ProUIStyle.col("PANEL_TEXT")
+		_ball.surface = ProUIStyle.col("INPUT_BG")
+		_ball.border = ProUIStyle.col("BORDER")
+		_ball.queue_redraw()
 	TPS.style_muted(_hint)
 	for l in _labels:
 		TPS.style_text(l)
@@ -619,3 +720,9 @@ func _apply_theme() -> void:
 		for k in _toggles[prop]:
 			var b: Button = _toggles[prop][k]
 			TPS.style_toggle(b, b.button_pressed)
+			if prop == "extrude_material":
+				# las esferas con sus colores reales (el estilo las teñía de negro)
+				for ck in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_hover_pressed_color", "icon_focus_color", "icon_disabled_color"]:
+					b.add_theme_color_override(ck, Color.WHITE)
+			if _icon_buttons.has(b):
+				b.icon = ProUIStyle.icon(_icon_buttons[b], ProUIStyle.col("PANEL_TEXT") if b.button_pressed else ProUIStyle.col("TEXT_SECONDARY"), 14)

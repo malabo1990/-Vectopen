@@ -110,9 +110,21 @@ static func build(pieces: Array, p: Dictionary) -> ArrayMesh:
 
 ## Material de una pieza: su color o su DEGRADADO (la textura del degradado
 ## de la figura, con UV en el espacio de la figura: sigue por las paredes).
+## Caché de materiales: al rehacer la malla (arrastrar un número) se
+## reutilizan; un material nuevo en cada cambio costaba ~250 ms en la GPU.
+static var _mat_cache := {}
+
 static func piece_material(pc: Dictionary, key: String) -> StandardMaterial3D:
-	var m := material(pc.get("color", Color.WHITE), key)
 	var tex = pc.get("tex")
+	var col: Color = pc.get("color", Color.WHITE)
+	var ck := "%s|%s|%d" % [col.to_html(true), key, (tex as Object).get_instance_id() if tex is Texture2D else 0]
+	var cached = _mat_cache.get(ck)
+	if cached is StandardMaterial3D:
+		return cached
+	if _mat_cache.size() > 512:
+		_mat_cache.clear()
+	var m := material(col, key)
+	_mat_cache[ck] = m
 	if tex is Texture2D:
 		m.albedo_texture = tex
 		m.albedo_color = Color(1, 1, 1, m.albedo_color.a)
