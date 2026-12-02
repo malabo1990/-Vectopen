@@ -22,7 +22,7 @@ var _text_popup: PopupMenu = null
 ## Herramientas de dibujo que cuelgan del botón "shapes".
 const SHAPE_TOOLS := ["pentagon", "triangle", "star", "star4", "star5", "rectangle", "ellipse", "waterdrop"]
 ## Panel de opciones que cada botón muestra en el lateral ("" = ninguno).
-const TOOL_PANEL := {"shapes": "polygon", "bezier": "bezier", "nodeselection": "bezier", "brush": "brush", "light": "light", "blend": "blend",
+const TOOL_PANEL := {"shapes": "polygon", "bezier": "bezier", "nodeselection": "bezier", "brush": "brush", "light": "light", "blend": "blend", "mesh": "mesh",
 	"text": "text", "paragraph": "text"}
 
 static func _button_of(tool_id: String) -> String:
@@ -105,6 +105,7 @@ func _build_ui() -> void:
 		{"name": "bezier", "label": "∿", "tooltip": "Bézier Curve (D)", "icon": "res://icon/UI/design_nodoblack.svg"},
 		{"name": "brush", "label": "🖌", "tooltip": "Brush (B)", "icon": "res://icon/UI/draw.svg"},
 		{"name": "light", "label": "☀", "tooltip": "Luz (iluminación 2D)", "icon": "res://icon/UI/light-sun.svg"},
+		{"name": "mesh", "label": "▦", "tooltip": "Degradado de malla", "icon": "res://icon/UI/mesh-gradient.svg"},
 		# Fusión → panel Efectos (con 2+ objetos); Cuchillo y Tijeras → panel
 		# «Bézier y nodos»; Borrador vectorial → panel Pincel (pedido del
 		# usuario: no sueltos en la barra)

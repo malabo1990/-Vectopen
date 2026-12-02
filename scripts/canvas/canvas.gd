@@ -306,6 +306,9 @@ func switch_tool(tool_type: String) -> void:
 		"light":
 			# Iluminación 2D: coloca luces (tipo y ajustes en el panel Iluminación)
 			change_tool(_new_tool(load("res://script_gdscript/tools/LightTool.gd")))
+		"mesh":
+			# Degradado de malla: puntos de color sobre la figura seleccionada
+			change_tool(_new_tool(load("res://script_gdscript/tools/MeshFillTool.gd")))
 		"blend":
 			# Fusión (Blend): clic en A y en B
 			change_tool(_new_tool(load("res://script_gdscript/tools/BlendTool.gd")))

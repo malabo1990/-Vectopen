@@ -496,6 +496,10 @@ static func _item(subs: Array, fill: Variant, stroke: Variant, width: float, op:
 ## <pattern>; los formatos sin patrones (PDF, EPS) usan su color medio.
 static func _add_pattern(it: Dictionary, n: Node, xf: Transform2D) -> void:
 	var P = load("res://script_gdscript/shapes/patterns.gd")
+	# degradado de malla: por ahora, su color medio en los formatos vectoriales
+	var MFx = load("res://script_gdscript/shapes/mesh_fill.gd")
+	if MFx.has(n) and it.get("fill") != null:
+		it["fill"] = MFx.average_color(MFx.of(n))
 	if P.has_stroke(n) and it.get("stroke") != null:
 		var sp := _pattern_dict(P, P.fill_of(n, "stroke"), xf)
 		if not sp.is_empty():

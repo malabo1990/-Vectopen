@@ -477,6 +477,7 @@ static func _serialize_element(node: Node2D) -> Dictionary:
 			base["fill_pattern"] = (node.get_meta(_Patterns.META_FILL) as Dictionary).duplicate(true)
 		if node.has_meta(_Patterns.META_STROKE):
 			base["stroke_pattern"] = (node.get_meta(_Patterns.META_STROKE) as Dictionary).duplicate(true)
+		_save_mesh_fill(base, node)
 		if "fill_color" in node:
 			base["fill"] = _col(node.get("fill_color"))
 		if "stroke_color" in node:
@@ -600,11 +601,43 @@ static func _serialize_element(node: Node2D) -> Dictionary:
 	return {}   # tipo no soportado todavía
 
 
+## DEGRADADO DE MALLA (mesh_fill.gd): puntos y colores en arrays planos.
+static func _save_mesh_fill(d: Dictionary, n: Node) -> void:
+	var MF = load("res://script_gdscript/shapes/mesh_fill.gd")
+	if not MF.has(n):
+		return
+	var m: Dictionary = MF.of(n)
+	var pts: Array = []
+	for q in (m["pts"] as PackedVector2Array):
+		pts.append(snappedf(q.x, 0.01))
+		pts.append(snappedf(q.y, 0.01))
+	var cs: Array = []
+	for c in (m["colors"] as PackedColorArray):
+		cs.append(c.to_html(true))
+	d["fill_mesh"] = {"cols": int(m["cols"]), "rows": int(m["rows"]), "pts": pts, "colors": cs}
+
+static func _load_mesh_fill(n: Node, d: Dictionary) -> void:
+	if not (d.get("fill_mesh") is Dictionary):
+		return
+	var src: Dictionary = d["fill_mesh"]
+	var pts := PackedVector2Array()
+	var flat: Array = src.get("pts", [])
+	for i in range(0, flat.size() - 1, 2):
+		pts.append(Vector2(float(flat[i]), float(flat[i + 1])))
+	var cs := PackedColorArray()
+	for h in src.get("colors", []):
+		cs.append(Color.html(String(h)))
+	var cols := int(src.get("cols", 3))
+	var rows := int(src.get("rows", 3))
+	if pts.size() == cols * rows and cs.size() == pts.size():
+		load("res://script_gdscript/shapes/mesh_fill.gd").set_mesh(n, {"cols": cols, "rows": rows, "pts": pts, "colors": cs})
+
 static func _add_style(d: Dictionary, s: VectorShape) -> void:
 	if s.has_meta(_Patterns.META_FILL):
 		d["fill_pattern"] = (s.get_meta(_Patterns.META_FILL) as Dictionary).duplicate(true)
 	if s.has_meta(_Patterns.META_STROKE):
 		d["stroke_pattern"] = (s.get_meta(_Patterns.META_STROKE) as Dictionary).duplicate(true)
+	_save_mesh_fill(d, s)
 	d["fill"] = _col(s.fill_color)
 	d["stroke"] = _col(s.stroke_color)
 	d["stroke_w"] = s.stroke_width
@@ -1401,6 +1434,7 @@ static func _element_from(d: Dictionary) -> Node2D:
 			if d.get("stroke_pattern") is Dictionary:
 				var spp: Dictionary = d["stroke_pattern"]
 				_Patterns.apply(vp, String(spp.get("id", "")), spp, "stroke")
+			_load_mesh_fill(vp, d)
 			vp.name = d.get("name", "Trazo")
 			return vp
 		"line":
@@ -1681,6 +1715,7 @@ static func _read_style(s: VectorShape, d: Dictionary) -> void:
 	if d.get("stroke_pattern") is Dictionary:
 		var sp2: Dictionary = d["stroke_pattern"]
 		_Patterns.apply(s, String(sp2.get("id", "")), sp2, "stroke")
+	_load_mesh_fill(s, d)
 	s.fill_color = _to_col(d.get("fill", [1, 1, 1, 1]))
 	s.stroke_color = _to_col(d.get("stroke", [0, 0, 0, 1]))
 	s.stroke_width = d.get("stroke_w", 2.0)

@@ -12,6 +12,7 @@
 extends Path2D
 class_name VectorPath
 const _Patterns = preload("res://script_gdscript/shapes/patterns.gd")
+const _MeshFill = preload("res://script_gdscript/shapes/mesh_fill.gd")
 const _FlatFill = preload("res://script_gdscript/shapes/flat_fill.gd")
 const StrokeProfile = preload("res://script_gdscript/shapes/stroke_profile.gd")
 const StrokeMarkers = preload("res://script_gdscript/shapes/stroke_markers.gd")
@@ -232,7 +233,9 @@ func _draw() -> void:
 			# UX-18: con «detrás del relleno» se pinta el trazo primero.
 			if stroke_behind_fill and stroke_width > 0.0:
 				_draw_stroke_mesh(pts, true)
-			if has_meta(&"fill_pattern") and pts.size() >= 3 and _Patterns.has_fill(self) and not mask_by_stroke():
+			if has_meta(&"fill_mesh") and pts.size() >= 3 and not mask_by_stroke() and _MeshFill.has(self):
+				_MeshFill.draw(self, [pts])
+			elif has_meta(&"fill_pattern") and pts.size() >= 3 and _Patterns.has_fill(self) and not mask_by_stroke():
 				var pm := _cached_evenodd_mesh([pts], false)
 				if not pm.is_empty():
 					_Patterns.draw_fill_mesh(self, pm["indices"], pm["points"])
@@ -259,7 +262,9 @@ func _draw() -> void:
 			if stroke_behind_fill and stroke_width > 0.0:
 				for r in rings:
 					_draw_stroke_mesh(r, true)
-			if has_meta(&"fill_pattern") and _Patterns.has_fill(self) and not mask_by_stroke():
+			if has_meta(&"fill_mesh") and not mask_by_stroke() and _MeshFill.has(self):
+				_MeshFill.draw(self, rings)
+			elif has_meta(&"fill_pattern") and _Patterns.has_fill(self) and not mask_by_stroke():
 				var pm2 := _cached_evenodd_mesh(rings)
 				if not pm2.is_empty():
 					_Patterns.draw_fill_mesh(self, pm2["indices"], pm2["points"])

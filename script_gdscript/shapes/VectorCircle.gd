@@ -124,8 +124,11 @@ func _draw_full_ring(target_size: Vector2) -> void:
 	var outer: PackedVector2Array = rings[0]
 	var inner: PackedVector2Array = rings[1]
 	var n: int = outer.size()
-	# Relleno: tira de triángulos entre las dos circunferencias.
-	if has_gradient_fill() or fill_color.a > 0.0:
+	# Relleno: tira de triángulos entre las dos circunferencias (o el
+	# degradado de malla recortado al anillo).
+	if has_meta(&"fill_mesh") and _MeshFill.draw(self, [outer, inner]):
+		pass
+	elif has_gradient_fill() or fill_color.a > 0.0:
 		var pts := PackedVector2Array(outer)
 		pts.append_array(inner)
 		var idx := PackedInt32Array()

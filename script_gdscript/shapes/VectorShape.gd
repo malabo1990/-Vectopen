@@ -511,6 +511,7 @@ func _ensure_inner_shadow_ci() -> bool:
 const FxPolyGpu = preload("res://script_gdscript/shapes/fx_poly_gpu.gd")
 const _FlatFill = preload("res://script_gdscript/shapes/flat_fill.gd")
 const _Patterns = preload("res://script_gdscript/shapes/patterns.gd")
+const _MeshFill = preload("res://script_gdscript/shapes/mesh_fill.gd")
 const _PathFx = preload("res://script_gdscript/shapes/path_fx.gd")
 
 ## EFECTOS DE FORMA (path_fx.gd): si los hay, dibuja la forma resultante y
@@ -1123,6 +1124,9 @@ func mask_by_fill_only() -> bool:
 
 func draw_fill(points: PackedVector2Array) -> void:
 	if points.size() < 3 or mask_by_stroke():
+		return
+	# DEGRADADO DE MALLA (mesh_fill.gd): sustituye al relleno
+	if has_meta(&"fill_mesh") and _MeshFill.draw(self, [points]):
 		return
 	# PATRÓN (recurso del documento, patterns.gd): sustituye al relleno sin
 	# tocar el color guardado.
