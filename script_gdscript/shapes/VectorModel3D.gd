@@ -249,6 +249,13 @@ func set_joint(j: String, rot: Vector3) -> void:
 	pose[j] = [rot.x, rot.y, rot.z]
 	mannequin["pose"] = pose
 	var holder := _current_imported_scene as Node3D
+	if String(mannequin.get("style", "wood")) == "human" and holder:
+		# figura humana: se recalcula la pose del esqueleto (sin rehacerla)
+		var sks := holder.find_children("*", "Skeleton3D", true, false)
+		if not sks.is_empty():
+			load("res://script_gdscript/shapes/mannequin3d.gd").pose_skeleton(sks[0], mannequin)
+			request_render_update()
+			return
 	var n: Node3D = holder.find_child(j, true, false) as Node3D if holder else null
 	if n:
 		n.rotation_degrees = rot
@@ -260,7 +267,11 @@ func _rebuild_mannequin() -> void:
 	if not is_mannequin() or not is_instance_valid(_model_container):
 		return
 	var M = load("res://script_gdscript/shapes/mannequin3d.gd")
-	var fig: Node3D = M.build(mannequin, M.material(mannequin_color))
+	var human: bool = String(mannequin.get("style", "wood")) == "human"
+	var fig: Node3D = M.build_human(mannequin, M.material(mannequin_color)) if human else null
+	if fig == null:
+		human = false
+		fig = M.build(mannequin, M.material(mannequin_color))
 	if is_instance_valid(_current_imported_scene):
 		_current_imported_scene.queue_free()
 	_current_imported_scene = fig
@@ -268,9 +279,10 @@ func _rebuild_mannequin() -> void:
 		_fallback_mesh.visible = false
 	_model_container.add_child(fig)
 	# 1,8 m de alto → 2,2 unidades, centrado (los pies en su sitio)
-	_model_base_scale = 2.2 / 1.8
-	fig.scale = Vector3.ONE * _model_base_scale
-	fig.position = Vector3(0, -0.9 * _model_base_scale, 0)
+	var hgt: float = M.HUMAN_HEIGHT if human else 1.8
+	_model_base_scale = 2.2 / hgt
+	fig.scale = fig.scale * _model_base_scale
+	fig.position = Vector3(0, -hgt * 0.5 * _model_base_scale, 0)
 	_apply_model_transform()
 	_apply_ground()
 	request_render_update()

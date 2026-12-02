@@ -153,6 +153,32 @@ func _build() -> void:
 	outer.add_child(_body)
 	# MANIQUÍ: pose, articulación y complexión
 	_card_pose = _card(_body, "Pose")
+	# figura: humana (realista, CC0) o maniquí articulado
+	var srow := HBoxContainer.new()
+	srow.add_theme_constant_override("separation", 4)
+	_card_pose.add_child(srow)
+	_toggles["man_style"] = {}
+	for st in [["human", "Humano"], ["wood", "Articulado"]]:
+		var sb := Button.new()
+		sb.name = "Style_" + String(st[0])
+		sb.text = tr(String(st[1]))
+		sb.toggle_mode = true
+		sb.focus_mode = Control.FOCUS_NONE
+		sb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sb.custom_minimum_size.y = 24
+		sb.add_theme_font_size_override("font_size", 11)
+		var sk_key: String = st[0]
+		sb.pressed.connect(func() -> void:
+			var mm := model()
+			if mm and mm.is_mannequin():
+				_man_before = (mm.mannequin as Dictionary).duplicate(true)
+				var d: Dictionary = (mm.mannequin as Dictionary).duplicate(true)
+				d["style"] = sk_key
+				mm.set_mannequin(d)
+				_man_commit(mm, "Figura del maniquí")
+			_sync_soon())
+		srow.add_child(sb)
+		_toggles["man_style"][sk_key] = sb
 	var pg := GridContainer.new()
 	pg.columns = 3
 	pg.add_theme_constant_override("h_separation", 4)
@@ -481,6 +507,7 @@ var _editing_model: Node = null
 
 func _prop_of(m: Node, prop: String) -> Variant:
 	match prop:
+		"man_style": return String(m.mannequin.get("style", "wood")) if m.has_method("is_mannequin") and m.is_mannequin() else ""
 		"model_rotation_x": return m.model_rotation.x
 		"model_rotation_y": return m.model_rotation.y
 		"model_rotation_z": return m.model_rotation.z

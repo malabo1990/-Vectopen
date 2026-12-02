@@ -61,8 +61,9 @@ const POSES := {
 const POSE_LABELS := [["stand", "De pie"], ["walk", "Caminar"], ["run", "Correr"], ["sit", "Sentado"],
 	["wave", "Saludar"], ["think", "Pensar"], ["jump", "Saltar"], ["hero", "Héroe"], ["tpose", "En T"]]
 
+## style: "human" (figura humana realista, CC0) o "wood" (maniquí articulado)
 static func default_data() -> Dictionary:
-	return {"pose": pose_copy("stand"), "build": 1.0, "head": 1.0}
+	return {"pose": pose_copy("stand"), "build": 1.0, "head": 1.0, "style": "human"}
 
 static func pose_copy(name: String) -> Dictionary:
 	var out := {}
@@ -169,3 +170,100 @@ static func material(col: Color = Color(0.82, 0.8, 0.77)) -> StandardMaterial3D:
 	m.roughness = 0.7
 	m.metallic_specular = 0.25
 	return m
+
+# ── FIGURA HUMANA (male_base_mesh.glb, CC0) ──────────────────────────────────
+const HUMAN_SCENE := "res://assets/models/mannequin/male_base_mesh.glb"
+const HUMAN_HEIGHT := 1.86
+
+## Transformaciones globales (espacio de la figura) de las articulaciones
+## del maniquí con la pose `data`, sin crear nodos.
+static func joint_globals(data: Dictionary) -> Dictionary:
+	var g := {}
+	for j in ORDER:
+		var spec: Array = JOINTS[j]
+		var r := joint_rot(data, j)
+		var local := Transform3D(Basis.from_euler(Vector3(deg_to_rad(r.x), deg_to_rad(r.y), deg_to_rad(r.z)), EULER_ORDER_YXZ), spec[1])
+		var parent := String(spec[0])
+		g[j] = (g[parent] as Transform3D) * local if parent != "" else local
+	return g
+
+## Hacia dónde apunta cada hueso del modelo humano según el maniquí.
+static func _bone_targets(G: Dictionary) -> Dictionary:
+	var dir := func(a: String, b: String) -> Vector3: return ((G[b] as Transform3D).origin - (G[a] as Transform3D).origin).normalized()
+	var t := {
+		"spine.001": dir.call("spine", "chest"), "spine.002": dir.call("spine", "chest"),
+		"spine.003": dir.call("chest", "neck"), "spine.004": dir.call("neck", "head"),
+		"spine.005": ((G["head"] as Transform3D).basis * Vector3.UP).normalized(),
+	}
+	for s: String in ["l", "r"]:
+		var S: String = s.to_upper()
+		t["upper_arm." + S] = dir.call("shoulder_" + s, "elbow_" + s)
+		t["forearm." + S] = dir.call("elbow_" + s, "wrist_" + s)
+		t["hand." + S] = ((G["wrist_" + s] as Transform3D).basis * Vector3.DOWN).normalized()
+		t["thigh." + S] = dir.call("hip_" + s, "knee_" + s)
+		t["shin." + S] = dir.call("knee_" + s, "ankle_" + s)
+		t["foot." + S] = ((G["ankle_" + s] as Transform3D).basis * Vector3(0, -0.53, 0.85)).normalized()
+	return t
+
+## Pone la pose del maniquí en el esqueleto del modelo humano: cada hueso
+## gira (el arco más corto) hasta apuntar como su pieza del maniquí.
+static func pose_skeleton(sk: Skeleton3D, data: Dictionary) -> void:
+	var G := joint_globals(data)
+	var targets := _bone_targets(G)
+	var pelvis_b: Basis = (G["pelvis"] as Transform3D).basis
+	var glob := {}
+	var n := sk.get_bone_count()
+	var order: Array = []
+	var pending: Array = []
+	for i in n:
+		if sk.get_bone_parent(i) < 0:
+			pending.append(i)
+	while not pending.is_empty():
+		var i: int = pending.pop_front()
+		order.append(i)
+		for c in sk.get_bone_children(i):
+			pending.append(c)
+	for i in order:
+		var p: int = sk.get_bone_parent(i)
+		var pg: Transform3D = glob[p] if p >= 0 else Transform3D.IDENTITY
+		var rest := sk.get_bone_rest(i)
+		var cand := pg * rest
+		var name := sk.get_bone_name(i)
+		var nb := cand.basis
+		if name == "spine":
+			nb = pelvis_b * cand.basis
+		elif targets.has(name):
+			var cur := cand.basis.y.normalized()
+			var tgt: Vector3 = targets[name]
+			if cur.dot(tgt) < 0.9999 and tgt.length_squared() > 0.5:
+				nb = Basis(Quaternion(cur, tgt)) * cand.basis
+		glob[i] = Transform3D(nb, cand.origin)
+		var local := pg.basis.inverse() * nb
+		sk.set_bone_pose_rotation(i, local.get_rotation_quaternion())
+		sk.set_bone_pose_position(i, rest.origin)
+		if name == "spine.005":
+			var hk := clampf(float(data.get("head", 1.0)), 0.7, 1.4)
+			sk.set_bone_pose_scale(i, Vector3.ONE * hk)
+
+## La figura humana con la pose y el color (material mate de maniquí).
+static func build_human(data: Dictionary, mat: Material) -> Node3D:
+	var sc: PackedScene = load(HUMAN_SCENE)
+	if sc == null:
+		return null
+	var root: Node3D = sc.instantiate() as Node3D
+	root.name = "Human"
+	for mi in root.find_children("*", "MeshInstance3D", true, false):
+		(mi as MeshInstance3D).material_override = mat
+	var sks := root.find_children("*", "Skeleton3D", true, false)
+	if not sks.is_empty():
+		# el nodo «metarig» del glTF viene girado 90° y bajado 1 m (exportado
+		# de Blender): fuera, para que mire al frente con los pies en y = 0
+		var rig := (sks[0] as Node3D).get_parent() as Node3D
+		while rig and rig != root:
+			rig.transform = Transform3D.IDENTITY
+			rig = rig.get_parent() as Node3D
+		pose_skeleton(sks[0], data)
+		# complexión: ancho y fondo (no la altura)
+		var bk := clampf(float(data.get("build", 1.0)), 0.6, 1.6)
+		root.scale = Vector3(bk, 1.0, bk)
+	return root

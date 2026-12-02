@@ -83,6 +83,7 @@ func _run() -> void:
 			if absf(c.r - 0.96) + absf(c.g - 0.96) + absf(c.b - 0.97) > 0.08:
 				fig += 1
 	K.check("se ve la figura (cuerpo entero en el recuadro)", fig > 400, str(fig))
+	K.check("por defecto, la figura HUMANA (modelo CC0 con esqueleto)", String(m.mannequin.get("style", "")) == "human" and not m._current_imported_scene.find_children("*", "Skeleton3D", true, false).is_empty())
 	await K.shot("de_pie")
 	await press(panel, "Pose_walk")
 	K.check("pose «Caminar»", is_equal_approx(m.mannequin["pose"]["hip_l"][0], -25.0))
@@ -106,8 +107,21 @@ func _run() -> void:
 	panel._joint_change(true)   # lo que hace el campo al escribir / soltar
 	await K.frames(4)
 	K.check("girar una articulación (codo der. -110°)", is_equal_approx(m.mannequin["pose"]["elbow_r"][0], -110.0))
+	var skel: Skeleton3D = m._current_imported_scene.find_children("*", "Skeleton3D", true, false)[0]
+	var fa := skel.get_bone_global_pose(skel.find_bone("forearm.R")).basis.y
+	var ua := skel.get_bone_global_pose(skel.find_bone("upper_arm.R")).basis.y
+	K.check("humano: el antebrazo se dobla respecto al brazo", rad_to_deg(fa.angle_to(ua)) > 60.0, "%.0f°" % rad_to_deg(fa.angle_to(ua)))
+	await K.shot("humano_codo")
+	# figura articulada
+	await press(panel, "Style_wood")
 	var fig_node: Node3D = m._current_imported_scene.find_child("elbow_r", true, false)
-	K.check("la articulación gira en la figura sin rehacerla", fig_node != null and is_equal_approx(fig_node.rotation_degrees.x, -110.0))
+	K.check("«Articulado»: maniquí de piezas con la misma pose", String(m.mannequin["style"]) == "wood" and fig_node != null and is_equal_approx(fig_node.rotation_degrees.x, -110.0))
+	for i in 10:
+		await process_frame
+	await K.shot("articulado")
+	await create_timer(1.0).timeout
+	await K.shot("articulado_1s")
+	await press(panel, "Style_human")
 	# rendimiento: girar una articulación
 	root.get_node("PerformanceManager").set_idle_render(false)
 	Engine.max_fps = 0
