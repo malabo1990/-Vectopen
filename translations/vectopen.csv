@@ -1656,3 +1656,13 @@ Solo su grupo,Only its group,Solo su grupo,Seulement son groupe,Nur ihre Gruppe,
 Sombra conjunta,Joint shadow,Sombra conjunta,Ombre commune,Gemeinsamer Schatten,Sombra conjunta,Общая тень,整体阴影,まとめた影,ظل مشترك,संयुक्त छाया
 Humano,Human,Humano,Humain,Mensch,Humano,Человек,人体,人体,بشري,मानव
 Articulado,Jointed,Articulado,Articulé,Gliederpuppe,Articulado,Шарнирный,关节人偶,関節人形,مفصلي,जोड़दार
+"Efectos en el lienzo (sombra, brillo, contorno, desenfoque)","On-canvas effects (shadow, glow, outline, blur)","Efectos en el lienzo (sombra, brillo, contorno, desenfoque)","Effets sur le canevas (ombre, lueur, contour, flou)","Effekte auf der Leinwand (Schatten, Glühen, Kontur, Unschärfe)","Efeitos na tela (sombra, brilho, contorno, desfoque)","Эффекты на холсте (тень, свечение, обводка, размытие)",画布上的效果（阴影、发光、轮廓、模糊）,キャンバス上のエフェクト（影・光彩・輪郭・ぼかし）,تأثيرات على اللوحة (ظل، توهج، حد، تمويه),"कैनवास पर प्रभाव (छाया, चमक, रूपरेखा, धुंधलापन)"
++ Sombra,+ Shadow,+ Sombra,+ Ombre,+ Schatten,+ Sombra,+ Тень,+ 阴影,+ 影,+ ظل,+ छाया
++ Brillo,+ Glow,+ Brillo,+ Lueur,+ Glühen,+ Brilho,+ Свечение,+ 发光,+ 光彩,+ توهج,+ चमक
++ Contorno,+ Outline,+ Contorno,+ Contour,+ Kontur,+ Contorno,+ Обводка,+ 轮廓,+ 輪郭,+ حد,+ रूपरेखा
++ Desenfoque,+ Blur,+ Desenfoque,+ Flou,+ Unschärfe,+ Desfoque,+ Размытие,+ 模糊,+ ぼかし,+ تمويه,+ धुंधला
+Desenfoque,Blur,Desenfoque,Flou,Unschärfe,Desfoque,Размытие,模糊,ぼかし,تمويه,धुंधलापन
+Sombra interior,Inner shadow,Sombra interior,Ombre intérieure,Innerer Schatten,Sombra interior,Внутренняя тень,内阴影,シャドウ（内側）,ظل داخلي,आंतरिक छाया
+Contorno,Outline,Contorno,Contour,Kontur,Contorno,Обводка,轮廓,輪郭,الحد,रूपरेखा
+Añadir efecto,Add effect,Añadir efecto,Ajouter un effet,Effekt hinzufügen,Adicionar efeito,Добавить эффект,添加效果,エフェクトを追加,إضافة تأثير,प्रभाव जोड़ें
+Efecto en el lienzo,On-canvas effect,Efecto en el lienzo,Effet sur le canevas,Effekt auf der Leinwand,Efeito na tela,Эффект на холсте,画布效果,キャンバス上のエフェクト,تأثير على اللوحة,कैनवास प्रभाव

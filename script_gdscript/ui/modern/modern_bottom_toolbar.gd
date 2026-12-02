@@ -106,6 +106,7 @@ func _build_ui() -> void:
 		{"name": "brush", "label": "🖌", "tooltip": "Brush (B)", "icon": "res://icon/UI/draw.svg"},
 		{"name": "light", "label": "☀", "tooltip": "Luz (iluminación 2D)", "icon": "res://icon/UI/light-sun.svg"},
 		{"name": "mesh", "label": "▦", "tooltip": "Degradado de malla", "icon": "res://icon/UI/mesh-gradient.svg"},
+		{"name": "fx", "label": "✦", "tooltip": "Efectos en el lienzo (sombra, brillo, contorno, desenfoque)", "icon": "res://icon/UI/fx-director.svg"},
 		# Fusión → panel Efectos (con 2+ objetos); Cuchillo y Tijeras → panel
 		# «Bézier y nodos»; Borrador vectorial → panel Pincel (pedido del
 		# usuario: no sueltos en la barra)
