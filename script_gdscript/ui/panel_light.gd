@@ -29,6 +29,7 @@ const ROWS := [
 	["falloff", "Borde duro", "num", 0, 100, 1, "%", 100.0, "radius"],
 	["mode", "Mezcla", "option", [["add", "Sumar (aclara)"], ["mix", "Mezclar"], ["sub", "Restar (oscurece)"]]],
 	["page_only", "Solo su página", "check"],
+	["group_only", "Solo su grupo", "check", null, null, null, null, null, "in_group"],
 ]
 const SHADOW_ROWS := [
 	["shadows", "Proyectar sombras", "check"],
@@ -426,6 +427,9 @@ func _sync_from(p: Dictionary) -> void:
 		# filas que no aplican al tipo
 		var cond: String = String(spec[8]) if spec.size() > 8 else ""
 		var row_visible := cond == "" or bool(info.get(cond, false))
+		if cond == "in_group":
+			# «Solo su grupo»: solo si la luz elegida está dentro de un grupo
+			row_visible = l != null and l.has_method("light_group") and l.light_group() != null
 		for n in _rows[key]:
 			(n as Control).visible = row_visible
 	var sh := bool(info.get("shadows", false))

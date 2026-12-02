@@ -75,7 +75,7 @@ const PROPS := [
 	"table_text_color", "table_border_color",
 	"blend_steps", "blend_step_mode", "blend_spacing", "blend_orient", "blend_rot_scale",
 	"lamp_type", "lamp_color", "lamp_energy", "lamp_radius", "lamp_angle", "lamp_falloff", "lamp_mode", "lamp_shadows",
-	"lamp_cone", "lamp_shadow_color", "lamp_shadow_soft", "lamp_shadow_length", "lamp_shadow_fade", "lamp_height", "lamp_page_only", "lamp_length", "lamp_pattern", "lamp_gobo_path", "casts_shadow",
+	"lamp_cone", "lamp_shadow_color", "lamp_shadow_soft", "lamp_shadow_length", "lamp_shadow_fade", "lamp_height", "lamp_page_only", "lamp_group_only", "lamp_length", "lamp_pattern", "lamp_gobo_path", "casts_shadow", "group_shadow_joint",
 	"layout_mode", "layout_gap", "layout_padding", "layout_align", "layout_cross",
 	"layout_columns", "layout_wrap_width", "layout_auto",
 	"layout_item_margin", "layout_item_min", "layout_item_max", "layout_item_fill",
@@ -269,6 +269,11 @@ func _read(shape, prop):
 			return null
 		var bp: Dictionary = (shape.get_meta("brush_obj", {}) as Dictionary).get("params", {})
 		return float(int(bp.get(String(prop).trim_prefix("pattern_"), -1)) + 1)
+	if prop == "group_shadow_joint":
+		# grupo en un documento con luces: una sombra conjunta o una por pieza
+		if String(shape.get_meta("shape_type", "")) == "group" and not get_tree().get_nodes_in_group("_vectopen_lights").is_empty():
+			return String(shape.get_meta("group_shadow", "joint")) != "separate"
+		return null
 	if prop == "casts_shadow":
 		# «Proyecta sombra»: figuras de un documento que tiene luces
 		if shape.has_method("get_effect_points") and String(shape.get_meta("shape_type", "")) != "light" \
@@ -1510,6 +1515,13 @@ func _write_prop(shape, prop, value) -> void:
 		return
 	if prop == "casts_shadow":
 		shape.set_meta("casts_shadow", bool(value))
+		for l in get_tree().get_nodes_in_group("_vectopen_lights"):
+			l.call_deferred("refresh_occluders")
+		return
+	if prop == "group_shadow_joint":
+		shape.set_meta("group_shadow", "joint" if bool(value) else "separate")
+		for sh in shape.find_children("_LightShadow", "", true, false):
+			sh.queue_free()
 		for l in get_tree().get_nodes_in_group("_vectopen_lights"):
 			l.call_deferred("refresh_occluders")
 		return

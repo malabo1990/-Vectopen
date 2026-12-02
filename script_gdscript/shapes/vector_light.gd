@@ -112,6 +112,15 @@ var lamp_page_only := true:
 	set(v):
 		lamp_page_only = bool(v)
 		rebuild()
+## Solo alumbra SU GRUPO (si la luz está dentro de un grupo): el brillo de
+## una pantalla, un faro… sin teñir el resto de la página (0.2.6).
+var lamp_group_only := false:
+	set(v):
+		lamp_group_only = bool(v)
+		rebuild()
+		var st := get_tree() if is_inside_tree() else null
+		if st:
+			on_history_step.call_deferred(st)
 
 var _light: Light2D = null
 static var _tex_cache := {}
@@ -123,7 +132,7 @@ func _init() -> void:
 ## Ajustes de fábrica (botón «Restablecer» del panel).
 const DEFAULTS := {"color": Color(1.0, 0.92, 0.75), "energy": 1.2, "radius": 300.0, "angle": 45.0,
 	"cone": 45.0, "falloff": 0.0, "mode": "add", "shadows": true, "shadow_color": Color(0, 0, 0, 0.6),
-	"shadow_soft": 0.3, "shadow_length": 150.0, "shadow_fade": 0.7, "height": 0.5, "page_only": true, "length": 300.0, "pattern": "window", "gobo_path": ""}
+	"shadow_soft": 0.3, "shadow_length": 150.0, "shadow_fade": 0.7, "height": 0.5, "page_only": true, "group_only": false, "length": 300.0, "pattern": "window", "gobo_path": ""}
 
 ## Firma de lo que mueve las sombras (esta luz y la posición de las figuras):
 ## si cambia —arrastrar la luz o una figura, el panel, los tiradores— las
@@ -199,7 +208,7 @@ func params() -> Dictionary:
 		"angle": lamp_angle, "falloff": lamp_falloff, "mode": lamp_mode, "shadows": lamp_shadows,
 		"cone": lamp_cone, "shadow_color": lamp_shadow_color, "shadow_soft": lamp_shadow_soft,
 		"shadow_length": lamp_shadow_length, "shadow_fade": lamp_shadow_fade,
-		"height": lamp_height, "page_only": lamp_page_only, "length": lamp_length, "pattern": lamp_pattern, "gobo_path": lamp_gobo_path}
+		"height": lamp_height, "page_only": lamp_page_only, "group_only": lamp_group_only, "length": lamp_length, "pattern": lamp_pattern, "gobo_path": lamp_gobo_path}
 
 func set_params(p: Dictionary) -> void:
 	for k in p:
@@ -379,6 +388,9 @@ func rebuild() -> void:
 	var pg := _page()
 	_page_bit_seen = page_bit(pg) if pg else 0
 	_light.range_item_cull_mask = _page_bit_seen if (lamp_page_only and _page_bit_seen != 0) else DOC_LIGHT_BIT
+	var grp := light_group()
+	if lamp_group_only and grp:
+		_light.range_item_cull_mask = group_bit(grp)
 	var pl := _light as PointLight2D
 	match lamp_type:
 		"spot":
@@ -424,11 +436,102 @@ static func _shapes_under(root: Node) -> Array:
 		if c is Node2D and not String(c.name).begins_with("_") and not c.has_meta(&"_vectopen_internal"):
 			if c.get_script() and String(c.get_script().resource_path).ends_with("vector_light.gd"):
 				continue
+			if joint_group(c):
+				# GRUPO con sombra conjunta: una sola sombra con su silueta
+				# (antes cada pieza daba la suya y se sombreaban entre ellas)
+				out.append(c)
+				for sh in c.find_children("_LightShadow", "", true, false):
+					if sh.get_parent() != c:
+						sh.queue_free()
+				continue
 			if casts(c):
 				out.append(c)
 			if not _is_text(c):
 				out.append_array(_shapes_under(c))
 	return out
+
+static func is_group(n: Node) -> bool:
+	return String(n.get_meta("shape_type", "")) == "group"
+
+## ¿El grupo da UNA sombra conjunta? (por defecto sí; «separate» = cada pieza
+## la suya). Un grupo con una luz «solo su grupo» dentro: piezas separadas.
+static func joint_group(n: Node) -> bool:
+	if not is_group(n) or String(n.get_meta("group_shadow", "joint")) == "separate":
+		return false
+	for l in n.find_children("*", "Node2D", true, false):
+		if l.is_in_group(GROUP) and bool(l.get("lamp_group_only")):
+			return false
+	return true
+
+## Silueta del grupo (unión de las sombras de sus piezas) en su espacio.
+static func _group_polys(g: Node2D) -> Array:
+	var inv := g.global_transform.affine_inverse()
+	var parts: Array = []
+	var sigs: Array = []
+	for d in _casters_in(g):
+		var xf: Transform2D = inv * (d as Node2D).global_transform
+		sigs.append([d.get_instance_id(), xf, int(_poly_cache.get(d.get_instance_id(), [0])[0])])
+		for p in shadow_polys(d):
+			parts.append(xf * (p as PackedVector2Array))
+	var sig := hash(sigs)
+	var c = _poly_cache.get(g.get_instance_id())
+	if c and int(c[0]) == sig:
+		return c[1]
+	var merged: Array = []
+	for p in parts:
+		if merged.is_empty():
+			merged = [p]
+			continue
+		var next: Array = []
+		var acc: PackedVector2Array = p
+		var rest: Array = []
+		for m in merged:
+			var u: Array = Geometry2D.merge_polygons(acc, m)
+			var outers := u.filter(func(q) -> bool: return not Geometry2D.is_polygon_clockwise(q))
+			if outers.size() == 1:
+				acc = outers[0]   # se tocaban: una sola silueta
+			else:
+				rest.append(m)
+		next.append(acc)
+		next.append_array(rest)
+		merged = next
+	_poly_cache[g.get_instance_id()] = [sig, merged]
+	return merged
+
+static func _casters_in(root: Node) -> Array:
+	var out: Array = []
+	for c in root.get_children():
+		if c is Node2D and not String(c.name).begins_with("_") and not c.has_meta(&"_vectopen_internal") and (c as CanvasItem).visible:
+			if c.get_script() and String(c.get_script().resource_path).ends_with("vector_light.gd"):
+				continue
+			if casts(c) and c.get_meta(CAST_META, true) != false:
+				out.append(c)
+			if not _is_text(c):
+				out.append_array(_casters_in(c))
+	return out
+
+## Grupo en el que está la luz (el más cercano), o null.
+func light_group() -> Node2D:
+	var p := get_parent()
+	while p and not ("artboard_size" in p) and p.name != "VectorDrawingLayer":
+		if is_group(p):
+			return p as Node2D
+		p = p.get_parent()
+	return null
+
+## Bit de luz de un grupo (4 bits reservados, 16..19).
+const GROUP_BIT_FIRST := 16
+const GROUP_SLOTS := 4
+const GROUP_META := "_light_group_bit"
+static var _next_group_slot := 0
+
+static func group_bit(g: Node) -> int:
+	if g.has_meta(GROUP_META):
+		return int(g.get_meta(GROUP_META))
+	var b := 1 << (GROUP_BIT_FIRST + (_next_group_slot % GROUP_SLOTS))
+	_next_group_slot += 1
+	g.set_meta(GROUP_META, b)
+	return b
 
 static func _is_text(n: Node) -> bool:
 	return String(n.get_meta("shape_type", "")).begins_with("text")
@@ -447,6 +550,8 @@ static var _poly_cache := {}   # instance_id → [firma, polígonos]
 ##   · trazo de pincel: la banda del trazo;
 ##   · texto / párrafo: las letras.
 static func shadow_polys(n: Node2D) -> Array:
+	if is_group(n):
+		return _group_polys(n)
 	var sig := 0
 	if n is Line2D:
 		sig = hash([(n as Line2D).points, (n as Line2D).width])
@@ -563,6 +668,10 @@ func refresh_occluders() -> void:
 				bb = bb.expand(q)
 		var gcenter: Vector2 = sxf * bb.get_center()
 		for l in lights:
+			if bool(l.get("lamp_group_only")) and l.has_method("light_group"):
+				var lg: Node = l.light_group()
+				if lg and not lg.is_ancestor_of(s):
+					continue   # luz de un grupo: no da sombra fuera de él
 			var info := shadow_for(l, gcenter, fill)
 			if info.is_empty():
 				continue   # la luz no llega a esta figura: sin sombra
@@ -695,7 +804,7 @@ static func ambient_fill(page: Node) -> float:
 ## luz «solo su página» alumbra solo ese bit. Se guarda en la propia página
 ## (meta), así una copia para exportar a imagen mantiene la relación.
 const PAGE_BIT_FIRST := 2
-const PAGE_SLOTS := 18
+const PAGE_SLOTS := 14   # bits 2..15 (16..19: luces de grupo)
 const PAGE_MASK := ((1 << 20) - 1) & ~3
 const PAGE_META := "_light_page_bit"
 var _page_bit_seen := 0
@@ -703,7 +812,7 @@ var _page_bit_seen := 0
 static func page_bit(page: Node) -> int:
 	if page == null:
 		return 0
-	if page.has_meta(PAGE_META):
+	if page.has_meta(PAGE_META) and int(page.get_meta(PAGE_META)) < (1 << GROUP_BIT_FIRST):
 		return int(page.get_meta(PAGE_META))
 	# el hueco menos usado por las demás páginas
 	var used := {}
@@ -735,6 +844,18 @@ static func mark_content(page: Node) -> void:
 			continue   # el símbolo de la luz no
 		var c := ci as CanvasItem
 		c.light_mask = (c.light_mask & ~PAGE_MASK) | bits
+	# luces «solo su grupo»: el contenido de ese grupo entra en su capa
+	for l in page.find_children("*", "Node2D", true, false):
+		if l.is_in_group(GROUP) and bool(l.get("lamp_group_only")) and l.has_method("light_group"):
+			var g: Node = l.light_group()
+			if g == null:
+				continue
+			var gb := group_bit(g)
+			if g is CanvasItem:
+				(g as CanvasItem).light_mask |= gb
+			for ci2 in g.find_children("*", "CanvasItem", true, false):
+				if not ci2.is_in_group(GROUP):
+					(ci2 as CanvasItem).light_mask |= gb
 
 ## Tras cada paso del historial: los oclusores siguen la forma de las figuras.
 static var _had_lights := false
