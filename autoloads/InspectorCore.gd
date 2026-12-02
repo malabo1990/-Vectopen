@@ -245,6 +245,10 @@ func _path_text_redirect(shape, prop) -> Node:
 func _read(shape, prop):
 	if not is_instance_valid(shape):
 		return null
+	if prop == "fill_color":
+		var mt := _mesh_point_target(shape)
+		if not mt.is_empty():   # la muestra de relleno enseña el color del punto elegido
+			return (load("res://script_gdscript/shapes/mesh_fill.gd").of(shape)["colors"] as PackedColorArray)[mt[1]]
 	var ptxt := _path_text_redirect(shape, prop)
 	if ptxt != null:
 		return _read(ptxt, prop)
@@ -1112,7 +1116,60 @@ func apply_case(mode: String) -> void:
 		if cur != null:
 			apply("text", TextCore.change_case(String(cur), mode))
 
+# ── DEGRADADO DE MALLA: el color de relleno colorea el PUNTO elegido ────────
+## Con la herramienta de malla activa y un punto elegido, el color de relleno
+## (muestra del inspector, ventana de color…) va a ese punto, como en
+## Illustrator. Devuelve [figura, índice] o [].
+var _mesh_live_orig = null
+
+func _mesh_point_target(shape) -> Array:
+	var c := get_tree().get_first_node_in_group("_vectopen_canvas") if is_inside_tree() else null
+	if c == null or not ("current_tool" in c) or not is_instance_valid(c.current_tool):
+		return []
+	var tool = c.current_tool
+	if tool.get_script() == null or not String(tool.get_script().resource_path).ends_with("MeshFillTool.gd"):
+		return []
+	var MF = load("res://script_gdscript/shapes/mesh_fill.gd")
+	var idx: int = tool.get_script().selected
+	if not MF.has(shape) or idx < 0 or idx >= (MF.of(shape)["colors"] as PackedColorArray).size():
+		return []
+	return [shape, idx]
+
+func _mesh_set_point(shape, idx: int, col: Color) -> void:
+	var MF = load("res://script_gdscript/shapes/mesh_fill.gd")
+	var d: Dictionary = MF.copy(MF.of(shape))
+	var cs: PackedColorArray = d["colors"]
+	cs[idx] = col
+	d["colors"] = cs
+	MF.set_mesh(shape, d)
+
+func _mesh_commit_point(shape, idx: int, before: Color, after: Color) -> void:
+	_mesh_set_point(shape, idx, after)
+	var hm := get_node_or_null("/root/HistoryManager")
+	if hm and not before.is_equal_approx(after):
+		hm.register_action("Color de punto de malla")
+		hm.add_do(func() -> void:
+			if is_instance_valid(shape):
+				_mesh_set_point(shape, idx, after))
+		hm.add_undo(func() -> void:
+			if is_instance_valid(shape):
+				_mesh_set_point(shape, idx, before))
+		hm.commit()
+	var ge := get_node_or_null("/root/GlobalEvents")
+	if ge and ge.has_signal("object_style_changed"):
+		ge.emit_safe("object_style_changed")
+
 func apply(prop: String, value) -> void:
+	if prop == "fill_color" and value is Color:
+		_sync_selection()
+		if _selection.size() == 1:
+			var mt := _mesh_point_target(_selection[0])
+			if not mt.is_empty():
+				var MF = load("res://script_gdscript/shapes/mesh_fill.gd")
+				var before: Color = _mesh_live_orig if _mesh_live_orig is Color else (MF.of(mt[0])["colors"] as PackedColorArray)[mt[1]]
+				_mesh_live_orig = null
+				_mesh_commit_point(mt[0], mt[1], before, value)
+				return
 	if apply_text_selection(prop, value):
 		return
 	if apply_text_range(prop, value):
@@ -1236,6 +1293,18 @@ func commit_live(prop: String, before: Dictionary) -> void:
 	if not (prop in PROPS):
 		_set_draft(false)
 		return
+	if prop == "fill_color" and _mesh_live_orig is Color and before.size() == 1:
+		var shp = before.keys()[0]
+		var mt := _mesh_point_target(shp)
+		if not mt.is_empty():
+			var MF = load("res://script_gdscript/shapes/mesh_fill.gd")
+			var now: Color = (MF.of(shp)["colors"] as PackedColorArray)[mt[1]]
+			var orig: Color = _mesh_live_orig
+			_mesh_live_orig = null
+			_mesh_set_point(shp, mt[1], orig)
+			_mesh_commit_point(shp, mt[1], orig, now)
+			_set_draft(false)
+			return
 	var recs := []
 	for s in before:
 		if not is_instance_valid(s):
@@ -1390,6 +1459,16 @@ func _take_live_geom(s) -> Variant:
 func _write(shape, prop, value) -> void:
 	if not is_instance_valid(shape):
 		return
+	if prop == "fill_color" and value is Color:
+		var mt := _mesh_point_target(shape)
+		if not mt.is_empty():
+			# vista previa en vivo del color del punto (el paso de deshacer lo
+			# hace apply / commit_live desde el color de antes)
+			var MF = load("res://script_gdscript/shapes/mesh_fill.gd")
+			if not (_mesh_live_orig is Color):
+				_mesh_live_orig = (MF.of(shape)["colors"] as PackedColorArray)[mt[1]]
+			_mesh_set_point(shape, mt[1], value)
+			return
 	if _AutoLayoutRef.is_layout(shape) and _AutoLayoutRef.bg_prop(String(prop)):
 		_write(_AutoLayoutRef.ensure_background(shape), prop, value)
 		return

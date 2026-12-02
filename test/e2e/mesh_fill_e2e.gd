@@ -110,6 +110,38 @@ func _run() -> void:
 	api.undo()
 	await K.frames(3)
 	K.check("otro Ctrl+Z devuelve el punto", (vp * circ.to_global(MF.of(circ)["pts"][4])).distance_to(p4) < 2.0)
+	# el color de RELLENO del inspector colorea el punto elegido (como Illustrator)
+	Tool.selected = 0
+	var ic = root.get_node("InspectorCore")
+	var fill0: Color = circ.fill_color
+	ic.apply("fill_color", Color("#38a169"))
+	await K.frames(3)
+	K.check("relleno del inspector → color del punto elegido", (MF.of(circ)["colors"][0] as Color).is_equal_approx(Color("#38a169")) and circ.fill_color.is_equal_approx(fill0))
+	K.check("la muestra del inspector enseña el color del punto", (ic._read(circ, "fill_color") as Color).is_equal_approx(Color("#38a169")))
+	api.undo()
+	await K.frames(3)
+	K.check("Ctrl+Z devuelve el color del punto", not (MF.of(circ)["colors"][0] as Color).is_equal_approx(Color("#38a169")))
+	# doble clic real en un punto: se abre su selector de color
+	var p2: Vector2 = vp * circ.to_global(MF.of(circ)["pts"][2])
+	await move(p2, false)
+	await mouse(p2, true)
+	await mouse(p2, false)
+	var dc := InputEventMouseButton.new()
+	dc.button_index = MOUSE_BUTTON_LEFT
+	dc.pressed = true
+	dc.double_click = true
+	dc.position = p2
+	dc.global_position = p2
+	dc.button_mask = MOUSE_BUTTON_MASK_LEFT
+	_send(dc)
+	await process_frame
+	await mouse(p2, false)
+	await K.frames(6)
+	var pop: Window = (panel.find_child("PointColor", true, false) as ColorPickerButton).get_popup()
+	K.check("doble clic en un punto abre su selector de color", Tool.selected == 2 and pop.visible)
+	await K.shot("doble_clic_color")
+	pop.hide()
+	await K.frames(2)
 	# rejilla 5×5 desde el panel (conserva colores)
 	panel._set_grid("cols", 5)
 	panel._set_grid("rows", 5)

@@ -29,6 +29,7 @@ var _btn_create: Button
 var _btn_remove: Button
 var _syncing := false
 var _cp_before := Color()
+var _point_hint: Label
 
 func _ready() -> void:
 	name = "mesh"
@@ -109,7 +110,11 @@ func _build() -> void:
 		prow.add_child(b)
 		_preset_btns[key] = b
 	# punto elegido
-	_point_card = _card(outer, "Punto elegido")
+	_point_card = _card(outer, "Color del punto")
+	_point_hint = Label.new()
+	_point_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_point_hint.add_theme_font_size_override("font_size", 10)
+	_point_card.add_child(_point_hint)
 	var pr2 := HBoxContainer.new()
 	pr2.add_theme_constant_override("separation", 8)
 	_point_card.add_child(pr2)
@@ -296,11 +301,28 @@ func sync() -> void:
 	for k in _preset_btns:
 		(_preset_btns[k] as Button).set_pressed_no_signal(k == Tool.preset)
 	var sel_ok: bool = has and Tool.selected >= 0 and Tool.selected < (d["colors"] as PackedColorArray).size()
-	_point_card.get_parent().visible = sel_ok
+	_point_card.get_parent().visible = has
+	_cp.disabled = not sel_ok
+	_point_hint.text = tr("También sirve el color de relleno del inspector o la ventana de color.") if sel_ok else tr("Haz clic en un punto de la malla (doble clic = elegir su color al momento).")
 	if sel_ok:
 		_cp.color = (d["colors"] as PackedColorArray)[Tool.selected]
 	_syncing = false
 	_apply_theme()
+
+## Abre el selector de color del punto elegido (doble clic en el lienzo).
+func open_point_color() -> void:
+	sync()
+	if _cp.disabled:
+		return
+	_cp_before = _cp.color
+	var pp := _cp.get_popup()
+	pp.reset_size()
+	var at := _cp.get_screen_position() + Vector2(0, _cp.size.y + 4)
+	var scr := DisplayServer.screen_get_size()
+	at.x = clampf(at.x, 4.0, scr.x - pp.size.x - 4.0)
+	at.y = clampf(at.y, 4.0, scr.y - pp.size.y - 4.0)
+	pp.position = Vector2i(at)
+	pp.popup()
 
 func _apply_theme() -> void:
 	TPS.apply_frame(self)
@@ -310,6 +332,13 @@ func _apply_theme() -> void:
 		_icon.texture = ProUIStyle.icon("res://icon/UI/menu/mesh_gradient.svg", ProUIStyle.col("ICON_PRIMARY"), 16)
 	for l in _labels:
 		TPS.style_text(l)
+	if _point_hint:
+		TPS.style_muted(_point_hint)
+	if _cp:
+		# ventana del selector con fondo opaco (sin él se veía el panel detrás)
+		var sb := ProUIStyle.flat(ProUIStyle.col("PANEL_BG"), 8, ProUIStyle.col("BORDER"), 8, 8)
+		sb.set_border_width_all(1)
+		_cp.get_popup().add_theme_stylebox_override("panel", sb)
 	for l in _heads:
 		TPS.style_section_label(l)
 	for pc in _cards:

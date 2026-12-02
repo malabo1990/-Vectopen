@@ -188,6 +188,15 @@ func handle_input(event: InputEvent) -> bool:
 				_redraw()
 				return true
 			var h := _hit(n, gm)
+			if h >= 0 and (event as InputEventMouseButton).double_click:
+				# doble clic en un punto: su color al momento
+				selected = h
+				_notify_panel()
+				var pnl = get_tree().root.find_child("mesh", true, false)
+				if pnl and pnl.has_method("open_point_color"):
+					pnl.open_point_color()
+				_redraw()
+				return true
 			if h >= 0:
 				selected = h
 				_drag = true
@@ -221,6 +230,10 @@ func _notify_panel() -> void:
 	var ge = get_node_or_null("/root/GlobalEvents") if is_inside_tree() else null
 	if ge and ge.has_signal("object_style_changed"):
 		ge.emit_safe("object_style_changed")
+	# el inspector (muestra de relleno) enseña el color del punto elegido
+	var ic = get_node_or_null("/root/InspectorCore") if is_inside_tree() else null
+	if ic and ic.has_method("_sync_selection"):
+		ic.call_deferred("_sync_selection")
 
 ## Rejilla (curvas) y puntos sobre la figura.
 func draw_preview(c: Node2D) -> void:
