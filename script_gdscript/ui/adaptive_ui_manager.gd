@@ -10,6 +10,9 @@
 class_name AdaptiveUIManager
 extends Node
 
+const _ProContextBar = preload("res://script_gdscript/ui/pro/pro_context_bar.gd")
+const _ProStatusBar = preload("res://script_gdscript/ui/pro/pro_status_bar.gd")
+
 @export var docked_inspector: Control
 @export var layout_node: Control
 @export var tool_in_mouse: Control
@@ -23,11 +26,21 @@ extends Node
 # Componentes dedicados de Professional UI
 @export var pro_studio: Control
 @export var pro_top_bar: Control
+@export var pro_context_bar: Control
+@export var pro_status_bar: Control
 
 # Professional layout metrics: compact docked panels under a full-width top bar
-const PRO_TOP_H := 30.0
+const PRO_TOP_H := 34.0
+const PRO_CTX_H := 30.0
+const PRO_STATUS_H := 24.0
 const PRO_LEFT_W := 320.0
 const PRO_RIGHT_W := 272.0
+
+func pro_top_bar_height() -> float:
+	return ProUIStyle.bar_height()
+
+func pro_chrome_top() -> float:
+	return pro_top_bar_height() + _ProContextBar.bar_height()
 # Modern layout: layers drawer docked flush to the left edge (no side rail)
 const MODERN_LEFT_W := 260.0
 ## Separación estándar entre paneles flotantes y bordes / barras.
@@ -100,6 +113,29 @@ func _ready() -> void:
 	var gui = get_node_or_null("/root/GlobalUI")
 	var current_mode: String = gui.get_ui_mode() if is_instance_valid(gui) else "smart"
 	apply_ui_mode(current_mode)
+	_connect_icon_scale.call_deferred()
+
+func _connect_icon_scale() -> void:
+	var sc := get_tree().root.get_node_or_null("UIScaleService") if get_tree() else null
+	if sc and sc.has_signal("icon_scale_changed") and not sc.icon_scale_changed.is_connected(_on_icon_scale_changed):
+		sc.icon_scale_changed.connect(_on_icon_scale_changed)
+
+func _on_icon_scale_changed(_s: float) -> void:
+	var gui = get_node_or_null("/root/GlobalUI")
+	if is_instance_valid(gui) and gui.get_ui_mode() == "professional":
+		var top_h := pro_top_bar_height()
+		var chrome_top := pro_chrome_top()
+		if is_instance_valid(pro_top_bar):
+			pro_top_bar.offset_bottom = top_h
+		if is_instance_valid(pro_context_bar):
+			pro_context_bar.offset_top = top_h
+			pro_context_bar.offset_bottom = chrome_top
+		if is_instance_valid(windows_regla):
+			windows_regla.offset_top = chrome_top
+		if is_instance_valid(pro_studio) and not _inspector_floating:
+			pro_studio.offset_top = chrome_top
+		if is_instance_valid(layout_node):
+			layout_node.offset_top = chrome_top
 
 func _resolve_nodes() -> void:
 	var parent := get_parent()
@@ -133,6 +169,20 @@ func _resolve_nodes() -> void:
 			pro_top_bar.name = "ProTopBar"
 			pro_top_bar.visible = false
 			parent.add_child.call_deferred(pro_top_bar)
+	if not is_instance_valid(pro_context_bar):
+		pro_context_bar = parent.find_child("ProContextBar", true, false) as Control
+		if not is_instance_valid(pro_context_bar):
+			pro_context_bar = _ProContextBar.new()
+			pro_context_bar.name = "ProContextBar"
+			pro_context_bar.visible = false
+			parent.add_child.call_deferred(pro_context_bar)
+	if not is_instance_valid(pro_status_bar):
+		pro_status_bar = parent.find_child("ProStatusBar", true, false) as Control
+		if not is_instance_valid(pro_status_bar):
+			pro_status_bar = _ProStatusBar.new()
+			pro_status_bar.name = "ProStatusBar"
+			pro_status_bar.visible = false
+			parent.add_child.call_deferred(pro_status_bar)
 
 	if not is_instance_valid(logo_node):
 		logo_node = parent.find_child("Logo", true, false) as Control
@@ -409,6 +459,10 @@ func _apply_smart_mode() -> void:
 		pro_studio.visible = false
 	if is_instance_valid(pro_top_bar):
 		pro_top_bar.visible = false
+	if is_instance_valid(pro_context_bar):
+		pro_context_bar.visible = false
+	if is_instance_valid(pro_status_bar):
+		pro_status_bar.visible = false
 	
 	if is_instance_valid(barra_visual_panel):
 		barra_visual_panel.visible = true
@@ -583,6 +637,10 @@ func _apply_modern_mode() -> void:
 		pro_studio.visible = false
 	if is_instance_valid(pro_top_bar):
 		pro_top_bar.visible = false
+	if is_instance_valid(pro_context_bar):
+		pro_context_bar.visible = false
+	if is_instance_valid(pro_status_bar):
+		pro_status_bar.visible = false
 
 	if is_instance_valid(barra_visual_panel):
 		barra_visual_panel.visible = false
@@ -720,14 +778,34 @@ func _apply_professional_mode() -> void:
 	if is_instance_valid(logo_node):
 		logo_node.visible = false
 
+	var pro_h := pro_top_bar_height()
+	var chrome_top := pro_chrome_top()
 	if is_instance_valid(pro_top_bar):
 		pro_top_bar.visible = true
 		pro_top_bar.set_anchors_preset(Control.PRESET_TOP_WIDE)
 		pro_top_bar.offset_left = 0.0
 		pro_top_bar.offset_right = 0.0
 		pro_top_bar.offset_top = 0.0
-		pro_top_bar.offset_bottom = PRO_TOP_H
+		pro_top_bar.offset_bottom = pro_h
 		pro_top_bar.move_to_front()
+
+	if is_instance_valid(pro_context_bar):
+		pro_context_bar.visible = true
+		pro_context_bar.set_anchors_preset(Control.PRESET_TOP_WIDE)
+		pro_context_bar.offset_left = 0.0
+		pro_context_bar.offset_right = 0.0
+		pro_context_bar.offset_top = pro_h
+		pro_context_bar.offset_bottom = chrome_top
+		pro_context_bar.move_to_front()
+
+	if is_instance_valid(pro_status_bar):
+		pro_status_bar.visible = true
+		pro_status_bar.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+		pro_status_bar.offset_left = 0.0
+		pro_status_bar.offset_right = 0.0
+		pro_status_bar.offset_top = -PRO_STATUS_H
+		pro_status_bar.offset_bottom = 0.0
+		pro_status_bar.move_to_front()
 
 	if is_instance_valid(keyboard_node):
 		keyboard_node.visible = false
@@ -736,7 +814,8 @@ func _apply_professional_mode() -> void:
 		control2_node.visible = false
 
 	if is_instance_valid(windows_regla):
-		windows_regla.offset_top = PRO_TOP_H
+		windows_regla.offset_top = chrome_top
+		windows_regla.offset_bottom = -PRO_STATUS_H
 		var left_x: float = PRO_LEFT_W
 		var regla_v = windows_regla.get_node_or_null("regla vertical") as Control
 		if regla_v:
@@ -778,8 +857,8 @@ func _apply_professional_mode() -> void:
 		pro_studio.custom_minimum_size.x = right_dock_width("professional")
 		pro_studio.offset_left = -right_dock_width("professional")
 		pro_studio.offset_right = 0.0
-		pro_studio.offset_top = PRO_TOP_H
-		pro_studio.offset_bottom = 0.0
+		pro_studio.offset_top = chrome_top
+		pro_studio.offset_bottom = -PRO_STATUS_H
 
 	# Barra de herramientas y capas acopladas a la izquierda con herramientas visibles
 	if is_instance_valid(layout_node):
@@ -790,8 +869,8 @@ func _apply_professional_mode() -> void:
 		layout_node.anchor_bottom = 1.0
 		layout_node.offset_left = 0.0
 		layout_node.offset_right = PRO_LEFT_W
-		layout_node.offset_top = PRO_TOP_H
-		layout_node.offset_bottom = 0.0
+		layout_node.offset_top = chrome_top
+		layout_node.offset_bottom = -PRO_STATUS_H
 		layout_node.grow_horizontal = Control.GROW_DIRECTION_END
 
 		var inner = layout_node.get_node_or_null("PanelContainer") as Control
@@ -857,9 +936,9 @@ func _apply_professional_mode() -> void:
 				toggle_ctrl.visible = true
 				_place_layers_gear(toggle_ctrl, true)
 
-	_ensure_tool_panels_hosted()
-	# ProStudio puede llegar en una fase posterior: reintentar tras el frame.
-	_ensure_tool_panels_hosted.call_deferred()
+	# En modo Pro los paneles de herramienta flotan a la izquierda junto a Capas
+	# (como Affinity), sin meterse en ProStudio a la derecha (eso queda solo en Modern).
+	_release_tool_panels()
 	_update_toolbar_subpanels_direction(true)
 	# ancho real de la barra (contenido) y reglas a su lado
 	set_left_dock_width.call_deferred(-1.0)
@@ -951,7 +1030,13 @@ func _align_subpanel(sp: Control) -> void:
 	var fr := frame.get_global_rect()
 	var r := sp.get_global_rect()
 	var docked_left := frame.get_global_rect().position.x < get_viewport().get_visible_rect().size.x * 0.5
-	var delta: float = (fr.end.x + EDGE_GAP - r.position.x) if docked_left else (fr.position.x - EDGE_GAP - r.end.x)
+	var ruler_w := 0.0
+	if docked_left and is_instance_valid(windows_regla):
+		var rv := windows_regla.get_node_or_null("regla vertical") as Control
+		if rv and rv.is_visible_in_tree():
+			ruler_w = rv.get_global_rect().size.x
+	var dock_right := layout_node.get_global_rect().end.x
+	var delta: float = (dock_right + ruler_w + EDGE_GAP - r.position.x) if docked_left else (fr.position.x - EDGE_GAP - r.end.x)
 	if absf(delta) > 0.5:
 		sp.offset_left += delta
 		sp.offset_right += delta
@@ -1022,16 +1107,13 @@ func _is_modern_mode_active() -> bool:
 	var gui := get_node_or_null("/root/GlobalUI")
 	return is_instance_valid(gui) and gui.get_ui_mode() == "modern"
 
-## Modern y Pro: los paneles de herramienta de la columna Herramientas se
-## acoplan en el inspector lateral (DockedInspector en Modern, ProStudio en
-## Pro) en lugar de flotar sobre el lienzo. En Smart siguen flotando.
+## Modern: los paneles de herramienta de la columna Herramientas se acoplan en
+## DockedInspector. En Pro y Smart flotan junto al panel de Capas (no en ProStudio).
 func _tool_panel_host() -> Node:
 	var gui := get_node_or_null("/root/GlobalUI")
 	var mode: String = gui.get_ui_mode() if is_instance_valid(gui) else "smart"
 	if mode == "modern":
 		return docked_inspector if is_instance_valid(docked_inspector) else null
-	if mode == "professional":
-		return pro_studio if is_instance_valid(pro_studio) else null
 	return null
 
 ## TABLA en el panel de Texto (pedido del usuario: «tabla en texto»; antes
@@ -1173,14 +1255,23 @@ func _docked_free_area() -> Rect2:
 	var gui := get_node_or_null("/root/GlobalUI")
 	var mode: String = gui.get_ui_mode() if is_instance_valid(gui) else "smart"
 	var top := 40.0
+	var bottom := vp.y
 	var right := vp.x
 	var bar: Control = modern_top_bar if mode == "modern" else pro_top_bar
 	var side: Control = docked_inspector if mode == "modern" else pro_studio
 	if is_instance_valid(bar) and bar.is_visible_in_tree():
 		top = bar.get_global_rect().end.y
+	if mode == "professional" and is_instance_valid(pro_context_bar) and pro_context_bar.is_visible_in_tree():
+		top = maxf(top, pro_context_bar.get_global_rect().end.y)
+	if is_instance_valid(windows_regla) and windows_regla.is_visible_in_tree():
+		var rh := windows_regla.get_node_or_null("regla horizontal") as Control
+		if rh and rh.is_visible_in_tree():
+			top = maxf(top, rh.get_global_rect().end.y)
+	if mode == "professional" and is_instance_valid(pro_status_bar) and pro_status_bar.is_visible_in_tree():
+		bottom = minf(bottom, pro_status_bar.get_global_rect().position.y)
 	if is_instance_valid(side) and side.is_visible_in_tree():
 		right = side.get_global_rect().position.x
-	return Rect2(Vector2(0, top), Vector2(right, vp.y - top))
+	return Rect2(Vector2(0, top), Vector2(right, maxf(100.0, bottom - top)))
 
 func _place_floating(p: Control) -> void:
 	var gui := get_node_or_null("/root/GlobalUI")
@@ -1416,6 +1507,8 @@ func _toggle_focus_canvas() -> void:
 		docked_inspector,
 		pro_studio,
 		pro_top_bar,
+		pro_context_bar,
+		pro_status_bar,
 		layout_node,
 		modern_bottom_toolbar,
 		modern_top_bar,
@@ -1893,6 +1986,13 @@ func set_left_dock_width(w: float) -> void:
 		var regla_h = windows_regla.get_node_or_null("regla horizontal") as Control
 		if regla_h:
 			regla_h.offset_left = width + 24.0
+	if mode == "professional":
+		var tools := layout_node.find_child("Herramientas", true, false) as Control
+		if is_instance_valid(tools):
+			for sub_name in TOOL_PANEL_NAMES:
+				var sp := tools.get_node_or_null(sub_name) as Control
+				if is_instance_valid(sp) and sp.is_visible_in_tree():
+					_align_subpanel.call_deferred(sp)
 
 # ── Ancho del Inspector (lateral DERECHO) arrastrando su borde (UX-14) ──────
 ## Modern: Inspector · Pro: barra lateral. Borde IZQUIERDO del panel (el

@@ -75,6 +75,7 @@ class RotationClockWidget extends RotationDial:
 # ── Structure ──
 var _root: VBoxContainer
 var _scroll: ScrollContainer
+var _split: VSplitContainer
 var _vbox: VBoxContainer
 var _tabs_a: Array[Button] = []
 var _tabs_b: Array[Button] = []
@@ -124,6 +125,7 @@ var _active_color_target: String = "fill"
 # Color popover (full picker)
 var _color_popover: PanelContainer
 var _color_popover_header_title: Label
+var _color_popover_anchor: Control = null
 var _pickr_instance: GestorColor
 ## Etiqueta «Relleno» / «Trazo» junto a las muestras (antes fija en Relleno).
 var _lbl_color_target: Label
@@ -222,6 +224,9 @@ func _ready() -> void:
 	var tm := get_node_or_null("/root/ThemeManager")
 	if tm and tm.has_signal("theme_changed"):
 		tm.theme_changed.connect(func(_mode): _rebuild())
+	var sc := get_tree().root.get_node_or_null("UIScaleService") if get_tree() else null
+	if sc and sc.has_signal("icon_scale_changed"):
+		sc.icon_scale_changed.connect(func(_s: float) -> void: _rebuild())
 
 ## Full rebuild: simplest way to guarantee no control keeps a stale theme color.
 func _rebuild() -> void:
@@ -256,35 +261,27 @@ func _build_ui() -> void:
 	_root.add_theme_constant_override("separation", 0)
 	add_child(_root)
 
-	_scroll = ScrollContainer.new()
-	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_root.add_child(_scroll)
-	# Botón central + arrastrar = desplazar (como en Capas).
-	preload("res://script_gdscript/ui/components/middle_drag_scroll.gd").attach(_scroll)
-
-	_vbox = VBoxContainer.new()
-	_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_vbox.add_theme_constant_override("separation", 0)
-	_scroll.add_child(_vbox)
-
-	_vbox.add_child(_build_tool_group())
+	_root.add_child(_build_tool_group())
 
 	_build_color_page()
 	_build_swatches_page()
 	_build_stroke_page()
 	_pages_a = [_sec_color, _sec_swatches, _sec_stroke]
-	# UX-05: el panel que faltaba en Pro: «Página» (sin selección).
-	var page := PageSection.new(true, true)
-	page.name = "ProPageSection"
-	var page_margin := MarginContainer.new()
-	page_margin.name = "ProPageMargin"
-	for side in ["left", "right", "top"]:
-		page_margin.add_theme_constant_override("margin_" + side, 8)
-	page_margin.add_child(page)
-	_vbox.add_child(page_margin)
-	page.visibility_changed.connect(func() -> void: page_margin.visible = page.visible)
-	_vbox.add_child(_tab_group(TAB_TITLES["a"], _pages_a, _tabs_a, _tab_a, _select_tab_a, "a"))
+
+	# Divisor vertical arrastrable estilo Affinity: ambas barras de pestañas
+	# quedan siempre visibles y cada grupo hace scroll independiente (10" a 4K).
+	_split = VSplitContainer.new()
+	_split.name = "ProStudioSplit"
+	_split.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_split.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_split.dragger_visibility = SplitContainer.DRAGGER_VISIBLE
+	_split.add_theme_constant_override("separation", 5)
+	var grab_sb := ProUIStyle.flat(ProUIStyle.col("BORDER"), 1)
+	_split.add_theme_stylebox_override("split_bar_background", grab_sb)
+	_root.add_child(_split)
+
+	var grp_a := _tab_group(TAB_TITLES["a"], _pages_a, _tabs_a, _tab_a, _select_tab_a, "a")
+	_split.add_child(grp_a)
 
 	_build_transform_page()
 	_build_typography_page()
@@ -303,7 +300,9 @@ func _build_ui() -> void:
 	pat.name = "SecPatterns"
 	pat.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_pages_b = [_sec_transform, _sec_typography, _sec_effects, pat]
-	_vbox.add_child(_tab_group(TAB_TITLES["b"], _pages_b, _tabs_b, _tab_b, _select_tab_b, "b"))
+	var grp_b := _tab_group(TAB_TITLES["b"], _pages_b, _tabs_b, _tab_b, _select_tab_b, "b")
+	_split.add_child(grp_b)
+	_scroll = grp_b.get_meta("body") as ScrollContainer
 	_restore_tab_layout.call_deferred()
 
 func _setup_panel_style() -> void:
@@ -367,6 +366,9 @@ func release_tool_panels(target_parent: Node) -> void:
 func _tab_group(titles: Array, pages: Array[Control], out_tabs: Array[Button], active: int, on_select: Callable, gid: String = "") -> Control:
 	var group := VBoxContainer.new()
 	group.add_theme_constant_override("separation", 0)
+	group.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	group.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	group.custom_minimum_size = Vector2(0, 26)
 
 	var strip := PanelContainer.new()
 	var strip_sb := ProUIStyle.flat(ProUIStyle.col("TOOLBAR_BG"))
@@ -388,15 +390,17 @@ func _tab_group(titles: Array, pages: Array[Control], out_tabs: Array[Button], a
 		t.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE)
 		var idx: int = i
 		# Como Affinity: pulsar la pestaña YA activa pliega / despliega el grupo
-		# (el selector de color ocupaba media columna y empujaba el resto).
+		# y cede el espacio vertical al otro grupo del VSplitContainer.
 		t.pressed.connect(func():
 			var bd: Control = group.get_meta("body") if group.has_meta("body") else null
 			if bd and int(group.get_meta("active_tab", -1)) == idx:
 				bd.visible = not bd.visible
+				group.size_flags_vertical = Control.SIZE_EXPAND_FILL if bd.visible else Control.SIZE_SHRINK_BEGIN
 				t.tooltip_text = tr("Pulsa para desplegar") if not bd.visible else tr("Pulsa la pestaña activa para plegar el grupo")
 				return
 			if bd:
 				bd.visible = true
+				group.size_flags_vertical = Control.SIZE_EXPAND_FILL
 			group.set_meta("active_tab", idx)
 			on_select.call(idx))
 		if gid != "":
@@ -411,19 +415,28 @@ func _tab_group(titles: Array, pages: Array[Control], out_tabs: Array[Button], a
 	if gid != "":
 		_strips[gid] = tabs
 
-	var body := MarginContainer.new()
-	body.add_theme_constant_override("margin_left", 8)
-	body.add_theme_constant_override("margin_right", 8)
-	body.add_theme_constant_override("margin_top", 6)
-	body.add_theme_constant_override("margin_bottom", 8)
-	group.add_child(body)
+	var body_scroll := ScrollContainer.new()
+	body_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	preload("res://script_gdscript/ui/components/middle_drag_scroll.gd").attach(body_scroll)
+	group.add_child(body_scroll)
+
+	var body_margin := MarginContainer.new()
+	body_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body_margin.add_theme_constant_override("margin_left", 8)
+	body_margin.add_theme_constant_override("margin_right", 8)
+	body_margin.add_theme_constant_override("margin_top", 6)
+	body_margin.add_theme_constant_override("margin_bottom", 8)
+	body_scroll.add_child(body_margin)
 	var stack := VBoxContainer.new()
-	body.add_child(stack)
+	stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body_margin.add_child(stack)
 	if gid != "":
 		_stacks[gid] = stack
 	for p in pages:
 		stack.add_child(p)
-	group.set_meta("body", body)
+	group.set_meta("body", body_scroll)
 	group.set_meta("active_tab", active)
 	if gid != "":
 		_groups[gid] = group
@@ -1053,12 +1066,11 @@ func _build_transform_page() -> void:
 	var pad2 := Control.new()
 	pad2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row_r.add_child(pad2)
-	# Lo que el modelo tiene y Pro no mostraba (UX-06): objeto, esquinas,
-	# parámetros de la figura y columnas de texto.
-	# Panel común Alinear y distribuir (el mismo que en Modern y Smart)
-	var align_sep := HSeparator.new()
-	_sec_transform.add_child(align_sep)
-	_sec_transform.add_child(preload("res://script_gdscript/ui/components/align_panel.gd").new())
+	# En Pro, Alinear y distribuir vive en el popover de ProTopBar (como Affinity),
+	# sin duplicarlo aquí en Transformar.
+	var page := PageSection.new(true, true)
+	page.name = "ProPageSection"
+	_sec_transform.add_child(page)
 	_sec_transform.add_child(InspectorExtraProps.create(["name", "opacity", "visible",
 		"corner_radius", "corner_tl", "corner_tr", "corner_br", "corner_bl", "corner_style", "corner_style_tl", "corner_style_tr", "corner_style_br", "corner_style_bl",
 		"sides", "is_regular", "poly_angle", "poly_aspect",
@@ -1902,17 +1914,18 @@ func _open_color_popover(target: String, anchor: Control) -> void:
 	_ensure_color_popover()
 	if not is_instance_valid(_color_popover):
 		return
-	if _color_popover.visible and _active_color_target == target:
+	if _color_popover.visible and _active_color_target == target and _color_popover_anchor == anchor:
 		_color_popover.visible = false
 		return
 	_active_color_target = target
+	_color_popover_anchor = anchor
 	if is_instance_valid(_color_popover_header_title):
 		match target:
 			"fill": _color_popover_header_title.text = tr("Relleno")
 			"stroke": _color_popover_header_title.text = tr("Trazo")
 			_: _color_popover_header_title.text = tr("Selector de color")
-	var cur_col: Color = _swatch_fill.color if target == "fill" else _swatch_stroke.color
 	var cc := get_node_or_null("/root/ColorCore")
+	var cur_col: Color = (cc.fill_color if target == "fill" else cc.stroke_color) if cc else (_swatch_fill.color if target == "fill" else _swatch_stroke.color)
 	if cc and cc.has_method("set_target"):
 		cc.set_target(target)
 	if is_instance_valid(_pickr_instance) and _pickr_instance.has_method("mostrar_color"):
@@ -1920,10 +1933,17 @@ func _open_color_popover(target: String, anchor: Control) -> void:
 	_color_popover.visible = true
 	_color_popover.reset_size()
 	var pop_w: float = _color_popover.size.x if _color_popover.size.x > 0 else 240.0
-	var pos_x: float = global_position.x - pop_w - 8.0
-	var pos_y: float = anchor.global_position.y - 20.0
 	var vp_rect := get_viewport_rect()
-	pos_y = clampf(pos_y, 40.0, maxf(40.0, vp_rect.size.y - _color_popover.size.y - 10.0))
+	var pos_x: float
+	var pos_y: float
+	if is_instance_valid(anchor) and not is_ancestor_of(anchor):
+		# Anclado a un botón externo (p.ej. ProContextBar): abrir justo debajo
+		pos_x = clampf(anchor.global_position.x, 8.0, maxf(8.0, vp_rect.size.x - pop_w - 8.0))
+		pos_y = anchor.global_position.y + anchor.size.y + 4.0
+	else:
+		pos_x = global_position.x - pop_w - 8.0
+		pos_y = anchor.global_position.y - 20.0
+	pos_y = clampf(pos_y, 36.0, maxf(36.0, vp_rect.size.y - _color_popover.size.y - 10.0))
 	_color_popover.global_position = Vector2(pos_x, pos_y)
 
 func _input(event: InputEvent) -> void:
@@ -1936,7 +1956,7 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton and event.pressed:
 		var mp := get_global_mouse_position()
-		for c in [_color_popover, _swatch_fill, _swatch_stroke, _btn_open_picker]:
-			if is_instance_valid(c) and c.get_global_rect().has_point(mp):
+		for c in [_color_popover, _swatch_fill, _swatch_stroke, _btn_open_picker, _color_popover_anchor]:
+			if is_instance_valid(c) and ProUIStyle.hit_deep(c, mp):
 				return
 		_color_popover.visible = false

@@ -62,7 +62,7 @@ const SIDEBAR_W := 176.0
 ## Las páginas «dibujo», «edicion» e «ia» salen de repartir la antigua
 ## pestaña Tema, que lo mezclaba todo (como en Blender: cada cosa en su sitio).
 const CATEGORIES := [
-	["wkindwos", "Interfaz y ventana", "res://icon/UI/app-window.svg", "Tamaño de la interfaz, idioma, modo y tamaño de la ventana."],
+	["wkindwos", "Interfaz y ventana", "res://icon/UI/app-window.svg", "Tamaño de la interfaz e iconos, idioma, modo y tamaño de la ventana."],
 	["tema", "Tema y colores", "res://icon/UI/palette.svg", "Modo de interfaz, tema y colores de la interfaz."],
 	["dibujo", "Dibujo por defecto", "res://icon/UI/design-pencil.svg", "Colores y tamaño de texto con los que se crean las figuras nuevas."],
 	["regla", "Reglas y guías", "res://icon/UI/ruler-combine.svg", "Reglas del lienzo, guías y sus colores."],

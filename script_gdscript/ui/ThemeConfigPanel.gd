@@ -491,6 +491,41 @@ func _populate_interface_section() -> void:
 					idx = i + 1
 		if is_instance_valid(opt):
 			opt.select(idx))
+	# Tamaño de iconos (independiente del tamaño de interfaz)
+	var ri := HBoxContainer.new()
+	_slot_container.add_child(ri)
+	var li := Label.new()
+	li.text = tr("Tamaño de iconos")
+	li.tooltip_text = tr("Cambia el tamaño de los iconos de las barras y paneles sin escalar toda la interfaz.")
+	li.mouse_filter = Control.MOUSE_FILTER_STOP
+	li.size_flags_horizontal = SIZE_EXPAND | SIZE_FILL
+	ri.add_child(li)
+	var iopt := OptionButton.new()
+	iopt.name = "IconScaleOption"
+	iopt.add_item(tr("Automático (%d %%)") % int(round(svc.auto_icon_scale() * 100.0)), 0)
+	var isteps: Array = svc.ICON_STEPS
+	var inames := ["Pequeño", "Normal", "Mediano", "Grande"]
+	for i in isteps.size():
+		var pct := int(round(float(isteps[i]) * 100.0))
+		iopt.add_item("%d %% · %s" % [pct, tr(inames[i])] if i < inames.size() else "%d %%" % pct, i + 1)
+	var isel := 0
+	if not svc.is_icon_auto():
+		for i in isteps.size():
+			if absf(float(isteps[i]) - float(svc.user_icon_scale)) < 0.01:
+				isel = i + 1
+	iopt.select(isel)
+	iopt.item_selected.connect(func(idx: int) -> void:
+		svc.set_icon_scale(0.0 if idx == 0 else float(isteps[idx - 1])))
+	ri.add_child(iopt)
+	if svc.has_signal("icon_scale_changed"):
+		svc.icon_scale_changed.connect(func(_s: float) -> void:
+			var idx := 0
+			if not svc.is_icon_auto():
+				for i in isteps.size():
+					if absf(float(isteps[i]) - float(svc.user_icon_scale)) < 0.01:
+						idx = i + 1
+			if is_instance_valid(iopt):
+				iopt.select(idx))
 
 func _populate_files_section() -> void:
 	if not _slot_container:

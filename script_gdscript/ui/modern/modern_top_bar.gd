@@ -47,6 +47,10 @@ func _connect_events() -> void:
 	if tm and tm.has_signal("theme_changed"):
 		if not tm.theme_changed.is_connected(_on_theme_changed):
 			tm.theme_changed.connect(_on_theme_changed)
+	var sc = get_tree().root.get_node_or_null("UIScaleService") if get_tree() else null
+	if sc and sc.has_signal("icon_scale_changed"):
+		if not sc.icon_scale_changed.is_connected(_on_icon_scale_changed):
+			sc.icon_scale_changed.connect(_on_icon_scale_changed)
 
 	var ge = get_node_or_null("/root/GlobalEvents")
 	if ge:
@@ -68,6 +72,9 @@ func _exit_tree() -> void:
 			ge.tool_changed.disconnect(_on_tool_changed)
 
 func _on_theme_changed(_mode: String) -> void:
+	_setup_styles()
+
+func _on_icon_scale_changed(_s: float) -> void:
 	_setup_styles()
 
 func _setup_styles() -> void:
@@ -105,7 +112,7 @@ func _setup_styles() -> void:
 				_style_fx_active(b)
 	if is_instance_valid(btn_settings):
 		# White stencil: style_button tints it through icon_*_color per theme
-		btn_settings.icon = ProUIStyle.icon("res://icon/UI/settings.svg", Color.WHITE, 16)
+		btn_settings.icon = ProUIStyle.icon("res://icon/UI/settings.svg", Color.WHITE, ProUIStyle.bar_icon_size())
 
 func _build_ui() -> void:
 	var hbox := HBoxContainer.new()

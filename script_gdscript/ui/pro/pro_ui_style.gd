@@ -8,10 +8,26 @@
 class_name ProUIStyle
 extends RefCounted
 
+const UIScale = preload("res://script_gdscript/system/ui_scale.gd")
+
 const FONT_SIZE := 11
 const FONT_SIZE_SMALL := 10
 const ROW_H := 20
 const ICON_SIZE := 14
+const BAR_ICON_SIZE := 16
+
+static func icon_size(base: int = ICON_SIZE) -> int:
+	return UIScale.scaled_icon_px(base)
+
+static func bar_icon_size() -> int:
+	return UIScale.scaled_icon_px(BAR_ICON_SIZE)
+
+static func bar_button_size() -> Vector2:
+	var ic := bar_icon_size()
+	return Vector2(ic + 10, ic + 8)
+
+static func bar_height() -> float:
+	return maxf(34.0, bar_button_size().y + 10.0)
 
 static var _icon_cache: Dictionary = {}
 
@@ -41,7 +57,9 @@ static func is_dark() -> bool:
 
 ## Loads an SVG icon and recolors every opaque pixel to `color`, keeping alpha.
 ## Cached per (path, color, size) so theme switches stay cheap.
-static func icon(path: String, color: Color, size: int = ICON_SIZE) -> Texture2D:
+static func icon(path: String, color: Color, size: int = -1) -> Texture2D:
+	if size <= 0:
+		size = icon_size(ICON_SIZE)
 	var key := "%s|%s|%d" % [path, color.to_html(), size]
 	if _icon_cache.has(key):
 		return _icon_cache[key]
@@ -136,7 +154,8 @@ static func style_toggle(b: Button, active: bool) -> void:
 		b.add_theme_color_override(key, text_col if key == "font_color" else col("PANEL_TEXT"))
 	var path := String(b.get_meta("pro_icon_path", ""))
 	if path != "":
-		b.icon = icon(path, col("ICON_PRIMARY") if active else col("TEXT_SECONDARY"))
+		var sz := int(b.get_meta("pro_icon_size", -1))
+		b.icon = icon(path, col("ICON_PRIMARY") if active else col("TEXT_SECONDARY"), sz)
 
 ## Plain icon/text action button (no persistent active state).
 static func action_button(text: String, icon_path: String = "", tooltip: String = "") -> Button:

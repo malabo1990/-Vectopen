@@ -56,6 +56,8 @@ func _setup_styles() -> void:
 	_color_text_active = tm.get_color(S.PANEL_TEXT) if tm else Color(0.05, 0.05, 0.08, 1.0)
 	_color_text_inactive = tm.get_color(S.TEXT_SECONDARY) if tm else Color(0.35, 0.35, 0.38, 1.0)
 
+	var mh := 6 if compact else 10
+	var mv := 2 if compact else 4
 	# Chip activo: superficie elevada + borde de acento, esquinas redondeadas de 6px
 	_style_active = StyleBoxFlat.new()
 	_style_active.bg_color = active_bg
@@ -64,11 +66,11 @@ func _setup_styles() -> void:
 	_style_active.border_width_right = 1
 	_style_active.border_width_bottom = 1
 	_style_active.border_color = active_border
-	_style_active.set_corner_radius_all(6)
-	_style_active.content_margin_left = 10
-	_style_active.content_margin_right = 10
-	_style_active.content_margin_top = 4
-	_style_active.content_margin_bottom = 4
+	_style_active.set_corner_radius_all(5 if compact else 6)
+	_style_active.content_margin_left = mh
+	_style_active.content_margin_right = mh
+	_style_active.content_margin_top = mv
+	_style_active.content_margin_bottom = mv
 
 	# Chip inactivo: fondo de botón neutro del tema activo
 	_style_inactive = StyleBoxFlat.new()
@@ -78,14 +80,14 @@ func _setup_styles() -> void:
 	_style_inactive.border_width_right = 1
 	_style_inactive.border_width_bottom = 1
 	_style_inactive.border_color = inactive_border
-	_style_inactive.set_corner_radius_all(6)
-	_style_inactive.content_margin_left = 10
-	_style_inactive.content_margin_right = 10
-	_style_inactive.content_margin_top = 4
-	_style_inactive.content_margin_bottom = 4
+	_style_inactive.set_corner_radius_all(5 if compact else 6)
+	_style_inactive.content_margin_left = mh
+	_style_inactive.content_margin_right = mh
+	_style_inactive.content_margin_top = mv
+	_style_inactive.content_margin_bottom = mv
 
 func _create_buttons() -> void:
-	add_theme_constant_override("separation", 4)
+	add_theme_constant_override("separation", 3 if compact else 4)
 	
 	btn_smart = _make_pill("smart", "● Smart" if not compact else "Smart", "Smart Panel — Canvas amplio, Layers fija y contexto inteligente (Modo Vectopen)")
 	btn_modern = _make_pill("modern", "Modern" if not compact else "Mod", "Modern Panel — Inspector lateral derecho permanente (Estilo Figma)")
@@ -100,7 +102,7 @@ func _make_pill(mode_id: String, label_text: String, p_tooltip: String) -> Butto
 	btn.text = label_text
 	btn.tooltip_text = p_tooltip
 	btn.focus_mode = Control.FOCUS_NONE
-	btn.custom_minimum_size = Vector2(60, 26) if compact else Vector2(76, 28)
+	btn.custom_minimum_size = Vector2(44, 24) if compact else Vector2(76, 28)
 	btn.add_theme_font_size_override("font_size", 11)
 	# El estilado real (stylebox normal/hover/pressed + colores de fuente,
 	# según tema y estado activo/inactivo) lo aplica _update_active_button()

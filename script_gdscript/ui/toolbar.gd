@@ -10,6 +10,7 @@ extends Control
 ## claros u oscuros con `icon_*_color` (el modulate MULTIPLICA: un negro no se
 ## puede aclarar).
 
+const UIScale = preload("res://script_gdscript/system/ui_scale.gd")
 const _ICON_PX := 20
 const _ICONO_OFF := Color(0.44, 0.44, 0.47, 1.0)   # inactiva: gris medio, legible
 const _ICONO_HOVER := Color(0.10, 0.10, 0.11, 1.0) # al pasar el ratón: negro
@@ -37,6 +38,23 @@ func _init_toolbar() -> void:
 	var ge := get_node_or_null("/root/GlobalEvents")
 	if ge and ge.has_signal("data_tool_changed") and not ge.data_tool_changed.is_connected(_on_data_tool_changed):
 		ge.data_tool_changed.connect(_on_data_tool_changed)
+	var sc := UIScale.service(get_tree())
+	if sc and sc.has_signal("icon_scale_changed") and not sc.icon_scale_changed.is_connected(_on_icon_scale_changed):
+		sc.icon_scale_changed.connect(_on_icon_scale_changed)
+	var gui := get_node_or_null("/root/GlobalUI")
+	if gui and gui.has_signal("ui_mode_changed") and not gui.ui_mode_changed.is_connected(_on_ui_mode_changed):
+		gui.ui_mode_changed.connect(_on_ui_mode_changed)
+
+func _is_pro_mode() -> bool:
+	var gui := get_node_or_null("/root/GlobalUI")
+	return is_instance_valid(gui) and gui.has_method("get_ui_mode") and gui.get_ui_mode() == "professional"
+
+func _on_ui_mode_changed(_mode: String) -> void:
+	_aplicar_tema()
+
+func _on_icon_scale_changed(_s: float) -> void:
+	_preparar_iconos()
+	_aplicar_tema()
 
 func _on_theme_changed(_mode: String) -> void:
 	_aplicar_tema()
@@ -96,14 +114,21 @@ func _es_activo(b: Button) -> bool:
 	return false
 
 # ── Tema ────────────────────────────────────────────────────────────────────
+func _icon_px() -> int:
+	return UIScale.scaled_icon_px(_ICON_PX, get_tree())
+
 func _preparar_iconos() -> void:
+	var px := _icon_px()
 	for b in _botones():
 		b.focus_mode = Control.FOCUS_NONE
 		b.expand_icon = false
 		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		b.alignment = HORIZONTAL_ALIGNMENT_CENTER
-		if b.icon and not b.has_meta("_icono_blanco"):
-			b.icon = _blanco(b.icon)
+		if b.icon and not b.has_meta("_icono_raw"):
+			b.set_meta("_icono_raw", b.icon)
+		var raw: Texture2D = b.get_meta("_icono_raw", b.icon)
+		if raw:
+			b.icon = _blanco(raw, px)
 			b.set_meta("_icono_blanco", true)
 
 func _panel_container() -> PanelContainer:
@@ -119,15 +144,28 @@ func _aplicar_tema() -> void:
 	if tm == null:
 		return
 	var S = tm.Slot
+	var is_pro := _is_pro_mode()
 	var pc := _panel_container()
 	if pc:
 		var sb := StyleBoxFlat.new()
-		sb.bg_color = tm.get_color(S.PANEL_SURFACE)
-		sb.set_corner_radius_all(14)
-		sb.set_border_width_all(0)
-		sb.shadow_size = 0
+		if is_pro:
+			# Raíl acoplado plano estilo Affinity (solo en modo Pro)
+			sb.bg_color = tm.get_color(S.TOOLBAR_BG)
+			sb.set_corner_radius_all(0)
+			sb.border_color = tm.get_color(S.BORDER)
+			sb.border_width_right = 1
+			sb.content_margin_left = 3
+			sb.content_margin_right = 3
+			sb.content_margin_top = 4
+			sb.content_margin_bottom = 4
+			sb.shadow_size = 0
+		else:
+			sb.bg_color = tm.get_color(S.PANEL_SURFACE)
+			sb.set_corner_radius_all(14)
+			sb.set_border_width_all(0)
+			sb.shadow_size = 0
 		pc.add_theme_stylebox_override("panel", sb)
-	add_theme_constant_override("separation", 6)
+	add_theme_constant_override("separation", 3 if is_pro else 6)
 	_theme_subpanels()
 	_refrescar_estado()
 
@@ -185,14 +223,14 @@ func _theme_subpanels() -> void:
 func _chip(c: Color) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = c
-	s.set_corner_radius_all(9)
-	s.set_content_margin_all(5)
+	s.set_corner_radius_all(4 if _is_pro_mode() else 9)
+	s.set_content_margin_all(4 if _is_pro_mode() else 5)
 	return s
 
 func _transparente() -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = Color(0, 0, 0, 0)
-	s.set_content_margin_all(5)
+	s.set_content_margin_all(4 if _is_pro_mode() else 5)
 	return s
 
 func _refrescar_estado() -> void:
@@ -218,11 +256,11 @@ func _refrescar_estado() -> void:
 		b.add_theme_color_override("icon_hover_color", icon_hover)
 		b.add_theme_color_override("icon_focus_color", col)
 
-## Copia del icono con todos los píxeles a blanco (mismo alfa), a `_ICON_PX`.
-func _blanco(tex: Texture2D) -> Texture2D:
+## Copia del icono con todos los píxeles a blanco (mismo alfa), a `px`.
+func _blanco(tex: Texture2D, px: int = _ICON_PX) -> Texture2D:
 	if tex == null:
 		return null
-	var clave := str(tex.get_rid())
+	var clave := "%s|%d" % [str(tex.get_rid()), px]
 	if _blanco_cache.has(clave):
 		return _blanco_cache[clave]
 	var img := tex.get_image()
@@ -230,8 +268,8 @@ func _blanco(tex: Texture2D) -> Texture2D:
 		return tex
 	img = img.duplicate()
 	img.convert(Image.FORMAT_RGBA8)
-	if img.get_width() != _ICON_PX or img.get_height() != _ICON_PX:
-		img.resize(_ICON_PX, _ICON_PX, Image.INTERPOLATE_LANCZOS)
+	if img.get_width() != px or img.get_height() != px:
+		img.resize(px, px, Image.INTERPOLATE_LANCZOS)
 	for y in img.get_height():
 		for x in img.get_width():
 			var a := img.get_pixel(x, y).a

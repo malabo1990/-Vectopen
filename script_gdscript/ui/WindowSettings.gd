@@ -17,6 +17,7 @@ var _mode := "windowed"
 var _maximize := false
 var _size_idx := -1
 var _scale_opt: OptionButton
+var _icon_opt: OptionButton
 var _mode_btns: Dictionary = {}
 var _size_btns: Array = []
 var _max_check: CheckButton
@@ -99,6 +100,48 @@ func _build() -> void:
 	_fill_scale_list()
 	if svc and svc.has_signal("changed"):
 		svc.changed.connect(func(_s: float) -> void: _fill_scale_list())
+
+	# Tamaño de iconos (independiente del tamaño global de la interfaz)
+	_section("Tamaño de iconos")
+	var ri := _row()
+	var iminus := _button("−", "Iconos más pequeños")
+	iminus.name = "IconScaleMinus"
+	iminus.size_flags_horizontal = Control.SIZE_FILL
+	iminus.custom_minimum_size = Vector2(TOUCH_H * 1.4, TOUCH_H)
+	iminus.add_theme_font_size_override("font_size", 18)
+	iminus.pressed.connect(func() -> void:
+		if svc:
+			svc.step_icon(-1))
+	ri.add_child(iminus)
+	_icon_opt = OptionButton.new()
+	_icon_opt.name = "IconScaleList"
+	_icon_opt.focus_mode = Control.FOCUS_NONE
+	_icon_opt.custom_minimum_size = Vector2(0, TOUCH_H)
+	_icon_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_icon_opt.item_selected.connect(func(idx: int) -> void:
+		if svc:
+			svc.set_icon_scale(0.0 if idx == 0 else float(UIScale.ICON_STEPS[idx - 1])))
+	ri.add_child(_icon_opt)
+	var iplus := _button("+", "Iconos más grandes")
+	iplus.name = "IconScalePlus"
+	iplus.size_flags_horizontal = Control.SIZE_FILL
+	iplus.custom_minimum_size = Vector2(TOUCH_H * 1.4, TOUCH_H)
+	iplus.add_theme_font_size_override("font_size", 18)
+	iplus.pressed.connect(func() -> void:
+		if svc:
+			svc.step_icon(1))
+	ri.add_child(iplus)
+	var iauto := _button("Auto", "Tamaño automático de iconos según la pantalla")
+	iauto.name = "IconScaleAuto"
+	iauto.size_flags_horizontal = Control.SIZE_FILL
+	iauto.custom_minimum_size = Vector2(TOUCH_H * 1.8, TOUCH_H)
+	iauto.pressed.connect(func() -> void:
+		if svc:
+			svc.set_icon_scale(0.0))
+	ri.add_child(iauto)
+	_fill_icon_list()
+	if svc and svc.has_signal("icon_scale_changed"):
+		svc.icon_scale_changed.connect(func(_s: float) -> void: _fill_icon_list())
 	add_child(HSeparator.new())
 
 	# Modo de ventana
@@ -159,6 +202,25 @@ func _fill_scale_list() -> void:
 				sel = i + 1
 	_scale_opt.select(sel)
 
+func _fill_icon_list() -> void:
+	if _icon_opt == null:
+		return
+	var svc := UIScale.service(get_tree())
+	_icon_opt.clear()
+	var auto_pct := int(round(svc.auto_icon_scale() * 100.0)) if svc else 100
+	_icon_opt.add_item(tr("Automático (%d %%)") % auto_pct, 0)
+	var names := ["Pequeño", "Normal", "Mediano", "Grande"]
+	for i in UIScale.ICON_STEPS.size():
+		var pct := int(round(float(UIScale.ICON_STEPS[i]) * 100.0))
+		var lbl := tr(names[i]) if i < names.size() else ""
+		_icon_opt.add_item("%d %% · %s" % [pct, lbl] if lbl != "" else "%d %%" % pct, i + 1)
+	var sel := 0
+	if svc and not svc.is_icon_auto():
+		for i in UIScale.ICON_STEPS.size():
+			if absf(float(UIScale.ICON_STEPS[i]) - float(svc.user_icon_scale)) < 0.01:
+				sel = i + 1
+	_icon_opt.select(sel)
+
 ## Estilo: el botón elegido de cada grupo se marca (como pestañas).
 func _restyle() -> void:
 	var tm := get_node_or_null("/root/ThemeManager")
@@ -176,13 +238,15 @@ func _restyle() -> void:
 		_style_choice(_mode_btns[k], k == _mode, boxes, text_col, text_sec)
 	for i in _size_btns.size():
 		_style_choice(_size_btns[i], i == _size_idx, boxes, text_col, text_sec)
-	for n in ["UIScaleMinus", "UIScalePlus", "UIScaleAuto"]:
+	for n in ["UIScaleMinus", "UIScalePlus", "UIScaleAuto", "IconScaleMinus", "IconScalePlus", "IconScaleAuto"]:
 		var b := find_child(n, true, false) as Button
 		if b:
 			_style_choice(b, false, boxes, text_col, text_col)
-			b.add_theme_font_size_override("font_size", 16 if n != "UIScaleAuto" else 12)
+			b.add_theme_font_size_override("font_size", 16 if not n.ends_with("Auto") else 12)
 	if _scale_opt:
 		_scale_opt.add_theme_font_size_override("font_size", 12)
+	if _icon_opt:
+		_icon_opt.add_theme_font_size_override("font_size", 12)
 
 func _box(bg: Color, border: Color, bw: int = 1) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()

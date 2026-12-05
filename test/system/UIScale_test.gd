@@ -33,3 +33,16 @@ func test_tableta_densa_amplia_sin_salirse() -> void:
 func test_escala_del_sistema_se_respeta_si_cabe() -> void:
 	assert_float(UIScale.scale_for(Vector2(1920, 1080), 157.0, 1.5)).is_equal_approx(1.5, 0.001)
 	assert_float(UIScale.scale_for(Vector2(2880, 1800), 220.0, 2.0)).is_equal_approx(2.0, 0.001)
+
+func test_icon_scale_for_small_and_desktop_screens() -> void:
+	# Pantalla de 10–12" o resolución compacta: iconos ligeramente más compactos (90 %)
+	assert_float(UIScale.icon_scale_for(Vector2(1280, 720), 125.0)).is_equal_approx(0.9, 0.001)
+	assert_float(UIScale.icon_scale_for(Vector2(1024, 600), 118.0)).is_equal_approx(0.9, 0.001)
+	# Monitor de escritorio Full HD 20"+: 100 %
+	assert_float(UIScale.icon_scale_for(Vector2(1920, 1080), 110.0)).is_equal_approx(1.0, 0.001)
+
+func test_surface_pro_11_y_windows_hidpi() -> void:
+	# Surface Pro 11 (13", 2880×1920, Windows 200 % = 192 ppp): debe escalar a 200 %
+	assert_float(UIScale.scale_for(Vector2(2880, 1920), 192.0)).is_equal_approx(2.0, 0.001)
+	# Windows 150 % (144 ppp) en 2560×1600: 150 %
+	assert_float(UIScale.scale_for(Vector2(2560, 1600), 144.0)).is_equal_approx(1.5, 0.001)

@@ -397,6 +397,12 @@ func _draw() -> void:
 		var ptop = p.find_child("ProTopBar", true, false) as Control
 		if ptop and ptop.visible:
 			min_y = maxf(min_y, ptop.global_position.y + ptop.size.y)
+		var pctx = p.find_child("ProContextBar", true, false) as Control
+		if pctx and pctx.visible:
+			min_y = maxf(min_y, pctx.global_position.y + pctx.size.y)
+		var pstat = p.find_child("ProStatusBar", true, false) as Control
+		if pstat and pstat.visible:
+			max_y = minf(max_y, pstat.global_position.y)
 
 	# Dibujar guías horizontales fijadas
 	for i in range(guias_horizontales.size()):
