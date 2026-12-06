@@ -102,11 +102,15 @@ func test_docked_inspector_density_modes() -> void:
 
 	# Modo Modern (densidad estándar)
 	inspector.set_density(false)
-	assert_that(inspector.custom_minimum_size.x).is_equal(268.0)
+	var cc: Control = inspector.content_container
+	var normal_gap: int = cc.get_theme_constant("separation")
+	# el mínimo nunca supera el lateral compartido (280): no lo ensancha
+	assert_that(inspector.custom_minimum_size.x <= 280.0).is_true()
 
-	# Modo Professional (alta densidad)
+	# Modo Professional (alta densidad): menos aire entre secciones
 	inspector.set_density(true)
-	assert_that(inspector.custom_minimum_size.x).is_equal(286.0)
+	assert_that(cc.get_theme_constant("separation") < normal_gap).is_true()
+	assert_that(inspector.custom_minimum_size.x <= 280.0).is_true()
 
 func test_docked_inspector_selection_label() -> void:
 	var inspector = auto_free(DockedInspectorScript.new())

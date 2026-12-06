@@ -1311,7 +1311,15 @@ func _align_subpanel(sp: Control) -> void:
 		sp.offset_right += delta
 	# Limitar también en vertical para que ningún subpanel quede tapado arriba o abajo
 	var vp := get_viewport().get_visible_rect().size
-	var top_min := 74.0 if _ui_mode() == "smart" else (pro_chrome_top() + 28.0 if _ui_mode() == "professional" else 64.0)
+	# arriba: a EDGE_GAP del borde REAL de la regla horizontal (antes «barra +
+	# 28 px» = 92 y la regla acaba en 88: el panel quedaba pegado a 4 px)
+	var top_min := 74.0
+	if _ui_mode() != "smart":
+		top_min = (pro_chrome_top() if _ui_mode() == "professional" else 36.0) + EDGE_GAP
+		if is_instance_valid(windows_regla) and windows_regla.is_visible_in_tree():
+			var rh := windows_regla.get_node_or_null("regla horizontal") as Control
+			if rh and rh.is_visible_in_tree():
+				top_min = maxf(top_min, rh.get_global_rect().end.y + EDGE_GAP)
 	var bot_max := vp.y - (PRO_STATUS_H + EDGE_GAP if _ui_mode() == "professional" else EDGE_GAP)
 	var dy := 0.0
 	if r.end.y > bot_max:

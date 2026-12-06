@@ -151,6 +151,17 @@ func host(panel: Control) -> void:
 	# Letra y colores del tema para CUALQUIER panel acoplado (texto y
 	# Selector no tienen script propio que lo haga).
 	normalize_fonts(panel)
+	# lo que el panel monte después (filas por selección, textos) también se
+	# ajusta: al cambiar su tamaño mínimo, otra pasada (una por fotograma)
+	var fit_cb := func() -> void:
+		if not panel.has_meta("_fit_pending") and is_instance_valid(panel):
+			panel.set_meta("_fit_pending", true)
+			(func() -> void:
+				if is_instance_valid(panel):
+					panel.remove_meta("_fit_pending")
+					_fit_width(panel)).call_deferred()
+	panel.minimum_size_changed.connect(fit_cb)
+	_hosted[panel]["fit_cb"] = fit_cb
 	var cb := _on_panel_visibility.bind(panel)
 	_hosted[panel]["cb"] = cb
 	panel.visibility_changed.connect(cb)
@@ -181,6 +192,42 @@ static func _fit_width(panel: Control) -> void:
 				ctl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			if c is Control and (c as Control).visible or true:
 				i += 1
+	# desplegables: sin ajustarse a su elemento más largo
+	for ob in panel.find_children("*", "OptionButton", true, false):
+		(ob as OptionButton).fit_to_longest_item = false
+		(ob as OptionButton).clip_text = true
+		if (ob as OptionButton).size_flags_horizontal & Control.SIZE_EXPAND == 0:
+			(ob as OptionButton).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# etiquetas de fila (etiqueta + control) con ancho fijo grande: ceden
+	for h in panel.find_children("*", "HBoxContainer", true, false):
+		if h.get_child_count() == 2 and h.get_child(0) is Label:
+			var l0 := h.get_child(0) as Label
+			if l0.custom_minimum_size.x > 80.0:
+				l0.custom_minimum_size.x = 80.0
+				l0.clip_text = true
+				l0.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	# textos largos sueltos (fuera de rejillas): saltan de línea
+	for l in panel.find_children("*", "Label", true, false):
+		var lb := l as Label
+		if lb.autowrap_mode != TextServer.AUTOWRAP_OFF and lb.custom_minimum_size.x > 200.0:
+			lb.custom_minimum_size.x = 0   # ya salta de línea: sin un ancho fijo mayor que el lateral
+			continue
+		if lb.get_parent() is GridContainer or lb.autowrap_mode != TextServer.AUTOWRAP_OFF or lb.clip_text:
+			continue
+		if lb.get_minimum_size().x > 170.0:
+			lb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			lb.custom_minimum_size.x = 0
+	# filas de 5+ botones de icono (tipos de figura…): cada uno puede encoger
+	for h in panel.find_children("*", "HBoxContainer", true, false):
+		var btns: Array = []
+		for c in h.get_children():
+			if c is Button and (c as Button).icon != null and (c as Button).text.length() <= 2:
+				btns.append(c)
+		if btns.size() >= 5:
+			for b in btns:
+				(b as Button).custom_minimum_size.x = minf((b as Button).custom_minimum_size.x, 24.0)
+				(b as Button).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				(b as Button).expand_icon = false
 	# filas de 3+ campos numéricos (sangrías…): cada uno puede encoger
 	for h in panel.find_children("*", "HBoxContainer", true, false):
 		var nums := 0
@@ -215,6 +262,8 @@ func release_all(target_parent: Node) -> void:
 			continue
 		if panel.visibility_changed.is_connected(st["cb"]):
 			panel.visibility_changed.disconnect(st["cb"])
+		if st.has("fit_cb") and panel.minimum_size_changed.is_connected(st["fit_cb"]):
+			panel.minimum_size_changed.disconnect(st["fit_cb"])
 		panel.visible = false
 		if is_instance_valid(panel.get_parent()):
 			panel.get_parent().remove_child(panel)

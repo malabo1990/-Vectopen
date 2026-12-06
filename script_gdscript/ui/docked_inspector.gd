@@ -497,7 +497,7 @@ func _build_ui() -> void:
 	# los tipos de cada esquina, en un apartado plegable debajo)
 	var extra_group := VBoxContainer.new()
 	extra_group.name = "ExtraGroup"
-	extra_group.add_theme_constant_override("separation", 6)
+	extra_group.add_theme_constant_override("separation", 10)
 	content_container.add_child(extra_group)
 	extra_group.add_child(InspectorExtraProps.create(["corner_style",
 		"is_regular", "poly_angle", "poly_aspect", "inner_corner_radius", "star_angle",
@@ -545,6 +545,8 @@ func _build_ui() -> void:
 
 	# ── SECCION H: EXPORTAR (SOLO CUANDO HAY ELEMENTO SELECCIONADO) ──
 	_build_export_section()
+	# módulos plegables (clic en el título), como pidió el usuario
+	_setup_collapsibles.call_deferred()
 
 const InspectorFxSections = preload("res://script_gdscript/ui/components/inspector_fx_sections.gd")
 const InspectorExtraProps = preload("res://script_gdscript/ui/components/inspector_extra_props.gd")
@@ -680,8 +682,134 @@ func _draw_section_lines() -> void:
 			continue
 		if ctl.has_meta("_no_line"):
 			continue
-		var y := ctl.position.y - SECTION_GAP * 0.5
+		var y := ctl.position.y - float(content_container.get_theme_constant("separation")) * 0.5
 		content_container.draw_line(Vector2(-PAD_L, y), Vector2(content_container.size.x + PAD_R, y), col, 1.0)
+
+# ── MÓDULOS PLEGABLES ────────────────────────────────────────────────────────
+# Clic en el título de un módulo (Diseño, Apariencia, Relleno, Trazo…) = lo
+# pliega / despliega; una flechita ▾ / ▸ lo indica y se recuerda entre
+# sesiones. Plegado, solo queda el título (con su «+» si lo tiene).
+var _collapsible: Array = []          # [[sección, cabecera, clave], …]
+var _collapsed := {}                  # clave → true
+const COLLAPSE_KEY := "inspector_collapsed"
+
+func _setup_collapsibles() -> void:
+	var LS = load("res://script_gdscript/ui/panels/layers_settings.gd")
+	var cfg := ConfigFile.new()
+	cfg.load(LS.CFG)
+	var saved = cfg.get_value("panel", COLLAPSE_KEY, {})
+	_collapsed = (saved as Dictionary).duplicate() if saved is Dictionary else {}
+	var pairs: Array = [[sec_canvas, "page"], [sec_tool, "tool"], [sec_align, "align"], [sec_appearance, "appearance"],
+		[sec_typography, "typography"], [sec_fill, "fill"], [sec_stroke, "stroke"], [sec_effects, "effects"], [sec_export, "export"]]
+	for pr in pairs:
+		var sec: Control = pr[0]
+		if is_instance_valid(sec) and sec.get_child_count() > 0:
+			_make_collapsible(sec, sec.get_child(0) as Control, String(pr[1]))
+	# Diseño: su cabecera va dentro del panel de transformación
+	if is_instance_valid(transform_panel):
+		for c in transform_panel.get_children():
+			if c is VBoxContainer and c.get_child_count() > 0:
+				_make_collapsible(c, c.get_child(0) as Control, "design")
+				break
+	var ic = get_node_or_null("/root/InspectorCore")
+	if ic and ic.has_signal("changed"):
+		ic.changed.connect(func(_p = null) -> void: _reapply_collapsed.call_deferred())
+	_reapply_collapsed()
+
+func _make_collapsible(sec: Control, head: Control, key: String) -> void:
+	if head == null or head.has_meta("_collapse_key"):
+		return
+	head.set_meta("_collapse_key", key)
+	# flecha dibujada (no es un Label: el título del módulo sigue siendo el
+	# primer Label de la cabecera, como esperan los demás)
+	var arrow := Control.new()
+	arrow.name = "CollapseArrow"
+	arrow.custom_minimum_size = Vector2(12, 12)
+	arrow.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	arrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	arrow.set_meta("collapsed", false)
+	arrow.draw.connect(func() -> void:
+		var c := arrow.size * 0.5
+		var pts := PackedVector2Array([c + Vector2(-2, -4), c + Vector2(3, 0), c + Vector2(-2, 4)]) \
+			if bool(arrow.get_meta("collapsed", false)) else \
+			PackedVector2Array([c + Vector2(-4, -2), c + Vector2(4, -2), c + Vector2(0, 3)])
+		arrow.draw_colored_polygon(pts, _C_MUTED))
+	head.add_child(arrow)
+	head.move_child(arrow, mini(1, head.get_child_count() - 1))   # tras el título: «Relleno ▾»
+	head.mouse_filter = Control.MOUSE_FILTER_STOP
+	head.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	head.tooltip_text = tr("Clic: plegar / desplegar")
+	for c in head.get_children():
+		if c is Label:
+			(c as Control).mouse_filter = Control.MOUSE_FILTER_PASS
+	head.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT and ev.pressed:
+			# (los botones de la cabecera —«+», ojo— van solos)
+			var hov := get_viewport().gui_get_hovered_control()
+			if hov is BaseButton and hov != head:
+				return
+			_toggle_collapsed(key)
+			head.accept_event())
+	_collapsible.append([sec, head, key])
+
+func _toggle_collapsed(key: String) -> void:
+	if bool(_collapsed.get(key, false)):
+		_collapsed.erase(key)
+	else:
+		_collapsed[key] = true
+	load("res://script_gdscript/ui/panels/layers_settings.gd").save_value(COLLAPSE_KEY, _collapsed.duplicate())
+	for e in _collapsible:
+		if String(e[2]) == key and is_instance_valid(e[0]) and is_instance_valid(e[1]):
+			var sec: Control = e[0]
+			var head: Control = e[1]
+			if bool(_collapsed.get(key, false)):
+				_collapse(sec, head)
+			else:
+				# desplegar: lo que estaba a la vista vuelve (luego la
+				# sincronización de la selección pone cada fila en su sitio)
+				for c in sec.get_children():
+					if c != head and c is CanvasItem and c.has_meta("_vis_before"):
+						(c as CanvasItem).visible = bool(c.get_meta("_vis_before"))
+						c.remove_meta("_vis_before")
+				_set_arrow(head, false)
+				var ic = get_node_or_null("/root/InspectorCore")
+				if ic and ic.has_signal("changed") and ic.has_method("current_props"):
+					ic.changed.emit(ic.current_props())
+	content_container.queue_redraw()
+
+func _collapse(sec: Control, head: Control) -> void:
+	for c in sec.get_children():
+		if c != head and c is CanvasItem:
+			if not c.has_meta("_vis_before"):
+				c.set_meta("_vis_before", (c as CanvasItem).visible)
+			(c as CanvasItem).visible = false
+	_set_arrow(head, true)
+
+func _set_arrow(head: Control, collapsed: bool) -> void:
+	var a := head.get_node_or_null("CollapseArrow") as Control
+	if a:
+		a.set_meta("collapsed", collapsed)
+		a.queue_redraw()
+
+## Tras cada cambio de selección: los módulos plegados siguen plegados (la
+## sincronización vuelve a mostrar sus filas).
+func _reapply_collapsed() -> void:
+	# (cabeceras que se rehicieron o borraron: fuera de la lista)
+	_collapsible = _collapsible.filter(func(e) -> bool: return is_instance_valid(e[0]) and is_instance_valid(e[1]))
+	for e in _collapsible:
+		var sec: Control = e[0]
+		var head: Control = e[1]
+		if not is_instance_valid(sec):
+			continue
+		if bool(_collapsed.get(String(e[2]), false)):
+			for c in sec.get_children():
+				if c != head and c is CanvasItem and (c as CanvasItem).visible:
+					c.set_meta("_vis_before", true)
+					(c as CanvasItem).visible = false
+			_set_arrow(head, true)
+		else:
+			_set_arrow(head, false)
+	content_container.queue_redraw()
 
 ## Trazo como Figma: sin trazo, solo «Trazo  +»; con trazo, sus controles.
 var _stroke_plus: Button = null
@@ -722,7 +850,7 @@ func _update_stroke_empty() -> void:
 	var has := mixed or (w > 0.01 and c.a > 0.01)
 	var full := sec_stroke.find_child("FullStroke", true, false) as Control
 	if full:
-		full.visible = has
+		full.visible = has and not bool(_collapsed.get("stroke", false))
 	_stroke_plus.visible = not has
 
 ## Apartado PLEGABLE (cerrado por defecto) para opciones poco usadas: la
@@ -2454,9 +2582,13 @@ func _update_from_inspector() -> void:
 
 func set_density(dense: bool) -> void:
 	_is_dense = dense
-	custom_minimum_size = Vector2(286, 0) if dense else Vector2(268, 0)
+	# (el ancho lo fija el lateral: 280 en Modern y Pro; aquí solo el mínimo)
+	custom_minimum_size = Vector2(240, 0)
 	if is_instance_valid(content_container):
-		content_container.add_theme_constant_override("separation", 6 if dense else 10)
+		# aire entre secciones (con la línea en medio): antes 10 px y la línea
+		# quedaba pegada al final de la sección de arriba
+		content_container.add_theme_constant_override("separation", SECTION_GAP - 6 if dense else SECTION_GAP)
+		content_container.queue_redraw()
 
 # ── GESTIÓN DEL POPOVER DE COLOR (PICKERCOLOR DE SMART) ──
 func _ensure_color_popover() -> void:

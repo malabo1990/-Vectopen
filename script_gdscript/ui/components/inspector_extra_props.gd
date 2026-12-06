@@ -161,7 +161,7 @@ static func create(prop_list: Array, node_name: String) -> Control:
 	return c
 
 func _ready() -> void:
-	add_theme_constant_override("separation", 4)
+	add_theme_constant_override("separation", 8)
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for p in props:
 		if SPECS.has(p):
@@ -200,12 +200,14 @@ func _build_row(prop: String) -> void:
 	var spec: Array = SPECS[prop]
 	var row := HBoxContainer.new()
 	row.name = "Row_" + prop
-	row.add_theme_constant_override("separation", 6)
+	row.add_theme_constant_override("separation", 10)   # aire entre etiqueta y campo
 	add_child(row)
 	_rows[prop] = row
 	var lbl := Label.new()
 	lbl.text = tr(String(spec[0]))
 	lbl.custom_minimum_size.x = 92
+	lbl.clip_text = true   # una etiqueta larga no pisa su campo
+	lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	lbl.add_theme_font_size_override("font_size", 11)
 	lbl.clip_text = true
 	row.add_child(lbl)
@@ -274,6 +276,7 @@ func _build_row(prop: String) -> void:
 			ob.name = "Option_" + prop
 			ob.focus_mode = Control.FOCUS_NONE
 			ob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			ob.fit_to_longest_item = false   # no ensancha el lateral con su elemento más largo
 			ob.add_theme_font_size_override("font_size", 11)
 			for it in spec[2]:
 				ob.add_item(tr(String(it[1])))
@@ -291,6 +294,7 @@ func _build_row(prop: String) -> void:
 			ob.name = "Option_" + prop
 			ob.focus_mode = Control.FOCUS_NONE
 			ob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			ob.fit_to_longest_item = false   # no ensancha el lateral con su elemento más largo
 			ob.add_theme_font_size_override("font_size", 11)
 			for k in VectorModel3D.LIGHT_PRESETS.keys():
 				ob.add_item(String(k))
