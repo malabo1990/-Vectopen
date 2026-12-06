@@ -215,6 +215,78 @@ func open_add_menu(anchor: Control) -> void:
 ## Acoplado con un «+» en la cabecera: sin el botón grande «+ Añadir efecto».
 var header_add := false
 
+## Etiquetas cortas de las tarjetas en el inspector Modern (como Figma).
+const SHORT_LABELS := {"Offset X": "X", "Offset Y": "Y", "Blur": "Desenfoque", "Spread": "Extensión",
+	"Radius": "Radio", "Width": "Ancho", "Opacity": "Opacidad", "Angle": "Ángulo", "Depth": "Prof."}
+
+## Tarjeta COMPACTA (inspector Modern, estilo Figma): etiquetas cortas y los
+## valores numéricos emparejados de dos en dos en la misma fila (X · Y,
+## Desenfoque · Extensión). En Smart / Pro las tarjetas no cambian.
+func _compact_card(card: Node) -> void:
+	if not is_instance_valid(card) or card.has_meta("_compact"):
+		return
+	var vb := card.get_node_or_null("MarginContainer/VBoxContainer") as VBoxContainer
+	if vb == null:
+		return
+	card.set_meta("_compact", true)
+	var nums: Array = []
+	for row in vb.get_children():
+		if not (row is HBoxContainer) or String(row.name) == "Header" or row.get_child_count() < 2:
+			continue
+		var lab := row.get_child(0) as Label
+		if lab == null:
+			continue
+		var key := String(lab.text)
+		for k in SHORT_LABELS:
+			if key == k or key == tr(k):
+				lab.tooltip_text = tr(k)
+				key = k
+				lab.text = tr(String(SHORT_LABELS[k]))
+				break
+		if lab.tooltip_text == "":
+			lab.tooltip_text = key
+		lab.mouse_filter = Control.MOUSE_FILTER_PASS
+		lab.custom_minimum_size.x = 0
+		lab.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		lab.clip_text = false
+		var last := row.get_child(row.get_child_count() - 1)
+		if last is ColorPickerButton or last is CheckBox or last is CheckButton or last is OptionButton:
+			continue
+		nums.append(row)
+	# emparejar filas numéricas consecutivas en una fila de dos
+	var i := 0
+	while i + 1 < nums.size():
+		var a: HBoxContainer = nums[i]
+		var b: HBoxContainer = nums[i + 1]
+		var pair := HBoxContainer.new()
+		pair.name = "Pair_%s_%s" % [a.name, b.name]
+		pair.add_theme_constant_override("separation", 10)
+		vb.add_child(pair)
+		vb.move_child(pair, a.get_index())
+		for r in [a, b]:
+			vb.remove_child(r)
+			# celda: etiqueta pequeña ENCIMA del campo (como Figma)
+			var cell := VBoxContainer.new()
+			cell.name = String(r.name)
+			cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			cell.add_theme_constant_override("separation", 2)
+			pair.add_child(cell)
+			var kids: Array = r.get_children()
+			for c in kids:
+				r.remove_child(c)
+				if c is Label:
+					(c as Label).add_theme_font_size_override("font_size", 10)
+				elif c is Control:
+					(c as Control).custom_minimum_size.x = minf((c as Control).custom_minimum_size.x, 64.0)
+					(c as Control).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				cell.add_child(c)
+			r.queue_free()
+		i += 2
+	var mc := card.get_node_or_null("MarginContainer") as MarginContainer
+	if mc:
+		for side in ["margin_left", "margin_right"]:
+			mc.add_theme_constant_override(side, 6)
+
 ## En un TEXTO, Zigzag, Aspereza, Desplazar y Redondear empiezan a escala de
 ## la letra (los valores de las figuras —8–20 px— destrozan trazos de letra de
 ## ese mismo grosor y salen contornos de miles de puntos).
@@ -472,6 +544,8 @@ func _rebuild_or_update_ui(fx_list: Array) -> void:
 			_effects_list.add_child(instance)
 			instance.set_params(fx)
 			_dress_icon(instance, type_name)
+			if header_add:
+				_compact_card.call_deferred(instance)
 	else:
 		for i in range(fx_list.size()):
 			var child = children[i]

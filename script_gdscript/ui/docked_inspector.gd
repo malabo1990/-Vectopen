@@ -439,6 +439,10 @@ func _build_ui() -> void:
 	# SHOW_NEVER (no DISABLED): el ancho mínimo del contenido no ensancha el
 	# inspector; mide siempre lo del lateral (igual que el Studio de Pro)
 	scroll_container.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	# nunca se desplaza de lado (ni al llevar un control a la vista)
+	scroll_container.get_h_scroll_bar().value_changed.connect(func(_v: float) -> void:
+		if scroll_container.scroll_horizontal != 0:
+			scroll_container.scroll_horizontal = 0)
 	root_vbox.add_child(scroll_container)
 	# Botón central + arrastrar = desplazar (como en Capas).
 	preload("res://script_gdscript/ui/components/middle_drag_scroll.gd").attach(scroll_container)
@@ -631,6 +635,11 @@ func _effects_header_add() -> void:
 	if fx_panel == null:
 		return
 	fx_panel.set("header_add", true)
+	# sin márgenes laterales propios (la sección ya los pone)
+	var fmc := (fx_panel as Node).get_node_or_null("MarginContainer") as MarginContainer
+	if fmc:
+		fmc.add_theme_constant_override("margin_left", 0)
+		fmc.add_theme_constant_override("margin_right", 0)
 	var big: Node = fx_panel.get("_add_button")
 	if big is Control:
 		(big as Control).visible = false
