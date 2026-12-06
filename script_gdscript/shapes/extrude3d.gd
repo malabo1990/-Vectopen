@@ -34,24 +34,75 @@ static func _area(r: PackedVector2Array) -> float:
 	return a * 0.5
 
 ## Quita puntos repetidos / casi alineados (menos vértices, mismas formas).
+## Una sola pasada (antes remove_at dentro del bucle: O(n²) con miles de nodos).
 static func clean_ring(r: PackedVector2Array, eps: float = 0.05) -> PackedVector2Array:
 	var out := PackedVector2Array()
+	var e2 := eps * eps
 	for p in r:
-		if out.is_empty() or out[out.size() - 1].distance_squared_to(p) > eps * eps:
+		if out.is_empty() or out[out.size() - 1].distance_squared_to(p) > e2:
 			out.append(p)
-	if out.size() > 2 and out[0].distance_squared_to(out[out.size() - 1]) <= eps * eps:
+	if out.size() > 2 and out[0].distance_squared_to(out[out.size() - 1]) <= e2:
 		out.remove_at(out.size() - 1)
-	# colineales
-	var i := 0
-	while out.size() > 3 and i < out.size():
-		var a := out[(i - 1 + out.size()) % out.size()]
+	if out.size() <= 3:
+		return out
+	var keep := PackedVector2Array()
+	var n := out.size()
+	for i in n:
+		var a := keep[keep.size() - 1] if not keep.is_empty() else out[n - 1]
 		var b := out[i]
-		var c := out[(i + 1) % out.size()]
-		if absf((b - a).cross(c - b)) < 1e-4 * maxf(1.0, (c - a).length()):
-			out.remove_at(i)
-		else:
-			i += 1
-	return out
+		var c := out[(i + 1) % n]
+		if absf((b - a).cross(c - b)) >= 1e-4 * maxf(1.0, (c - a).length()):
+			keep.append(b)
+	return keep if keep.size() >= 3 else out
+
+## Simplifica un anillo cerrado (Ramer-Douglas-Peucker) con tolerancia `tol`
+## en píxeles: las curvas horneadas traen miles de puntos que no se ven.
+static func simplify_ring(r: PackedVector2Array, tol: float) -> PackedVector2Array:
+	var n := r.size()
+	if n <= 8 or tol <= 0.0:
+		return r
+	# partir por el punto más lejano del primero (dos polilíneas abiertas)
+	var far := 0
+	var fd := -1.0
+	for i in n:
+		var d := r[0].distance_squared_to(r[i])
+		if d > fd:
+			fd = d
+			far = i
+	var keep := PackedByteArray()
+	keep.resize(n)
+	keep[0] = 1
+	keep[far] = 1
+	var t2 := tol * tol
+	var stack: Array[Vector2i] = [Vector2i(0, far), Vector2i(far, n)]
+	while not stack.is_empty():
+		var seg: Vector2i = stack.pop_back()
+		var a := r[seg.x]
+		var b := r[seg.y % n]
+		var ab := b - a
+		var L2 := ab.length_squared()
+		var best := -1
+		var bd := t2
+		for i in range(seg.x + 1, seg.y):
+			var ap := r[i] - a
+			var d2: float
+			if L2 < 1e-12:
+				d2 = ap.length_squared()
+			else:
+				var cr := ab.cross(ap)
+				d2 = cr * cr / L2
+			if d2 > bd:
+				bd = d2
+				best = i
+		if best >= 0:
+			keep[best] = 1
+			stack.append(Vector2i(seg.x, best))
+			stack.append(Vector2i(best, seg.y))
+	var out := PackedVector2Array()
+	for i in n:
+		if keep[i]:
+			out.append(r[i])
+	return out if out.size() >= 3 else r
 
 ## Orienta los anillos: exteriores con área > 0, huecos con área < 0 (par-impar
 ## por anidamiento). Así la normal (d.y, -d.x) siempre sale del material.
@@ -89,24 +140,76 @@ static func build(pieces: Array, p: Dictionary) -> ArrayMesh:
 		segs_req = 1
 	var bev_req := 0.0 if bshape == "none" else float(p.get("bevel", 4.0))
 	for pc in pieces:
-		var rings: Array = []
-		for r in pc.get("rings", []):
-			var c := clean_ring(r)
-			if c.size() >= 3 and absf(_area(c)) > 0.5:
-				rings.append(c)
+		var prep := _prepared(pc)
+		var rings: Array = prep["rings"]
 		if rings.is_empty():
 			continue
-		rings = orient(rings)
 		var d := depth * float(pc.get("depth_scale", 1.0))
 		# orden de capas: lo de arriba sale un poco por delante (sin parpadeo)
 		var z0 := float(pc.get("z", 0.0)) * maxf(0.6, depth * 0.012)
-		var arrays := _piece(rings, d, bev_req, segs_req, z0)
+		var arrays := _piece(rings, d, bev_req, segs_req, z0, prep)
 		if arrays.is_empty():
 			continue
 		_add_uv(arrays, pc)
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		mesh.surface_set_material(mesh.get_surface_count() - 1, piece_material(pc, mat_key))
 	return mesh
+
+## RENDIMIENTO: lo que no depende de profundidad / bisel se prepara UNA vez
+## por contorno (limpiar, simplificar, orientar y triangular la tapa) y se
+## guarda en caché: arrastrar «Profundidad» o «Bisel» solo rehace paredes.
+static var _prep_cache := {}
+
+static func _prepared(pc: Dictionary) -> Dictionary:
+	var src: Array = pc.get("rings", [])
+	var key := hash(src)
+	var hit = _prep_cache.get(key)
+	if hit is Dictionary:
+		return hit
+	if _prep_cache.size() > 128:
+		_prep_cache.clear()
+	var bb := Rect2()
+	var first := true
+	for r in src:
+		for q in (r as PackedVector2Array):
+			if first:
+				bb = Rect2(q, Vector2.ZERO)
+				first = false
+			else:
+				bb = bb.expand(q)
+	# tolerancia ≈ un cuarto de píxel en un dibujo de 1000 px (invisible)
+	var tol := clampf(bb.size.length() * 0.00025, 0.08, 0.6)
+	var rings: Array = []
+	for r in src:
+		var c := simplify_ring(clean_ring(r), tol)
+		if c.size() >= 3 and absf(_area(c)) > 0.5:
+			rings.append(c)
+	if not rings.is_empty():
+		rings = orient(rings)
+	var out := {"rings": rings}
+	if not rings.is_empty():
+		var tm := _triangulate(rings)
+		# ¿la triangulación usa los puntos de los anillos en su orden? Entonces
+		# sirve también para la tapa encogida por el bisel (misma topología).
+		var cp: PackedVector2Array = tm["points"]
+		var total := 0
+		for r in rings:
+			total += (r as PackedVector2Array).size()
+		var same := cp.size() == total
+		if same:
+			var k := 0
+			for r in rings:
+				for q in (r as PackedVector2Array):
+					if not cp[k].is_equal_approx(q):
+						same = false
+						break
+					k += 1
+				if not same:
+					break
+		out["cap"] = tm
+		out["cap_same"] = same
+	_prep_cache[key] = out
+	return out
 
 ## Material de una pieza: su color o su DEGRADADO (la textura del degradado
 ## de la figura, con UV en el espacio de la figura: sigue por las paredes).
@@ -254,17 +357,13 @@ static func _v(p: Vector2, z: float) -> Vector3:
 static func _n(n2: Vector2, nz: float) -> Vector3:
 	return Vector3(n2.x, -n2.y, nz).normalized()
 
-static func _piece(rings: Array, depth: float, bevel_req: float, segs: int, z0: float) -> Array:
-	var verts := PackedVector3Array()
-	var norms := PackedVector3Array()
-	var idx := PackedInt32Array()
+static func _piece(rings: Array, depth: float, bevel_req: float, segs: int, z0: float, prep: Dictionary = {}) -> Array:
 	var zf := depth * 0.5
 	# El bisel no puede pasar de media profundidad ni de una fracción de la
 	# pieza más estrecha (si no, las paredes se cruzan).
 	var bevel := clampf(bevel_req, 0.0, zf * 0.95)
 	# Grosor de la pieza ≈ 2·área / perímetro (un círculo: su radio; una
-	# banda —un trazo—: su ancho). El bisel no pasa de ~1/3: si no, en las
-	# piezas finas las paredes se cruzan.
+	# banda —un trazo—: su ancho). El bisel no pasa de ~1/3.
 	var area := 0.0
 	var per := 0.0
 	for r in rings:
@@ -286,11 +385,14 @@ static func _piece(rings: Array, depth: float, bevel_req: float, segs: int, z0: 
 		for k in range(segs, -1, -1):
 			var ph := PI * 0.5 * k / segs
 			prof.append([bevel - bevel * sin(ph), -((zf - bevel) + bevel * cos(ph)), sin(ph), -cos(ph)])
-	var cap_rings: Array = []
+	var nl := prof.size()
+	# tamaño total (reservado de una vez: sin append en el bucle)
+	var nverts := 0
+	var nidx := 0
+	var ring_info: Array = []
 	for r in rings:
 		var ring: PackedVector2Array = r
 		var n := ring.size()
-		# normales de arista (salen del material) y de vértice
 		var en := PackedVector2Array()
 		en.resize(n)
 		for i in n:
@@ -298,54 +400,151 @@ static func _piece(rings: Array, depth: float, bevel_req: float, segs: int, z0: 
 			en[i] = Vector2(dd.y, -dd.x).normalized()
 		var vn := PackedVector2Array()
 		var miter := PackedVector2Array()
-		var soft := PackedByteArray()
 		vn.resize(n)
 		miter.resize(n)
-		soft.resize(n)
+		# por vértice: hueco donde empieza su arista y donde acaba la anterior
+		# (iguales si es suave; dos vértices si es arista viva)
+		var start_slot := PackedInt32Array()
+		var end_slot := PackedInt32Array()
+		start_slot.resize(n)
+		end_slot.resize(n)
+		var slot_n := PackedVector2Array()   # normal 2D de cada hueco
+		var slot_v := PackedInt32Array()     # vértice del anillo de cada hueco
 		for i in n:
 			var a := en[(i - 1 + n) % n]
 			var b := en[i]
-			var s := (a + b)
+			var s := a + b
 			s = s.normalized() if s.length_squared() > 1e-8 else b
 			vn[i] = s
-			soft[i] = 1 if a.dot(b) >= SHARP_DOT else 0
 			miter[i] = s / maxf(s.dot(b), 0.35)
-		# anillo del contorno de cada paso del perfil
-		var level_pts: Array = []
-		for pr in prof:
-			var lp := PackedVector2Array()
-			lp.resize(n)
-			for i in n:
-				lp[i] = ring[i] - miter[i] * float(pr[0])
-			level_pts.append(lp)
-		# franjas entre pasos (normales por vértice; duplicadas en aristas vivas)
-		for L in prof.size() - 1:
-			var A: PackedVector2Array = level_pts[L]
-			var B: PackedVector2Array = level_pts[L + 1]
-			var pa: Array = prof[L]
-			var pb: Array = prof[L + 1]
+			if a.dot(b) >= SHARP_DOT:
+				end_slot[i] = slot_n.size()
+				start_slot[i] = slot_n.size()
+				slot_n.append(s)
+				slot_v.append(i)
+			else:
+				end_slot[i] = slot_n.size()
+				slot_n.append(a)
+				slot_v.append(i)
+				start_slot[i] = slot_n.size()
+				slot_n.append(b)
+				slot_v.append(i)
+		var m := slot_n.size()
+		ring_info.append({"ring": ring, "n": n, "m": m, "miter": miter, "ss": start_slot, "es": end_slot, "sn": slot_n, "sv": slot_v, "base": nverts})
+		nverts += m * nl
+		nidx += (nl - 1) * n * 6
+	var tm: Dictionary = {}
+	var cap_same := bool(prep.get("cap_same", false))
+	if cap_same:
+		tm = prep["cap"]
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var idx := PackedInt32Array()
+	verts.resize(nverts)
+	norms.resize(nverts)
+	idx.resize(nidx)
+	var ii := 0
+	var cap_rings: Array = []
+	for info in ring_info:
+		var ring: PackedVector2Array = info["ring"]
+		var n: int = info["n"]
+		var m: int = info["m"]
+		var miter: PackedVector2Array = info["miter"]
+		var ss: PackedInt32Array = info["ss"]
+		var es: PackedInt32Array = info["es"]
+		var sn: PackedVector2Array = info["sn"]
+		var sv: PackedInt32Array = info["sv"]
+		var base: int = info["base"]
+		var cap := PackedVector2Array()
+		cap.resize(n)
+		for L in nl:
+			var pr: Array = prof[L]
+			var ins := float(pr[0])
+			var z := float(pr[1]) + z0
+			var nf := float(pr[2])
+			var nz := float(pr[3])
+			var o := base + L * m
+			for k in m:
+				var vi := sv[k]
+				var p2 := ring[vi] - miter[vi] * ins
+				verts[o + k] = Vector3(p2.x, -p2.y, z)
+				var q := sn[k] * nf
+				norms[o + k] = Vector3(q.x, -q.y, nz).normalized()
+			if L == 0:
+				for i in n:
+					cap[i] = ring[i] - miter[i] * ins
+		cap_rings.append(cap)
+		# giro de los triángulos: el mismo en todo el anillo (se mide una vez)
+		var flip := false
+		for i in n:
+			var j := (i + 1) % n
+			var a3 := verts[base + ss[i]]
+			var b3 := verts[base + es[j]]
+			var c3 := verts[base + m + es[j]]
+			var g := (b3 - a3).cross(c3 - a3)
+			if g.length_squared() > 1e-12:
+				var want := Vector3(sn[ss[i]].x, -sn[ss[i]].y, 0.0)
+				flip = g.dot(want) > 0.0
+				break
+		for L in nl - 1:
+			var o0 := base + L * m
+			var o1 := o0 + m
 			for i in n:
 				var j := (i + 1) % n
-				var ni_2 := vn[i] if soft[i] else en[i]
-				var nj_2 := vn[j] if soft[j] else en[i]
-				var base := verts.size()
-				verts.append(_v(A[i], float(pa[1]) + z0)); norms.append(_n(ni_2 * float(pa[2]), float(pa[3])))
-				verts.append(_v(A[j], float(pa[1]) + z0)); norms.append(_n(nj_2 * float(pa[2]), float(pa[3])))
-				verts.append(_v(B[j], float(pb[1]) + z0)); norms.append(_n(nj_2 * float(pb[2]), float(pb[3])))
-				verts.append(_v(B[i], float(pb[1]) + z0)); norms.append(_n(ni_2 * float(pb[2]), float(pb[3])))
-				_quad(idx, verts, base, _n(en[i], 0.0))
-		cap_rings.append(level_pts[0])
+				var a := o0 + ss[i]
+				var b := o0 + es[j]
+				var c := o1 + es[j]
+				var d := o1 + ss[i]
+				if flip:
+					idx[ii] = a; idx[ii + 1] = c; idx[ii + 2] = b
+					idx[ii + 3] = a; idx[ii + 4] = d; idx[ii + 5] = c
+				else:
+					idx[ii] = a; idx[ii + 1] = b; idx[ii + 2] = c
+					idx[ii + 3] = a; idx[ii + 4] = c; idx[ii + 5] = d
+				ii += 6
 	# tapas (con huecos): frontal +z, trasera -z
-	var tm := _triangulate(cap_rings)
-	var cp: PackedVector2Array = tm["points"]
-	var ci: PackedInt32Array = tm["indices"]
-	for side in [1.0, -1.0]:
-		var base := verts.size()
-		for q in cp:
-			verts.append(_v(q, side * zf + z0))
-			norms.append(Vector3(0, 0, side))
+	var cp: PackedVector2Array
+	var ci: PackedInt32Array
+	if cap_same:
+		cp = PackedVector2Array()
+		for c in cap_rings:
+			cp.append_array(c)
+		ci = tm["indices"]
+	else:
+		tm = _triangulate(cap_rings)
+		cp = tm["points"]
+		ci = tm["indices"]
+	if ci.size() >= 3:
+		# orientación de la triangulación (constante): la del primer triángulo útil
+		var ccw := true
 		for t in range(0, ci.size(), 3):
-			_tri(idx, verts, base + ci[t], base + ci[t + 1], base + ci[t + 2], Vector3(0, 0, side))
+			var cr := (cp[ci[t + 1]] - cp[ci[t]]).cross(cp[ci[t + 2]] - cp[ci[t]])
+			if absf(cr) > 1e-9:
+				ccw = cr > 0.0
+				break
+		for side in [1.0, -1.0]:
+			var vb := verts.size()
+			var cn := cp.size()
+			verts.resize(vb + cn)
+			norms.resize(vb + cn)
+			var zc: float = side * zf + z0
+			var nrm := Vector3(0, 0, side)
+			for k in cn:
+				verts[vb + k] = Vector3(cp[k].x, -cp[k].y, zc)
+				norms[vb + k] = nrm
+			# 2D ccw con y invertida → horario visto desde +z; Godot dibuja de
+			# frente lo horario. Trasera al revés.
+			var keep_order: bool = ccw == (side > 0.0)
+			var ib := idx.size()
+			idx.resize(ib + ci.size())
+			for t in range(0, ci.size(), 3):
+				idx[ib + t] = vb + ci[t]
+				if keep_order:
+					idx[ib + t + 1] = vb + ci[t + 1]
+					idx[ib + t + 2] = vb + ci[t + 2]
+				else:
+					idx[ib + t + 1] = vb + ci[t + 2]
+					idx[ib + t + 2] = vb + ci[t + 1]
 	if idx.is_empty():
 		return []
 	var arr := []

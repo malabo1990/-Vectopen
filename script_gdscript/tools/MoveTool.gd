@@ -147,6 +147,10 @@ func handle_input(event: InputEvent) -> bool:
 						if view_name != "":
 							active_3d_model.set_view(view_name)
 							return true
+					# maniquí: puntos y anillos del gizmo para posar (como Clip Studio)
+					if active_3d_model.has_method("pose_begin") and active_3d_model.pose_begin(active_3d_model.to_local(gm3d)):
+						_is_posing_3d = true
+						return true
 					if _node_contains_point(active_3d_model, gm3d):
 						_is_dragging_3d = true
 						_last_3d_mouse = gm3d
@@ -157,6 +161,12 @@ func handle_input(event: InputEvent) -> bool:
 						# Clic fuera de la bounding box del modelo 3D -> salir inmediatamente
 						_exit_3d_mode()
 				else:
+					if _is_posing_3d:
+						_is_posing_3d = false
+						active_3d_model.pose_end()
+						if is_instance_valid(canvas):
+							canvas.queue_redraw()
+						return true
 					if _is_dragging_3d:
 						_is_dragging_3d = false
 						if active_3d_model.has_method("end_interactive_orbit"):
@@ -166,10 +176,15 @@ func handle_input(event: InputEvent) -> bool:
 						return true
 
 		if event is InputEventMouseMotion:
+			if _is_posing_3d:
+				active_3d_model.pose_drag(active_3d_model.to_local(gm3d))
+				return true
 			if is_middle_dragging_3d:
 				if handle_middle_motion_3d(gm3d):
 					return true
-			elif _is_dragging_3d:
+			elif not _is_dragging_3d and active_3d_model.has_method("pose_hover"):
+				active_3d_model.pose_hover(active_3d_model.to_local(gm3d))
+			if _is_dragging_3d:
 				var delta: Vector2 = gm3d - _last_3d_mouse
 				_last_3d_mouse = gm3d
 				navigate_3d(active_3d_model, _screen_delta(delta))
@@ -224,6 +239,8 @@ func handle_input(event: InputEvent) -> bool:
 		if _light_input(event, gm):
 			return true
 		if _layout_input(event, gm):
+			return true
+		if _shape_handle_input(event, gm):
 			return true
 
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:

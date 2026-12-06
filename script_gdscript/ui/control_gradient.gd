@@ -15,6 +15,9 @@ const SNAP_THRESHOLD: float = 0.025 # Distancia magnética para el Snap (2.5%)
 const SNAP_VALUES: Array[float] = [0.0, 0.25, 0.5, 0.75, 1.0]
 
 var _active_dragging_handle: StopHandle = null
+var _emitting_self: bool = false
+var _syncing_resource: bool = false
+var _selecting_self: bool = false
 
 # ── Clase interna del Stop Handle Avanzado ──────────────────────────────────────
 class StopHandle extends Control:
@@ -96,7 +99,12 @@ func _ready() -> void:
 	# Inicialización de extremos fijos (Negro y Blanco)
 	_create_stop_node(0.0, Color.BLACK)
 	_create_stop_node(1.0, Color.WHITE)
+	# selección inicial SIN avisar a toda la app: el aviso global
+	# (gradient_stop_selected) abría el selector «Relleno» del inspector al
+	# arrancar, sin que nadie lo pidiera
+	_syncing_resource = true
 	_select_stop(stops[0])
+	_syncing_resource = false
 
 	_apply_theme()
 	var tm := get_node_or_null("/root/ThemeManager")
@@ -174,19 +182,31 @@ func _on_color_rect_gui_input(event: InputEvent) -> void:
 		var local_mouse_x = event.position.x
 		var target_ratio = clamp(local_mouse_x / color_rect.size.x, 0.0, 1.0)
 		
-		# Evitar crear puntos encima de otros existentes
-		var click_near_handle: bool = false
+		# Si se hace clic cerca de una parada existente, agarrarla directamente para arrastrar
+		var nearest_stop: StopHandle = null
+		var best_dist: float = 14.0
 		for stop in stops:
-			if abs(stop.pos_ratio - target_ratio) * color_rect.size.x < 14.0:
-				click_near_handle = true
-				break
-				
-		if not click_near_handle:
-			var sample_color = _sample_gradient_at(target_ratio)
-			var new_handle = _create_stop_node(target_ratio, sample_color)
-			_select_stop(new_handle)
-			color_rect.queue_redraw()
-			_emit_gradient()
+			var d: float = absf(stop.pos_ratio - target_ratio) * color_rect.size.x
+			if d < best_dist:
+				best_dist = d
+				nearest_stop = stop
+		if nearest_stop != null:
+			nearest_stop.dragging = true
+			_begin_live_drag()
+			_select_stop(nearest_stop)
+			_active_dragging_handle = nearest_stop
+			color_rect.accept_event()
+			return
+
+		var sample_color = _sample_gradient_at(target_ratio)
+		var new_handle = _create_stop_node(target_ratio, sample_color)
+		new_handle.dragging = true
+		_begin_live_drag()
+		_select_stop(new_handle)
+		_active_dragging_handle = new_handle
+		color_rect.queue_redraw()
+		_emit_gradient()
+		color_rect.accept_event()
 
 func _on_grabber_moved(handle: StopHandle, raw_pos: float) -> void:
 	# Sistema de SNAP Magnético (0%, 25%, 50%, 75%, 100%)
@@ -201,33 +221,58 @@ func _on_grabber_moved(handle: StopHandle, raw_pos: float) -> void:
 	color_rect.queue_redraw()
 	_emit_gradient()
 
+func _begin_live_drag() -> void:
+	if not emit_global or not is_inside_tree():
+		return
+	var cc := get_tree().root.get_node_or_null("ColorCore")
+	if cc and cc.has_method("begin_live"):
+		cc.begin_live()
+
+func _end_live_drag() -> void:
+	if not emit_global or not is_inside_tree():
+		return
+	var cc := get_tree().root.get_node_or_null("ColorCore")
+	if cc and cc.has_method("end_live"):
+		cc.end_live()
+
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and (event as InputEventMouseButton).pressed:
 		_keys_armed = is_visible_in_tree() and get_global_rect().has_point((event as InputEventMouseButton).global_position)
 	if _active_dragging_handle != null:
+		if not is_instance_valid(_active_dragging_handle):
+			_active_dragging_handle = null
+			_end_live_drag()
+			return
 		if event is InputEventMouseMotion:
 			if is_instance_valid(color_rect) and color_rect.size.x > 0:
-				var local_x = color_rect.get_local_mouse_position().x
-				var new_ratio = clampf(local_x / color_rect.size.x, 0.0, 1.0)
-				# SNAP Magnético (0%, 25%, 50%, 75%, 100%)
-				for snap_val in SNAP_VALUES:
-					if abs(new_ratio - snap_val) < SNAP_THRESHOLD:
-						new_ratio = snap_val
-						break
-				_active_dragging_handle.pos_ratio = new_ratio
-				_reposition_single(_active_dragging_handle)
-				color_rect.queue_redraw()
-				_emit_gradient()
+				var cr_rect: Rect2 = color_rect.get_global_rect()
+				var local_x: float = (event as InputEventMouseMotion).global_position.x - cr_rect.position.x
+				var new_ratio: float = clampf(local_x / cr_rect.size.x, 0.0, 1.0)
+				# SNAP Magnético (0%, 25%, 50%, 75%, 100%) salvo si se mantiene Alt
+				if not (event as InputEventMouseMotion).alt_pressed:
+					for snap_val in SNAP_VALUES:
+						if absf(new_ratio - snap_val) < SNAP_THRESHOLD:
+							new_ratio = snap_val
+							break
+				if not is_equal_approx(_active_dragging_handle.pos_ratio, new_ratio):
+					_active_dragging_handle.pos_ratio = new_ratio
+					_reposition_single(_active_dragging_handle)
+					color_rect.queue_redraw()
+					_emit_gradient()
 				get_viewport().set_input_as_handled()
-		elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
-			if is_instance_valid(_active_dragging_handle):
-				_active_dragging_handle.dragging = false
-				if is_instance_valid(color_rect):
-					var local_y := color_rect.get_local_mouse_position().y
-					# Arrastrar parada fuera de la barra (> 35px vertical): elimina parada
-					if (local_y < -35.0 or local_y > color_rect.size.y + 35.0) and stops.size() > 2:
-						_remove_stop(_active_dragging_handle)
+		elif event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT and not (event as InputEventMouseButton).pressed:
+			_active_dragging_handle.dragging = false
+			if is_instance_valid(color_rect):
+				var cr_rect: Rect2 = color_rect.get_global_rect()
+				var local_y: float = (event as InputEventMouseButton).global_position.y - cr_rect.position.y
+				# Arrastrar parada fuera de la barra (> 35px vertical): elimina parada
+				if (local_y < -35.0 or local_y > cr_rect.size.y + 35.0) and stops.size() > 2:
+					_remove_stop(_active_dragging_handle)
 			_active_dragging_handle = null
+			_end_live_drag()
+			if emit_global and GlobalEvents and GlobalEvents.has_signal("gradient_changed"):
+				GlobalEvents.gradient_changed.emit(get_gradient())
+			get_viewport().set_input_as_handled()
 
 func _on_duplicate_requested(handle: StopHandle) -> void:
 	var clone = _create_stop_node(handle.pos_ratio, handle.color)
@@ -240,6 +285,7 @@ func _select_stop(handle: StopHandle) -> void:
 	selected_handle = handle
 	if handle and handle.dragging:
 		_active_dragging_handle = handle
+		_begin_live_drag()
 	else:
 		_active_dragging_handle = null
 	if is_instance_valid(color_picker):
@@ -248,10 +294,14 @@ func _select_stop(handle: StopHandle) -> void:
 		stop.set_selected(stop == handle)
 	stop_selected.emit(handle.color)
 	var idx := stops.find(handle)
-	if idx >= 0 and GlobalEvents and GlobalEvents.has_signal("gradient_stop_selected"):
+	if not _syncing_resource and idx >= 0 and GlobalEvents and GlobalEvents.has_signal("gradient_stop_selected"):
+		_selecting_self = true
 		GlobalEvents.gradient_stop_selected.emit(handle.color, idx)
+		_selecting_self = false
 
 func select_stop_by_index(idx: int) -> void:
+	if _selecting_self or _active_dragging_handle != null:
+		return
 	if idx >= 0 and idx < stops.size():
 		var handle := stops[idx]
 		selected_handle = handle
@@ -360,13 +410,18 @@ var gradient_p1: Vector2 = Vector2(-1, -1)
 ## Difunde el degradado actual: al bus global (compatibilidad) y a ColorCore,
 ## que lo aplica al relleno de la selección con undo.
 func _emit_gradient() -> void:
+	if _emitting_self:
+		return
+	_emitting_self = true
 	var g := get_gradient()
 	gradient_edited.emit(g)
 	if not emit_global:
+		_emitting_self = false
 		return
-	if GlobalEvents.has_signal("gradient_changed"):
+	if _active_dragging_handle == null and GlobalEvents.has_signal("gradient_changed"):
 		GlobalEvents.gradient_changed.emit(g)
 	if not is_inside_tree():
+		_emitting_self = false
 		return
 	var tree := get_tree()
 	var cc := tree.root.get_node_or_null("ColorCore") if tree and tree.root else null
@@ -389,6 +444,7 @@ func _emit_gradient() -> void:
 		# Al objetivo activo (relleno o trazo): antes siempre iba al relleno y
 		# el trazo no podía tener degradado.
 		cc.set_paint(p, "")
+	_emitting_self = false
 
 const PRESETS: Dictionary = {
 	"Sunset": [Color(0.98, 0.35, 0.2), Color(0.95, 0.15, 0.5), Color(0.35, 0.1, 0.6)],
@@ -435,6 +491,8 @@ func update_selected_stop_color(c: Color) -> void:
 		_emit_gradient()
 
 func set_gradient_resource(g: Gradient, type: int = 0, angle: float = 0.0, keep_selection: bool = true, p0: Vector2 = Vector2(-1, -1), p1: Vector2 = Vector2(-1, -1)) -> void:
+	if _active_dragging_handle != null or _emitting_self:
+		return
 	if not is_instance_valid(g) or g.get_point_count() == 0:
 		return
 	gradient_type = type
@@ -447,6 +505,7 @@ func set_gradient_resource(g: Gradient, type: int = 0, angle: float = 0.0, keep_
 		prev_idx = stops.find(selected_handle)
 
 	# Si el número de paradas coincide, actualizamos in-place para no destruir nodos ni perder selección
+	_syncing_resource = true
 	if stops.size() == g.get_point_count():
 		for i in g.get_point_count():
 			stops[i].pos_ratio = g.get_offset(i)
@@ -457,6 +516,7 @@ func set_gradient_resource(g: Gradient, type: int = 0, angle: float = 0.0, keep_
 		elif not stops.is_empty():
 			_select_stop(stops[0])
 		color_rect.queue_redraw()
+		_syncing_resource = false
 		return
 
 	for s in stops:
@@ -469,6 +529,7 @@ func set_gradient_resource(g: Gradient, type: int = 0, angle: float = 0.0, keep_
 		var sel_idx := clampi(prev_idx if prev_idx >= 0 else 0, 0, stops.size() - 1)
 		_select_stop(stops[sel_idx])
 	color_rect.queue_redraw()
+	_syncing_resource = false
 
 
 # ── Exportar Recurso Nativo Sincronizado (Sin Advertencias C++) ────────────────

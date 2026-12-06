@@ -235,6 +235,50 @@ var mannequin: Dictionary = {}
 func is_mannequin() -> bool:
 	return not mannequin.is_empty()
 
+## Gizmo para posar en el lienzo (mannequin_gizmo.gd), solo en modo edición 3D.
+signal pose_joint_selected(joint: String)
+var _pose_gizmo = null
+
+func pose_gizmo():
+	if not is_mannequin():
+		return null
+	if _pose_gizmo == null:
+		_pose_gizmo = load("res://script_gdscript/shapes/mannequin_gizmo.gd").new(self)
+	return _pose_gizmo
+
+## true si el clic (local) cae en un punto o anillo del gizmo y empieza a posar.
+func pose_begin(local: Vector2) -> bool:
+	var g = pose_gizmo()
+	return g != null and is_3d_editing and g.begin(local)
+
+func pose_drag(local: Vector2) -> void:
+	if _pose_gizmo:
+		_pose_gizmo.drag(local)
+
+func pose_end() -> void:
+	if _pose_gizmo:
+		_pose_gizmo.end()
+
+func pose_dragging() -> bool:
+	return _pose_gizmo != null and _pose_gizmo.dragging()
+
+## Resalta lo que hay bajo el ratón; true si cambió (redibujar).
+func pose_hover(local: Vector2) -> bool:
+	var g = pose_gizmo()
+	if g == null or not is_3d_editing:
+		return false
+	if g.set_hover(local):
+		queue_redraw()
+		return true
+	return false
+
+## Elige la articulación (anillos) desde el panel.
+func pose_select(j: String) -> void:
+	var g = pose_gizmo()
+	if g:
+		g.selected = j
+		queue_redraw()
+
 func set_mannequin(d: Dictionary) -> void:
 	mannequin = d.duplicate(true)
 	model_path = ""
@@ -560,6 +604,7 @@ func _exit_tree() -> void:
 		RenderingServer.frame_post_draw.disconnect(_on_post_draw_capture)
 
 func _ready() -> void:
+	_render_scale = _desired_render_scale()
 	_update_viewport_size()
 	if is_mannequin() and not is_instance_valid(_current_imported_scene):
 		_rebuild_mannequin()
@@ -597,7 +642,7 @@ func _setup_3d_pipeline() -> void:
 	_viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
 	_viewport.use_debanding = true
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	_viewport.size = Vector2i(maxi(16, int(round(size.x))), maxi(16, int(round(size.y))))
+	_viewport.size = Vector2i(maxi(16, int(round(size.x * _render_scale))), maxi(16, int(round(size.y * _render_scale))))
 	add_child(_viewport, false, INTERNAL_MODE_FRONT)
 
 	_world_node = Node3D.new()
@@ -672,11 +717,39 @@ func _show_fallback_cube() -> void:
 
 var _resize_settle_token: int = 0
 
+## NITIDEZ: el visor 3D se renderiza a los píxeles REALES de pantalla
+## (tamaño × zoom del lienzo × escala de pantalla), no al tamaño del
+## documento: antes, con zoom ×3, la imagen de 315×420 se estiraba y se veía
+## borrosa / pixelada. Escalones de √2 (no se rehace por cada paso de rueda)
+## y tope de 4096 px por lado.
+const MAX_RENDER_PX := 4096.0
+var _render_scale := 1.0
+var _scale_check_t := 0.0
+
+func _desired_render_scale() -> float:
+	if not is_inside_tree():
+		return _render_scale
+	var z := get_global_transform_with_canvas().get_scale().x
+	z = clampf(absf(z), 0.35, 16.0)
+	var q := pow(2.0, round(log(z) / log(2.0) * 2.0) / 2.0)
+	var biggest := maxf(size.x, size.y)
+	return minf(q, MAX_RENDER_PX / maxf(biggest, 1.0))
+
+func _process(dt: float) -> void:
+	_scale_check_t += dt
+	if _scale_check_t < 0.2:
+		return
+	_scale_check_t = 0.0
+	var want := _desired_render_scale()
+	if not is_equal_approx(want, _render_scale):
+		_render_scale = want
+		_update_viewport_size()
+
 func _update_viewport_size() -> void:
 	if not is_instance_valid(_viewport):
 		return
-	var target_w = maxi(16, int(round(size.x)))
-	var target_h = maxi(16, int(round(size.y)))
+	var target_w = maxi(16, int(round(size.x * _render_scale)))
+	var target_h = maxi(16, int(round(size.y * _render_scale)))
 	if _viewport.size != Vector2i(target_w, target_h):
 		_viewport.size = Vector2i(target_w, target_h)
 		# NOTE: NO anular _cached_render_texture aquí para evitar parpadeos negros al escalar con BoundingBox
@@ -923,6 +996,10 @@ func _do_capture() -> void:
 	if tex:
 		var img := tex.get_image()
 		if img and not img.is_empty():
+			# los efectos desenfocados (sombra, resplandor…) leen mipmaps
+			_cached_has_mips = _fx_needs_mips()
+			if _cached_has_mips:
+				img.generate_mipmaps()
 			_cached_render_texture = ImageTexture.create_from_image(img)
 	if not is_interactive_rotating and not is_interactive_zooming and is_instance_valid(_viewport):
 		_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
@@ -1084,6 +1161,9 @@ func _draw_gizmo() -> void:
 
 func set_3d_editing(active: bool) -> void:
 	is_3d_editing = active
+	if not active and _pose_gizmo:
+		_pose_gizmo.end()
+		_pose_gizmo.hover = ""
 	if not active:
 		capture_high_quality()
 	queue_redraw()
@@ -1138,12 +1218,132 @@ func get_effect_points() -> PackedVector2Array:
 		Vector2(rect.position.x, rect.end.y),
 	])
 
+# ── EFECTOS DE CAPA POR SILUETA (shaders/model3d_fx.gdshader) ───────────────
+# Los efectos genéricos de VectorShape trabajan con el polígono de la figura;
+# en un modelo 3D eso era su RECUADRO (la sombra salía como un rectángulo).
+# Aquí leen el alfa del render: sombra, contorno, sombra / resplandor
+# interior, superposiciones y desenfoque siguen la figura real.
+const FX_SHADER := "res://shaders/model3d_fx.gdshader"
+var _fx_cis: Array[RID] = []
+var _fx_mats: Array[ShaderMaterial] = []
+var _cached_has_mips := false
+
+func _active_fx() -> Array:
+	var out: Array = []
+	for fx in FxLight.migrate_list(effects):
+		if fx is Dictionary and bool(fx.get("enabled", true)):
+			out.append(fx)
+	return out
+
+static func _fx_kind(fx: Dictionary) -> String:
+	return FxLight.canonical(String(fx.get("type", "")))
+
+func _fx_needs_mips() -> bool:
+	for fx in _active_fx():
+		if _fx_kind(fx) in ["drop_shadow", "inner_shadow", "inner_glow", "blur"]:
+			return true
+	return false
+
+func _has_blur_fx() -> bool:
+	for fx in _active_fx():
+		if _fx_kind(fx) == "blur" and float(fx.get("radius", 5.0)) > 0.1:
+			return true
+	return false
+
+func _fx_item(i: int, behind: bool) -> RID:
+	while _fx_cis.size() <= i:
+		var ci := RenderingServer.canvas_item_create()
+		RenderingServer.canvas_item_set_parent(ci, get_canvas_item())
+		var m := ShaderMaterial.new()
+		m.shader = load(FX_SHADER)
+		RenderingServer.canvas_item_set_material(ci, m.get_rid())
+		_fx_cis.append(ci)
+		_fx_mats.append(m)
+	var c := _fx_cis[i]
+	RenderingServer.canvas_item_set_draw_behind_parent(c, behind)
+	RenderingServer.canvas_item_clear(c)
+	return c
+
+func _free_fx_items(from: int = 0) -> void:
+	while _fx_cis.size() > from:
+		RenderingServer.free_rid(_fx_cis.pop_back())
+		_fx_mats.pop_back()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		_free_fx_items(0)
+
+## Dibuja todos los efectos (detrás: sombras y contorno; delante: el resto).
+## Usa la imagen en caché (con mipmaps); mientras se orbita, la viva.
+func _draw_model_fx(rect: Rect2, tex: Texture2D) -> void:
+	var list := _active_fx()
+	if list.is_empty() or tex == null:
+		_free_fx_items(0)
+		return
+	if _fx_needs_mips() and not _cached_has_mips and not _is_live() and not _is_capturing:
+		capture_high_quality.call_deferred()   # rehacer la copia con mipmaps
+	var used := 0
+	var tsize := Vector2(tex.get_width(), tex.get_height())
+	for fx in list:
+		var kind := _fx_kind(fx)
+		var mode := -1
+		var behind := false
+		var margin := 0.0
+		match kind:
+			"drop_shadow":
+				mode = 0; behind = true
+				margin = float(fx.get("blur", 6.0)) * 1.6 + absf(float(fx.get("spread", 0.0))) + 4.0
+			"outline":
+				mode = 1; behind = true
+				margin = float(fx.get("width", 2.0)) + 4.0
+			"inner_shadow": mode = 2
+			"inner_glow": mode = 3
+			"color_overlay": mode = 4
+			"gradient_overlay": mode = 5
+			"blur":
+				mode = 6
+				margin = float(fx.get("radius", 5.0)) * 1.6 + 4.0
+		if mode < 0:
+			continue
+		var off := Vector2(float(fx.get("offset_x", 0.0)), float(fx.get("offset_y", 0.0))) if mode in [0, 2] else Vector2.ZERO
+		var quad := rect.grow(margin)
+		quad.position += off if mode == 0 else Vector2.ZERO
+		var ci := _fx_item(used, behind)
+		var m := _fx_mats[used]
+		used += 1
+		var col := _parse_fx_color(fx.get("color", null), Color(0, 0, 0, 0.4) if mode in [0, 2] else Color.WHITE)
+		var blur := float(fx.get("blur", 6.0))
+		if mode == 3:
+			blur = float(fx.get("radius", 8.0))
+		elif mode == 6:
+			blur = float(fx.get("radius", 5.0))
+		var spread := float(fx.get("spread", 0.0))
+		m.set_shader_parameter("u_tex", tex)
+		m.set_shader_parameter("u_mode", mode)
+		m.set_shader_parameter("u_quad_pos", quad.position)
+		m.set_shader_parameter("u_quad_size", quad.size)
+		m.set_shader_parameter("u_rect_pos", rect.position)
+		m.set_shader_parameter("u_rect_size", rect.size)
+		m.set_shader_parameter("u_tex_size", tsize)
+		m.set_shader_parameter("u_offset", off)
+		m.set_shader_parameter("u_blur", maxf(0.0, blur))
+		m.set_shader_parameter("u_spread", clampf(spread / maxf(blur * 1.5, 1.0), 0.0, 0.95))
+		m.set_shader_parameter("u_width", maxf(0.0, float(fx.get("width", 2.0))))
+		m.set_shader_parameter("u_color", col)
+		m.set_shader_parameter("u_opacity", clampf(float(fx.get("opacity", 1.0)), 0.0, 1.0))
+		if mode == 5:
+			m.set_shader_parameter("u_grad", load("res://script_gdscript/text/text_fx.gd")._gradient_texture(fx))
+		RenderingServer.canvas_item_add_rect(ci, quad, Color.WHITE)
+	_free_fx_items(used)
+
 func _draw() -> void:
 	var rect := Rect2(-size * 0.5, size)
-	var pts := get_effect_points()
-	draw_effects_shadows(pts)
+	# el desenfoque sustituye al dibujo normal (lo pinta su capa de efecto)
+	var blurred := _has_blur_fx() and _cached_render_texture != null and not _is_live()
 
-	if _is_live():
+	if blurred:
+		pass
+	elif _is_live():
 		if is_instance_valid(_viewport):
 			var tex: Texture2D = _viewport.get_texture()
 			if tex:
@@ -1168,10 +1368,17 @@ func _draw() -> void:
 		var hint := "Arrastrar: orbitar · Mayús: desplazar · Rueda: zoom · Alt: luz · 1 3 7 5 · F · Esc"
 		if rect.size.x < 330.0:
 			hint = "Orbitar · Mayús desplazar · Alt luz · Esc"
+		if is_mannequin():
+			hint = "Arrastra manos y pies · clic en un punto: anillos de giro · fondo: orbitar · Esc"
+			if rect.size.x < 400.0:
+				hint = "Puntos: posar · fondo: orbitar · Esc"
+		hint = tr(hint)
 		draw_string(font, rect.position + Vector2(6, 14), hint, HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 12.0, 10, Color.WHITE)
 		_draw_gizmo()
+		if is_mannequin():
+			pose_gizmo().draw(self)
 
-	draw_effects_overlays(pts)
+	_draw_model_fx(rect, _cached_render_texture if _cached_render_texture else (_viewport.get_texture() if is_instance_valid(_viewport) else null))
 
 func get_state() -> Dictionary:
 	var s := super.get_state()

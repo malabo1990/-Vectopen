@@ -210,7 +210,11 @@ func _build() -> void:
 	for j in MQ.ORDER:
 		_opt_joint.add_item(tr(String(MQ.LABELS[j])))
 		_opt_joint.set_item_metadata(_opt_joint.item_count - 1, j)
-	_opt_joint.item_selected.connect(func(_i: int) -> void: _sync_soon())
+	_opt_joint.item_selected.connect(func(i: int) -> void:
+		var mm := model()
+		if mm and mm.has_method("pose_select"):
+			mm.pose_select(String(_opt_joint.get_item_metadata(i)))
+		_sync_soon())
 	_card_joint.add_child(_opt_joint)
 	var jr := HBoxContainer.new()
 	jr.add_theme_constant_override("separation", 4)
@@ -597,6 +601,12 @@ func _put_shadow(m: Node, on: bool) -> void:
 		hm.add_undo(apply_s.bind(before))
 		hm.commit()
 
+func _on_pose_joint_selected(j: String) -> void:
+	for i in _opt_joint.item_count:
+		if String(_opt_joint.get_item_metadata(i)) == j:
+			_opt_joint.select(i)
+	_sync_soon()
+
 ## Articulación elegida → girar (vista previa) y, al soltar, un deshacer.
 func _joint_change(commit: bool) -> void:
 	var mm := model()
@@ -827,6 +837,9 @@ func sync() -> void:
 		_card_of(_card_pose).visible = man
 		_card_of(_card_joint).visible = man
 		if man:
+			# gizmo del lienzo ↔ panel: el punto elegido en el lienzo se elige aquí
+			if m.has_signal("pose_joint_selected") and not m.pose_joint_selected.is_connected(_on_pose_joint_selected):
+				m.pose_joint_selected.connect(_on_pose_joint_selected)
 			var j := String(_opt_joint.get_item_metadata(_opt_joint.selected))
 			var jr: Vector3 = load("res://script_gdscript/shapes/mannequin3d.gd").joint_rot(m.mannequin, j)
 			_joint_nums["X"].set_value_silent(jr.x)

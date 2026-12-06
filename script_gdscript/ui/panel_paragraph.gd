@@ -344,6 +344,12 @@ func _build_ui() -> void:
 	_action(row_actions, "txt_reflow", "Reorganizar", "Recalcular el flujo del texto encadenado", _on_reflow)
 	_action(row_actions, "txt_lorem", "Relleno", "Rellenar el párrafo seleccionado con texto de muestra", _on_lorem)
 
+	# ── Ortografía (diccionarios Hunspell del sistema, por idioma) ──
+	var sec_spell := _section("Ortografía")
+	var spell = load("res://script_gdscript/ui/components/spell_section.gd").new()
+	spell.name = "SpellSection"
+	sec_spell.add_child(spell)
+
 	# Dónde está el resto: el formato de letra no se repite aquí.
 	_hint = Label.new()
 	_hint.text = tr("Fuente, tamaño, color y estilo de letra: panel Tipografía (clic derecho).")

@@ -8,6 +8,9 @@
 # =============================================================================
 extends "res://script_gdscript/tools/move/move_tool_keyboard.gd"
 
+## arrastrando un punto / anillo del gizmo del maniquí
+var _is_posing_3d := false
+
 
 func _enter_3d_mode(model: Node2D) -> void:
 	if is_instance_valid(active_3d_model) and active_3d_model != model:
