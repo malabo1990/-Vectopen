@@ -41,8 +41,20 @@ func click(at: Vector2) -> void:
 func btn(panel: Node, name: String) -> Button:
 	return panel.find_child(name, true, false) as Button
 
+## Lleva el control a la vista (el panel va dentro del inspector, que se
+## desplaza: con la ventana de prueba, los botones de abajo quedaban fuera
+## y el clic real caía en otro sitio).
+func reveal(c: Control) -> void:
+	var p: Node = c.get_parent()
+	while p and not (p is ScrollContainer):
+		p = p.get_parent()
+	if p:
+		(p as ScrollContainer).ensure_control_visible(c)
+		await K.frames(3)
+
 func press(b: Button) -> void:
 	if b and b.is_visible_in_tree():
+		await reveal(b)
 		await click(b.get_global_rect().get_center())
 	elif b:
 		b.pressed.emit()
@@ -96,6 +108,7 @@ func _run() -> void:
 	await press(btn(panel, "extrude_material_metal"))
 	await press(btn(panel, "bevel_shape_flat"))
 	var gs: CheckButton = panel.find_child("GroundShadow", true, false)
+	await reveal(gs)
 	await click(gs.get_global_rect().get_center())
 	K.check("material, bisel y sombra cambian", m.extrude_material == "metal" and m.bevel_shape == "flat" and m.ground_shadow, "%s %s %s" % [m.extrude_material, m.bevel_shape, m.ground_shadow])
 	for i in 20:

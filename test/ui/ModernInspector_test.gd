@@ -76,7 +76,8 @@ func test_transform_panel_compact_figma_grid() -> void:
 	# 3. Rotación y radio de esquinas (Fila 3: ∠ | ⌜ con toggle ⊞)
 	assert_object(tp._rot).is_not_null()
 	assert_object(tp._corners.get("corner_tl")).is_not_null()
-	assert_object(tp._btn_link_corners).is_not_null()
+	assert_object(tp._btn_indep).is_not_null()   # «⊞ esquinas por separado» (0.3, como Figma)
+	assert_object(tp._radius_all).is_not_null()
 
 	# 4. Esquinas expandibles independientes (TR, BR, BL)
 	assert_object(tp._corners.get("corner_tr")).is_not_null()

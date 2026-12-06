@@ -46,6 +46,12 @@ var _popup: Control = null
 func _ready() -> void:
 	add_theme_constant_override("separation", 10)
 	_build_ui()
+	# Configuración ▸ Tamaño de iconos: repintar con el tamaño nuevo
+	var svc = load("res://script_gdscript/system/ui_scale.gd").service(get_tree())
+	if svc and svc.has_signal("icon_scale_changed"):
+		svc.icon_scale_changed.connect(func(_s: float) -> void:
+			if is_inside_tree():
+				_apply_theme())
 	# El popup vive con offsets fijos del .tscn: si cae bajo la pantalla se
 	# corta. Al mostrarse se recoloca para que quepa entero.
 	var p := get_parent()
@@ -127,7 +133,7 @@ func _style_button(btn: Button, pressed: bool = false) -> void:
 		btn.add_theme_color_override(k, fg)
 	var path := String(btn.get_meta("icon_path", ""))
 	if path != "":
-		btn.icon = ProUIStyle.icon(path, fg, 16)
+		btn.icon = ProUIStyle.icon(path, fg, ProUIStyle.icon_size(16))
 
 ## Botón de acción (icono + texto corto, sin estado).
 func _style_action(btn: Button) -> void:
@@ -142,7 +148,7 @@ func _style_action(btn: Button) -> void:
 		btn.add_theme_color_override(k, fg)
 	var path := String(btn.get_meta("icon_path", ""))
 	if path != "":
-		btn.icon = ProUIStyle.icon(path, ProUIStyle.col("TEXT_SECONDARY"), 16)
+		btn.icon = ProUIStyle.icon(path, ProUIStyle.col("TEXT_SECONDARY"), ProUIStyle.icon_size(16))
 
 func _on_tool_changed(_tool_name: String) -> void:
 	_style_tool_buttons()
@@ -281,7 +287,7 @@ func _icon_toggle(icon: String, tip: String) -> Button:
 	b.toggle_mode = true
 	b.focus_mode = Control.FOCUS_NONE
 	b.tooltip_text = tr(tip)
-	b.custom_minimum_size = Vector2(28, 24)
+	b.custom_minimum_size = Vector2(24, 24)
 	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	b.set_meta("icon_path", _ICONS + icon + ".svg")
 	b.toggled.connect(func(on: bool) -> void: _style_button(b, on))
@@ -306,6 +312,9 @@ func _action(parent: Control, icon: String, text: String, tip: String, cb: Calla
 	b.focus_mode = Control.FOCUS_NONE
 	b.custom_minimum_size = Vector2(0, 24)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# en un lateral estrecho el texto se recorta con «…» (la ayuda lo explica)
+	b.clip_text = true
+	b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	b.set_meta("icon_path", _ICONS + icon + ".svg")
 	b.pressed.connect(cb)
 	_action_btns.append(b)

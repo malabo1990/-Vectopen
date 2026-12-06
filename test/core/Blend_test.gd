@@ -30,12 +30,18 @@ func test_pasos_y_color_intermedio() -> void:
 	var st := _steps(g)
 	assert_int(st.size()).is_equal(3)
 	var mid: VectorPath = st[1]
-	assert_bool((mid.fill_color as Color).is_equal_approx(Color.RED.lerp(Color.BLUE, 0.5))).is_true()
+	# color perceptual (OKLab) por defecto en la 0.3; en RGB, la mezcla directa
+	assert_bool((mid.fill_color as Color).is_equal_approx(Blend.mix_col(Color.RED, Color.BLUE, 0.5))).is_true()
 	var c := Blend._centroid(Blend.outline(mid))
 	assert_float(c.x).is_equal_approx(200.0, 1.0)
 	# orden: A, pasos, B
 	assert_int(a.get_index()).is_less(st[0].get_index())
 	assert_int(st[2].get_index()).is_less(b.get_index())
+	var pm: Dictionary = (g.get_meta(Blend.META) as Dictionary).duplicate()
+	pm["color_space"] = "rgb"
+	g.set_meta(Blend.META, pm)
+	Blend.rebuild(g)
+	assert_bool((_steps(g)[1].fill_color as Color).is_equal_approx(Color.RED.lerp(Color.BLUE, 0.5))).is_true()
 
 func test_cuadrado_a_circulo_tiene_forma_intermedia() -> void:
 	var a := _sq(Vector2(0, 0), Color.BLACK)
@@ -63,7 +69,7 @@ func test_se_rehace_al_cambiar_un_extremo() -> void:
 	a.fill_color = Color.GREEN
 	assert_int(Blend.sync_now()).is_equal(1)
 	var mid: VectorPath = _steps(g)[0]
-	assert_bool((mid.fill_color as Color).is_equal_approx(Color.GREEN.lerp(Color.BLUE, 0.5))).is_true()
+	assert_bool((mid.fill_color as Color).is_equal_approx(Blend.mix_col(Color.GREEN, Color.BLUE, 0.5))).is_true()
 	assert_int(Blend.sync_now()).is_equal(0)   # sin cambios, no rehace
 
 func test_expandir_deja_figuras_normales() -> void:
@@ -129,7 +135,7 @@ func test_fusion_de_grupos() -> void:
 	var mid: Node2D = st[1]
 	assert_int(mid.get_child_count()).is_equal(2)
 	assert_float(mid.position.x).is_equal_approx(200.0, 0.5)
-	assert_bool(((mid.get_child(0) as VectorPath).fill_color as Color).is_equal_approx(Color.RED.lerp(Color.BLUE, 0.5))).is_true()
+	assert_bool(((mid.get_child(0) as VectorPath).fill_color as Color).is_equal_approx(Blend.mix_col(Color.RED, Color.BLUE, 0.5))).is_true()
 	# editar un hijo de un grupo rehace la fusión
 	(gb.get_child(0) as VectorRectangle).fill_color = Color.GREEN
 	assert_int(Blend.sync_now()).is_equal(1)

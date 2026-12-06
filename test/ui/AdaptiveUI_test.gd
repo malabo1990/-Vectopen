@@ -123,7 +123,7 @@ func test_docked_inspector_selection_label() -> void:
 ## el lateral de Pro (p. ej. a 280), la prueba lo leía y fallaba (272/280).
 ## Se aparta mientras dura la prueba y se devuelve después.
 const _LS_CFG := "user://vectopen_layers_ui.cfg"
-const _W_KEYS := ["inspector_width_modern", "inspector_width_professional"]
+const _W_KEYS := ["inspector_width", "inspector_width_modern", "inspector_width_professional"]
 
 func _stash_widths() -> Dictionary:
 	var cfg := ConfigFile.new()
@@ -188,7 +188,7 @@ func _orchestration() -> void:
 	assert_that(inspector.visible).is_false()
 	assert_object(manager.pro_studio).is_not_null()
 	assert_that(manager.pro_studio.visible).is_true()
-	assert_that(manager.pro_studio.custom_minimum_size.x).is_equal(AdaptiveUIManager.PRO_RIGHT_W)
+	assert_that(manager.pro_studio.custom_minimum_size.x).is_equal(AdaptiveUIManager.SIDE_W)   # mismo ancho que Modern (0.3)
 	assert_that(layout.anchor_left).is_equal(0.0)
 
 	# 4. Regresar a Smart: Restaurar Canvas First (ProStudio y docked_inspector ocultos)

@@ -24,6 +24,16 @@ func panel() -> Node:
 	return null
 
 func press(p: Node, nm: String) -> void:
+	if nm.begins_with("AlignTo_") and p.find_child(nm, true, false) == null:
+		# inspector Modern compacto: «Alinear a» es un desplegable
+		var ob := p.find_child("AlignTo", true, false) as OptionButton
+		if ob:
+			for i in ob.item_count:
+				if String(ob.get_item_metadata(i)) == nm.trim_prefix("AlignTo_"):
+					ob.select(i)
+					ob.item_selected.emit(i)
+			await K.frames(3)
+			return
 	var b := p.find_child(nm, true, false) as BaseButton
 	if b == null:
 		K.check("existe el botón " + nm, false)
@@ -37,7 +47,19 @@ func press(p: Node, nm: String) -> void:
 func near(a: float, b: float, tol := 0.6) -> bool:
 	return absf(a - b) <= tol
 
+var _prev_align_to := ""
+
+## «Alinear a» se guarda en la configuración del usuario: dejarlo como estaba.
+func _restore_align_to() -> void:
+	var cfg := ConfigFile.new()
+	cfg.load("user://vectopen_files.cfg")
+	cfg.set_value("align", "to", _prev_align_to if _prev_align_to != "" else "selection")
+	cfg.save("user://vectopen_files.cfg")
+
 func _run() -> void:
+	var cfg0 := ConfigFile.new()
+	if cfg0.load("user://vectopen_files.cfg") == OK:
+		_prev_align_to = String(cfg0.get_value("align", "to", "selection"))
 	K = load("res://test/e2e/lib/campaign_kit.gd").new(self, "user://align_panel")
 	var CMA = load("res://script_gdscript/ui/context_menu_actions.gd")
 	for mode in ["smart", "modern", "professional"]:
@@ -120,5 +142,6 @@ func _run() -> void:
 			api.select([a])
 			await K.frames(6)
 			K.check("smart: con un solo objeto el panel se cierra (se abrió solo)", panel() == null)
+	_restore_align_to()
 	print("RESULT: %s" % ("OK" if K.fails == 0 else "%d FAIL" % K.fails))
 	quit(1 if K.fails else 0)

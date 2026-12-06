@@ -123,7 +123,7 @@ func _on_props(props: Dictionary) -> void:
 				par.visibility_changed.connect(_flush)
 		return
 	_pending = false
-	visible = props.has("stroke_join")
+	visible = props.has("stroke_join") and not has_meta("_folded")   # (plegado en «Más opciones» de Modern)
 	if not visible:
 		return
 	_guard = true

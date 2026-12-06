@@ -161,7 +161,16 @@ func test_blender_style_middle_mouse_orbit() -> void:
 	root.add_child(mt)
 	mt.canvas = root
 
-	# 1. Clic medio (MMB) sobre el modelo 3D inicia rotación interactiva estilo Blender
+	# 0. Sin seleccionar, el clic medio NO es del modelo (mueve el lienzo)
+	var mmb_free := InputEventMouseButton.new()
+	mmb_free.pressed = true
+	mmb_free.button_index = MOUSE_BUTTON_MIDDLE
+	mmb_free.position = Vector2(100, 100)
+	assert_bool(mt.handle_middle_click_3d(mmb_free, Vector2(100, 100))).is_false()
+	assert_bool(mt.is_middle_dragging_3d).is_false()
+	mt._select(m)
+
+	# 1. Seleccionado: clic medio (MMB) inicia rotación interactiva estilo Blender
 	var mmb_press := InputEventMouseButton.new()
 	mmb_press.pressed = true
 	mmb_press.button_index = MOUSE_BUTTON_MIDDLE
@@ -193,11 +202,12 @@ func test_high_quality_resting_buffer() -> void:
 	var m: Node2D = auto_free(VectorModel3DScript.new())
 	add_child(m)
 
-	# Modo activo: UPDATE_ALWAYS y MSAA apagado para fluidez de interacción
+	# Modo activo: UPDATE_ALWAYS; el MSAA NO se apaga (cambiarlo rehacía los
+	# búferes del visor y al soltar el giro se veía un parpadeo)
 	m.begin_interactive_orbit()
 	assert_bool(m.is_interactive_rotating).is_true()
 	assert_int(m._viewport.render_target_update_mode).is_equal(SubViewport.UPDATE_ALWAYS)
-	assert_int(m._viewport.msaa_3d).is_equal(Viewport.MSAA_DISABLED)
+	assert_int(m._viewport.msaa_3d).is_equal(Viewport.MSAA_4X)
 
 	# Al terminar la interacción: se activa alta calidad (MSAA 4X, FXAA)
 	m.end_interactive_orbit()
@@ -267,7 +277,12 @@ func test_zoom_deactivates_canvas_zoom_when_over_3d() -> void:
 	wheel_event.pressed = true
 	wheel_event.button_index = MOUSE_BUTTON_WHEEL_UP
 
-	# 1. Cursor sobre el modelo 3D: handle_wheel_3d debe retornar TRUE (consume el evento y desactiva el zoom del editor)
+	# 0. Sin seleccionar: la rueda es del lienzo (zoom normal), no del modelo
+	assert_bool(mt.handle_wheel_3d(wheel_event, Vector2(200, 200))).is_false()
+	assert_bool(root.is_canvas_zoom_paused(Vector2(200, 200))).is_false()
+	mt._select(m)
+
+	# 1. Seleccionado y cursor encima: handle_wheel_3d debe retornar TRUE (consume el evento y desactiva el zoom del editor)
 	var handled_over_3d := mt.handle_wheel_3d(wheel_event, Vector2(200, 200))
 	assert_bool(handled_over_3d).is_true()
 	assert_bool(root.is_canvas_zoom_paused(Vector2(200, 200))).is_true()

@@ -329,7 +329,7 @@ func _apply_theme() -> void:
 	TPS.style_title(_title)
 	TPS.style_muted(_hint)
 	if _icon:
-		_icon.texture = ProUIStyle.icon("res://icon/UI/menu/mesh_gradient.svg", ProUIStyle.col("ICON_PRIMARY"), 16)
+		_icon.texture = ProUIStyle.icon("res://icon/UI/menu/mesh_gradient.svg", ProUIStyle.col("ICON_PRIMARY"), TPS.icon_px(16))
 	for l in _labels:
 		TPS.style_text(l)
 	if _point_hint:

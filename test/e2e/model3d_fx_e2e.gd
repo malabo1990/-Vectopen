@@ -66,6 +66,34 @@ func _run() -> void:
 	await K.look_at(ab, 0.0)
 	for i in 40: await process_frame
 	await K.shot("desenfoque")
+	for n in [a, b]:
+		api.delete(n) if api.has_method("delete") else n.queue_free()
+	await K.frames(4)
 	K.check("desenfoque: el modelo se dibuja por su capa de efecto", a._has_blur_fx() and a._fx_cis.size() >= 2)
+	# 3D, Bisel y relieve y Extrusión también se dibujan (antes: nada)
+	var api2 = K.api
+	var ms := []
+	for i in 3:
+		ms.append(api2.add_mannequin(Vector2(180 + i * 320, 300), "walk", 420.0))
+	for i in 20: await process_frame
+	api2.add_effect(ms[0], "Bevel Emboss", {"size": 12.0})
+	api2.add_effect(ms[1], "3D", {})
+	api2.add_effect(ms[2], "Extrusion", {"depth": 25.0, "angle": 30.0})
+	api2.select([])
+	for i in 50: await process_frame
+	for i in 3:
+		K.check("efecto %s dibujado en el 3D" % ["Bisel y relieve", "3D", "Extrusión"][i], ms[i]._fx_cis.size() == 1)
+	await RenderingServer.frame_post_draw
+	var img2: Image = root.get_texture().get_image()
+	# extrusión: a la derecha-abajo de la figura hay píxeles oscurecidos
+	var ext := 0
+	var mm: Node2D = ms[2]
+	for y in range(-150, 200, 3):
+		for x in range(-150, 150, 3):
+			var c := img2.get_pixelv(Vector2i(mm.get_global_transform_with_canvas() * Vector2(x, y)))
+			if c.r < 0.7 and c.r > 0.05:
+				ext += 1
+	K.check("extrusión visible junto a la figura", ext > 200, str(ext))
+	await K.shot("relieve_extrusion")
 	print("RESULT: %s" % ("OK" if K.fails == 0 else "%d FAIL" % K.fails))
 	quit(1 if K.fails else 0)

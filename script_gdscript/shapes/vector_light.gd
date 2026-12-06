@@ -122,6 +122,49 @@ var lamp_group_only := false:
 		if st:
 			on_history_step.call_deferred(st)
 
+## SOLO OBJETOS ELEGIDOS (0.3): la luz alumbra y hace dar sombra únicamente a
+## los objetos de `lamp_targets` (identificadores estables, meta "light_uid");
+## el resto de la página ni se ilumina ni hace sombra con esta luz.
+var lamp_targets: Array = []:
+	set(v):
+		lamp_targets = (v as Array).duplicate() if v is Array else []
+		_targets_changed()
+var lamp_targets_only := false:
+	set(v):
+		lamp_targets_only = bool(v)
+		_targets_changed()
+
+func _targets_changed() -> void:
+	rebuild()
+	var st := get_tree() if is_inside_tree() else null
+	if st:
+		on_history_step.call_deferred(st)
+
+const UID_META := "light_uid"
+
+## Identificador estable de un objeto (se crea la primera vez y se guarda).
+static func uid_of(n: Node) -> String:
+	if not n.has_meta(UID_META):
+		n.set_meta(UID_META, "%x%x" % [Time.get_ticks_usec() & 0xffffff, randi() & 0xffffff])
+	return String(n.get_meta(UID_META))
+
+func uses_targets() -> bool:
+	return lamp_targets_only and not lamp_targets.is_empty()
+
+## ¿`n` (o un grupo que lo contiene) es uno de los objetos elegidos?
+func is_target(n: Node) -> bool:
+	var page := _page()
+	var c := n
+	while c and c != page:
+		if c.has_meta(UID_META) and lamp_targets.has(String(c.get_meta(UID_META))):
+			return true
+		c = c.get_parent()
+	return false
+
+## Capa de luz propia de esta luz (comparte los 4 huecos de los grupos).
+func target_bit() -> int:
+	return group_bit(self)
+
 var _light: Light2D = null
 static var _tex_cache := {}
 
@@ -132,7 +175,7 @@ func _init() -> void:
 ## Ajustes de fábrica (botón «Restablecer» del panel).
 const DEFAULTS := {"color": Color(1.0, 0.92, 0.75), "energy": 1.2, "radius": 300.0, "angle": 45.0,
 	"cone": 45.0, "falloff": 0.0, "mode": "add", "shadows": true, "shadow_color": Color(0, 0, 0, 0.6),
-	"shadow_soft": 0.3, "shadow_length": 150.0, "shadow_fade": 0.7, "height": 0.5, "page_only": true, "group_only": false, "length": 300.0, "pattern": "window", "gobo_path": ""}
+	"shadow_soft": 0.3, "shadow_length": 150.0, "shadow_fade": 0.7, "height": 0.5, "page_only": true, "group_only": false, "length": 300.0, "pattern": "window", "gobo_path": "", "targets_only": false, "targets": []}
 
 ## Firma de lo que mueve las sombras (esta luz y la posición de las figuras):
 ## si cambia —arrastrar la luz o una figura, el panel, los tiradores— las
@@ -208,7 +251,8 @@ func params() -> Dictionary:
 		"angle": lamp_angle, "falloff": lamp_falloff, "mode": lamp_mode, "shadows": lamp_shadows,
 		"cone": lamp_cone, "shadow_color": lamp_shadow_color, "shadow_soft": lamp_shadow_soft,
 		"shadow_length": lamp_shadow_length, "shadow_fade": lamp_shadow_fade,
-		"height": lamp_height, "page_only": lamp_page_only, "group_only": lamp_group_only, "length": lamp_length, "pattern": lamp_pattern, "gobo_path": lamp_gobo_path}
+		"height": lamp_height, "page_only": lamp_page_only, "group_only": lamp_group_only, "length": lamp_length, "pattern": lamp_pattern, "gobo_path": lamp_gobo_path,
+		"targets_only": lamp_targets_only, "targets": lamp_targets.duplicate()}
 
 func set_params(p: Dictionary) -> void:
 	for k in p:
@@ -391,6 +435,8 @@ func rebuild() -> void:
 	var grp := light_group()
 	if lamp_group_only and grp:
 		_light.range_item_cull_mask = group_bit(grp)
+	if uses_targets():
+		_light.range_item_cull_mask = target_bit()
 	var pl := _light as PointLight2D
 	match lamp_type:
 		"spot":
@@ -672,6 +718,8 @@ func refresh_occluders() -> void:
 				var lg: Node = l.light_group()
 				if lg and not lg.is_ancestor_of(s):
 					continue   # luz de un grupo: no da sombra fuera de él
+			if l.has_method("uses_targets") and l.uses_targets() and not l.is_target(s):
+				continue   # luz de objetos elegidos: los demás no dan sombra
 			var info := shadow_for(l, gcenter, fill)
 			if info.is_empty():
 				continue   # la luz no llega a esta figura: sin sombra
@@ -844,6 +892,18 @@ static func mark_content(page: Node) -> void:
 			continue   # el símbolo de la luz no
 		var c := ci as CanvasItem
 		c.light_mask = (c.light_mask & ~PAGE_MASK) | bits
+	# luces «solo objetos elegidos»: esos objetos (y su contenido) entran en
+	# la capa de la luz
+	for l in page.find_children("*", "Node2D", true, false):
+		if l.is_in_group(GROUP) and l.has_method("uses_targets") and l.uses_targets():
+			var tb: int = l.target_bit()
+			var ids: Array = l.lamp_targets
+			for ci3 in page.find_children("*", "CanvasItem", true, false):
+				if ci3.is_in_group(GROUP) or not ci3.has_meta(UID_META) or not ids.has(String(ci3.get_meta(UID_META))):
+					continue
+				(ci3 as CanvasItem).light_mask |= tb
+				for d in ci3.find_children("*", "CanvasItem", true, false):
+					(d as CanvasItem).light_mask |= tb
 	# luces «solo su grupo»: el contenido de ese grupo entra en su capa
 	for l in page.find_children("*", "Node2D", true, false):
 		if l.is_in_group(GROUP) and bool(l.get("lamp_group_only")) and l.has_method("light_group"):

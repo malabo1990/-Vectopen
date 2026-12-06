@@ -23,6 +23,10 @@ var _steps: NF
 var _spacing: NF
 var _orient: CheckButton
 var _rot_scale: CheckButton
+var _ease: OptionButton
+var _bend: NF
+var _mid: NF
+var _perc: CheckButton
 var _rows := {}
 var _actions: Array = []
 var _syncing := false
@@ -135,6 +139,37 @@ func _build() -> void:
 	_rot_scale.toggled.connect(func(on: bool) -> void: _commit("blend_rot_scale", on))
 	grid.add_child(_rot_scale)
 	_rows["blend_rot_scale"] = [rl, _rot_scale]
+	# INTERPOLACIÓN (0.3): aceleración, curvatura, escala en el centro, color
+	var el := Label.new()
+	el.text = tr("Aceleración")
+	el.add_theme_font_size_override("font_size", 11)
+	grid.add_child(el)
+	_labels.append(el)
+	_ease = OptionButton.new()
+	_ease.name = "Blend_ease"
+	_ease.focus_mode = Control.FOCUS_NONE
+	_ease.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_ease.tooltip_text = tr("Cómo se reparten los pasos: igual, más juntos al principio, al final o en los dos extremos")
+	for it in [["linear", "Lineal"], ["in", "Entrada (se acelera)"], ["out", "Salida (se frena)"], ["inout", "Entrada y salida"], ["smooth", "Suave"]]:
+		_ease.add_item(tr(String(it[1])))
+		_ease.set_item_metadata(_ease.item_count - 1, it[0])
+	_ease.item_selected.connect(func(i: int) -> void: _commit("blend_ease", String(_ease.get_item_metadata(i))))
+	grid.add_child(_ease)
+	_bend = _num(grid, "blend_bend", "Curvatura", -100, 100, 1, " %")
+	_bend.tooltip_text = tr("Curva el recorrido de los pasos (sin dibujar una guía); negativo, hacia el otro lado")
+	_mid = _num(grid, "blend_mid_scale", "Escala en el centro", 5, 500, 1, " %")
+	_mid.tooltip_text = tr("Tamaño de los pasos del medio: más de 100 % los hincha, menos los adelgaza")
+	var cl := Label.new()
+	cl.text = tr("Color perceptual")
+	cl.add_theme_font_size_override("font_size", 11)
+	grid.add_child(cl)
+	_labels.append(cl)
+	_perc = CheckButton.new()
+	_perc.name = "Blend_color_space"
+	_perc.focus_mode = Control.FOCUS_NONE
+	_perc.tooltip_text = tr("Mezcla los colores como los ve el ojo (OKLab): de rojo a verde pasa por amarillo, no por marrón")
+	_perc.toggled.connect(func(on: bool) -> void: _commit("blend_color_space", "perceptual" if on else "rgb"))
+	grid.add_child(_perc)
 	# Acciones
 	var abox := _card(vb, tr("ACCIONES"))
 	var row := HBoxContainer.new()
@@ -285,6 +320,13 @@ func sync() -> void:
 	_spacing.set_value_silent(float(BlendScript.read_prop(g, "blend_spacing")))
 	_orient.set_pressed_no_signal(bool(BlendScript.read_prop(g, "blend_orient")))
 	_rot_scale.set_pressed_no_signal(BlendScript.read_prop(g, "blend_rot_scale") == true)
+	var em := String(BlendScript.read_prop(g, "blend_ease"))
+	for i in _ease.item_count:
+		if String(_ease.get_item_metadata(i)) == em:
+			_ease.select(i)
+	_bend.set_value_silent(float(BlendScript.read_prop(g, "blend_bend")))
+	_mid.set_value_silent(float(BlendScript.read_prop(g, "blend_mid_scale")))
+	_perc.set_pressed_no_signal(String(BlendScript.read_prop(g, "blend_color_space")) != "rgb")
 	for n in _rows["blend_steps"]:
 		(n as Control).visible = mode == "steps"
 	for n in _rows["blend_spacing"]:

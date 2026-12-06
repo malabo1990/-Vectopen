@@ -28,6 +28,10 @@ const NUMS := {
 	"model_rotation_y": ["Y", -360.0, 360.0, 1.0, "°", 0],
 	"model_rotation_z": ["Z", -360.0, 360.0, 1.0, "°", 0],
 	"light_energy": ["Intensidad", 0.0, 5.0, 0.05, "", 2],
+	"ambient_energy": ["Luz ambiente", 0.0, 3.0, 0.05, "", 2],
+	"shadow_softness": ["Suavidad sombra", 0.0, 100.0, 1.0, "%", 0],
+	"light_rotation_x": ["Inclinación", -89.0, 89.0, 1.0, "°", 0],
+	"light_rotation_y": ["Dirección", -180.0, 180.0, 1.0, "°", 0],
 	"ground_shadow_strength": ["Intensidad sombra", 0.0, 100.0, 1.0, "%", 0],
 }
 const MATERIALS := [["glossy", "Brillante"], ["matte", "Mate"], ["plastic", "Plástico"], ["metal", "Metal"]]
@@ -38,7 +42,7 @@ const MatSwatch = preload("res://script_gdscript/ui/components/material_swatch.g
 ## secciones plegadas (se recuerda mientras dura la sesión)
 static var _folded := {}
 ## vistas rápidas: [nombre, giro X, Y, Z]
-const VIEWS := [["Frente", 0, 0, 0], ["Iso", -30, 40, 0], ["Arriba", -70, 0, 0], ["Lado", 0, 75, 0]]
+const VIEWS := [["Frente", 0, 0, 0, "view_front"], ["Iso", -30, 40, 0, "view_iso"], ["Arriba", -70, 0, 0, "view_top"], ["Lado", 0, 75, 0, "view_side"]]
 
 var _title: Label
 var _hint: Label
@@ -131,21 +135,39 @@ func _build() -> void:
 	_empty.add_child(conv)
 	_btn_extrude = _action(conv, "Extruir", "Convierte lo seleccionado en 3D con volumen (profundidad y bisel)", func() -> void: _convert("extrude"), "res://icon/UI/menu/to_3d.svg")
 	_btn_extrude.name = "ConvertExtrude"
-	_btn_extrude.custom_minimum_size.y = 30
+	_btn_extrude.custom_minimum_size.y = 26
 	_btn_revolve = _action(conv, "Revolución", "Gira el perfil seleccionado alrededor de un eje vertical (jarrones, copas, botellas)", func() -> void: _convert("revolve"), "res://icon/UI/menu/revolve_3d.svg")
 	_btn_revolve.name = "ConvertRevolve"
-	_btn_revolve.custom_minimum_size.y = 30
-	var imp := _action(_empty, "Importar modelo (.glb / .gltf)…", "Coloca un modelo 3D de Blender u otro programa", func() -> void:
-		var im := get_node_or_null("/root/ImportExportManager")
-		if im and im.has_method("import_3d_model"):
-			im.import_3d_model())
-	imp.name = "Import3D"
-	var man := _action(_empty, "Maniquí 3D", "Una figura humana articulada de referencia para dibujar (como Clip Studio): poses y articulaciones", func() -> void:
+	_btn_revolve.custom_minimum_size.y = 26
+	# CREAR: maniquí, importar y figuras 3D, en mosaico compacto con iconos
+	var prl := Label.new()
+	prl.text = tr("Crear")
+	prl.add_theme_font_size_override("font_size", 10)
+	_labels.append(prl)
+	_empty.add_child(prl)
+	var tiles := GridContainer.new()
+	tiles.name = "CreateTiles"
+	tiles.columns = 5
+	tiles.add_theme_constant_override("h_separation", 3)
+	tiles.add_theme_constant_override("v_separation", 3)
+	_empty.add_child(tiles)
+	var man := _tile(tiles, "AddMannequin", "Maniquí", "Una figura humana articulada de referencia para dibujar (como Clip Studio): poses y articulaciones", "res://icon/UI/menu/mannequin.svg", func() -> void:
 		var api = _api()
 		if api:
 			api.add_mannequin()
-		_sync_soon(), "res://icon/UI/menu/mannequin.svg")
+		_sync_soon())
 	man.name = "AddMannequin"
+	_tile(tiles, "Import3D", "Importar", "Importar un modelo 3D (.glb / .gltf) de Blender u otro programa", "res://icon/UI/3d/import.svg", func() -> void:
+		var im := get_node_or_null("/root/ImportExportManager")
+		if im and im.has_method("import_3d_model"):
+			im.import_3d_model())
+	for pl in PRIM_LABELS:
+		var k: String = pl[0]
+		_tile(tiles, "Add_" + k, String(pl[1]), "Añadir: %s" % tr(String(pl[1])), "res://icon/UI/3d/%s.svg" % k, func() -> void:
+			var api = _api()
+			if api:
+				api.add_primitive(k)
+			_sync_soon())
 	# con modelo
 	_body = VBoxContainer.new()
 	_body.name = "Body"
@@ -181,18 +203,21 @@ func _build() -> void:
 		_toggles["man_style"][sk_key] = sb
 	var pg := GridContainer.new()
 	pg.columns = 3
-	pg.add_theme_constant_override("h_separation", 4)
-	pg.add_theme_constant_override("v_separation", 4)
+	pg.add_theme_constant_override("h_separation", 3)
+	pg.add_theme_constant_override("v_separation", 3)
 	_card_pose.add_child(pg)
 	var MQ = load("res://script_gdscript/shapes/mannequin3d.gd")
 	for pl in MQ.POSE_LABELS:
 		var pb := Button.new()
 		pb.name = "Pose_" + String(pl[0])
 		pb.text = tr(String(pl[1]))
+		pb.tooltip_text = tr(String(pl[1]))
 		pb.focus_mode = Control.FOCUS_NONE
 		pb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		pb.custom_minimum_size.y = 24
-		pb.add_theme_font_size_override("font_size", 11)
+		pb.clip_text = true
+		pb.add_theme_font_size_override("font_size", 10)
+		pb.set_meta("tps_icon", "res://icon/UI/3d/pose_%s.svg" % String(pl[0]))
 		var pk: String = pl[0]
 		pb.pressed.connect(func() -> void:
 			var api = _api()
@@ -202,6 +227,51 @@ func _build() -> void:
 			_sync_soon())
 		pg.add_child(pb)
 		_actions.append(pb)
+	# FIGURA 3D seleccionada: tipo y color (el material, en su tarjeta)
+	_card_prim = _card(_body, "Figura 3D")
+	_toggles["prim_kind"] = _prim_grid(_card_prim, func(k: String) -> void:
+		var mm := model()
+		if mm and mm.is_primitive() and mm.prim_kind != k:
+			_put_history(mm, "prim_kind", k)
+		_sync_soon())
+	var crow := HBoxContainer.new()
+	crow.add_theme_constant_override("separation", 6)
+	_card_prim.add_child(crow)
+	var cl := Label.new()
+	cl.text = tr("Color")
+	cl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cl.add_theme_font_size_override("font_size", 11)
+	_labels.append(cl)
+	crow.add_child(cl)
+	_prim_color = ColorPickerButton.new()
+	_prim_color.name = "PrimColor"
+	_prim_color.custom_minimum_size = Vector2(54, 20)
+	_prim_color.color_changed.connect(func(col: Color) -> void:
+		var mm := model()
+		if mm and mm.is_primitive():
+			if _prim_before == null:
+				_prim_before = mm.prim_color
+			mm.prim_color = col)
+	_prim_color.popup_closed.connect(func() -> void:
+		var mm := model()
+		if mm == null or _prim_before == null:
+			return
+		var before: Color = _prim_before
+		_prim_before = null
+		var after: Color = mm.prim_color
+		if before == after:
+			return
+		var hm := get_node_or_null("/root/HistoryManager")
+		if hm:
+			hm.register_action("3D · color de la figura")
+			hm.add_do(func() -> void:
+				if is_instance_valid(mm):
+					mm.prim_color = after)
+			hm.add_undo(func() -> void:
+				if is_instance_valid(mm):
+					mm.prim_color = before)
+			hm.commit())
+	crow.add_child(_prim_color)
 	_card_joint = _card(_body, "Articulación")
 	_opt_joint = OptionButton.new()
 	_opt_joint.name = "Joint"
@@ -275,6 +345,7 @@ func _build() -> void:
 	# bola de rotación (arrastrar) + X / Y / Z
 	_ball = RotBall.new()
 	_ball.name = "RotBall"
+	_ball.custom_minimum_size = Vector2(76, 76)
 	_ball.preview.connect(func(r: Vector3) -> void:
 		var mm := model()
 		if mm:
@@ -292,13 +363,16 @@ func _build() -> void:
 		nf.custom_minimum_size = Vector2(60, 22)
 		xyz.add_child(nf)
 	var views := HBoxContainer.new()
-	views.add_theme_constant_override("separation", 4)
+	views.add_theme_constant_override("separation", 3)
 	rot.add_child(views)
 	for v in VIEWS:
 		var vb := _action(views, String(v[0]), "Vista: %s" % tr(String(v[0])), func() -> void:
-			_apply_rotation(Vector3(float(v[1]), float(v[2]), float(v[3]))))
+			_apply_rotation(Vector3(float(v[1]), float(v[2]), float(v[3]))), "res://icon/UI/3d/%s.svg" % String(v[4]))
 		vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		vb.custom_minimum_size.y = 22
+		vb.custom_minimum_size.y = 24
+		vb.name = "View_" + String(v[4])
+		vb.text = ""   # solo icono (el nombre, en la ayuda): no se corta en paneles estrechos
+		vb.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_card_colors = _card(_body, "Colores")
 	_colors_box = VBoxContainer.new()
 	_colors_box.name = "Colors"
@@ -316,11 +390,11 @@ func _build() -> void:
 		mb.text = tr(String(mt[1]))
 		mb.toggle_mode = true
 		mb.focus_mode = Control.FOCUS_NONE
-		mb.icon = MatSwatch.texture(String(mt[0]), 30)
+		mb.icon = MatSwatch.texture(String(mt[0]), 22)
 		mb.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		mb.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
 		mb.expand_icon = false
-		mb.custom_minimum_size = Vector2(0, 56)
+		mb.custom_minimum_size = Vector2(0, 42)
 		mb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		mb.add_theme_font_size_override("font_size", 10)
 		mb.tooltip_text = tr(String(mt[1]))
@@ -333,6 +407,7 @@ func _build() -> void:
 	var ll := Label.new()
 	ll.text = tr("Luz")
 	ll.custom_minimum_size.x = LABEL_W
+	ll.add_theme_font_size_override("font_size", 11)
 	_labels.append(ll)
 	gl.add_child(ll)
 	_opt_light = OptionButton.new()
@@ -344,9 +419,34 @@ func _build() -> void:
 		_opt_light.set_item_metadata(_opt_light.item_count - 1, String(k))
 	_opt_light.item_selected.connect(func(i: int) -> void: _put("light_preset", _opt_light.get_item_metadata(i)))
 	gl.add_child(_opt_light)
+	# color de la luz
+	var lcl := Label.new()
+	lcl.text = tr("Color")
+	lcl.add_theme_font_size_override("font_size", 11)
+	_labels.append(lcl)
+	gl.add_child(lcl)
+	_light_color = ColorPickerButton.new()
+	_light_color.name = "LightColor"
+	_light_color.custom_minimum_size = Vector2(54, 20)
+	_light_color.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_light_color.color_changed.connect(func(c: Color) -> void:
+		_preview("light_color", c)
+		# un paso de deshacer aunque no se cierre el selector (al parar 0,4 s)
+		_light_commit_tok += 1
+		var tok := _light_commit_tok
+		get_tree().create_timer(0.4).timeout.connect(func() -> void:
+			if tok == _light_commit_tok and is_instance_valid(_light_color):
+				_put("light_color", _light_color.color)))
+	_light_color.popup_closed.connect(func() -> void: _put("light_color", _light_color.color))
+	gl.add_child(_light_color)
 	_num_row(gl, "light_energy")
+	_num_row(gl, "ambient_energy")
+	_num_row(gl, "light_rotation_x")
+	_num_row(gl, "light_rotation_y")
+	_num_row(gl, "shadow_softness")
 	var gs := Label.new()
 	gs.text = tr("Sombra proyectada")
+	gs.add_theme_font_size_override("font_size", 11)
 	_labels.append(gs)
 	gl.add_child(gs)
 	_chk_ground = CheckButton.new()
@@ -382,7 +482,7 @@ func _card(parent: Control, title: String) -> VBoxContainer:
 	parent.add_child(pc)
 	_cards.append(pc)
 	var outer := VBoxContainer.new()
-	outer.add_theme_constant_override("separation", 6)
+	outer.add_theme_constant_override("separation", 3)
 	pc.add_child(outer)
 	var hb := Button.new()
 	hb.name = "Fold"
@@ -392,7 +492,7 @@ func _card(parent: Control, title: String) -> VBoxContainer:
 	hb.add_theme_font_size_override("font_size", TPS.SECTION_FONT)
 	outer.add_child(hb)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 5)
+	v.add_theme_constant_override("separation", 4)
 	outer.add_child(v)
 	var key := title
 	var set_fold := func(folded: bool) -> void:
@@ -515,6 +615,8 @@ func _prop_of(m: Node, prop: String) -> Variant:
 		"model_rotation_x": return m.model_rotation.x
 		"model_rotation_y": return m.model_rotation.y
 		"model_rotation_z": return m.model_rotation.z
+		"light_rotation_x": return m.light_rotation.x
+		"light_rotation_y": return m.light_rotation.y
 	return m.get(prop) if prop in m else null
 
 func _set_raw(m: Node, prop: String, v) -> void:
@@ -522,6 +624,8 @@ func _set_raw(m: Node, prop: String, v) -> void:
 		"model_rotation_x": m.model_rotation = Vector3(float(v), m.model_rotation.y, m.model_rotation.z)
 		"model_rotation_y": m.model_rotation = Vector3(m.model_rotation.x, float(v), m.model_rotation.z)
 		"model_rotation_z": m.model_rotation = Vector3(m.model_rotation.x, m.model_rotation.y, float(v))
+		"light_rotation_x": m.light_rotation = Vector3(float(v), m.light_rotation.y, m.light_rotation.z)
+		"light_rotation_y": m.light_rotation = Vector3(m.light_rotation.x, float(v), m.light_rotation.z)
 		_: m.set(prop, v)
 
 ## Arrastrando un número: en vivo, sin historial.
@@ -606,6 +710,58 @@ func _on_pose_joint_selected(j: String) -> void:
 		if String(_opt_joint.get_item_metadata(i)) == j:
 			_opt_joint.select(i)
 	_sync_soon()
+
+const PRIM_LABELS := [["cube", "Cubo"], ["sphere", "Esfera"], ["cylinder", "Cilindro"], ["cone", "Cono"],
+	["pyramid", "Pirámide"], ["torus", "Toro"], ["capsule", "Cápsula"], ["prism", "Prisma"]]
+var _card_prim: Control
+var _light_color: ColorPickerButton
+var _light_commit_tok := 0
+var _prim_color: ColorPickerButton
+var _prim_before = null
+
+## Fila de iconos (uno por figura 3D, conmutadores); devuelve {tipo: botón}.
+func _prim_grid(parent: Control, cb: Callable) -> Dictionary:
+	var g := GridContainer.new()
+	g.columns = 8
+	g.add_theme_constant_override("h_separation", 2)
+	g.add_theme_constant_override("v_separation", 2)
+	parent.add_child(g)
+	var out := {}
+	for pl in PRIM_LABELS:
+		var b := Button.new()
+		b.name = "Prim_" + String(pl[0])
+		b.toggle_mode = true
+		b.focus_mode = Control.FOCUS_NONE
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size = Vector2(0, 26)
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		b.tooltip_text = tr(String(pl[1]))
+		_icon_buttons[b] = "res://icon/UI/3d/%s.svg" % String(pl[0])
+		var k: String = pl[0]
+		b.pressed.connect(func() -> void: cb.call(k))
+		g.add_child(b)
+		out[k] = b
+	return out
+
+## Mosaico: icono arriba y nombre corto debajo (crear objetos 3D).
+var _tiles: Array = []
+func _tile(parent: Control, bname: String, text: String, tip: String, icon_path: String, cb: Callable) -> Button:
+	var b := Button.new()
+	b.name = bname
+	b.text = tr(text)
+	b.tooltip_text = tr(tip)
+	b.focus_mode = Control.FOCUS_NONE
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.custom_minimum_size = Vector2(0, 44)
+	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+	b.clip_text = true
+	b.add_theme_font_size_override("font_size", 9)
+	b.set_meta("tps_icon", icon_path)
+	b.pressed.connect(cb)
+	parent.add_child(b)
+	_tiles.append(b)
+	return b
 
 ## Articulación elegida → girar (vista previa) y, al soltar, un deshacer.
 func _joint_change(commit: bool) -> void:
@@ -801,11 +957,13 @@ func sync() -> void:
 	_btn_extrude.disabled = nsel == 0
 	_btn_revolve.disabled = nsel == 0
 	if m == null:
-		_hint.text = tr("Selecciona una figura, un trazado o un grupo y pulsa «Extruir» o «Revolución». El dibujo original se conserva: puedes editarlo después.") if nsel == 0 else tr("Convierte lo seleccionado en 3D:")
+		_hint.text = tr("Selecciona un dibujo para convertirlo en 3D, o crea un objeto.") if nsel == 0 else tr("Convierte lo seleccionado en 3D:")
 	elif m.editing_source:
 		_hint.text = tr("Editando la forma: usa cualquier herramienta sobre el dibujo; el 3D se actualiza en vivo. Pulsa «Editar forma» otra vez para terminar.")
 	elif m.is_mannequin():
-		_hint.text = tr("Maniquí: elige una pose o gira cada articulación. Arrastra la bola para girarlo entero.")
+		_hint.text = tr("Maniquí: doble clic en el lienzo para posarlo con sus puntos.")
+	elif m.has_method("is_primitive") and m.is_primitive():
+		_hint.text = tr("Figura 3D: tipo, color y material. Los patrones la texturizan.")
 	elif ext:
 		_hint.text = tr("Modelo 3D paramétrico: todo se puede cambiar.")
 	else:
@@ -830,7 +988,11 @@ func sync() -> void:
 		for c in _rows.get("mode3d", []):
 			_card_of((c as Control).get_parent()).visible = ext
 		_card_of(_card_shape).visible = ext
-		_card_of(_card_material).visible = ext
+		var prim: bool = m.has_method("is_primitive") and m.is_primitive()
+		_card_of(_card_material).visible = ext or prim
+		_card_of(_card_prim).visible = prim
+		if prim:
+			_prim_color.color = m.prim_color
 		if _ball:
 			_ball.rotation_deg = m.model_rotation
 		var man: bool = m.is_mannequin()
@@ -852,6 +1014,7 @@ func sync() -> void:
 			if String(_opt_light.get_item_metadata(i)) == lp:
 				_opt_light.select(i)
 		_chk_ground.set_pressed_no_signal(bool(m.ground_shadow))
+		_light_color.color = m.light_color
 		for c in _rows.get("ground_shadow_strength", []):
 			(c as Control).visible = bool(m.ground_shadow)
 		var has_src: bool = ext and m.source_2d() != null
@@ -870,7 +1033,7 @@ func _apply_theme() -> void:
 	TPS.apply_frame(self)
 	TPS.style_title(_title)
 	if _icon_title:
-		_icon_title.texture = ProUIStyle.icon("res://icon/UI/cube.svg", ProUIStyle.col("ICON_PRIMARY"), 16)
+		_icon_title.texture = ProUIStyle.icon("res://icon/UI/cube.svg", ProUIStyle.col("ICON_PRIMARY"), TPS.icon_px(16))
 	for hb in _fold_btns:
 		var fb: Button = hb
 		for k in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
@@ -893,6 +1056,20 @@ func _apply_theme() -> void:
 	for b in _actions:
 		if is_instance_valid(b):
 			TPS.style_action(b)
+	for t in _tiles:
+		if is_instance_valid(t):
+			TPS.style_action(t)
+			var tip := TPS.icon_px(18)
+			t.icon = ProUIStyle.icon(String(t.get_meta("tps_icon")), ProUIStyle.col("ICON_PRIMARY"), tip)
+			t.custom_minimum_size.y = tip + 26
+			for st in ["normal", "hover", "pressed", "disabled"]:
+				var sb := t.get_theme_stylebox(st).duplicate() as StyleBoxFlat
+				if sb:
+					sb.content_margin_left = 2
+					sb.content_margin_right = 2
+					sb.content_margin_top = 5
+					sb.content_margin_bottom = 3
+					t.add_theme_stylebox_override(st, sb)
 	if is_instance_valid(_btn_edit) and _btn_edit.button_pressed:
 		TPS.style_toggle(_btn_edit, true)
 	for prop in _toggles:
@@ -904,4 +1081,4 @@ func _apply_theme() -> void:
 				for ck in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_hover_pressed_color", "icon_focus_color", "icon_disabled_color"]:
 					b.add_theme_color_override(ck, Color.WHITE)
 			if _icon_buttons.has(b):
-				b.icon = ProUIStyle.icon(_icon_buttons[b], ProUIStyle.col("PANEL_TEXT") if b.button_pressed else ProUIStyle.col("TEXT_SECONDARY"), 14)
+				b.icon = ProUIStyle.icon(_icon_buttons[b], ProUIStyle.col("PANEL_TEXT") if b.button_pressed else ProUIStyle.col("TEXT_SECONDARY"), TPS.icon_px(14))

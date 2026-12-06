@@ -39,29 +39,21 @@ func is_3d_focused(gm: Vector2 = Vector2.INF) -> bool:
 		var s: Node2D = selected_shapes[0]
 		if _node_contains_point(s, gm) or _global_rect(s).grow(24.0).has_point(gm):
 			return true
-	var hit: Node2D = _shape_at(gm)
-	if is_instance_valid(hit) and hit.has_method("zoom_camera"):
-		return true
 	return false
 
 func handle_middle_click_3d(event: InputEventMouseButton, gm: Vector2) -> bool:
 	if event.pressed:
 		var target: Node2D = null
+		# Solo el modelo YA seleccionado (o en edición 3D) orbita con el clic
+		# medio: sobre un 3D sin seleccionar, el clic medio mueve el lienzo
+		# como en cualquier otro sitio (antes lo agarraba y lo hacía orbitar).
 		if is_instance_valid(active_3d_model):
 			target = active_3d_model
 		elif selected_shapes.size() == 1 and is_instance_valid(selected_shapes[0]) and selected_shapes[0].has_method("rotate_orbit"):
 			if _node_contains_point(selected_shapes[0], gm) or _global_rect(selected_shapes[0]).grow(24.0).has_point(gm):
 				target = selected_shapes[0]
-		
-		if not is_instance_valid(target):
-			var hit: Node2D = _shape_at(gm)
-			if is_instance_valid(hit) and hit.has_method("rotate_orbit"):
-				target = hit
 
 		if is_instance_valid(target):
-			if not selected_shapes.has(target):
-				_clear_selection()
-				_select(target)
 			is_middle_dragging_3d = true
 			_mmb_3d_target = target
 			_last_mmb_3d_pos = gm
@@ -144,17 +136,13 @@ func handle_wheel_3d(event: InputEventMouseButton, gm: Vector2) -> bool:
 		return is_3d_focused(gm)
 
 	var target: Node2D = null
+	# rueda: solo sobre el modelo seleccionado (si no, zoom del lienzo)
 	if is_instance_valid(active_3d_model):
 		target = active_3d_model
 	elif selected_shapes.size() == 1 and is_instance_valid(selected_shapes[0]) and selected_shapes[0].has_method("zoom_camera"):
 		var s: Node2D = selected_shapes[0]
 		if _node_contains_point(s, gm) or _global_rect(s).grow(24.0).has_point(gm):
 			target = s
-	
-	if not is_instance_valid(target):
-		var hit: Node2D = _shape_at(gm)
-		if is_instance_valid(hit) and hit.has_method("zoom_camera"):
-			target = hit
 
 	if is_instance_valid(target):
 		var dir: float = 1.0 if event.button_index == MOUSE_BUTTON_WHEEL_UP else -1.0

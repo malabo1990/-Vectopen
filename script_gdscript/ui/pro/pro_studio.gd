@@ -12,7 +12,7 @@ const _StrokeWidthField = preload("res://script_gdscript/ui/components/stroke_wi
 
 signal closed()
 
-const STUDIO_WIDTH := 272.0
+const STUDIO_WIDTH := 280.0   # el mismo ancho que el inspector de Modern
 const PICKER_HEIGHT := 150.0
 const TEXT_ALIGN_MODES: Array[String] = ["left", "center", "right", "fill"]
 const TEXT_VALIGN_MODES: Array[String] = ["top", "middle", "bottom"]
@@ -427,7 +427,7 @@ func _tab_group(titles: Array, pages: Array[Control], out_tabs: Array[Button], a
 	var body_scroll := ScrollContainer.new()
 	body_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	body_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER   # el contenido no ensancha el Studio
 	preload("res://script_gdscript/ui/components/middle_drag_scroll.gd").attach(body_scroll)
 	group.add_child(body_scroll)
 
@@ -645,7 +645,7 @@ func float_tab(gid: String, title: String, at: Vector2i = Vector2i(-1, -1), wsiz
 	box.add_child(header)
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	box.add_child(scroll)
 	var margin := MarginContainer.new()
 	margin.name = "PageHost"

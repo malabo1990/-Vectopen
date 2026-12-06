@@ -6,6 +6,8 @@
 //   2 sombra interior (delante)       3 resplandor interior (delante)
 //   4 superposición de color          5 superposición de degradado
 //   6 desenfoque (sustituye al dibujo del modelo)
+//   7 relieve iluminado (Bisel y relieve / 3D): luz según el borde del alfa
+//   8 extrusión (detrás): copias desplazadas y oscurecidas de la silueta
 // El quad cubre el recuadro del modelo + margen; UV del quad → UV del render.
 // =============================================================================
 shader_type canvas_item;
@@ -25,6 +27,15 @@ uniform float u_spread = 0.0;        // 0..1
 uniform float u_width = 2.0;         // contorno, px locales
 uniform vec4 u_color : source_color = vec4(0.0, 0.0, 0.0, 0.5);
 uniform float u_opacity = 1.0;
+uniform vec3 u_light = vec3(0.5, -0.5, 0.7);      // dirección de la luz (y abajo)
+uniform vec4 u_hcolor : source_color = vec4(1.0);
+uniform vec4 u_scolor : source_color = vec4(0.0, 0.0, 0.0, 1.0);
+uniform float u_hop = 0.75;
+uniform float u_sop = 0.75;
+uniform float u_relief = 4.0;        // fuerza del relieve (negativo: hundido)
+uniform vec2 u_dir = vec2(0.7, 0.7); // extrusión: dirección (px locales)
+uniform float u_len = 12.0;          // extrusión: largo (px locales)
+uniform float u_dark = 0.6;
 
 float alpha_at(vec2 uv, float lod) {
 	if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) {
@@ -112,6 +123,45 @@ void fragment() {
 		float inside = alpha_at(uv, 0.0);
 		vec4 g = texture(u_grad, clamp(uv, 0.0, 1.0));
 		COLOR = vec4(g.rgb, g.a * u_opacity * inside);
+	} else if (u_mode == 7) {
+		float inside = alpha_at(uv, 0.0);
+		if (inside < 0.002) {
+			COLOR = vec4(0.0);
+		} else {
+			float sg = max(sigma_tx, 0.75);
+			vec2 e = vec2(max(sg * 0.5, 1.0)) / u_tex_size;
+			float h0 = alpha_blur(uv, sg);
+			float hx = alpha_blur(uv + vec2(e.x, 0.0), sg);
+			float hy = alpha_blur(uv + vec2(0.0, e.y), sg);
+			// pendiente por px de la textura → normal
+			vec2 g = vec2(hx - h0, hy - h0) / max(sg * 0.5, 1.0);
+			vec3 n = normalize(vec3(-g * u_relief * sg, 1.0));
+			vec3 l = normalize(u_light);
+			float shade = dot(n, l) - l.z;
+			vec4 c = shade > 0.0 ? u_hcolor : u_scolor;
+			float op = shade > 0.0 ? u_hop : u_sop;
+			COLOR = vec4(c.rgb, clamp(abs(shade) * 2.2, 0.0, 1.0) * op * c.a * inside);
+		}
+	} else if (u_mode == 8) {
+		// la copia más cercana a lo largo de la dirección de extrusión
+		float best = 0.0;
+		vec3 col = vec3(0.0);
+		const int N = 32;
+		for (int k = 1; k <= N; k++) {
+			float t = u_len * float(k) / float(N);
+			vec2 q = (local - u_dir * t - u_rect_pos) / u_rect_size;
+			float a = alpha_at(q, 0.0);
+			if (a > best + 0.01) {
+				best = a;
+				vec4 c = textureLod(u_tex, q, 0.0);
+				// más lejos, más oscuro (profundidad)
+				col = c.rgb * (1.0 - u_dark * (0.55 + 0.45 * float(k) / float(N)));
+			}
+			if (best > 0.98) {
+				break;
+			}
+		}
+		COLOR = vec4(col, best);
 	} else {
 		COLOR = color_blur(uv, sigma_tx);
 	}

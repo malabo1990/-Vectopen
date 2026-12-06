@@ -29,6 +29,20 @@ static func attach(cp: ColorPickerButton, title: String) -> void:
 	if cp == null or cp.has_meta("text_color_popover"):
 		return
 	cp.set_meta("text_color_popover", title)
+	# MUESTRA COMO FIGMA: con transparencia, la mitad izquierda opaca y la
+	# derecha sobre el cuadriculado (un negro al 40 % ya no parece «vacío»)
+	cp.draw.connect(func() -> void:
+		var c := cp.color
+		if c.a >= 0.999:
+			return
+		var sb := cp.get_theme_stylebox("normal")
+		var ml := sb.get_margin(SIDE_LEFT) if sb else 3.0
+		var mt := sb.get_margin(SIDE_TOP) if sb else 3.0
+		var mr := sb.get_margin(SIDE_RIGHT) if sb else 3.0
+		var mb := sb.get_margin(SIDE_BOTTOM) if sb else 3.0
+		var r := Rect2(Vector2(ml, mt), cp.size - Vector2(ml + mr, mt + mb))
+		if r.size.x > 4.0 and r.size.y > 2.0:
+			cp.draw_rect(Rect2(r.position, Vector2(r.size.x * 0.5, r.size.y)), Color(c.r, c.g, c.b, 1.0)))
 	cp.gui_input.connect(func(ev: InputEvent) -> void:
 		if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT and ev.pressed:
 			cp.accept_event()   # el ColorPicker de Godot no llega a abrirse

@@ -12,6 +12,8 @@
 extends RefCounted
 
 const StrokeGeom = preload("res://script_gdscript/shapes/stroke_geom.gd")
+const PathFx = preload("res://script_gdscript/shapes/path_fx.gd")
+const Patterns = preload("res://script_gdscript/shapes/patterns.gd")
 
 ## Materiales: [rugosidad, metálico, clearcoat, especular]. El brillo
 ## especular moderado: un reflejo fuerte en la cara frontal la quemaba a
@@ -218,6 +220,10 @@ static func _prepared(pc: Dictionary) -> Dictionary:
 static var _mat_cache := {}
 
 static func piece_material(pc: Dictionary, key: String) -> StandardMaterial3D:
+	if pc.get("pattern") is Dictionary:
+		var pm := pattern_material(pc["pattern"], key)
+		if pm:
+			return pm
 	var tex = pc.get("tex")
 	var col: Color = pc.get("color", Color.WHITE)
 	var ck := "%s|%s|%d" % [col.to_html(true), key, (tex as Object).get_instance_id() if tex is Texture2D else 0]
@@ -232,6 +238,43 @@ static func piece_material(pc: Dictionary, key: String) -> StandardMaterial3D:
 		m.albedo_texture = tex
 		m.albedo_color = Color(1, 1, 1, m.albedo_color.a)
 		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
+	return m
+
+## PATRÓN como TEXTURA 3D: proyección triplanar en el espacio del objeto
+## (unidades = px del lienzo): el motivo se repite igual en la cara, las
+## paredes y el bisel, sin estirarse, con su escala del lienzo.
+## `f` = {id, scale, rot, off, opacity} (como el meta fill_pattern).
+static func pattern_material(f: Dictionary, key: String, unit: float = 1.0) -> StandardMaterial3D:
+	var id := String(f.get("id", ""))
+	var def := Patterns.get_def(id)
+	if def.is_empty():
+		return null
+	var sc := maxf(float(f.get("scale", 1.0)), 0.001)
+	var ck := "pat|%s|%d|%s|%.4f|%.4f" % [id, int(def.get("rev", 0)), key, sc, unit]
+	var cached = _mat_cache.get(ck)
+	if cached is StandardMaterial3D:
+		return cached
+	var tex := Patterns.texture(id, 2.0 * sc)
+	if tex == null:
+		return null
+	var m := material(Color.WHITE, key)
+	m.albedo_texture = tex
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	m.texture_repeat = true
+	m.uv1_triplanar = true
+	m.uv1_triplanar_sharpness = 4.0
+	var t := Patterns.tile_size(def) * sc / maxf(unit, 1e-6)
+	m.uv1_scale = Vector3(1.0 / maxf(t.x, 1e-4), 1.0 / maxf(t.y, 1e-4), 1.0 / maxf(t.x, 1e-4))
+	var off = f.get("off", [0.0, 0.0])
+	if off is Array and (off as Array).size() >= 2:
+		m.uv1_offset = Vector3(-float(off[0]) / maxf(t.x * unit, 1e-4), -float(off[1]) / maxf(t.y * unit, 1e-4), 0.0)
+	var op := clampf(float(f.get("opacity", 1.0)), 0.0, 1.0)
+	if op < 0.999:
+		m.albedo_color.a = op
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	if _mat_cache.size() > 512:
+		_mat_cache.clear()
+	_mat_cache[ck] = m
 	return m
 
 ## UV del degradado: cada vértice → su punto 2D por la transformación de la
@@ -614,7 +657,17 @@ static func _add_shape(n: Node2D, root: Node2D, out: Array, order: Array) -> voi
 	var xf: Transform2D = root.global_transform.affine_inverse() * n.global_transform
 	var rings: Array = []
 	var closed := true
-	if n is VectorPath:
+	if "closed" in n:
+		closed = bool(n.get("closed"))
+	if PathFx.node_has(n):
+		# EFECTOS DE FORMA (onda, zigzag, arco, repetición…): la extrusión
+		# sigue la forma CON sus efectos, como se ve en el lienzo
+		for r in PathFx.effective_geometry(n):
+			if (r as PackedVector2Array).size() >= 3:
+				rings.append(r)
+		if PathFx._own_offset(PathFx.active(n.get("effects") if "effects" in n else [])):
+			closed = true
+	elif n is VectorPath:
 		var vp: VectorPath = n
 		closed = bool(vp.get("closed")) if "closed" in vp else true
 		var main: PackedVector2Array = VectorPath.closed_points(vp.curve) if closed else vp.curve.get_baked_points()
@@ -643,8 +696,15 @@ static func _add_shape(n: Node2D, root: Node2D, out: Array, order: Array) -> voi
 	order[0] += 1
 	var z := float(order[0])    # orden de capas (build lo escala con la profundidad)
 	var has_grad: bool = n.has_method("has_gradient_fill") and n.has_gradient_fill()
-	if closed and (fill.a > 0.0 or has_grad):
+	var has_pat := Patterns.has_fill(n)
+	if closed and (fill.a > 0.0 or has_grad or has_pat):
 		var piece := {"rings": rings_t, "color": fill if fill.a > 0.0 else Color.WHITE, "z": z, "node": n, "prop": "fill_color"}
+		if has_pat:
+			# PATRÓN de la figura → textura del 3D (en px del lienzo, con la
+			# escala del objeto)
+			var pf: Dictionary = Patterns.fill_of(n).duplicate(true)
+			pf["scale"] = float(pf.get("scale", 1.0)) * absf(k)
+			piece["pattern"] = pf
 		if has_grad and n.has_method("_ensure_grad_tex") and not rings.is_empty():
 			var tex: Texture2D = n._ensure_grad_tex()
 			var bb := _bounds(rings[0])
@@ -669,4 +729,9 @@ static func _add_shape(n: Node2D, root: Node2D, out: Array, order: Array) -> voi
 				for o in Geometry2D.offset_polyline(rr, half, Geometry2D.JOIN_ROUND, Geometry2D.END_ROUND):
 					srings.append(o)
 		if not srings.is_empty():
-			out.append({"rings": srings, "color": sc, "z": z + 0.5, "depth_scale": 1.0, "node": n, "prop": "stroke_color"})
+			var spc := {"rings": srings, "color": sc, "z": z + 0.5, "depth_scale": 1.0, "node": n, "prop": "stroke_color"}
+			if Patterns.has_fill(n, "stroke"):
+				var sf: Dictionary = Patterns.fill_of(n, "stroke").duplicate(true)
+				sf["scale"] = float(sf.get("scale", 1.0)) * absf(k)
+				spc["pattern"] = sf
+			out.append(spc)

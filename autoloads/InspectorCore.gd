@@ -63,7 +63,7 @@ const PROPS := [
 	"bulge", "bulge_skew", "twist", "radial_twist", "alt_radius", "alt_angle",
 	"lame_exp", "wave_freq", "wave_amp", "wave_phase", "taper_x", "taper_y", "corner_round",
 	"model_path", "model_rotation_x", "model_rotation_y", "model_rotation_z", "camera_distance", "camera_fov", "light_energy", "light_rotation_x", "light_rotation_y",
-	"light_preset", "model_shadows", "light_color", "ambient_energy", "camera_ortho",
+	"light_preset", "model_shadows", "light_color", "ambient_energy", "camera_ortho", "shadow_softness",
 	"extrude_depth", "extrude_bevel", "extrude_material",
 	"mode3d", "revolve_angle", "revolve_axis", "revolve_sides", "bevel_shape", "ground_shadow", "ground_shadow_strength",
 	"path_text_align", "path_text_offset", "path_text_flip",
@@ -76,9 +76,9 @@ const PROPS := [
 	"table_header", "table_zebra", "table_font_size", "table_row_h", "table_border",
 	"table_align", "table_header_bg", "table_header_fg", "table_cell_bg", "table_zebra_bg",
 	"table_text_color", "table_border_color",
-	"blend_steps", "blend_step_mode", "blend_spacing", "blend_orient", "blend_rot_scale",
+	"blend_steps", "blend_step_mode", "blend_spacing", "blend_orient", "blend_rot_scale", "blend_ease", "blend_bend", "blend_mid_scale", "blend_color_space",
 	"lamp_type", "lamp_color", "lamp_energy", "lamp_radius", "lamp_angle", "lamp_falloff", "lamp_mode", "lamp_shadows",
-	"lamp_cone", "lamp_shadow_color", "lamp_shadow_soft", "lamp_shadow_length", "lamp_shadow_fade", "lamp_height", "lamp_page_only", "lamp_group_only", "lamp_length", "lamp_pattern", "lamp_gobo_path", "casts_shadow", "group_shadow_joint",
+	"lamp_cone", "lamp_shadow_color", "lamp_shadow_soft", "lamp_shadow_length", "lamp_shadow_fade", "lamp_height", "lamp_page_only", "lamp_group_only", "lamp_length", "lamp_pattern", "lamp_gobo_path", "lamp_targets_only", "lamp_targets", "casts_shadow", "group_shadow_joint",
 	"layout_mode", "layout_gap", "layout_padding", "layout_align", "layout_cross",
 	"layout_columns", "layout_wrap_width", "layout_auto",
 	"layout_item_margin", "layout_item_min", "layout_item_max", "layout_item_fill",
@@ -638,8 +638,13 @@ func _read(shape, prop):
 		"model_path":
 			if "model_path" in shape: return String(shape.model_path)
 			return null
-		"light_preset", "model_shadows", "light_color", "ambient_energy", "camera_ortho":
+		"light_preset", "model_shadows", "light_color", "ambient_energy", "camera_ortho", "shadow_softness":
 			return shape.get(prop) if prop in shape else null
+		"extrude_material":
+			# también las figuras 3D básicas (cubo, esfera…) tienen material
+			if (shape.has_method("is_extruded") and shape.is_extruded()) or (shape.has_method("is_primitive") and shape.is_primitive()):
+				return shape.get(prop)
+			return null
 		"ground_shadow", "ground_shadow_strength":
 			return shape.get(prop) if prop in shape else null
 		"extrude_depth", "extrude_bevel", "extrude_material", "mode3d", "revolve_angle", "revolve_axis", "revolve_sides", "bevel_shape":
@@ -1947,7 +1952,7 @@ func _write_prop(shape, prop, value) -> void:
 				shape.model_path = String(value)
 				if shape.has_method("load_model") and not String(value).is_empty():
 					shape.load_model(String(value))
-		"light_preset", "model_shadows", "light_color", "ambient_energy", "camera_ortho", \
+		"light_preset", "model_shadows", "light_color", "ambient_energy", "camera_ortho", "shadow_softness", \
 				"extrude_depth", "extrude_bevel", "extrude_material", "mode3d", "revolve_angle", "revolve_axis", \
 				"revolve_sides", "bevel_shape", "ground_shadow", "ground_shadow_strength":
 			if prop in shape:

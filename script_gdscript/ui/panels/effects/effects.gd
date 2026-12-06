@@ -202,9 +202,18 @@ func _setup_popup() -> void:
 		_add_popup.add_item(ui.t("Blend"), BLEND_ID)
 
 func _on_add_pressed() -> void:
+	open_add_menu(_add_button)
+
+## Menú «añadir efecto» bajo `anchor` (el botón propio o el «+» de la cabecera
+## del inspector Modern, como Figma).
+func open_add_menu(anchor: Control) -> void:
 	_refresh_shape_items()
-	_add_popup.position = Vector2i(_add_button.global_position + Vector2(0, _add_button.size.y))
+	var a: Control = anchor if is_instance_valid(anchor) else _add_button
+	_add_popup.position = Vector2i(a.global_position + Vector2(0, a.size.y))
 	_add_popup.popup()
+
+## Acoplado con un «+» en la cabecera: sin el botón grande «+ Añadir efecto».
+var header_add := false
 
 ## En un TEXTO, Zigzag, Aspereza, Desplazar y Redondear empiezan a escala de
 ## la letra (los valores de las figuras —8–20 px— destrozan trazos de letra de
@@ -389,7 +398,7 @@ func _sync_from_inspector() -> void:
 		return
 
 	_add_button.disabled = false
-	_add_button.visible = true
+	_add_button.visible = not header_add
 	if _empty_label:
 		_empty_label.visible = false
 

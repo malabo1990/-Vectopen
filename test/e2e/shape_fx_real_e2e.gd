@@ -216,7 +216,7 @@ func _run() -> void:
 		var im = api.add_image(img, Vector2(500, 350))
 		api.select([im])
 		await K.frames(6)
-		var add_btn := panel.get("_add_button") as Button
+		var add_btn := _add_btn_for(panel)
 		var pop := panel.get("_add_popup") as PopupMenu
 		await click(add_btn)
 		await K.frames(3)
@@ -249,7 +249,7 @@ func brush_stroke(ab: Node2D) -> Line2D:
 	return l
 
 func fx_round(mode: String, what: String, panel: Control, node: Node2D, area: Rect2, types_of: Callable) -> void:
-	var add_btn := panel.get("_add_button") as Button
+	var add_btn := _add_btn_for(panel)
 	var pop := panel.get("_add_popup") as PopupMenu
 	api.select([node])
 	await K.frames(10)
@@ -291,3 +291,12 @@ func fx_round(mode: String, what: String, panel: Control, node: Node2D, area: Re
 		K.check("%s: deshacer lo quita" % tag, diff(base, back) < 25 and not types2.has(kind), str(diff(base, back)))
 		if pop.visible:
 			pop.hide()
+
+## Botón de añadir efecto: en Modern, el «+» de la cabecera de Efectos (como
+## Figma); en los demás, el botón del panel.
+func _add_btn_for(panel: Node) -> Button:
+	if panel.get("header_add") == true:
+		var plus := root.find_child("EffectsAdd", true, false) as Button
+		if plus:
+			return plus
+	return panel.get("_add_button") as Button

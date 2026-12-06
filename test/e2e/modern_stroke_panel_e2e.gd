@@ -118,6 +118,11 @@ func _run() -> void:
 		_finish(ui_backup, th_backup)
 		return
 	var full := ins.find_child("FullStroke", true, false) as Control
+	var more := ins.find_child("StrokeMore", true, false) as Button
+	check("Modern: extremos, estilo, unión y orden tras «Más opciones»", more != null)
+	if more and not String(more.text).begins_with("▾"):
+		more.pressed.emit()
+		await frames(3)
 	check("la sección Trazo es el panel completo de Smart", full != null and full.is_visible_in_tree())
 	var legacy_align = ins.get("opt_stroke_align")
 	check("la fila compacta antigua no se ve", legacy_align == null or not (legacy_align as Control).is_visible_in_tree())

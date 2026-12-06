@@ -30,6 +30,7 @@ const ROWS := [
 	["mode", "Mezcla", "option", [["add", "Sumar (aclara)"], ["mix", "Mezclar"], ["sub", "Restar (oscurece)"]]],
 	["page_only", "Solo su página", "check"],
 	["group_only", "Solo su grupo", "check", null, null, null, null, null, "in_group"],
+	["targets_only", "Solo objetos elegidos", "check"],
 ]
 const SHADOW_ROWS := [
 	["shadows", "Proyectar sombras", "check"],
@@ -51,6 +52,49 @@ var _sections: Array = []
 var _syncing := false
 var _cards: Array = []
 var _reset: Button
+var _targets_label: Label
+var _pick_btn: Button
+## Luz a la que se le están eligiendo objetos (modo «Elegir en el lienzo»).
+var _pick_light: Node = null
+
+func _on_pick_targets() -> void:
+	var ic := get_node_or_null("/root/InspectorCore")
+	var sm := get_node_or_null("/root/SelectionManager")
+	if _pick_light == null:
+		var l := selected_light()
+		if l == null:
+			return
+		_pick_light = l
+		if sm and sm.has_method("clear"):
+			sm.clear()
+		_sync_from(_pick_light.params())
+		return
+	# «Listo»: los seleccionados (sin luces) pasan a ser los objetos elegidos
+	var l: Node = _pick_light
+	_pick_light = null
+	if not is_instance_valid(l):
+		sync()
+		return
+	var ids: Array = []
+	for n in (ic.selection() if ic else []):
+		if is_instance_valid(n) and String(n.get_meta("shape_type", "")) != "light":
+			ids.append(LightScript.uid_of(n))
+	var before: Dictionary = {"targets": l.lamp_targets.duplicate(), "targets_only": l.lamp_targets_only}
+	var after: Dictionary = {"targets": ids, "targets_only": not ids.is_empty()}
+	var apply_t := func(d: Dictionary) -> void:
+		if is_instance_valid(l):
+			l.lamp_targets = d["targets"]
+			l.lamp_targets_only = d["targets_only"]
+	var hm := get_node_or_null("/root/HistoryManager")
+	if hm:
+		hm.register_action("Luz · objetos elegidos")
+		hm.add_do(apply_t.bind(after))
+		hm.add_undo(apply_t.bind(before))
+		hm.commit()
+	apply_t.call(after)
+	if sm and sm.has_method("select"):
+		sm.select(l)
+	sync()
 
 func _ready() -> void:
 	name = "light"
@@ -151,6 +195,26 @@ func _build() -> void:
 	lbox.add_child(grid)
 	for spec in ROWS:
 		_add_row(grid, spec)
+	# OBJETOS ELEGIDOS: elegirlos en el lienzo (Mayús: varios) y «Listo»
+	var trow := HBoxContainer.new()
+	trow.name = "TargetsRow"
+	trow.add_theme_constant_override("separation", 6)
+	lbox.add_child(trow)
+	_targets_label = Label.new()
+	_targets_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_targets_label.add_theme_font_size_override("font_size", 10)
+	_targets_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_labels.append(_targets_label)
+	trow.add_child(_targets_label)
+	_pick_btn = Button.new()
+	_pick_btn.name = "PickTargets"
+	_pick_btn.focus_mode = Control.FOCUS_NONE
+	_pick_btn.custom_minimum_size = Vector2(0, 22)
+	_pick_btn.add_theme_font_size_override("font_size", 11)
+	_pick_btn.tooltip_text = tr("Elige en el lienzo los objetos que alumbra esta luz (Mayús: varios) y pulsa «Listo». Los demás no se iluminan ni dan sombra con ella.")
+	_pick_btn.pressed.connect(_on_pick_targets)
+	trow.add_child(_pick_btn)
+	_rows["__targets"] = [trow]
 	# tarjeta Sombra (plegable desde su título)
 	var sbox := _card(vb, tr("SOMBRA"))
 	var stitle: Label = _sections[-1]
@@ -193,6 +257,17 @@ func _fit() -> void:
 	if not is_inside_tree() or _scroll == null or _content == null:
 		return
 	var want := _content.get_combined_minimum_size().y
+	# Acoplado DENTRO de otro panel que ya se desplaza (inspector Modern /
+	# Pro): todo el contenido a la vista, sin una segunda barra dentro (el
+	# botón central y la rueda movían la de fuera y no la de dentro).
+	var outer: Node = get_parent()
+	while outer and not (outer is ScrollContainer):
+		outer = outer.get_parent()
+	if outer:
+		_scroll.custom_minimum_size.y = want
+		size.y = 0.0
+		reset_size()
+		return
 	var top := global_position.y
 	var head_h := _scroll.global_position.y - top
 	var avail := get_viewport_rect().size.y - top - head_h - BOTTOM_GAP - 8.0
@@ -258,7 +333,7 @@ func _add_row(grid: GridContainer, spec: Array) -> void:
 		"num":
 			var nf := NF.new("", String(spec[6]), float(spec[3]), float(spec[4]), float(spec[5]))
 			nf.decimals = 0
-			nf.custom_minimum_size = Vector2(90, 22)
+			nf.custom_minimum_size = Vector2(76, 22)
 			var k_scale: float = spec[7]
 			# Arrastrar el número: vista previa en cada movimiento (sin
 			# historial: antes cada píxel era un paso de deshacer con todos sus
@@ -275,7 +350,7 @@ func _add_row(grid: GridContainer, spec: Array) -> void:
 			c = nf
 		"color":
 			var cp := ColorPickerButton.new()
-			cp.custom_minimum_size = Vector2(90, 22)
+			cp.custom_minimum_size = Vector2(76, 22)
 			cp.edit_alpha = key == "shadow_color"
 			# rueda de color: vista previa mientras se elige, un paso al cerrar
 			cp.color_changed.connect(func(col: Color) -> void: _preview(key, col))
@@ -399,7 +474,12 @@ func sync() -> void:
 func _sync_from(p: Dictionary) -> void:
 	_syncing = true
 	var l := selected_light()
+	if is_instance_valid(_pick_light):
+		l = _pick_light
+		p = _pick_light.params()
 	_hint.text = tr("Editando la luz seleccionada.") if l else tr("Clic en el lienzo para colocar una luz; arrastra para darle alcance y dirección.")
+	if is_instance_valid(_pick_light):
+		_hint.text = tr("Selecciona en el lienzo los objetos que alumbra esta luz (Mayús: varios) y pulsa «Listo».")
 	var t := String(p.get("type", "point"))
 	for k in _type_buttons:
 		(_type_buttons[k] as Button).set_pressed_no_signal(k == t)
@@ -432,6 +512,20 @@ func _sync_from(p: Dictionary) -> void:
 			row_visible = l != null and l.has_method("light_group") and l.light_group() != null
 		for n in _rows[key]:
 			(n as Control).visible = row_visible
+	# objetos elegidos
+	var nt: int = (p.get("targets", []) as Array).size()
+	var picking := is_instance_valid(_pick_light)
+	for n in _rows["__targets"]:
+		(n as Control).visible = l != null
+	if _pick_btn:
+		var ic2 := get_node_or_null("/root/InspectorCore")
+		var nsel := 0
+		if picking and ic2:
+			for n2 in ic2.selection():
+				if is_instance_valid(n2) and String(n2.get_meta("shape_type", "")) != "light":
+					nsel += 1
+		_pick_btn.text = (tr("Listo (%d)") % nsel) if picking else tr("Elegir en el lienzo")
+		_targets_label.text = tr("Ninguno elegido: alumbra toda la página") if nt == 0 else (tr("%d objetos elegidos") % nt)
 	var sh := bool(info.get("shadows", false))
 	for key in ["shadows", "shadow_color", "shadow_length", "shadow_soft", "shadow_fade"]:
 		for n in _rows[key]:

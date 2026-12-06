@@ -4,7 +4,7 @@
 #   · arrastrar el borde izquierdo del lateral lo ensancha / estrecha sin
 #     saltos (cada paso sigue al ratón), con mínimo y máximo;
 #   · la regla y el lienzo se apartan (no quedan debajo del panel);
-#   · el ancho se guarda POR MODO y se recupera al volver a ese modo;
+#   · el ancho se guarda y es el MISMO en Modern y Pro (0.3);
 #   · doble clic en el borde vuelve al ancho por defecto;
 #   · Pro: el botón «Inspector flotante» lo saca a una ventana (mismo nodo,
 #     misma pestaña), se puede cambiar su tamaño y al cerrarla vuelve a su
@@ -147,18 +147,20 @@ func _run() -> void:
 		await drag_edge(p, 400.0)
 		await drag_edge(p, -(150.0 + 40.0 * int(mode == "professional")))
 		widths[mode] = p.size.x
-	# Por modo: volver a cada uno recupera SU ancho.
+	# 0.3: el MISMO ancho en Modern y Pro (el último que se eligió vale para
+	# los dos: medidas iguales en los dos modos)
+	var last_w: float = float(widths.get("professional", widths.get("modern", -1.0)))
 	for mode in ["modern", "professional"]:
 		gui.set_ui_mode(mode)
 		await frames(30)
 		var p := panel(mode)
-		if p and widths.has(mode):
-			check("%s: recupera su ancho al volver" % mode, absf(p.size.x - float(widths[mode])) <= 2.0, "%.0f vs %.0f" % [p.size.x, widths[mode]])
+		if p:
+			check("%s: mismo ancho que el otro modo al volver" % mode, absf(p.size.x - last_w) <= 2.0, "%.0f vs %.0f" % [p.size.x, last_w])
 	var cf := ConfigFile.new()
 	cf.load(LAYERS_CFG)
 	check("el ancho se guarda para la próxima sesión",
-		absf(float(cf.get_value("panel", "inspector_width_modern", 0.0)) - float(widths.get("modern", -1.0))) <= 2.0,
-		str(cf.get_value("panel", "inspector_width_modern", 0.0)))
+		absf(float(cf.get_value("panel", "inspector_width", 0.0)) - last_w) <= 2.0,
+		str(cf.get_value("panel", "inspector_width", 0.0)))
 	# Doble clic en el borde: ancho por defecto.
 	gui.set_ui_mode("modern")
 	await frames(30)
@@ -168,7 +170,7 @@ func _run() -> void:
 	await button(at, true, true)
 	await button(at, false)
 	await frames(6)
-	check("modern: doble clic en el borde vuelve al ancho por defecto", absf(pm.size.x - 268.0) <= 2.0, "%.0f" % pm.size.x)
+	check("modern: doble clic en el borde vuelve al ancho por defecto", absf(pm.size.x - 280.0) <= 2.0, "%.0f" % pm.size.x)
 
 	# ── Pro: flotar y reacoplar ──────────────────────────────────────────────
 	gui.set_ui_mode("professional")

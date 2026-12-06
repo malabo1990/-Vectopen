@@ -21,7 +21,12 @@ const END_META := "_blend_end"      # posición en la cadena: 0 = A, 1 = B, 2 = 
 const SPINE_META := "_blend_spine"
 const SAMPLES := 128
 const _SG = preload("res://script_gdscript/shapes/stroke_geom.gd")
-const DEFAULTS := {"mode": "steps", "steps": 5, "spacing": 40.0, "orient": false, "rot_scale": false}
+const DEFAULTS := {"mode": "steps", "steps": 5, "spacing": 40.0, "orient": false, "rot_scale": false,
+	"ease": "linear", "bend": 0.0, "mid_scale": 100.0, "color_space": "perceptual"}
+const EASES := ["linear", "in", "out", "inout", "smooth"]
+const _PathFx = preload("res://script_gdscript/shapes/path_fx.gd")
+## (0.3) Parámetros activos durante rebuild (color perceptual…).
+static var _perceptual := true
 
 static var recorder: Callable = Callable()
 static var _scheduled := false
@@ -44,6 +49,38 @@ static func _tree() -> SceneTree:
 # ── geometría ────────────────────────────────────────────────────────────────
 ## Contorno de `n` en coordenadas del grupo (cerrado salvo trazados abiertos).
 static func outline(n: Node2D) -> PackedVector2Array:
+	var rr := rings(n)
+	return rr[0] if not rr.is_empty() else PackedVector2Array()
+
+## Contornos de `n` en coordenadas del grupo: [exterior, agujeros…]. Con
+## EFECTOS DE FORMA (onda, zigzag…) la forma ya deformada (antes la fusión
+## usaba la forma sin efectos y el primer paso «saltaba»). Los trazados con
+## agujeros (letras «O», anillos) dan también sus agujeros.
+static func rings(n: Node2D) -> Array:
+	var out: Array = []
+	if not (n is Line2D) and not _is_text(n) and _PathFx.node_has(n):
+		var geo: Array = _PathFx.effective_geometry(n)
+		var best := -1
+		var best_a := -1.0
+		for i in geo.size():
+			var a := absf(_area(geo[i]))
+			if (geo[i] as PackedVector2Array).size() >= 3 and a > best_a:
+				best_a = a
+				best = i
+		if best >= 0:
+			out.append(n.transform * (geo[best] as PackedVector2Array))
+			for i in geo.size():
+				if i != best and (geo[i] as PackedVector2Array).size() >= 3:
+					out.append(n.transform * (geo[i] as PackedVector2Array))
+			return out
+	out.append(_raw_outline(n))
+	if n is VectorPath and (n as VectorPath).closed and "subpaths" in n:
+		for sc in n.get("subpaths"):
+			if sc is Curve2D and (sc as Curve2D).point_count >= 3:
+				out.append(n.transform * VectorPath.closed_points(sc))
+	return out
+
+static func _raw_outline(n: Node2D) -> PackedVector2Array:
 	var pts := PackedVector2Array()
 	if n is VectorPath:
 		pts = VectorPath.closed_points((n as VectorPath).curve) if (n as VectorPath).closed \
@@ -154,6 +191,348 @@ static func align(a: PackedVector2Array, b: PackedVector2Array, closed: bool) ->
 		out[i] = bb[(i + best) % n]
 	return out
 
+## Contorno cerrado abierto por el punto más cercano a `near` (fusión de un
+## trazado abierto con una figura cerrada: antes salía un zigzag).
+static func _open_at(p: PackedVector2Array, near: Vector2) -> PackedVector2Array:
+	if p.size() < 2:
+		return p
+	var bi := 0
+	var bd := INF
+	for i in p.size():
+		var d := p[i].distance_squared_to(near)
+		if d < bd:
+			bd = d
+			bi = i
+	var out := PackedVector2Array()
+	for i in p.size() + 1:
+		out.append(p[(bi + i) % p.size()])
+	return out
+
+## Índices de las ESQUINAS (giro > 35°) de un contorno cerrado.
+static func _corners(p: PackedVector2Array) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	var n := p.size()
+	if n < 3 or n > 400:
+		return out
+	for i in n:
+		var d1 := p[i] - p[(i - 1 + n) % n]
+		var d2 := p[(i + 1) % n] - p[i]
+		if d1.length_squared() < 1e-8 or d2.length_squared() < 1e-8:
+			continue
+		if absf(d1.angle_to(d2)) > deg_to_rad(35.0):
+			out.append(i)
+	return out
+
+## Puntos de `p` entre los índices i0 → i1 (cerrado, con vuelta) remuestreados
+## a `count` puntos (sin el último).
+static func _segment(p: PackedVector2Array, i0: int, i1: int, count: int) -> PackedVector2Array:
+	var poly := PackedVector2Array()
+	var n := p.size()
+	var i := i0
+	poly.append(p[i])
+	while i != i1:
+		i = (i + 1) % n
+		poly.append(p[i])
+	var full := resample(poly, count + 1, false)
+	full.remove_at(full.size() - 1)
+	return full
+
+## CORRESPONDENCIA de A y B: mismo nº de puntos. Con el MISMO número de
+## esquinas, esquina con esquina (los pasos conservan las esquinas vivas: un
+## cuadrado girado no encoge ni se redondea); si no, por longitud de arco.
+static func correspond(a_raw: PackedVector2Array, b_raw: PackedVector2Array, closed: bool) -> Array:
+	if closed:
+		var bb := b_raw.duplicate()
+		if signf(_area(a_raw)) != signf(_area(bb)):
+			bb.reverse()
+		var ca := _corners(a_raw)
+		var cb := _corners(bb)
+		if ca.size() >= 3 and ca.size() == cb.size() and ca.size() <= 64:
+			var k := ca.size()
+			var ma := _centroid(a_raw)
+			var mb := _centroid(bb)
+			var best := 0
+			var bd := INF
+			for sft in k:
+				var d := 0.0
+				for j in k:
+					d += ((a_raw[ca[j]] - ma) - (bb[cb[(j + sft) % k]] - mb)).length_squared()
+				if d < bd:
+					bd = d
+					best = sft
+			var oa := PackedVector2Array()
+			var ob := PackedVector2Array()
+			var per := maxi(4, SAMPLES / k)
+			for j in k:
+				oa.append_array(_segment(a_raw, ca[j], ca[(j + 1) % k], per))
+				ob.append_array(_segment(bb, cb[(j + best) % k], cb[(j + best + 1) % k], per))
+			return [oa, ob]
+		# distinto nº de esquinas y las dos «vistas enteras desde su centro»
+		# (cuadrado → estrella, círculo → corazón…): por ÁNGULO alrededor del
+		# centro → el paso crece de una a otra sin temblar ni retorcerse
+		var c_a := _centroid(resample(a_raw, 64, true))
+		var c_b := _centroid(resample(bb, 64, true))
+		if _star_shaped(a_raw, c_a) and _star_shaped(bb, c_b):
+			var pa_p := _polar(a_raw, c_a, SAMPLES * 2)
+			var pb_p := _polar(bb, c_b, SAMPLES * 2)
+			if pa_p.size() == SAMPLES * 2 and pb_p.size() == SAMPLES * 2:
+				return [pa_p, pb_p]
+		var pa := resample(a_raw, SAMPLES, true)
+		return [pa, align(pa, resample(bb, SAMPLES, true), true)]
+	var pa2 := resample(a_raw, SAMPLES, false)
+	return [pa2, align(pa2, resample(b_raw, SAMPLES, false), false)]
+
+# ── EFECTOS Y FILTROS en los pasos (0.3) ─────────────────────────────────────
+## Lista de efectos de APARIENCIA de `n` (sin los de forma: esos ya van en el
+## contorno fusionado).
+static func _appearance_fx(n: Node) -> Array:
+	var src = n.get("effects") if "effects" in n else n.get_meta("effects", [])
+	var out: Array = []
+	if src is Array:
+		for fx in src:
+			if fx is Dictionary and not _PathFx.is_shape_fx(String(fx.get("type", ""))):
+				out.append(fx)
+	return out
+
+## Mezcla dos listas de efectos / filtros: mismos tipos en el mismo orden →
+## cada valor interpolado (números, colores); si no, los de A hasta la mitad.
+static func mix_fx(la: Array, lb: Array, t: float) -> Array:
+	var same := la.size() == lb.size()
+	if same:
+		for i in la.size():
+			if String((la[i] as Dictionary).get("type", "")) != String((lb[i] as Dictionary).get("type", "")):
+				same = false
+				break
+	if not same:
+		return (la if t < 0.5 else lb).duplicate(true)
+	var out: Array = []
+	for i in la.size():
+		var a: Dictionary = la[i]
+		var b: Dictionary = lb[i]
+		var m := a.duplicate(true)
+		for k in a:
+			if not b.has(k):
+				continue
+			var va = a[k]
+			var vb = b[k]
+			if (va is float or va is int) and (vb is float or vb is int) and not (va is bool):
+				m[k] = lerpf(float(va), float(vb), t)
+			elif va is Color and vb is Color:
+				m[k] = mix_col(va, vb, t)
+			elif va is Vector2 and vb is Vector2:
+				m[k] = (va as Vector2).lerp(vb, t)
+			elif va is Array and vb is Array and (va as Array).size() == (vb as Array).size():
+				var arr: Array = []
+				for j in (va as Array).size():
+					var x = va[j]
+					var y = vb[j]
+					if x is Color and y is Color:
+						arr.append(mix_col(x, y, t))
+					elif (x is float or x is int) and (y is float or y is int):
+						arr.append(lerpf(float(x), float(y), t))
+					else:
+						arr.append(x if t < 0.5 else y)
+				m[k] = arr
+			else:
+				m[k] = va if t < 0.5 else vb
+		out.append(m)
+	return out
+
+## Pone en el paso `s` los efectos y filtros intermedios de A y B.
+static func _apply_fx(s: Node, a: Node, b: Node, t: float) -> void:
+	var fx := mix_fx(_appearance_fx(a), _appearance_fx(b), t)
+	if not fx.is_empty():
+		if "effects" in s:
+			s.set("effects", fx)
+		else:
+			s.set_meta("effects", fx)
+	var fa = a.get_meta("filters", [])
+	var fb = b.get_meta("filters", [])
+	if (fa is Array and not (fa as Array).is_empty()) or (fb is Array and not (fb as Array).is_empty()):
+		var fl := mix_fx(fa if fa is Array else [], fb if fb is Array else [], t)
+		if not fl.is_empty():
+			s.set_meta("filters", fl)
+			if s.is_inside_tree():
+				load("res://script_gdscript/shapes/filter_fx.gd").sync(s)
+			else:
+				s.tree_entered.connect(func() -> void: load("res://script_gdscript/shapes/filter_fx.gd").sync(s), CONNECT_ONE_SHOT)
+
+## Paso 3D entre dos modelos: transformación, cámara, luz, color, material;
+## figuras del mismo tipo o extrusiones (sus contornos 2D fusionados).
+static func _model_step(a: Node2D, b: Node2D, t: float) -> Node2D:
+	var M3 = load("res://script_gdscript/shapes/VectorModel3D.gd")
+	var m = M3.new()
+	m.size = (a.get("size") as Vector2).lerp(b.get("size"), t)
+	m.model_rotation = (a.model_rotation as Vector3).lerp(b.model_rotation, t)
+	m.light_preset = a.light_preset if t < 0.5 else b.light_preset
+	m.light_rotation = (a.light_rotation as Vector3).lerp(b.light_rotation, t)
+	m.light_color = mix_col(a.light_color, b.light_color, t)
+	m.light_energy = lerpf(a.light_energy, b.light_energy, t)
+	m.ambient_energy = lerpf(a.ambient_energy, b.ambient_energy, t)
+	m.shadow_softness = lerpf(a.shadow_softness, b.shadow_softness, t)
+	m.ground_shadow = a.ground_shadow if t < 0.5 else b.ground_shadow
+	m.camera_fov = lerpf(a.camera_fov, b.camera_fov, t)
+	m.view_yaw = lerpf(a.view_yaw, b.view_yaw, t)
+	m.view_pitch = lerpf(a.view_pitch, b.view_pitch, t)
+	m.extrude_material = a.extrude_material if t < 0.5 else b.extrude_material
+	if a.is_primitive() and b.is_primitive():
+		m.prim_color = mix_col(a.prim_color, b.prim_color, t)
+		m._prim_fit_kind = a.prim_kind if t < 0.5 else b.prim_kind
+		m.prim_kind = a.prim_kind if t < 0.5 else b.prim_kind
+		m.camera_distance = lerpf(a.camera_distance, b.camera_distance, t)
+	elif a.is_extruded() and b.is_extruded():
+		var pcs: Array = []
+		var na: int = a.extrude_pieces.size()
+		var nb: int = b.extrude_pieces.size()
+		for i in mini(na, nb):
+			var pa: Dictionary = a.extrude_pieces[i]
+			var pb: Dictionary = b.extrude_pieces[i]
+			var ra: PackedVector2Array = pa["rings"][0]
+			var rb: PackedVector2Array = pb["rings"][0]
+			var cp := correspond(ra, rb, true)
+			pcs.append({"rings": [_lerp_pts(cp[0], cp[1], t)],
+				"color": mix_col(pa.get("color", Color.WHITE), pb.get("color", Color.WHITE), t), "z": float(pa.get("z", 0.0))})
+		m.mode3d = a.mode3d if t < 0.5 else b.mode3d
+		m.bevel_shape = a.bevel_shape if t < 0.5 else b.bevel_shape
+		m.set_extrude(pcs, lerpf(a.extrude_depth, b.extrude_depth, t), lerpf(a.extrude_bevel, b.extrude_bevel, t))
+		m.camera_distance = lerpf(a.camera_distance, b.camera_distance, t)
+	elif a.is_mannequin() and b.is_mannequin():
+		var d: Dictionary = (a.mannequin if t < 0.5 else b.mannequin).duplicate(true)
+		var pose := {}
+		var M = load("res://script_gdscript/shapes/mannequin3d.gd")
+		for j in M.ORDER:
+			var r: Vector3 = M.joint_rot(a.mannequin, j).lerp(M.joint_rot(b.mannequin, j), t)
+			pose[j] = [r.x, r.y, r.z]
+		d["pose"] = pose
+		m.set_mannequin(d)
+		m.camera_distance = lerpf(a.camera_distance, b.camera_distance, t)
+	else:
+		var src: Node2D = a if t < 0.5 else b
+		if not String(src.model_path).is_empty():
+			m.model_path = src.model_path
+		m.camera_distance = src.camera_distance
+	return m
+
+## ¿Se ve todo el contorno desde `c` (el ángulo avanza siempre igual)?
+static func _star_shaped(p: PackedVector2Array, c: Vector2) -> bool:
+	var q := resample(p, 96, true)
+	var total := 0.0
+	var sgn := 0.0
+	for i in q.size():
+		var a0 := (q[i] - c).angle()
+		var a1 := (q[(i + 1) % q.size()] - c).angle()
+		var d := wrapf(a1 - a0, -PI, PI)
+		if absf(d) < 1e-5:
+			continue
+		if sgn == 0.0:
+			sgn = signf(d)
+		elif signf(d) != sgn:
+			return false
+		total += d
+		if (q[i] - c).length() < 0.5:
+			return false
+	return absf(absf(total) - TAU) < 0.05
+
+## Contorno muestreado por ÁNGULO desde `c`: `count` rayos repartidos.
+static func _polar(p: PackedVector2Array, c: Vector2, count: int) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var n := p.size()
+	var far := 0.0
+	for v in p:
+		far = maxf(far, v.distance_to(c))
+	far = far * 2.0 + 1.0
+	# sentido del contorno: los rayos en el mismo sentido que él
+	var dir_s := -1.0 if _area(p) < 0.0 else 1.0
+	for k in count:
+		var ang := dir_s * TAU * float(k) / float(count)
+		var e := c + Vector2.from_angle(ang) * far
+		var hit := Vector2.INF
+		var best := -1.0
+		for i in n:
+			var h = Geometry2D.segment_intersects_segment(c, e, p[i], p[(i + 1) % n])
+			if h != null:
+				var d: float = c.distance_to(h)
+				if d > best:
+					best = d
+					hit = h
+		if hit == Vector2.INF:
+			return PackedVector2Array()
+		out.append(hit)
+	return out
+
+## Color intermedio: PERCEPTUAL (OKLab) por defecto: de rojo a verde pasa por
+## amarillo y no por un marrón apagado, como en Affinity / Figma.
+static func mix_col(a: Color, b: Color, t: float) -> Color:
+	if not _perceptual:
+		return a.lerp(b, t)
+	var la := _oklab(a)
+	var lb := _oklab(b)
+	var c := _from_oklab(la.lerp(lb, t))
+	c.a = lerpf(a.a, b.a, t)
+	return c
+
+static func _oklab(c: Color) -> Vector3:
+	var r := c.srgb_to_linear()
+	var l := 0.4122214708 * r.r + 0.5363325363 * r.g + 0.0514459929 * r.b
+	var m := 0.2119034982 * r.r + 0.6806995451 * r.g + 0.1073969566 * r.b
+	var s2 := 0.0883024619 * r.r + 0.2817188376 * r.g + 0.6299787005 * r.b
+	l = pow(maxf(l, 0.0), 1.0 / 3.0)
+	m = pow(maxf(m, 0.0), 1.0 / 3.0)
+	s2 = pow(maxf(s2, 0.0), 1.0 / 3.0)
+	return Vector3(0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s2,
+		1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s2,
+		0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s2)
+
+static func _from_oklab(v: Vector3) -> Color:
+	var l := v.x + 0.3963377774 * v.y + 0.2158037573 * v.z
+	var m := v.x - 0.1055613458 * v.y - 0.0638541728 * v.z
+	var s2 := v.x - 0.0894841775 * v.y - 1.2914855480 * v.z
+	l = l * l * l
+	m = m * m * m
+	s2 = s2 * s2 * s2
+	var lin := Color(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s2,
+		-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s2,
+		-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s2)
+	lin.r = clampf(lin.r, 0.0, 1.0)
+	lin.g = clampf(lin.g, 0.0, 1.0)
+	lin.b = clampf(lin.b, 0.0, 1.0)
+	return lin.linear_to_srgb()
+
+## Aceleración del reparto (como el perfil de fusión de Affinity).
+static func ease_t(t: float, mode: String) -> float:
+	match mode:
+		"in": return t * t
+		"out": return 1.0 - (1.0 - t) * (1.0 - t)
+		"inout": return 2.0 * t * t if t < 0.5 else 1.0 - pow(-2.0 * t + 2.0, 2.0) * 0.5
+		"smooth": return t * t * (3.0 - 2.0 * t)
+	return t
+
+## Curvatura del recorrido (sin guía) y escala en el centro: transformación
+## del paso `t` (alrededor del centro `c` del paso, recorrido de ca a cb).
+static func _shape_xf(t: float, ca: Vector2, cb: Vector2, c: Vector2, p: Dictionary, orient: bool) -> Transform2D:
+	var bend := clampf(float(p.get("bend", 0.0)) / 100.0, -1.0, 1.0)
+	var ms := clampf(float(p.get("mid_scale", 100.0)) / 100.0, 0.05, 5.0)
+	var dir := cb - ca
+	var L := dir.length()
+	var off := Vector2.ZERO
+	var rot := 0.0
+	if absf(bend) > 0.0001 and L > 0.001:
+		var perp := dir.orthogonal() / L
+		off = perp * sin(PI * t) * bend * L * 0.5
+		if orient:
+			var tang := dir + perp * cos(PI * t) * PI * bend * L * 0.5
+			rot = tang.angle() - dir.angle()
+	var k := 1.0 + (ms - 1.0) * sin(PI * t)
+	return Transform2D(rot, Vector2(k, k), 0.0, c + off) * Transform2D(0.0, -c)
+
+## Quita puntos alineados (contorno cerrado): esquinas nítidas, menos peso.
+static func _tidy(pts: PackedVector2Array, closed: bool) -> PackedVector2Array:
+	if not closed or pts.size() < 8:
+		return pts
+	var X = load("res://script_gdscript/shapes/extrude3d.gd")
+	var r: PackedVector2Array = X.simplify_ring(pts, 0.12)
+	return r if r.size() >= 3 else pts
+
 static func _lerp_pts(a: PackedVector2Array, b: PackedVector2Array, t: float) -> PackedVector2Array:
 	var out := PackedVector2Array()
 	out.resize(a.size())
@@ -229,6 +608,10 @@ static func signature(g: Node2D) -> int:
 			var gg: Gradient = n.get("fill_gradient")
 			parts.append([gg.offsets, gg.colors, n.get("fill_gradient_type"), n.get("fill_gradient_angle"), n.get("fill_gradient_p0"), n.get("fill_gradient_p1")])
 		parts.append(n.modulate)
+		parts.append([_appearance_fx(n), n.get_meta("filters", [])])
+		if n.has_method("is_mannequin"):
+			parts.append(n.get_state() if n.has_method("get_state") else 0)
+			parts.append(n.mannequin)
 	return hash(var_to_str(parts))
 
 ## Rehace los intermedios (sin historial).
@@ -255,15 +638,28 @@ static func rebuild(g: Node2D) -> void:
 		scum = _cum(spine, false)
 	var spine_len: float = scum[scum.size() - 1] if scum.size() > 0 else 0.0
 	var segs := K.size() - 1
-	var orient := bool(params(g)["orient"])
-	var prev := resample(outline(K[0]), SAMPLES, closed)
+	var P := params(g)
+	var orient := bool(P["orient"])
+	var ease_mode := String(P.get("ease", "linear"))
+	_perceptual = String(P.get("color_space", "perceptual")) != "rgb"
 	for si in segs:
 		var A: Node2D = K[si]
 		var Bn: Node2D = K[si + 1]
 		var seg_closed := closed and _closed(A) and _closed(Bn)
-		var pa := prev if prev.size() > 0 else resample(outline(A), SAMPLES, seg_closed)
-		var pb := align(pa, resample(outline(Bn), SAMPLES, seg_closed), seg_closed)
-		prev = pb
+		var ra := outline(A)
+		var rb := outline(Bn)
+		if not seg_closed:
+			# abierto ↔ cerrado: la cerrada se abre por el punto más cercano
+			if _closed(A) and ra.size() >= 2:
+				ra = _open_at(ra, rb[0] if rb.size() > 0 else Vector2.ZERO)
+			if _closed(Bn) and rb.size() >= 2:
+				rb = _open_at(rb, ra[0])
+		var cp := correspond(ra, rb, seg_closed)
+		var pa: PackedVector2Array = cp[0]
+		var pb: PackedVector2Array = cp[1]
+		# agujeros por parejas (letras, anillos); los que sobran se encogen
+		var ha: Array = rings(A).slice(1) if seg_closed else []
+		var hb: Array = rings(Bn).slice(1) if seg_closed else []
 		var n := _count(g, pa, pb, spine_len / segs if spine_len > 0.0 else 0.0)
 		var ca := _centroid(pa)
 		var cb := _centroid(pb)
@@ -272,17 +668,46 @@ static func rebuild(g: Node2D) -> void:
 		# después el de B).
 		if _is_text(A) and _is_text(Bn):
 			for i in n:
-				var lt2 := float(i + 1) / float(n + 1)
+				var lt2 := ease_t(float(i + 1) / float(n + 1), ease_mode)
 				var ts := _text_step(A, Bn, lt2)
 				if ts == null:
 					continue
 				if spine.size() >= 2:
 					var at2: Array = _at(spine, scum, (float(si) + lt2) / float(segs))
 					ts.position += (at2[0] as Vector2) - ca.lerp(cb, lt2)
+				else:
+					# curvatura / escala en el centro (alrededor de su posición)
+					var xt := _shape_xf(lt2, ca, cb, ts.position, P, orient)
+					ts.position = xt * ts.position
+					ts.rotation += xt.get_rotation()
+					ts.scale *= xt.get_scale()
 				ts.name = "Paso %d-%d" % [si + 1, i + 1] if segs > 1 else "Paso %d" % (i + 1)
 				ts.set_meta(STEP_META, si * 1000 + i)
 				g.add_child(ts)
 				g.move_child(ts, Bn.get_index())
+			continue
+		# MODELOS 3D: cada paso es un modelo 3D intermedio
+		if A.has_method("is_mannequin") and Bn.has_method("is_mannequin"):
+			for i in n:
+				var lt4 := ease_t(float(i + 1) / float(n + 1), ease_mode)
+				var m3: Node2D = _model_step(A, Bn, lt4)
+				var c4 := ca.lerp(cb, lt4)
+				var pos4: Vector2 = A.position.lerp(Bn.position, lt4)
+				if spine.size() >= 2:
+					var at4: Array = _at(spine, scum, (float(si) + lt4) / float(segs))
+					pos4 = at4[0]
+				else:
+					var x4 := _shape_xf(lt4, ca, cb, c4, P, orient)
+					pos4 = x4 * pos4
+					m3.size *= x4.get_scale().x
+				m3.position = pos4
+				m3.rotation = lerp_angle(A.rotation, Bn.rotation, lt4)
+				m3.modulate.a = lerpf(A.modulate.a, Bn.modulate.a, lt4)
+				_apply_fx(m3, A, Bn, lt4)
+				m3.name = "Paso %d-%d" % [si + 1, i + 1] if segs > 1 else "Paso %d" % (i + 1)
+				m3.set_meta(STEP_META, si * 1000 + i)
+				g.add_child(m3)
+				g.move_child(m3, Bn.get_index())
 			continue
 		# GRUPOS: cada paso es un grupo con sus hijos fusionados por parejas
 		# (en orden) y la transformación del grupo interpolada
@@ -291,7 +716,7 @@ static func rebuild(g: Node2D) -> void:
 			var pb_parts := _group_parts(Bn)
 			var m := mini(pa_parts.size(), pb_parts.size())
 			for i in n:
-				var lt3 := float(i + 1) / float(n + 1)
+				var lt3 := ease_t(float(i + 1) / float(n + 1), ease_mode)
 				var grp := Node2D.new()
 				grp.name = "Paso %d-%d" % [si + 1, i + 1] if segs > 1 else "Paso %d" % (i + 1)
 				grp.set_meta("shape_type", "group")
@@ -303,13 +728,17 @@ static func rebuild(g: Node2D) -> void:
 					grp.position = at3[0]
 					if orient:
 						grp.rotation = (at3[1] as Vector2).angle()
+				else:
+					var xg := _shape_xf(lt3, ca, cb, ca.lerp(cb, lt3), P, orient)
+					grp.position = xg * grp.position
+					grp.rotation += xg.get_rotation()
+					grp.scale *= xg.get_scale()
 				for k in m:
 					var ca_n: Node2D = pa_parts[k]
 					var cb_n: Node2D = pb_parts[k]
 					var cc := _closed(ca_n) and _closed(cb_n)
-					var qa := resample(outline(ca_n), SAMPLES, cc)
-					var qb := align(qa, resample(outline(cb_n), SAMPLES, cc), cc)
-					var child := _step_node(ca_n, cb_n, _lerp_pts(qa, qb, lt3), lt3, cc)
+					var qq := correspond(outline(ca_n), outline(cb_n), cc)
+					var child := _step_node(ca_n, cb_n, _tidy(_lerp_pts(qq[0], qq[1], lt3), cc), lt3, cc)
 					if child:
 						grp.add_child(child)
 				# piezas SOBRANTES (los grupos no tienen las mismas): las de A se
@@ -333,22 +762,51 @@ static func rebuild(g: Node2D) -> void:
 		var la_pts := PackedVector2Array()
 		var lb_pts := PackedVector2Array()
 		if rot_scale:
-			la_pts = resample(A.transform.affine_inverse() * outline(A), SAMPLES, seg_closed)
-			lb_pts = align(la_pts, resample(Bn.transform.affine_inverse() * outline(Bn), SAMPLES, seg_closed), seg_closed)
+			var lcp := correspond(A.transform.affine_inverse() * ra, Bn.transform.affine_inverse() * rb, seg_closed)
+			la_pts = lcp[0]
+			lb_pts = lcp[1]
 		var as_line := A is Line2D and Bn is Line2D
+		var hole_pairs: Array = []
+		for h in maxi(ha.size(), hb.size()):
+			if h < ha.size() and h < hb.size():
+				hole_pairs.append(correspond(ha[h], hb[h], true) + [0])
+			elif h < ha.size():
+				hole_pairs.append([ha[h], ha[h], -1])   # de A: desaparece
+			else:
+				hole_pairs.append([hb[h], hb[h], 1])    # de B: aparece
 		for i in n:
-			var lt := float(i + 1) / float(n + 1)
+			var lt := ease_t(float(i + 1) / float(n + 1), ease_mode)
 			var pts := _lerp_pts(pa, pb, lt)
 			if rot_scale:
 				var xf_t := Transform2D(lerp_angle(A.rotation, Bn.rotation, lt), A.scale.lerp(Bn.scale, lt), 0.0, A.position.lerp(Bn.position, lt))
 				pts = xf_t * _lerp_pts(la_pts, lb_pts, lt)
+			var c_now := ca.lerp(cb, lt)
+			var step_xf := Transform2D.IDENTITY
 			if spine.size() >= 2:
 				var at: Array = _at(spine, scum, (float(si) + lt) / float(segs))
-				var c_now := ca.lerp(cb, lt)
 				var xf := Transform2D(0.0, at[0])
 				if orient:
 					xf = Transform2D((at[1] as Vector2).angle(), at[0])
-				pts = xf * (Transform2D(0.0, -c_now) * pts)
+				step_xf = xf * Transform2D(0.0, -c_now)
+			else:
+				step_xf = _shape_xf(lt, ca, cb, c_now, P, orient)
+			pts = step_xf * pts
+			# agujeros del paso
+			var holes: Array = []
+			for hp in hole_pairs:
+				var hpts: PackedVector2Array
+				if int(hp[2]) == 0:
+					hpts = _lerp_pts(hp[0], hp[1], lt)
+				else:
+					var k_h := (1.0 - lt) if int(hp[2]) < 0 else lt
+					var hc := _centroid(hp[0])
+					# el agujero viaja con su figura (de A o de B) mientras se cierra / abre
+					var mv := (c_now - ca) if int(hp[2]) < 0 else (c_now - cb)
+					hpts = Transform2D(0.0, Vector2(k_h, k_h), 0.0, hc + mv) * (Transform2D(0.0, -hc) * (hp[0] as PackedVector2Array))
+					if k_h < 0.03:
+						continue
+				holes.append(step_xf * hpts)
+			pts = _tidy(pts, seg_closed)
 			var grad := seg_closed and (_has_grad(A) or _has_grad(Bn))
 			var s: Node2D
 			if as_line:
@@ -359,12 +817,13 @@ static func rebuild(g: Node2D) -> void:
 				var ln := Line2D.new()
 				ln.points = pts
 				ln.width = lerpf(la.width, lb2.width, lt)
-				ln.default_color = la.default_color.lerp(lb2.default_color, lt)
+				ln.default_color = mix_col(la.default_color, lb2.default_color, lt)
 				ln.width_curve = la.width_curve
 				ln.joint_mode = la.joint_mode
 				ln.begin_cap_mode = la.begin_cap_mode
 				ln.end_cap_mode = la.end_cap_mode
 				ln.modulate.a = lerpf(la.modulate.a, lb2.modulate.a, lt)
+				_apply_fx(ln, la, lb2, lt)
 				for mk in ["brush_style", "nib_angle", "brush_obj", "brush_texture", "brush_geo"]:
 					if la.has_meta(mk):
 						ln.set_meta(mk, la.get_meta(mk))
@@ -390,12 +849,21 @@ static func rebuild(g: Node2D) -> void:
 				var vp := VectorPath.new()
 				vp.curve = curve
 				vp.closed = seg_closed
+				if not holes.is_empty() and "subpaths" in vp:
+					var subs: Array[Curve2D] = []   # (tipado: un Array sin tipo no se asignaba)
+					for hpts2 in holes:
+						var hc2 := Curve2D.new()
+						for v2 in (hpts2 as PackedVector2Array):
+							hc2.add_point(v2)
+						subs.append(hc2)
+					vp.subpaths = subs
 				s = vp
 			s.name = "Paso %d-%d" % [si + 1, i + 1] if segs > 1 else "Paso %d" % (i + 1)
-			s.fill_color = _get_col(A, "fill_color").lerp(_get_col(Bn, "fill_color"), lt)
-			s.stroke_color = _get_col(A, "stroke_color").lerp(_get_col(Bn, "stroke_color"), lt)
+			s.fill_color = mix_col(_get_col(A, "fill_color"), _get_col(Bn, "fill_color"), lt)
+			s.stroke_color = mix_col(_get_col(A, "stroke_color"), _get_col(Bn, "stroke_color"), lt)
 			s.stroke_width = lerpf(float(A.get("stroke_width") if "stroke_width" in A else 0.0), float(Bn.get("stroke_width") if "stroke_width" in Bn else 0.0), lt)
 			s.modulate.a = lerpf(A.modulate.a, Bn.modulate.a, lt)
+			_apply_fx(s, A, Bn, lt)
 			s.set_meta(STEP_META, si * 1000 + i)
 			g.add_child(s)
 			g.move_child(s, Bn.get_index())   # justo debajo de la clave siguiente
@@ -419,10 +887,11 @@ static func _step_node(a: Node2D, b: Node2D, pts: PackedVector2Array, t: float, 
 		vp.closed = closed
 		s = vp
 	s.name = String(a.name)
-	s.fill_color = _get_col(a, "fill_color").lerp(_get_col(b, "fill_color"), t)
-	s.stroke_color = _get_col(a, "stroke_color").lerp(_get_col(b, "stroke_color"), t)
+	s.fill_color = mix_col(_get_col(a, "fill_color"), _get_col(b, "fill_color"), t)
+	s.stroke_color = mix_col(_get_col(a, "stroke_color"), _get_col(b, "stroke_color"), t)
 	s.stroke_width = lerpf(float(a.get("stroke_width") if "stroke_width" in a else 0.0), float(b.get("stroke_width") if "stroke_width" in b else 0.0), t)
 	s.modulate.a = lerpf(a.modulate.a, b.modulate.a, t)
+	_apply_fx(s, a, b, t)
 	return s
 
 ## Paso de TEXTO entre A y B en `t` (copia por el serializador del proyecto).
@@ -451,7 +920,7 @@ static func _text_step(a: Node2D, b: Node2D, t: float) -> Node2D:
 		var ca = ic._read(a, "fill_color")
 		var cb = ic._read(b, "fill_color")
 		if ca is Color and cb is Color:
-			ic._write_prop(n, "fill_color", (ca as Color).lerp(cb, t))
+			ic._write_prop(n, "fill_color", mix_col(ca, cb, t))
 	return n
 
 static func _has_grad(n: Node) -> bool:
@@ -483,7 +952,7 @@ static func _lerp_gradient(dst: Node, a: Node, b: Node, t: float) -> void:
 	out.offsets = PackedFloat32Array(offs)
 	var cols := PackedColorArray()
 	for o in offs:
-		cols.append(ga.sample(o).lerp(gb.sample(o), t))
+		cols.append(mix_col(ga.sample(o), gb.sample(o), t))
 	out.colors = cols
 	dst.fill_gradient = out
 	var src_t: Node = a if (_has_grad(a) and (t < 0.5 or not _has_grad(b))) else b
@@ -678,7 +1147,8 @@ static func _commit(action: String, do_fn: Callable, undo_fn: Callable) -> void:
 # «blend_step_mode» (pasos fijos / por distancia). Antes se llamaba
 # «blend_mode» y tapaba el MODO DE FUSIÓN de la capa (Multiplicar, Pantalla…):
 # el desplegable del panel Capas no hacía nada.
-const PROPS := ["blend_steps", "blend_step_mode", "blend_spacing", "blend_orient", "blend_rot_scale"]
+const PROPS := ["blend_steps", "blend_step_mode", "blend_spacing", "blend_orient", "blend_rot_scale",
+	"blend_ease", "blend_bend", "blend_mid_scale", "blend_color_space"]
 
 static func handles(prop: String) -> bool:
 	return PROPS.has(prop)
@@ -693,6 +1163,10 @@ static func read_prop(n: Node, prop: String) -> Variant:
 		"blend_spacing": return float(p["spacing"])
 		"blend_orient": return bool(p["orient"])
 		"blend_rot_scale": return bool(p.get("rot_scale", false))
+		"blend_ease": return String(p.get("ease", "linear"))
+		"blend_bend": return float(p.get("bend", 0.0))
+		"blend_mid_scale": return float(p.get("mid_scale", 100.0))
+		"blend_color_space": return String(p.get("color_space", "perceptual"))
 	return null
 
 static func write_prop(n: Node, prop: String, value: Variant) -> void:
@@ -705,6 +1179,10 @@ static func write_prop(n: Node, prop: String, value: Variant) -> void:
 		"blend_spacing": p["spacing"] = maxf(0.5, float(value))
 		"blend_orient": p["orient"] = bool(value)
 		"blend_rot_scale": p["rot_scale"] = bool(value)
+		"blend_ease": p["ease"] = String(value) if String(value) in EASES else "linear"
+		"blend_bend": p["bend"] = clampf(float(value), -100.0, 100.0)
+		"blend_mid_scale": p["mid_scale"] = clampf(float(value), 5.0, 500.0)
+		"blend_color_space": p["color_space"] = "rgb" if String(value) == "rgb" else "perceptual"
 	n.set_meta(META, p)
 	rebuild(n)
 

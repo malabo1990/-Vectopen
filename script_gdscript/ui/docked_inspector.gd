@@ -41,6 +41,27 @@ var _active_color_target: String = ""
 
 # ── Nodos de cabecera ──
 var lbl_title: Label
+var _name_edit: LineEdit = null
+
+func _set_title(t: String, editable: bool) -> void:
+	lbl_title.text = t
+	if is_instance_valid(_name_edit):
+		if not _name_edit.has_focus():
+			_name_edit.text = t
+		_name_edit.visible = editable
+		lbl_title.visible = not editable
+
+func _commit_name() -> void:
+	if not is_instance_valid(_name_edit) or not _name_edit.visible:
+		return
+	var t := _name_edit.text.strip_edges()
+	if t == "" or t == lbl_title.text:
+		_name_edit.text = lbl_title.text
+		return
+	var ic = get_node_or_null("/root/InspectorCore")
+	if ic and ic.has_method("apply"):
+		ic.apply("name", t)
+		lbl_title.text = t
 var lbl_selection: Label
 var mode_selector: Control
 
@@ -186,7 +207,9 @@ func _remap_label_colors(old_text: Color, old_muted: Color) -> void:
 		if not l.has_theme_color_override("font_color"):
 			continue
 		var c := l.get_theme_color("font_color")
-		if l.has_meta("header_title_key") or c.is_equal_approx(old_muted):
+		if l.has_meta("header_title_key"):
+			l.add_theme_color_override("font_color", _C_TEXT)
+		elif c.is_equal_approx(old_muted):
 			l.add_theme_color_override("font_color", _C_MUTED)
 		elif c.is_equal_approx(old_text):
 			l.add_theme_color_override("font_color", _C_TEXT)
@@ -223,7 +246,7 @@ func _pull_theme_tokens() -> void:
 		_C_ACCENT = Color(0.35, 0.50, 0.68, 1.0)
 
 func _setup_panel_style() -> void:
-	custom_minimum_size = Vector2(264, 0)
+	custom_minimum_size = Vector2(240, 0)
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	z_index = 50
 
@@ -238,9 +261,11 @@ func _setup_panel_style() -> void:
 	sb.bg_color = bg_col
 	sb.border_width_left = 1
 	sb.border_color = border_col
-	sb.content_margin_left = 6
-	sb.content_margin_right = 6
-	sb.content_margin_top = 4
+	# márgenes como Figma: los laterales los pone cada bloque (cabecera y
+	# contenido), así las líneas entre secciones van de borde a borde
+	sb.content_margin_left = 0
+	sb.content_margin_right = 0
+	sb.content_margin_top = 6
 	sb.content_margin_bottom = 6
 	add_theme_stylebox_override("panel", sb)
 
@@ -252,6 +277,12 @@ func _on_theme_changed(_mode: String = "") -> void:
 	_remap_label_colors(old_text, old_muted)
 	if is_instance_valid(lbl_title):
 		lbl_title.add_theme_color_override("font_color", _C_TEXT)
+	if is_instance_valid(_name_edit):
+		_name_edit.add_theme_color_override("font_color", _C_TEXT)
+	for fh in _fold_heads:
+		if is_instance_valid(fh):
+			fh.add_theme_color_override("font_color", _C_TEXT)
+			fh.add_theme_color_override("font_hover_color", _C_TEXT)
 	if is_instance_valid(lbl_selection):
 		lbl_selection.add_theme_color_override("font_color", _C_MUTED)
 	if is_instance_valid(lbl_fill_hex):
@@ -292,20 +323,12 @@ func _on_theme_changed(_mode: String = "") -> void:
 		bar_sb.set_content_margin_all(2)
 		_align_bar_panel.add_theme_stylebox_override("panel", bar_sb)
 	if is_instance_valid(_boolean_header):
-		_boolean_header.add_theme_color_override("font_color", _C_MUTED)
+		_boolean_header.add_theme_color_override("font_color", _C_TEXT)
 	if is_instance_valid(_boolean_bar_panel):
 		var bool_sb := StyleBoxFlat.new()
 		bool_sb.bg_color = _C_BG_INPUT
-		bool_sb.border_width_left = 1
-		bool_sb.border_width_right = 1
-		bool_sb.border_width_top = 1
-		bool_sb.border_width_bottom = 1
-		bool_sb.border_color = _C_BORDER_INPUT
 		bool_sb.set_corner_radius_all(6)
-		bool_sb.content_margin_left = 6
-		bool_sb.content_margin_right = 6
-		bool_sb.content_margin_top = 5
-		bool_sb.content_margin_bottom = 5
+		bool_sb.set_content_margin_all(2)
 		_boolean_bar_panel.add_theme_stylebox_override("panel", bool_sb)
 	if is_instance_valid(boolean_container):
 		for row in boolean_container.get_children():
@@ -348,9 +371,15 @@ func _build_ui() -> void:
 	add_child(root_vbox)
 
 	# ── 1. CABECERA LIMPIA (SIN SELECTOR DE MODO DUPLICADO) ──
+	var header_m := MarginContainer.new()
+	header_m.add_theme_constant_override("margin_left", PAD_L)
+	header_m.add_theme_constant_override("margin_right", PAD_R)
+	header_m.add_theme_constant_override("margin_top", 4)
+	header_m.add_theme_constant_override("margin_bottom", 4)
+	root_vbox.add_child(header_m)
 	var header := VBoxContainer.new()
 	header.add_theme_constant_override("separation", 2)
-	root_vbox.add_child(header)
+	header_m.add_child(header)
 
 	var title_row := HBoxContainer.new()
 	title_row.add_theme_constant_override("separation", 6)
@@ -361,7 +390,27 @@ func _build_ui() -> void:
 	lbl_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lbl_title.add_theme_font_size_override("font_size", 12)
 	lbl_title.add_theme_color_override("font_color", _C_TEXT)
+	lbl_title.add_theme_font_override("font", _semibold())
+	lbl_title.clip_text = true
+	lbl_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	title_row.add_child(lbl_title)
+	# NOMBRE EDITABLE en la cabecera (como Figma): con un objeto, el título es
+	# el campo del nombre de la capa (Intro / salir del campo = renombrar)
+	_name_edit = LineEdit.new()
+	_name_edit.name = "InspectorName"
+	_name_edit.flat = true
+	_name_edit.visible = false
+	_name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_name_edit.add_theme_font_size_override("font_size", 12)
+	_name_edit.add_theme_font_override("font", _semibold())
+	_name_edit.add_theme_color_override("font_color", _C_TEXT)
+	_name_edit.tooltip_text = tr("Nombre de la capa")
+	_name_edit.text_submitted.connect(func(_t: String) -> void:
+		_commit_name()
+		_name_edit.release_focus())
+	_name_edit.focus_exited.connect(_commit_name)
+	title_row.add_child(_name_edit)
+	title_row.move_child(_name_edit, lbl_title.get_index() + 1)
 
 	# El selector de modo se mantiene instanciado para compatibilidad de tests,
 	# pero invisible y sin ocupar espacio en el panel de propiedades (se aloja en TopBar)
@@ -374,7 +423,9 @@ func _build_ui() -> void:
 	lbl_selection.text = tr("No selection")
 	lbl_selection.add_theme_font_size_override("font_size", 10)
 	lbl_selection.add_theme_color_override("font_color", _C_MUTED)
-	header.add_child(lbl_selection)
+	lbl_selection.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	# una sola línea: nombre a la izquierda, número de objetos a la derecha
+	title_row.add_child(lbl_selection)
 
 	var sep1 := HSeparator.new()
 	sep1.add_theme_constant_override("separation", 6)
@@ -385,15 +436,29 @@ func _build_ui() -> void:
 	scroll_container = ScrollContainer.new()
 	scroll_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll_container.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	# SHOW_NEVER (no DISABLED): el ancho mínimo del contenido no ensancha el
+	# inspector; mide siempre lo del lateral (igual que el Studio de Pro)
+	scroll_container.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	root_vbox.add_child(scroll_container)
 	# Botón central + arrastrar = desplazar (como en Capas).
 	preload("res://script_gdscript/ui/components/middle_drag_scroll.gd").attach(scroll_container)
 
+	# contenido con márgenes (Figma: nada pegado al borde) y una línea fina de
+	# borde a borde entre secciones, con aire arriba y abajo
+	var content_m := MarginContainer.new()
+	content_m.name = "ContentMargin"
+	content_m.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content_m.add_theme_constant_override("margin_left", PAD_L)
+	content_m.add_theme_constant_override("margin_right", PAD_R)
+	content_m.add_theme_constant_override("margin_top", 6)
+	content_m.add_theme_constant_override("margin_bottom", 16)
+	scroll_container.add_child(content_m)
 	content_container = VBoxContainer.new()
 	content_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	content_container.add_theme_constant_override("separation", 6)
-	scroll_container.add_child(content_container)
+	content_container.add_theme_constant_override("separation", SECTION_GAP)
+	content_m.add_child(content_container)
+	content_container.draw.connect(_draw_section_lines)
+	content_container.sort_children.connect(content_container.queue_redraw)
 
 	# ── SECCION VACÍA: PROPIEDADES DE LIENZO / PÁGINA (CUANDO NO HAY SELECCIÓN) ──
 	_build_canvas_section()
@@ -424,10 +489,16 @@ func _build_ui() -> void:
 	_build_3d_model_section()
 
 	# Lo que el modelo tiene y Modern no mostraba (UX-06).
-	content_container.add_child(InspectorExtraProps.create(["name", "visible", "corner_style", "corner_style_tl", "corner_style_tr", "corner_style_br", "corner_style_bl",
+	# (sin «Nombre» ni «Visible»: ya están en Capas y en el ojo de Opacidad;
+	# los tipos de cada esquina, en un apartado plegable debajo)
+	var extra_group := VBoxContainer.new()
+	extra_group.name = "ExtraGroup"
+	extra_group.add_theme_constant_override("separation", 6)
+	content_container.add_child(extra_group)
+	extra_group.add_child(InspectorExtraProps.create(["corner_style",
 		"is_regular", "poly_angle", "poly_aspect", "inner_corner_radius", "star_angle",
 		"drop_curvature", "text_align", "text_valign", "indent_left", "indent_right", "indent_first",
-		"columns", "column_gap", "text_direction", "text_language", "ot_liga", "ot_dlig", "ot_smcp", "ot_onum", "ot_tnum", "ot_frac", "ot_zero", "ot_ss01", "ot_swsh", "light_rotation_x", "light_rotation_y",
+		"columns", "column_gap", "light_rotation_x", "light_rotation_y",
 		"path_text_content", "path_text_size", "path_text_spacing",
 		"path_text_align", "path_text_offset", "path_text_start", "path_text_end",
 		"path_text_valign", "path_text_reverse", "path_text_flip",
@@ -441,6 +512,9 @@ func _build_ui() -> void:
 		"lamp_cone", "lamp_shadow_color", "lamp_shadow_soft", "lamp_shadow_length", "lamp_shadow_fade", "lamp_height", "casts_shadow", "group_shadow_joint",
 		"table_header", "table_zebra", "table_font_size", "table_row_h", "table_border", "table_align",
 		"table_header_bg", "table_header_fg", "table_cell_bg", "table_zebra_bg", "table_text_color", "table_border_color"], "ExtraProps"))
+	extra_group.add_child(_fold("Tipo por esquina", InspectorExtraProps.create(["corner_style_tl", "corner_style_tr", "corner_style_br", "corner_style_bl"], "ExtraCornerTypes")))
+	# dirección, idioma y funciones OpenType: poco usadas → plegadas
+	extra_group.add_child(_fold("Texto avanzado", InspectorExtraProps.create(["text_direction", "text_language", "ot_liga", "ot_dlig", "ot_smcp", "ot_onum", "ot_tnum", "ot_frac", "ot_zero", "ot_ss01", "ot_swsh"], "ExtraTextAdvanced")))
 
 	# ── SECCION E: RELLENO (FILL - FILA COMPACTA) ──
 	_build_fill_section()
@@ -456,6 +530,8 @@ func _build_ui() -> void:
 	# ── SECCION G: EFECTOS (SHADOW - FILA COMPACTA) ──
 	_build_effects_section()
 	_embed_full(sec_effects, "res://scenes/ui/panels/effects/effects.tscn", "FullEffects")
+	_effects_header_add.call_deferred()
+	_stroke_header_add.call_deferred()
 	# (Patrones: botón «Patrones» de la barra de arriba → panel flotante)
 	# Filtros y Vectorizar también aquí (antes solo en la ventana de Smart).
 	content_container.add_child(InspectorFxSections.create(InspectorFxSections.FILTERS, "SecFilters"))
@@ -527,11 +603,12 @@ func _create_section_header(title: String, on_add: Callable = Callable()) -> Con
 	hbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 	var lbl := Label.new()
-	lbl.text = tr(title)
+	lbl.text = _sentence(tr(title))
 	lbl.set_meta("header_title_key", title)
 	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lbl.add_theme_font_size_override("font_size", 10)
-	lbl.add_theme_color_override("font_color", _C_MUTED)
+	lbl.add_theme_font_size_override("font_size", 11)
+	lbl.add_theme_color_override("font_color", _C_TEXT)
+	lbl.add_theme_font_override("font", _semibold())
 	hbox.add_child(lbl)
 
 	if on_add.is_valid():
@@ -540,6 +617,153 @@ func _create_section_header(title: String, on_add: Callable = Callable()) -> Con
 		hbox.add_child(btn_add)
 
 	return hbox
+
+## Efectos como Figma: «+» en la cabecera (el menú del panel completo) y sin
+## el botón grande «+ Añadir efecto».
+func _effects_header_add() -> void:
+	if not is_instance_valid(sec_effects) or sec_effects.get_child_count() == 0:
+		return
+	var fx_panel: Node = null
+	for n in sec_effects.find_children("*", "", true, false):
+		if n.has_method("open_add_menu"):
+			fx_panel = n
+			break
+	if fx_panel == null:
+		return
+	fx_panel.set("header_add", true)
+	var big: Node = fx_panel.get("_add_button")
+	if big is Control:
+		(big as Control).visible = false
+	var head := sec_effects.get_child(0)
+	var plus: Button = null
+	for b in head.get_children():
+		if b is Button:
+			plus = b
+	if plus == null:
+		plus = _create_chip_button("+", tr("Añadir efecto"), Vector2(20, 20))
+		head.add_child(plus)
+	for c in plus.pressed.get_connections():
+		plus.pressed.disconnect(c["callable"])
+	plus.tooltip_text = tr("Añadir efecto")
+	plus.visible = true
+	plus.name = "EffectsAdd"
+	var fp := fx_panel
+	plus.pressed.connect(func() -> void: fp.open_add_menu(plus))
+
+var _fold_heads: Array = []
+
+const PAD_L := 14
+const PAD_R := 10
+const SECTION_GAP := 22
+
+## Líneas entre secciones (como Figma): de borde a borde del panel, a mitad
+## del hueco entre una sección visible y la siguiente. Los plegables y las
+## piezas que van con la sección anterior no llevan línea.
+func _draw_section_lines() -> void:
+	var first := true
+	var col := _C_BORDER_INPUT
+	for c in content_container.get_children():
+		var ctl := c as Control
+		if ctl == null or not ctl.visible or ctl.size.y < 2.0:
+			continue
+		if first:
+			first = false
+			continue
+		if ctl.has_meta("_no_line"):
+			continue
+		var y := ctl.position.y - SECTION_GAP * 0.5
+		content_container.draw_line(Vector2(-PAD_L, y), Vector2(content_container.size.x + PAD_R, y), col, 1.0)
+
+## Trazo como Figma: sin trazo, solo «Trazo  +»; con trazo, sus controles.
+var _stroke_plus: Button = null
+
+func _stroke_header_add() -> void:
+	if not is_instance_valid(sec_stroke) or sec_stroke.get_child_count() == 0:
+		return
+	var head := sec_stroke.get_child(0)
+	_stroke_plus = _create_chip_button("+", tr("Añadir trazo"), Vector2(20, 20))
+	_stroke_plus.name = "StrokeAdd"
+	head.add_child(_stroke_plus)
+	_stroke_plus.pressed.connect(func() -> void:
+		var ic = get_node_or_null("/root/InspectorCore")
+		if ic == null:
+			return
+		var props: Dictionary = ic.current_props()
+		var col: Color = props.get("stroke_color", {}).get("value", Color.BLACK) if props.has("stroke_color") else Color.BLACK
+		if ic.has_method("apply_multi"):
+			ic.apply_multi({"stroke_width": 1.0, "stroke_color": Color(col.r, col.g, col.b, 1.0) if col.a > 0.01 else Color.BLACK}, "Añadir trazo")
+		else:
+			ic.apply("stroke_width", 1.0)
+		_update_stroke_empty.call_deferred())
+	var ic2 = get_node_or_null("/root/InspectorCore")
+	if ic2 and ic2.has_signal("changed"):
+		ic2.changed.connect(func(_p = null) -> void: _update_stroke_empty.call_deferred())
+	_update_stroke_empty()
+
+func _update_stroke_empty() -> void:
+	if not is_instance_valid(sec_stroke) or not is_instance_valid(_stroke_plus):
+		return
+	var ic = get_node_or_null("/root/InspectorCore")
+	var props: Dictionary = ic.current_props() if ic else {}
+	if not props.has("stroke_width"):
+		return
+	var w := float(props["stroke_width"].get("value", 0.0))
+	var c: Color = props.get("stroke_color", {}).get("value", Color(0, 0, 0, 0)) if props.has("stroke_color") else Color(0, 0, 0, 0)
+	var mixed := bool(props["stroke_width"].get("mixed", false))
+	var has := mixed or (w > 0.01 and c.a > 0.01)
+	var full := sec_stroke.find_child("FullStroke", true, false) as Control
+	if full:
+		full.visible = has
+	_stroke_plus.visible = not has
+
+## Apartado PLEGABLE (cerrado por defecto) para opciones poco usadas: la
+## cabecera solo aparece si su contenido tiene algo que mostrar.
+func _fold(title: String, inner: Control) -> Control:
+	var box := VBoxContainer.new()
+	box.name = "Fold_" + title.replace(" ", "_")
+	box.add_theme_constant_override("separation", 4)
+	var head := Button.new()
+	head.flat = true
+	head.focus_mode = Control.FOCUS_NONE
+	head.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	head.add_theme_font_size_override("font_size", 11)
+	head.add_theme_color_override("font_color", _C_TEXT)
+	head.add_theme_color_override("font_hover_color", _C_TEXT)
+	head.set_meta("_fold_head", true)
+	_fold_heads.append(head)
+	head.text = "▸  " + tr(title)
+	box.add_child(head)
+	var body := VBoxContainer.new()
+	body.visible = false
+	box.add_child(body)
+	body.add_child(inner)
+	head.pressed.connect(func() -> void:
+		body.visible = not body.visible
+		head.text = ("▾  " if body.visible else "▸  ") + tr(title))
+	var upd := func() -> void: box.visible = inner.visible
+	inner.visibility_changed.connect(upd)
+	upd.call_deferred()
+	return box
+
+## Títulos de sección como Figma: en tipo frase («Relleno», no «RELLENO»).
+static func _sentence(t: String) -> String:
+	if t == t.to_upper() and t.length() > 1:
+		var low := t.to_lower()
+		return low.substr(0, 1).to_upper() + low.substr(1)
+	return t
+
+static var _semibold_font: Font = null
+## Fuente seminegrita para los títulos (la de la interfaz con algo de peso).
+static func _semibold() -> Font:
+	if _semibold_font == null:
+		var fv := FontVariation.new()
+		fv.base_font = ThemeDB.fallback_font
+		var th := ThemeDB.get_project_theme()
+		if th and th.default_font:
+			fv.base_font = th.default_font
+		fv.variation_embolden = 0.45
+		_semibold_font = fv
+	return _semibold_font
 
 func _add_section_header(title: String, on_add: Callable = Callable()) -> void:
 	var sep := HSeparator.new()
@@ -617,6 +841,7 @@ func _build_align_section() -> void:
 	# Panel común Alinear y distribuir (Alinear a, alinear, distribuir,
 	# espacio fijo): el mismo en Smart, Modern y Pro.
 	var align_panel = preload("res://script_gdscript/ui/components/align_panel.gd").new()
+	align_panel.compact = true   # Modern: una fila, como Figma
 	sec_align.add_child(align_panel)
 
 	# ── Sub-barra Booleana (Union, Subtract, Intersect, Exclude / Actions) ──
@@ -632,10 +857,11 @@ func _build_align_section() -> void:
 	bool_sb.border_width_bottom = 1
 	bool_sb.border_color = _C_BORDER_INPUT
 	bool_sb.set_corner_radius_all(6)
-	bool_sb.content_margin_left = 6
-	bool_sb.content_margin_right = 6
-	bool_sb.content_margin_top = 5
-	bool_sb.content_margin_bottom = 5
+	bool_sb.content_margin_left = 2
+	bool_sb.content_margin_right = 2
+	bool_sb.content_margin_top = 2
+	bool_sb.content_margin_bottom = 2
+	bool_sb.set_border_width_all(0)   # sin caja con borde: fila de iconos sobre el fondo de campo
 	_boolean_bar_panel.add_theme_stylebox_override("panel", bool_sb)
 	sec_align.add_child(_boolean_bar_panel)
 
@@ -649,10 +875,8 @@ func _build_align_section() -> void:
 	row_ops.add_theme_constant_override("separation", 4)
 	boolean_container.add_child(row_ops)
 
-	var row_acts := HBoxContainer.new()
-	row_acts.alignment = BoxContainer.ALIGNMENT_CENTER
-	row_acts.add_theme_constant_override("separation", 4)
-	boolean_container.add_child(row_acts)
+	# una sola fila (como Figma): 4 operaciones | 3 acciones
+	var row_acts := row_ops
 
 	var bool_ops_primary := [
 		{"key": "union", "tooltip": "Unión Booleana (No destructiva)", "icon": "res://icon/UI/boolean_union.svg", "fallback": "⋃"},
@@ -668,7 +892,7 @@ func _build_align_section() -> void:
 	]
 
 	for b in bool_ops_primary:
-		var btn := _create_flat_icon_button(b["fallback"], b["tooltip"], Vector2(34, 26))
+		var btn := _create_flat_icon_button(b["fallback"], b["tooltip"], Vector2(28, 26))
 		if ResourceLoader.exists(b["icon"]):
 			var raw_tex: Texture2D = load(b["icon"])
 			var tm = get_node_or_null("/root/ThemeManager")
@@ -684,8 +908,11 @@ func _build_align_section() -> void:
 		btn.pressed.connect(func(): _on_boolean_action_pressed(k))
 		row_ops.add_child(btn)
 
+	var bsep := VSeparator.new()
+	bsep.custom_minimum_size = Vector2(6, 0)
+	row_ops.add_child(bsep)
 	for b in bool_ops_secondary:
-		var btn := _create_flat_icon_button(b["fallback"], b["tooltip"], Vector2(34, 26))
+		var btn := _create_flat_icon_button(b["fallback"], b["tooltip"], Vector2(28, 26))
 		if ResourceLoader.exists(b["icon"]):
 			var raw_tex: Texture2D = load(b["icon"])
 			var tm = get_node_or_null("/root/ThemeManager")
@@ -769,31 +996,30 @@ func _on_boolean_action_pressed(op: String) -> void:
 # ── SECCIÓN APARIENCIA ──
 func _build_appearance_section() -> void:
 	sec_appearance = VBoxContainer.new()
-	sec_appearance.add_theme_constant_override("separation", 4)
+	sec_appearance.add_theme_constant_override("separation", 6)
 	content_container.add_child(sec_appearance)
 
-	sec_appearance.add_child(_create_section_header("APPEARANCE"))
+	# Como Figma: el ojo en la cabecera y «Opacidad» encima de su campo
+	var head := _create_section_header("APPEARANCE")
+	sec_appearance.add_child(head)
+	btn_toggle_visibility = _create_chip_button("👁", "Alternar visibilidad del objeto", Vector2(24, 22))
+	btn_toggle_visibility.pressed.connect(_on_toggle_visibility_pressed)
+	head.add_child(btn_toggle_visibility)
+
+	var lbl_op := Label.new()
+	lbl_op.text = tr("Opacidad")
+	lbl_op.add_theme_font_size_override("font_size", 10)
+	lbl_op.add_theme_color_override("font_color", _C_MUTED)
+	sec_appearance.add_child(lbl_op)
 
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6)
 	sec_appearance.add_child(row)
-
-	var lbl_op := Label.new()
-	lbl_op.text = "Opacity"
-	lbl_op.add_theme_font_size_override("font_size", 10)
-	lbl_op.add_theme_color_override("font_color", _C_MUTED)
-	lbl_op.custom_minimum_size = Vector2(46, 0)
-	row.add_child(lbl_op)
-
 	spin_opacity = NumericField.new("", "%", 0.0, 100.0, 1.0)
 	spin_opacity.value = 100.0
 	spin_opacity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	spin_opacity.value_changed.connect(_on_fill_opacity_changed)
 	row.add_child(spin_opacity)
-
-	btn_toggle_visibility = _create_chip_button("👁", "Alternar visibilidad del objeto", Vector2(26, 24))
-	btn_toggle_visibility.pressed.connect(_on_toggle_visibility_pressed)
-	row.add_child(btn_toggle_visibility)
 
 # ── SECCIÓN TIPOGRAFÍA (TEXTO CONTEXTUAL - SECCIÓN 4.2) ──
 func _build_typography_section() -> void:
@@ -1767,7 +1993,7 @@ func _connect_inspector_core() -> void:
 func _on_language_changed(_locale: String) -> void:
 	for lbl in find_children("", "Label", true, false):
 		if lbl.has_meta("header_title_key"):
-			lbl.text = tr(String(lbl.get_meta("header_title_key")))
+			lbl.text = _sentence(tr(String(lbl.get_meta("header_title_key"))))
 
 func _on_align_pressed(direction: String) -> void:
 	var ic = get_node_or_null("/root/InspectorCore")
@@ -1928,7 +2154,7 @@ func _on_selection_size_changed(count: int) -> void:
 	_dedupe_parametric.call_deferred()
 	_dedupe_corner_radius.call_deferred()
 	if count == 0:
-		lbl_title.text = tr("Page")
+		_set_title(tr("Page"), false)
 		lbl_selection.text = tr("No selection")
 		if is_instance_valid(sec_canvas): sec_canvas.visible = true
 		if is_instance_valid(sec_align): sec_align.visible = false
@@ -1951,7 +2177,7 @@ func _on_selection_size_changed(count: int) -> void:
 		if is_instance_valid(sec_fill) and sec_fill.get_child_count() > 0:
 			var fh := sec_fill.get_child(0)
 			if fh.get_child_count() > 0 and fh.get_child(0) is Label:
-				(fh.get_child(0) as Label).text = tr("FILL")
+				(fh.get_child(0) as Label).text = _sentence(tr("FILL"))
 		var kind := _get_selected_kind()
 		var ic = get_node_or_null("/root/InspectorCore")
 		var sel_node: Node = null
@@ -2039,7 +2265,7 @@ func _on_selection_size_changed(count: int) -> void:
 					sec_fill.visible = true
 					var hdr = sec_fill.get_child(0) if sec_fill.get_child_count() > 0 else null
 					if hdr and hdr.get_child_count() > 0 and hdr.get_child(0) is Label:
-						hdr.get_child(0).text = tr("TEXT COLOR")
+						hdr.get_child(0).text = _sentence(tr("TEXT COLOR"))
 				if is_instance_valid(sec_stroke): sec_stroke.visible = true
 				if is_instance_valid(sec_effects): sec_effects.visible = true
 				if is_instance_valid(sec_export): sec_export.visible = true
@@ -2082,7 +2308,7 @@ func _on_selection_size_changed(count: int) -> void:
 					sec_fill.visible = true
 					var hdr = sec_fill.get_child(0) if sec_fill.get_child_count() > 0 else null
 					if hdr and hdr.get_child_count() > 0 and hdr.get_child(0) is Label:
-						hdr.get_child(0).text = "FILL"
+						hdr.get_child(0).text = _sentence(tr("FILL"))
 				if is_instance_valid(sec_stroke): sec_stroke.visible = true
 				if is_instance_valid(sec_effects): sec_effects.visible = true
 				if is_instance_valid(sec_export): sec_export.visible = true
@@ -2090,10 +2316,10 @@ func _on_selection_size_changed(count: int) -> void:
 		if count == 1:
 			var props: Dictionary = ic.current_props() if ic else {}
 			var sname = props.get("name", {}).get("value", "Rectangle")
-			lbl_title.text = str(sname)
+			_set_title(str(sname), true)
 			lbl_selection.text = tr("1 object selected")
 		else:
-			lbl_title.text = "Selection"
+			_set_title(tr("Selection"), false)
 			lbl_selection.text = tr("%d objects selected") % count
 
 		var show_bool: bool = count > 1 or (sel_node != null and sel_node is VectorBooleanScript)

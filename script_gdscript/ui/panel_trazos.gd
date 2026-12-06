@@ -361,6 +361,22 @@ func _build_compact_ui() -> void:
 		_num_width = _StrokeWidthField.new("≡")
 		row_color.add_child(_num_width)
 	var at := (vb.get_node("RowAlign") as Node).get_index() + 1
+	# Inspector Modern (como Figma): color, grosor y alinear a la vista; el
+	# resto (extremos, estilo, perfil, unión, orden) tras «Más opciones».
+	_more_mode = _in_docked()
+	if _more_mode:
+		_more_btn = Button.new()
+		_more_btn.name = "StrokeMore"
+		_more_btn.flat = true
+		_more_btn.focus_mode = Control.FOCUS_NONE
+		_more_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		_more_btn.add_theme_font_size_override("font_size", 11)
+		_more_btn.pressed.connect(func() -> void:
+			_more_open = not _more_open
+			_apply_more())
+		vb.add_child(_more_btn)
+		vb.move_child(_more_btn, at)
+		at += 1
 	var ends := _row(vb, "RowEnds", tr("Extremos"), at)
 	ends.add_child(_chip("start", "marker", 0, true, tr("Inicio del trazo: punta y remate"), 58))
 	ends.add_child(_chip("end", "marker", 0, false, tr("Fin del trazo: punta y remate"), 58))
@@ -375,7 +391,49 @@ func _build_compact_ui() -> void:
 	var br := StrokeBehindRow.new(_LABEL_W)   # UX-18
 	vb.add_child(br)
 	vb.move_child(br, at + 4)
+	_more_rows = [jr, br]
 	_theme_compact_ui()
+	_apply_more()
+
+var _more_mode := false
+static var _more_open := false
+var _more_btn: Button = null
+var _more_rows: Array = []
+var _last_props: Dictionary = {}
+
+func _in_docked() -> bool:
+	var n: Node = get_parent()
+	while n:
+		if String(n.name) == "DockedInspector":
+			return true
+		n = n.get_parent()
+	return false
+
+## Muestra / oculta las opciones avanzadas del trazo (solo en Modern).
+func _apply_more() -> void:
+	if not _more_mode:
+		return
+	if is_instance_valid(_more_btn):
+		_more_btn.text = ("▾  " if _more_open else "▸  ") + tr("Más opciones")
+		var tm := get_node_or_null("/root/ThemeManager")
+		if tm:
+			_more_btn.add_theme_color_override("font_color", tm.get_color(tm.Slot.PANEL_TEXT))
+			_more_btn.add_theme_color_override("font_hover_color", tm.get_color(tm.Slot.PANEL_TEXT))
+	var vb := find_child("BoxContainer", false, false)
+	if vb == null:
+		vb = get_node_or_null("MarginContainer/BoxContainer")
+	if vb:
+		for pair in [["RowProfile", "stroke_profile"], ["RowEnds", "stroke_cap_start"], ["RowStyleChip", "stroke_style"]]:
+			var row := vb.get_node_or_null(String(pair[0])) as Control
+			if row:
+				row.visible = _more_open and (_last_props.is_empty() or _last_props.has(pair[1]))
+	for r in _more_rows:
+		if is_instance_valid(r):
+			if _more_open:
+				r.remove_meta("_folded")
+			else:
+				r.set_meta("_folded", true)
+			(r as Control).visible = _more_open and (_last_props.is_empty() or _last_props.has("stroke_join" if r is StrokeJoinRow else "stroke_behind_fill"))
 
 func _row(vb: Node, nm: String, text: String, idx: int) -> HBoxContainer:
 	var row := HBoxContainer.new()
@@ -428,6 +486,8 @@ func _popover_anchor() -> Control:
 	return a
 
 func _theme_compact_ui() -> void:
+	if _more_mode and is_instance_valid(_more_btn):
+		_apply_more.call_deferred()   # color de «Más opciones» con el tema
 	for key in _chips:
 		var b: Button = _chips[key]
 		if not is_instance_valid(b):
@@ -467,10 +527,11 @@ func _update_swatches(props: Dictionary) -> void:
 	if vb == null:
 		vb = get_node_or_null("MarginContainer/BoxContainer")
 	if vb:
+		_last_props = props
 		for pair in [["RowProfile", "stroke_profile"], ["RowEnds", "stroke_cap_start"], ["RowStyleChip", "stroke_style"]]:
 			var row := vb.get_node_or_null(String(pair[0])) as Control
 			if row:
-				row.visible = props.has(pair[1])
+				row.visible = props.has(pair[1]) and (_more_open or not _more_mode)
 	if is_instance_valid(_num_width) and props.has("stroke_width"):
 		if props["stroke_width"]["mixed"]:
 			_num_width.set_mixed(true)

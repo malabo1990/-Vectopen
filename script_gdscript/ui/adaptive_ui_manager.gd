@@ -1450,7 +1450,12 @@ func _ensure_patterns_panel(bv: Node, main_root: Node) -> void:
 		panel.offset_bottom = 66.0 + 560.0
 		# diferido: esto corre mientras main monta a sus hijos (add_child
 		# directo falla con «parent node is busy» y el panel quedaba fuera)
-		main_root.add_child.call_deferred(panel)
+		# (solo si nadie lo ha añadido antes: abrirlo justo al arrancar lo
+		# añadía dos veces → «already has a parent»)
+		var mr := main_root
+		(func() -> void:
+			if is_instance_valid(panel) and panel.get_parent() == null and is_instance_valid(mr):
+				mr.add_child(panel)).call_deferred()
 		_pattern_panel = panel
 	if not is_instance_valid(bv) or bv.get_node_or_null("ButtonPatterns") != null:
 		return
@@ -1560,6 +1565,18 @@ func _docked_free_area() -> Rect2:
 	else:
 		if is_instance_valid(side) and side.is_visible_in_tree():
 			right = side.get_global_rect().position.x
+		# a la izquierda: tras la columna de herramientas / Capas y la regla
+		# vertical (un panel ancho como Exportar se metía debajo)
+		if is_instance_valid(layout_node) and layout_node.is_visible_in_tree():
+			left = maxf(left, layout_node.get_global_rect().end.x)
+	if is_instance_valid(windows_regla) and windows_regla.is_visible_in_tree():
+		var rv := windows_regla.get_node_or_null("regla vertical") as Control
+		if rv and rv.is_visible_in_tree():
+			var rvr := rv.get_global_rect()
+			if _is_mirrored():
+				right = minf(right, rvr.position.x)
+			else:
+				left = maxf(left, rvr.end.x)
 	return Rect2(Vector2(left, top), Vector2(maxf(120.0, right - left), maxf(100.0, bottom - top)))
 
 func _place_floating(p: Control) -> void:
@@ -1576,6 +1593,16 @@ func _place_floating(p: Control) -> void:
 	var free := _docked_free_area()
 	var vp := get_viewport().get_visible_rect().size
 	var w := maxf(p.size.x, p.get_combined_minimum_size().x)
+	# Paneles que en Smart se estiran (Exportar): en Modern / Pro, a lo ancho
+	# del sitio libre como mucho; ninguno pasa del área libre (sin taparse con
+	# las reglas, las herramientas o el lateral)
+	var sl: Array = p.get_meta("smart_layout")
+	if not is_equal_approx(float(sl[0]), float(sl[2])):
+		w = maxf(p.get_combined_minimum_size().x, 640.0)
+	w = minf(w, free.size.x - EDGE_GAP * 2.0)
+	# crece hacia la IZQUIERDA desde el borde del lateral (si su mínimo es mayor
+	# que lo pedido, no se reparte hacia los dos lados tapando el lateral)
+	p.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	var h := minf(maxf(p.size.y, p.get_combined_minimum_size().y), free.size.y - EDGE_GAP * 2.0)
 	# Anclado a la DERECHA: el panel de efectos ensancha hacia la izquierda
 	# con el borde derecho fijo (pestaña Shader), igual que en Smart.
@@ -2304,7 +2331,11 @@ func set_left_dock_width(w: float) -> void:
 ## Modern: Inspector · Pro: barra lateral. Borde IZQUIERDO del panel (el
 ## lienzo y la regla se apartan). Doble clic = ancho por defecto. Se guarda
 ## por modo. En Pro el lateral además puede flotar en su propia ventana.
-const RIGHT_DEFAULT_W := {"modern": 268.0, "professional": PRO_RIGHT_W}
+## MISMO ANCHO en Modern y Pro (inspector / Studio): 280 px por defecto y el
+## que elija el usuario vale para los dos (antes 268 y 272, y el de Modern
+## crecía con su contenido y tapaba los paneles flotantes ya abiertos).
+const SIDE_W := 280.0
+const RIGHT_DEFAULT_W := {"modern": SIDE_W, "professional": SIDE_W}
 const RIGHT_MIN_W := 240.0
 var _right_resizer: Control = null
 var _inspector_floating := false
@@ -2320,7 +2351,7 @@ func right_dock_width(mode: String) -> float:
 	var LS = load("res://script_gdscript/ui/panels/layers_settings.gd")
 	var cfg := ConfigFile.new()
 	cfg.load(LS.CFG)
-	var w := float(cfg.get_value("panel", "inspector_width_" + mode, 0.0))
+	var w := float(cfg.get_value("panel", "inspector_width", 0.0))
 	if w <= 0.0:
 		w = float(RIGHT_DEFAULT_W.get(mode, 268.0))
 	return clampf(w, RIGHT_MIN_W, _right_max_w())
@@ -2368,6 +2399,18 @@ func set_right_dock_width(w: float) -> void:
 		if regla_h:
 			regla_h.offset_right = -w
 			regla_h.queue_redraw()
+	_replace_open_floating.call_deferred()
+
+## Los paneles flotantes abiertos siguen al borde del lateral (al cambiar su
+## ancho no quedan tapados).
+func _replace_open_floating() -> void:
+	var main := layout_node.get_parent() if is_instance_valid(layout_node) else null
+	if main == null or _ui_mode() == "smart":
+		return
+	for n in FLOATING_PANELS:
+		var fp := main.find_child(n, true, false) as Control
+		if fp and fp.visible and fp.has_meta("smart_layout"):
+			_place_floating(fp)
 
 func _ensure_right_resizer() -> void:
 	if not is_instance_valid(_right_resizer):
@@ -2388,10 +2431,10 @@ func _ensure_right_resizer() -> void:
 			@warning_ignore("confusable_local_declaration")
 			var p := _right_panel()
 			if p:
-				load("res://script_gdscript/ui/panels/layers_settings.gd").save_value("inspector_width_" + _ui_mode(), roundf(p.size.x)))
+				load("res://script_gdscript/ui/panels/layers_settings.gd").save_value("inspector_width", roundf(p.size.x)))
 		_right_resizer.reset_requested.connect(func() -> void:
 			var mode := _ui_mode()
-			load("res://script_gdscript/ui/panels/layers_settings.gd").save_value("inspector_width_" + mode, 0.0)
+			load("res://script_gdscript/ui/panels/layers_settings.gd").save_value("inspector_width", 0.0)
 			set_right_dock_width(float(RIGHT_DEFAULT_W.get(mode, 268.0))))
 	_right_resizer.edge_left = not _is_mirrored()
 	_right_resizer.target = _right_panel()

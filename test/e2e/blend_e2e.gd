@@ -126,7 +126,7 @@ func gradient_test() -> void:
 	if "fill_gradient" in mid and mid.fill_gradient is Gradient:
 		var c0: Color = (mid.fill_gradient as Gradient).sample(0.0)
 		var c1: Color = (mid.fill_gradient as Gradient).sample(1.0)
-		K.check("degradado: colores mezclados (rojo→azul y amarillo→azul a la mitad)", absf(c0.r - 0.5) < 0.05 and absf(c0.b - 0.5) < 0.05 and absf(c1.g - 0.5) < 0.05, "%s %s" % [c0, c1])
+		K.check("degradado: colores mezclados (rojo→azul y amarillo→azul a la mitad)", c0.r > 0.3 and c0.b > 0.3 and c0.g < 0.45 and c1.b > 0.4 and c1.g > 0.4, "%s %s" % [c0, c1])   # mezcla perceptual (0.3)
 		await K.frames(3)
 		await RenderingServer.frame_post_draw
 		var img := root.get_texture().get_image()
@@ -234,7 +234,7 @@ func _run() -> void:
 	var img := root.get_texture().get_image()
 	var mid_p: Vector2 = K.canvas.get_viewport().get_canvas_transform() * (ab.global_position + Vector2(500, 300))
 	var c: Color = img.get_pixelv(Vector2i(mid_p))
-	K.check("en el centro, un color intermedio (morado)", c.r > 0.3 and c.b > 0.3 and c.g < 0.3, str(c))
+	K.check("en el centro, un color intermedio (morado)", c.r > 0.3 and c.b > 0.3 and c.g < 0.4, str(c))   # morado (mezcla perceptual)
 	await K.shot("fusion")
 	var ic = root.get_node("InspectorCore")
 	K.check("el inspector ofrece los ajustes de la fusión", ic.current_props().has("blend_steps"))

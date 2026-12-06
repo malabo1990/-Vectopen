@@ -177,6 +177,16 @@ const REFERENCE := [
 	["Complementos", "unregister_operator(id)", "Quita una acción"],
 	["Complementos", "operators(complemento = \"\") -> Array", "Acciones registradas"],
 	["Complementos", "run_operator(id) -> bool", "Ejecuta una acción registrada"],
+	["Formas", "shape_curve(shape) -> Dictionary", "Curva de una figura (puntos y tiradores) en coordenadas locales"],
+	["Patrones", "set_stroke_pattern(node, id, params = {}) -> bool", "Patrón en el trazo (escala, giro, desplazamiento, opacidad)"],
+	["Máscaras", "set_mask_by(mask_shape, by = \"stroke\") -> bool", "Cómo recorta la máscara: relleno, trazo o ambos"],
+	["3D", "to_3d(node, params = {}) -> Node2D", "Convierte una figura / grupo en 3D (extruir o revolución), no destructivo"],
+	["3D", "release_3d(model) -> Node2D", "«Volver a 2D»: saca el dibujo original del modelo"],
+	["3D", "edit_3d_source(model, on = true) -> bool", "«Editar forma»: edita el dibujo 2D y el 3D se rehace en vivo"],
+	["3D", "add_mannequin(pos = Vector2.INF, pose = \"stand\", height_px = 420.0) -> Node2D", "Maniquí 3D de referencia (poses y articulaciones)"],
+	["3D", "set_mannequin_pose(model, pose) -> bool", "Pose del maniquí: stand, walk, run, sit, wave, think, jump, hero, tpose"],
+	["3D", "add_primitive(kind, pos = Vector2.INF, side_px = 260.0, color = Color(0.27, 0.55, 0.95), material = \"glossy\") -> Node2D", "Figura 3D: cube, sphere, cylinder, cone, pyramid, torus, capsule, prism"],
+	["3D", "export_3d(model, path) -> bool", "Exporta el modelo 3D a .glb o .obj"],
 ]
 
 ## Nombre del método de una entrada de REFERENCE ("add_rect(…)" → "add_rect").
@@ -2950,6 +2960,47 @@ func add_mannequin(pos: Vector2 = Vector2.INF, pose: String = "stand", height_px
 			m.get_parent().remove_child(m)
 	put.call()
 	_record("Añadir maniquí", put, take, false)
+	if sm and sm.has_method("select"):
+		sm.select(m)
+	return m
+
+## FIGURA 3D BÁSICA: "cube", "sphere", "cylinder", "cone", "pyramid", "torus",
+## "capsule" o "prism", en `pos` (centro de la página si se omite), con su
+## color y material (matte · glossy · metal · plastic). Con deshacer.
+func add_primitive(kind: String, pos: Vector2 = Vector2.INF, side_px: float = 260.0, color: Color = Color(0.27, 0.55, 0.95), material: String = "glossy") -> Node2D:
+	var M3 = load("res://script_gdscript/shapes/VectorModel3D.gd")
+	if not (kind in M3.PRIMITIVES):
+		error("add_primitive: tipo desconocido «%s». Usa %s" % [kind, str(M3.PRIMITIVES)])
+		return null
+	var ab: Node2D = artboard()
+	if ab == null:
+		error("add_primitive: no hay página activa")
+		return null
+	var m = M3.new()
+	m.name = {"cube": "Cubo", "sphere": "Esfera", "cylinder": "Cilindro", "cone": "Cono", "pyramid": "Pirámide",
+		"torus": "Toro", "capsule": "Cápsula", "prism": "Prisma"}.get(kind, "Figura 3D")
+	m.size = Vector2(side_px, side_px)
+	var parent: Node2D = ab.get_node_or_null("VectorDrawingLayer") if ab.get_node_or_null("VectorDrawingLayer") else ab
+	var at: Vector2 = pos if pos != Vector2.INF else (ab.get("artboard_size") * 0.5 if "artboard_size" in ab else Vector2(400, 300))
+	m.position = at
+	if "doc_position" in m:
+		m.doc_position = DVec2.from_v2(at)
+	m.light_preset = "Estudio"
+	m.extrude_material = material
+	m.prim_color = color
+	m.prim_kind = kind
+	m.model_rotation = Vector3(22.0, 32.0, 0.0) if kind in ["cube", "pyramid", "prism"] else Vector3(20.0, 0.0, 0.0)
+	var sm := _n("SelectionManager")
+	var put := func() -> void:
+		parent.add_child(m)
+		m.owner = parent if "artboard_size" in parent else parent.owner
+	var take := func() -> void:
+		if sm and sm.has_method("is_selected") and sm.is_selected(m):
+			sm.deselect(m)
+		if m.get_parent():
+			m.get_parent().remove_child(m)
+	put.call()
+	_record("Añadir %s" % m.name, put, take, false)
 	if sm and sm.has_method("select"):
 		sm.select(m)
 	return m

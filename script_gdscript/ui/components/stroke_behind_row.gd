@@ -65,7 +65,7 @@ func _on_toggled(on: bool) -> void:
 func _on_props(props: Dictionary) -> void:
 	if not is_instance_valid(self):
 		return
-	visible = props.has("stroke_behind_fill")
+	visible = props.has("stroke_behind_fill") and not has_meta("_folded")   # (plegado en «Más opciones» de Modern)
 	if not visible:
 		return
 	_guard = true

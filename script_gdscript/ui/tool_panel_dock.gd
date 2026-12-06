@@ -140,6 +140,14 @@ func host(panel: Control) -> void:
 	# Flotando llevan z_index 100; acoplados no deben tapar popovers del lateral.
 	panel.z_index = 0
 	_flatten(panel)
+	# Sin márgenes laterales propios: la sección del lateral ya los pone (si no,
+	# el panel pedía más ancho que el lateral y el contenido se cortaba)
+	var mc := _first_margin(panel)
+	if mc:
+		_hosted[panel]["margins"] = [mc.get_theme_constant("margin_left"), mc.get_theme_constant("margin_right")]
+		mc.add_theme_constant_override("margin_left", 0)
+		mc.add_theme_constant_override("margin_right", 0)
+	_fit_width(panel)
 	# Letra y colores del tema para CUALQUIER panel acoplado (texto y
 	# Selector no tienen script propio que lo haga).
 	normalize_fonts(panel)
@@ -147,6 +155,55 @@ func host(panel: Control) -> void:
 	_hosted[panel]["cb"] = cb
 	panel.visibility_changed.connect(cb)
 	_refresh()
+
+## Que el panel quepa en el ancho del lateral: en las rejillas «etiqueta |
+## campo» y en las filas de varios campos, las etiquetas largas se recortan
+## con «…» (texto completo en la ayuda) y los campos ceden ancho. Antes una
+## etiqueta larga ensanchaba todo el inspector y el contenido se cortaba.
+static func _fit_width(panel: Control) -> void:
+	for g in panel.find_children("*", "GridContainer", true, false):
+		var cols := maxi(1, (g as GridContainer).columns)
+		var i := 0
+		for c in g.get_children():
+			if c is Label and i % cols == 0:
+				var l := c as Label
+				if l.tooltip_text == "":
+					l.tooltip_text = l.text
+				l.clip_text = true
+				l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+				l.custom_minimum_size.x = minf(l.custom_minimum_size.x, 70.0)
+				l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				l.mouse_filter = Control.MOUSE_FILTER_PASS
+			elif c is Control and i % cols != 0:
+				var ctl := c as Control
+				if ctl.custom_minimum_size.x > 72.0:
+					ctl.custom_minimum_size.x = 72.0
+				ctl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			if c is Control and (c as Control).visible or true:
+				i += 1
+	# filas de 3+ campos numéricos (sangrías…): cada uno puede encoger
+	for h in panel.find_children("*", "HBoxContainer", true, false):
+		var nums := 0
+		for c in h.get_children():
+			if c is Control and String((c as Control).get_class()) != "Label" and (c as Control).get_script() != null and ((c as Control).get_script() as Script).resource_path.ends_with("_num_field.gd"):
+				nums += 1
+		if nums >= 3:
+			for c in h.get_children():
+				if c is Control:
+					(c as Control).custom_minimum_size.x = minf((c as Control).custom_minimum_size.x, 56.0)
+
+## Primer MarginContainer del panel (su margen exterior).
+static func _first_margin(panel: Control) -> MarginContainer:
+	for c in panel.get_children():
+		if c is MarginContainer:
+			return c
+	# (un nivel más abajo: Pincel lleva el margen dentro de su desplazador)
+	for c in panel.get_children():
+		if c is ScrollContainer or c is VBoxContainer:
+			for c2 in c.get_children():
+				if c2 is MarginContainer:
+					return c2
+	return null
 
 ## Devuelve todos los paneles a `target_parent` con su aspecto original.
 ## Quedan ocultos (como estaban en Smart antes de elegir herramienta).
@@ -165,6 +222,11 @@ func release_all(target_parent: Node) -> void:
 			target_parent.add_child(panel)
 		panel.custom_minimum_size = st["min"]
 		panel.size_flags_horizontal = st["hflags"]
+		if st.has("margins"):
+			var mc2 := _first_margin(panel)
+			if mc2:
+				mc2.add_theme_constant_override("margin_left", int(st["margins"][0]))
+				mc2.add_theme_constant_override("margin_right", int(st["margins"][1]))
 		panel.z_index = st["z"]
 		if st["had_style"]:
 			panel.add_theme_stylebox_override("panel", st["style"])
@@ -203,6 +265,9 @@ func _reflatten() -> void:
 			_flatten(key as Control)
 
 func _on_panel_visibility(panel: Control) -> void:
+	# (al mostrarse: ajustar al ancho también lo que el panel montó después)
+	if is_instance_valid(panel) and panel.visible:
+		_fit_width.call_deferred(panel)
 	# Un panel a la vez: el que se abre cierra a los demás.
 	if is_instance_valid(panel) and panel.visible:
 		for key in _hosted.keys():

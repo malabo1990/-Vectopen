@@ -42,6 +42,9 @@ var _is_capturing: bool = false
 	set(v):
 		camera_distance = clampf(v, 0.2, 100.0)
 		_apply_camera_transform()
+		if is_instance_valid(_light):
+			# el alcance de la sombra depende de la distancia de la cámara
+			_light.directional_shadow_max_distance = (camera_distance + 5.0) * lerpf(1.0, 10.0, pow(shadow_softness / 100.0, 2.0))
 		request_render_update()
 
 @export var camera_fov: float = 45.0:
@@ -73,7 +76,8 @@ var _is_capturing: bool = false
 		request_render_update()
 @export var view_pitch: float = 0.0:
 	set(v):
-		view_pitch = clampf(v, -89.5, 89.5)
+		# sin tope (como Blender): se puede pasar por encima del modelo
+		view_pitch = wrapf(v, -180.0, 180.0)
 		_apply_camera_transform()
 		request_render_update()
 ## Punto al que mira la cámara (desplazar con Mayús + arrastrar).
@@ -122,6 +126,12 @@ const LIGHT_PRESETS := {
 		light_color = v
 		_apply_lighting()
 		request_render_update()
+## Suavidad de la sombra (0 = dura, 100 = muy difusa).
+@export var shadow_softness: float = 30.0:
+	set(v):
+		shadow_softness = clampf(v, 0.0, 100.0)
+		_apply_lighting()
+		request_render_update()
 @export var ambient_energy: float = 1.0:
 	set(v):
 		ambient_energy = clampf(v, 0.0, 4.0)
@@ -129,6 +139,7 @@ const LIGHT_PRESETS := {
 		request_render_update()
 
 var _fill_light: DirectionalLight3D = null
+var _light_rig: Node3D = null
 var _rim_light: DirectionalLight3D = null
 var _env: Environment = null
 
@@ -208,6 +219,25 @@ var extrude_pieces: Array = []
 		ground_shadow_strength = clampf(v, 0.0, 1.0)
 		_apply_ground()
 		request_render_update()
+# ── FIGURAS 3D BÁSICAS (cubo, esfera, cilindro, cono, pirámide, toro…) ─────
+const PRIMITIVES := ["cube", "sphere", "cylinder", "cone", "pyramid", "torus", "capsule", "prism"]
+## Tamaño de construcción (px del lienzo): los patrones salen a su escala.
+const PRIM_SIZE := 200.0
+## Tipo de figura ("" = no es figura básica).
+@export var prim_kind: String = "":
+	set(v):
+		prim_kind = v if v in PRIMITIVES else ""
+		_rebuild_extrude()
+@export var prim_color: Color = Color(0.27, 0.55, 0.95):
+	set(v):
+		prim_color = v
+		_rebuild_extrude()
+
+func is_primitive() -> bool:
+	return prim_kind != ""
+
+var _prim_fit_kind := ""
+
 ## Nombre del hijo con el dibujo 2D ORIGINAL (no destructivo): el 3D se
 ## rehace desde él. Vacío = piezas fijas (modelos antiguos).
 var source_name: String = ""
@@ -247,30 +277,154 @@ func pose_gizmo():
 	return _pose_gizmo
 
 ## true si el clic (local) cae en un punto o anillo del gizmo y empieza a posar.
+## (también el SOL del gizmo de luz, en cualquier modelo 3D)
 func pose_begin(local: Vector2) -> bool:
+	if is_3d_editing and light_hit(local):
+		_light_begin()
+		return true
 	var g = pose_gizmo()
 	return g != null and is_3d_editing and g.begin(local)
 
 func pose_drag(local: Vector2) -> void:
+	if _light_dragging:
+		_light_drag(local)
+		return
 	if _pose_gizmo:
 		_pose_gizmo.drag(local)
 
 func pose_end() -> void:
+	if _light_dragging:
+		_light_end()
+		return
 	if _pose_gizmo:
 		_pose_gizmo.end()
 
 func pose_dragging() -> bool:
-	return _pose_gizmo != null and _pose_gizmo.dragging()
+	return _light_dragging or (_pose_gizmo != null and _pose_gizmo.dragging())
 
 ## Resalta lo que hay bajo el ratón; true si cambió (redibujar).
 func pose_hover(local: Vector2) -> bool:
-	var g = pose_gizmo()
-	if g == null or not is_3d_editing:
+	if not is_3d_editing:
 		return false
-	if g.set_hover(local):
+	var lh := light_hit(local)
+	if lh != _light_hover:
+		_light_hover = lh
+		queue_redraw()
+		if lh:
+			return true
+	var g = pose_gizmo()
+	if g == null:
+		return false
+	if g.set_hover(local if not lh else Vector2.INF):
 		queue_redraw()
 		return true
 	return false
+
+# ── GIZMO DE LUZ (órbita del sol, como en Blender / Dimension) ─────────────
+# En modo edición 3D: un anillo alrededor del modelo y un SOL donde está la
+# luz principal (lleno = delante, hueco = detrás). Arrastrar el sol la mueve
+# por la esfera; Mayús lo pasa al otro lado. Un paso de deshacer.
+var _light_dragging := false
+var _light_hover := false
+var _light_before := Vector3.ZERO
+var _light_back := false
+
+func _light_ring() -> float:
+	return maxf(30.0, minf(size.x, size.y) * 0.5 - 16.0)
+
+## Dirección DE DONDE viene la luz (hacia el sol), en el mundo 3D.
+func _sun_dir() -> Vector3:
+	var b := Basis.from_euler(Vector3(deg_to_rad(light_rotation.x), deg_to_rad(light_rotation.y), 0.0), EULER_ORDER_YXZ)
+	var rig := _light_rig.transform.basis if is_instance_valid(_light_rig) else Basis.IDENTITY
+	return (rig * (b * Vector3.BACK)).normalized()
+
+## Posición del sol en el lienzo (local) y si está delante.
+func _sun_local() -> Array:
+	if not is_instance_valid(_camera):
+		return [Vector2.ZERO, true]
+	var v := _camera.global_transform.basis.inverse() * _sun_dir()
+	return [Vector2(v.x, -v.y) * _light_ring(), v.z >= 0.0]
+
+func light_hit(local: Vector2) -> bool:
+	if not is_3d_editing or local == Vector2.INF:
+		return false
+	var px := 1.0 / maxf(absf(get_global_transform_with_canvas().get_scale().x), 0.0001)
+	return (_sun_local()[0] as Vector2).distance_to(local) < 12.0 * px
+
+func _light_begin() -> void:
+	_light_dragging = true
+	_light_before = light_rotation
+	_light_back = not bool(_sun_local()[1])
+	begin_interactive_orbit()
+
+func _light_drag(local: Vector2) -> void:
+	var d := local / _light_ring()
+	if d.length() > 1.0:
+		d = d.normalized()
+	var back := _light_back != Input.is_key_pressed(KEY_SHIFT)
+	var z := sqrt(maxf(0.0, 1.0 - d.length_squared())) * (-1.0 if back else 1.0)
+	var sun: Vector3 = (_camera.global_transform.basis * Vector3(d.x, -d.y, z)).normalized()
+	# la luz va en el espacio de la cámara (LightRig)
+	if is_instance_valid(_light_rig):
+		sun = (_light_rig.transform.basis.inverse() * sun).normalized()
+	var f := -sun
+	var pitch := rad_to_deg(asin(clampf(f.y, -1.0, 1.0)))
+	var yaw := rad_to_deg(atan2(-f.x, -f.z))
+	light_rotation = Vector3(clampf(pitch, -89.0, 89.0), wrapf(yaw, -180.0, 180.0), 0.0)
+	_apply_lighting()
+	request_render_update()
+	queue_redraw()
+
+func _light_end() -> void:
+	_light_dragging = false
+	end_interactive_orbit()
+	var before := _light_before
+	var after := light_rotation
+	if before.is_equal_approx(after):
+		return
+	var hm := get_node_or_null("/root/HistoryManager")
+	var m := self
+	if hm:
+		hm.register_action("3D · dirección de la luz")
+		hm.add_do(func() -> void:
+			if is_instance_valid(m):
+				m.light_rotation = after
+				m._apply_lighting()
+				m.request_render_update())
+		hm.add_undo(func() -> void:
+			if is_instance_valid(m):
+				m.light_rotation = before
+				m._apply_lighting()
+				m.request_render_update())
+		hm.commit()
+	queue_redraw()
+
+func _draw_light_gizmo() -> void:
+	var px := 1.0 / maxf(absf(get_global_transform_with_canvas().get_scale().x), 0.0001)
+	var r := _light_ring()
+	var sl: Array = _sun_local()
+	var p: Vector2 = sl[0]
+	var front: bool = sl[1]
+	var col := Color(1.0, 0.78, 0.25) * light_color
+	col.a = 1.0
+	draw_arc(Vector2.ZERO, r, 0, TAU, 96, Color(1, 0.85, 0.4, 0.35), 1.2 * px, true)
+	# rayo de luz hacia el centro (punteado)
+	var n := 14
+	for i in n:
+		if i % 2 == 0:
+			draw_line(p.lerp(Vector2.ZERO, float(i) / n), p.lerp(Vector2.ZERO, float(i + 1) / n), Color(col, 0.55), 1.2 * px, true)
+	var hot := _light_hover or _light_dragging
+	var rr := (8.0 if hot else 7.0) * px
+	for k in 8:
+		var a := TAU * k / 8.0
+		var dir := Vector2(cos(a), sin(a))
+		draw_line(p + dir * (rr + 2.0 * px), p + dir * (rr + 5.0 * px), col, 1.4 * px, true)
+	draw_circle(p, rr + 1.4 * px, Color(0.1, 0.1, 0.12, 0.7))
+	if front:
+		draw_circle(p, rr, col)
+	else:
+		draw_circle(p, rr, Color(0.1, 0.1, 0.12, 0.9))
+		draw_arc(p, rr - 1.0 * px, 0, TAU, 24, col, 1.6 * px, true)
 
 ## Elige la articulación (anillos) desde el panel.
 func pose_select(j: String) -> void:
@@ -447,6 +601,7 @@ func _apply_ground() -> void:
 		var pm := PlaneMesh.new()
 		pm.size = Vector2(16, 16)
 		pm.orientation = PlaneMesh.FACE_Z
+		pm.size = Vector2(40, 40)
 		_ground.mesh = pm
 		_ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var sh := Shader.new()
@@ -464,18 +619,67 @@ func _apply_ground() -> void:
 		for mi in _current_imported_scene.find_children("*", "MeshInstance3D", true, false):
 			var bb := (mi as MeshInstance3D).get_aabb()
 			depth_w = maxf(depth_w, maxf(bb.size.x, maxf(bb.size.y, bb.size.z)))
-	# detrás del modelo (lo bastante para que al girarlo no lo corte)
-	# separado del modelo: la luz viene de delante-arriba y la sombra cae
-	# desplazada (abajo a la derecha) como una sombra paralela de verdad
-	_ground.position = view_target - Vector3(0, 0, maxf(depth_w * _model_base_scale * 0.35, 0.25) + 0.02)
-	_light.shadow_enabled = true
-	_light.shadow_blur = 3.0   # borde suave
+	_ground_gap = maxf(depth_w * _model_base_scale * 0.5, 0.3) + 0.05
+	_place_ground()
+	_light.shadow_enabled = true   # (la suavidad la pone «Suavidad sombra»)
+
+var _ground_gap := 0.4
+
+## El fondo que recoge la sombra mira SIEMPRE a la cámara y queda detrás del
+## modelo (como una sombra paralela de diseño): antes era una pared fija
+## mirando al frente y al orbitar se veía de lado, cortaba el modelo o
+## quedaba delante de él.
+func _place_ground() -> void:
+	if not is_instance_valid(_ground) or not _ground.visible or not is_instance_valid(_camera):
+		return
+	var cb := _camera.transform.basis
+	_ground.transform = Transform3D(cb, view_target - cb.z * _ground_gap)
+
+## Piezas con los EFECTOS DE FORMA del propio objeto 3D (onda, zigzag, arco,
+## repetición…: los del panel Efectos con el 3D seleccionado), todos con la
+## misma caja de referencia (la deformación es del conjunto).
+func _pieces_with_shape_fx() -> Array:
+	var PF = load("res://script_gdscript/shapes/path_fx.gd")
+	var fxs: Array = PF.active(effects)
+	if fxs.is_empty():
+		return extrude_pieces
+	var ref := Rect2()
+	var first := true
+	for pc in extrude_pieces:
+		for r in pc.get("rings", []):
+			for q in (r as PackedVector2Array):
+				if first:
+					ref = Rect2(q, Vector2.ZERO)
+					first = false
+				else:
+					ref = ref.expand(q)
+	var out: Array = []
+	for pc in extrude_pieces:
+		var d: Dictionary = (pc as Dictionary).duplicate()
+		d["rings"] = PF.apply_ref(pc.get("rings", []), true, fxs, ref)
+		out.append(d)
+	return out
+
+## Patrón del propio objeto 3D (panel Patrones con el 3D seleccionado): textura
+## de toda la malla. `unit` = px del lienzo por unidad de la malla.
+func _model_pattern_material(unit: float) -> StandardMaterial3D:
+	var P = load("res://script_gdscript/shapes/patterns.gd")
+	if not P.has_fill(self):
+		return null
+	return load("res://script_gdscript/shapes/extrude3d.gd").pattern_material(P.fill_of(self), extrude_material, unit)
+
+func _apply_model_pattern(mi: MeshInstance3D, unit: float) -> void:
+	var pm := _model_pattern_material(unit)
+	mi.material_override = pm
 
 func _rebuild_extrude() -> void:
+	if is_primitive():
+		_rebuild_primitive()
+		return
 	if extrude_pieces.is_empty() or not is_instance_valid(_model_container):
 		return
 	var t0 := Time.get_ticks_usec()
-	var mesh: ArrayMesh = load("res://script_gdscript/shapes/extrude3d.gd").build(extrude_pieces,
+	var mesh: ArrayMesh = load("res://script_gdscript/shapes/extrude3d.gd").build(_pieces_with_shape_fx(),
 		{"depth": extrude_depth, "bevel": extrude_bevel, "segments": 4, "material": extrude_material,
 		"mode": mode3d, "bevel_shape": bevel_shape, "angle": revolve_angle, "axis": revolve_axis, "sides": revolve_sides})
 	extrude_build_ms = (Time.get_ticks_usec() - t0) / 1000.0
@@ -491,6 +695,7 @@ func _rebuild_extrude() -> void:
 		_current_imported_scene = holder
 		_model_container.add_child(holder)
 	(holder.get_child(0) as MeshInstance3D).mesh = mesh
+	_apply_model_pattern(holder.get_child(0) as MeshInstance3D, 1.0)
 	if is_instance_valid(_fallback_mesh):
 		_fallback_mesh.visible = false
 	# Encaje por la CARA (no por la profundidad): cambiar la profundidad no
@@ -519,6 +724,116 @@ func _rebuild_extrude() -> void:
 	_apply_model_transform()
 	_apply_ground()
 	request_render_update()
+
+## Construye la figura básica (malla en px del lienzo, centrada).
+func _rebuild_primitive() -> void:
+	if not is_instance_valid(_model_container):
+		return
+	var S := PRIM_SIZE
+	var mesh: Mesh
+	match prim_kind:
+		"cube":
+			var b := BoxMesh.new()
+			b.size = Vector3(S, S, S)
+			mesh = b
+		"sphere":
+			var sp := SphereMesh.new()
+			sp.radius = S * 0.5
+			sp.height = S
+			sp.radial_segments = 64
+			sp.rings = 32
+			mesh = sp
+		"cylinder", "cone":
+			var c := CylinderMesh.new()
+			c.top_radius = S * 0.5 if prim_kind == "cylinder" else 0.0
+			c.bottom_radius = S * 0.5
+			c.height = S
+			c.radial_segments = 64
+			c.rings = 1
+			mesh = c
+		"pyramid":
+			mesh = _pyramid_mesh(S)
+		"torus":
+			var t := TorusMesh.new()
+			t.inner_radius = S * 0.27
+			t.outer_radius = S * 0.5
+			t.rings = 64
+			t.ring_segments = 32
+			mesh = t
+		"capsule":
+			var cp := CapsuleMesh.new()
+			cp.radius = S * 0.3
+			cp.height = S
+			cp.radial_segments = 48
+			cp.rings = 12
+			mesh = cp
+		"prism":
+			var pr := PrismMesh.new()
+			pr.size = Vector3(S, S, S)
+			mesh = pr
+	if mesh == null:
+		return
+	var holder: Node3D = _current_imported_scene as Node3D if is_instance_valid(_current_imported_scene) and String(_current_imported_scene.name) == "Primitive" else null
+	if holder == null:
+		holder = Node3D.new()
+		holder.name = "Primitive"
+		holder.add_child(MeshInstance3D.new())
+		if is_instance_valid(_current_imported_scene):
+			_current_imported_scene.queue_free()
+		_current_imported_scene = holder
+		_model_container.add_child(holder)
+	var mi := holder.get_child(0) as MeshInstance3D
+	mi.mesh = mesh
+	var pm := _model_pattern_material(1.0)
+	mi.material_override = pm if pm else load("res://script_gdscript/shapes/extrude3d.gd").material(prim_color, extrude_material)
+	if is_instance_valid(_fallback_mesh):
+		_fallback_mesh.visible = false
+	_model_base_scale = 2.0 / S
+	holder.scale = Vector3.ONE * _model_base_scale
+	holder.position = Vector3.ZERO
+	# ENCUADRE: la esfera que envuelve la figura cabe entera en el recuadro
+	# con cualquier giro (antes el cubo o la pirámide se salían por el borde).
+	# Solo al crearla o cambiar de tipo: el zoom del usuario se respeta.
+	if _prim_fit_kind != prim_kind:
+		_prim_fit_kind = prim_kind
+		var R := mesh.get_aabb().size.length() * 0.5 * _model_base_scale
+		var half := deg_to_rad(camera_fov) * 0.5
+		var asp := minf(1.0, size.x / maxf(1.0, size.y))
+		camera_distance = R / sin(atan(tan(half) * asp)) * 1.04
+		view_target = Vector3.ZERO
+		_apply_camera_transform()
+	_apply_model_transform()
+	_apply_ground()
+	request_render_update()
+
+## Pirámide de base cuadrada con caras planas (aristas vivas).
+static func _pyramid_mesh(S: float) -> ArrayMesh:
+	var h := S * 0.5
+	var apex := Vector3(0, h, 0)
+	var b := [Vector3(-h, -h, -h), Vector3(h, -h, -h), Vector3(h, -h, h), Vector3(-h, -h, h)]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var center := Vector3(0, -h * 0.5, 0)
+	var tris: Array = []
+	for i in 4:
+		tris.append([apex, b[i], b[(i + 1) % 4]])
+	tris.append([b[0], b[1], b[2]])
+	tris.append([b[0], b[2], b[3]])
+	for t in tris:
+		var a: Vector3 = t[0]
+		var c1: Vector3 = t[1]
+		var c2: Vector3 = t[2]
+		var n := (c1 - a).cross(c2 - a).normalized()
+		var outward := ((a + c1 + c2) / 3.0 - center).normalized()
+		if n.dot(outward) < 0.0:
+			n = -n
+		# Godot dibuja de frente lo HORARIO visto desde la normal
+		var order := [a, c1, c2] if (c1 - a).cross(c2 - a).dot(n) < 0.0 else [a, c2, c1]
+		st.set_normal(n)
+		for v in order:
+			st.set_uv(Vector2(v.x, v.z) / S + Vector2(0.5, 0.5))
+			st.add_vertex(v)
+	return st.commit()
 
 ## Exporta la malla a .glb (geometría + materiales, con el giro del modelo)
 ## o .obj (+ .mtl con los colores). Unidades: 1 = 1 px del lienzo.
@@ -608,7 +923,7 @@ func _ready() -> void:
 	_update_viewport_size()
 	if is_mannequin() and not is_instance_valid(_current_imported_scene):
 		_rebuild_mannequin()
-	elif is_extruded() and not is_instance_valid(_current_imported_scene):
+	elif (is_extruded() or is_primitive()) and not is_instance_valid(_current_imported_scene):
 		_rebuild_extrude()
 	elif not model_path.is_empty() and not is_instance_valid(_current_imported_scene):
 		load_model(model_path)
@@ -630,9 +945,18 @@ func _settle_initial_display() -> void:
 	if not is_interactive_rotating and not is_interactive_zooming:
 		capture_high_quality()
 
+## Sombras suaves: el renderizador Mobile las trae DURAS por defecto (la
+## suavidad no se notaba). Calidad «suave alta» para la luz direccional, una
+## vez (solo afecta a los visores 3D; el 2D no usa estas sombras).
+static var _soft_shadows_set := false
+
 func _setup_3d_pipeline() -> void:
 	if is_instance_valid(_viewport):
 		return
+	if not _soft_shadows_set:
+		_soft_shadows_set = true
+		RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_ULTRA)
+		RenderingServer.directional_shadow_atlas_set_size(4096, true)
 
 	_viewport = SubViewport.new()
 	_viewport.name = "SubViewport3D"
@@ -656,19 +980,26 @@ func _setup_3d_pipeline() -> void:
 	_world_node.add_child(_camera)
 	_apply_camera_transform()
 
+	# LUCES QUE ACOMPAÑAN A LA CÁMARA (como una sombra paralela de diseño):
+	# al orbitar, la luz y la sombra caen siempre igual en la pantalla. Antes
+	# la luz era fija en el mundo y, según el giro, la sombra se escondía
+	# detrás del objeto o caía hacia la cámara.
+	_light_rig = Node3D.new()
+	_light_rig.name = "LightRig"
+	_world_node.add_child(_light_rig)
 	_light = DirectionalLight3D.new()
 	_light.name = "DirectionalLight3D"
 	_light.light_energy = light_energy
 	_light.rotation_degrees = light_rotation
-	_world_node.add_child(_light)
+	_light_rig.add_child(_light)
 
 	# Luces de relleno y contraluz (esquema de tres luces de estudio)
 	_fill_light = DirectionalLight3D.new()
 	_fill_light.name = "FillLight"
-	_world_node.add_child(_fill_light)
+	_light_rig.add_child(_fill_light)
 	_rim_light = DirectionalLight3D.new()
 	_rim_light.name = "RimLight"
-	_world_node.add_child(_rim_light)
+	_light_rig.add_child(_rim_light)
 
 	# Entorno: cielo procedural SOLO para la luz ambiental y los reflejos
 	# (el fondo sigue transparente), tonemapping fílmico
@@ -730,6 +1061,11 @@ func _desired_render_scale() -> float:
 	if not is_inside_tree():
 		return _render_scale
 	var z := get_global_transform_with_canvas().get_scale().x
+	# × escala de la interfaz (Configuración ▸ Tamaño de la interfaz): a
+	# 150–200 % la ventana estira el lienzo y el 3D volvía a verse borroso
+	var vp := get_viewport()
+	if vp is Window:
+		z *= maxf((vp as Window).content_scale_factor, 0.01)
 	z = clampf(absf(z), 0.35, 16.0)
 	var q := pow(2.0, round(log(z) / log(2.0) * 2.0) / 2.0)
 	var biggest := maxf(size.x, size.y)
@@ -774,13 +1110,15 @@ func _schedule_resize_settle() -> void:
 func _apply_camera_transform() -> void:
 	if not is_instance_valid(_camera):
 		return
-	var yaw := deg_to_rad(view_yaw)
-	var pitch := deg_to_rad(view_pitch)
-	var dir := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
-	var pos := view_target + dir * camera_distance
-	var up := Vector3.UP if absf(view_pitch) < 89.0 else Vector3(0, 0, -signf(view_pitch))
-	# sin look_at(): funciona también antes de entrar en la escena (al cargar)
-	_camera.transform = Transform3D(Basis.looking_at(view_target - pos, up), pos)
+	# Órbita «turntable» de Blender SIN tope: la base de la cámara sale de los
+	# dos ángulos (girar en Y del mundo y luego inclinar en su X), así que al
+	# pasar por encima del modelo sigue girando (antes look_at con «arriba»
+	# fijo obligaba a limitar la inclinación a ±89,5°).
+	var b := Basis(Vector3.UP, deg_to_rad(view_yaw)) * Basis(Vector3.RIGHT, -deg_to_rad(view_pitch))
+	_camera.transform = Transform3D(b, view_target + b.z * camera_distance)
+	if is_instance_valid(_light_rig):
+		_light_rig.transform = Transform3D(b, Vector3.ZERO)
+	_place_ground()
 	_camera.projection = Camera3D.PROJECTION_ORTHOGONAL if camera_ortho else Camera3D.PROJECTION_PERSPECTIVE
 	_camera.size = 2.0 * camera_distance * tan(deg_to_rad(camera_fov) * 0.5)
 	_camera.near = 0.02
@@ -795,8 +1133,15 @@ func _apply_lighting() -> void:
 	_light.light_color = (pr["key"][1] as Color) * light_color
 	_light.rotation_degrees = light_rotation
 	_light.shadow_enabled = model_shadows
-	_light.shadow_blur = 1.5
-	_light.directional_shadow_max_distance = 30.0
+	# sombra difusa: penumbra real (tamaño angular de la luz) + desenfoque
+	# El desenfoque del filtro va en píxeles del mapa de sombras: con el mapa
+	# cubriendo mucho mundo, cada píxel es más grande y la penumbra se ve.
+	# Mapa ortogonal (una sola zona) y su alcance crece con la suavidad.
+	var soft := shadow_softness / 100.0
+	_light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	_light.shadow_blur = 0.5 + soft * 4.0
+	_light.light_angular_distance = soft * 7.0
+	_light.directional_shadow_max_distance = (camera_distance + 5.0) * lerpf(1.0, 10.0, soft * soft)
 	for pair in [[_fill_light, "fill"], [_rim_light, "rim"]]:
 		var l: DirectionalLight3D = pair[0]
 		if is_instance_valid(l):
@@ -942,10 +1287,9 @@ func _transform_aabb(box: AABB, xform: Transform3D) -> AABB:
 ## Métodos de interacción 3D
 func begin_interactive_orbit() -> void:
 	is_interactive_rotating = true
+	# el suavizado (MSAA) NO se apaga al girar: cambiarlo rehace los búferes
+	# del visor y al soltar se veía un fotograma vacío / la imagen vieja
 	if is_instance_valid(_viewport):
-		_viewport.msaa_3d = Viewport.MSAA_DISABLED
-		_viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
-		_viewport.use_debanding = false
 		_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	queue_redraw()
 
@@ -956,9 +1300,15 @@ func end_interactive_orbit() -> void:
 func capture_high_quality() -> void:
 	if not is_instance_valid(_viewport):
 		return
-	_viewport.msaa_3d = Viewport.MSAA_4X
-	_viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
-	_viewport.use_debanding = true
+	if _viewport.msaa_3d != Viewport.MSAA_4X:
+		_viewport.msaa_3d = Viewport.MSAA_4X
+		_viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+		_viewport.use_debanding = true
+	# SIN PARPADEO: hasta que la copia nueva esté lista se sigue dibujando la
+	# imagen VIVA (antes, al soltar, salía un instante la copia vieja: la de
+	# antes de girar)
+	_live_until = maxi(_live_until, Time.get_ticks_msec() + 800)
+	_start_live_ticks()
 	# Se renderiza de continuo y se copia la imagen tras DOS fotogramas
 	# dibujados: con UPDATE_ONCE y copia en el primero, la copia salía con un
 	# cambio de retraso (luz, sombras o vista anteriores).
@@ -1004,14 +1354,18 @@ func _do_capture() -> void:
 	if not is_interactive_rotating and not is_interactive_zooming and is_instance_valid(_viewport):
 		_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	_is_capturing = false
+	_live_until = 0   # la copia ya es la buena: se dibuja ella
 	queue_redraw()
 
 ## Orbitar la CÁMARA (arrastrar): derecha → gira alrededor, arriba → mira
 ## desde más arriba. El modelo no se mueve (como Blender / Godot).
 func rotate_orbit(delta_x: float, delta_y: float) -> void:
 	var sens := 0.45
-	view_yaw = wrapf(view_yaw - delta_x * sens, -180.0, 180.0)
-	view_pitch = clampf(view_pitch + delta_y * sens, -89.5, 89.5)
+	# boca abajo (se pasó por encima): el giro horizontal se invierte para que
+	# el modelo siga al ratón, como en Blender
+	var flip := -1.0 if cos(deg_to_rad(view_pitch)) < 0.0 else 1.0
+	view_yaw = wrapf(view_yaw - delta_x * sens * flip, -180.0, 180.0)
+	view_pitch = wrapf(view_pitch + delta_y * sens, -180.0, 180.0)
 	_apply_camera_transform()
 	request_render_update()
 
@@ -1240,7 +1594,7 @@ static func _fx_kind(fx: Dictionary) -> String:
 
 func _fx_needs_mips() -> bool:
 	for fx in _active_fx():
-		if _fx_kind(fx) in ["drop_shadow", "inner_shadow", "inner_glow", "blur"]:
+		if _fx_kind(fx) in ["drop_shadow", "inner_shadow", "inner_glow", "blur", "bevel_emboss", "3d"]:
 			return true
 	return false
 
@@ -1303,6 +1657,11 @@ func _draw_model_fx(rect: Rect2, tex: Texture2D) -> void:
 			"blur":
 				mode = 6
 				margin = float(fx.get("radius", 5.0)) * 1.6 + 4.0
+			"bevel_emboss", "3d":
+				mode = 7
+			"extrusion":
+				mode = 8; behind = true
+				margin = absf(float(fx.get("depth", 12.0))) + 4.0
 		if mode < 0:
 			continue
 		var off := Vector2(float(fx.get("offset_x", 0.0)), float(fx.get("offset_y", 0.0))) if mode in [0, 2] else Vector2.ZERO
@@ -1333,11 +1692,60 @@ func _draw_model_fx(rect: Rect2, tex: Texture2D) -> void:
 		m.set_shader_parameter("u_opacity", clampf(float(fx.get("opacity", 1.0)), 0.0, 1.0))
 		if mode == 5:
 			m.set_shader_parameter("u_grad", load("res://script_gdscript/text/text_fx.gd")._gradient_texture(fx))
+		elif mode == 7:
+			_set_light_params(m, fx, kind)
+		elif mode == 8:
+			var ang := deg_to_rad(float(fx.get("angle", 45.0)))
+			m.set_shader_parameter("u_dir", Vector2(cos(ang), sin(ang)))
+			m.set_shader_parameter("u_len", maxf(0.0, float(fx.get("depth", 12.0))))
+			m.set_shader_parameter("u_dark", clampf(float(fx.get("shadow", 60.0)) / 100.0, 0.0, 1.0))
 		RenderingServer.canvas_item_add_rect(ci, quad, Color.WHITE)
 	_free_fx_items(used)
 
+## Bisel y relieve (Photoshop) / 3D (Affinity) sobre la silueta: luz por
+## acimut y elevación, colores y opacidades de brillo y sombra.
+func _set_light_params(m: ShaderMaterial, fx: Dictionary, kind: String) -> void:
+	var az := deg_to_rad(float(fx.get("azimuth", 120.0 if kind == "bevel_emboss" else 135.0)))
+	var el := deg_to_rad(clampf(float(fx.get("elevation", 30.0 if kind == "bevel_emboss" else 45.0)), 1.0, 89.0))
+	m.set_shader_parameter("u_light", Vector3(cos(az) * cos(el), -sin(az) * cos(el), sin(el)))
+	if kind == "bevel_emboss":
+		var up := bool(fx.get("up", true))
+		m.set_shader_parameter("u_blur", maxf(1.0, float(fx.get("size", 10.0))))
+		m.set_shader_parameter("u_relief", (1.0 if up else -1.0) * maxf(0.1, float(fx.get("depth", 100.0)) / 25.0))
+		m.set_shader_parameter("u_hcolor", _parse_fx_color(fx.get("highlight_color", null), Color.WHITE))
+		m.set_shader_parameter("u_scolor", _parse_fx_color(fx.get("shadow_color", null), Color.BLACK))
+		m.set_shader_parameter("u_hop", clampf(float(fx.get("highlight_opacity", 75.0)) / 100.0, 0.0, 1.0))
+		m.set_shader_parameter("u_sop", clampf(float(fx.get("shadow_opacity", 75.0)) / 100.0, 0.0, 1.0))
+	else:
+		var sunk := bool(fx.get("sunken", false))
+		var op := clampf(float(fx.get("opacity", 100.0)) / 100.0, 0.0, 1.0)
+		m.set_shader_parameter("u_blur", maxf(1.0, float(fx.get("radius", 20.0))))
+		m.set_shader_parameter("u_relief", (-1.0 if sunk else 1.0) * maxf(0.1, float(fx.get("relief", 20.0)) / 5.0))
+		m.set_shader_parameter("u_hcolor", _parse_fx_color(fx.get("specular_color", null), Color.WHITE))
+		m.set_shader_parameter("u_scolor", Color(0, 0, 0, 1))
+		m.set_shader_parameter("u_hop", op * clampf(float(fx.get("specular", 47.0)) / 100.0 + 0.3, 0.0, 1.0))
+		m.set_shader_parameter("u_sop", op * clampf(float(fx.get("diffuse", 100.0)) / 100.0 * 0.7, 0.0, 1.0))
+
+var _geom_sig := 0
+
+## Efectos de forma o patrón del objeto cambiados (panel Efectos / Patrones):
+## se rehace la malla (después del dibujo, nunca dentro).
+func _check_geom_sig() -> void:
+	if not (is_extruded() or is_primitive()):
+		return
+	var P = load("res://script_gdscript/shapes/patterns.gd")
+	var pf: Dictionary = P.fill_of(self)
+	var rev := int(P.get_def(String(pf.get("id", ""))).get("rev", 0)) if not pf.is_empty() else 0
+	var sig := hash([load("res://script_gdscript/shapes/path_fx.gd").active(effects), pf, rev])
+	if _geom_sig == 0:
+		_geom_sig = hash([[], {}, 0])
+	if sig != _geom_sig:
+		_geom_sig = sig
+		_rebuild_extrude.call_deferred()
+
 func _draw() -> void:
 	var rect := Rect2(-size * 0.5, size)
+	_check_geom_sig()
 	# el desenfoque sustituye al dibujo normal (lo pinta su capa de efecto)
 	var blurred := _has_blur_fx() and _cached_render_texture != null and not _is_live()
 
@@ -1365,7 +1773,7 @@ func _draw() -> void:
 		var font := ThemeDB.fallback_font
 		var banner_bg := Rect2(rect.position, Vector2(rect.size.x, 20.0))
 		draw_rect(banner_bg, Color(0.08, 0.12, 0.18, 0.85), true)
-		var hint := "Arrastrar: orbitar · Mayús: desplazar · Rueda: zoom · Alt: luz · 1 3 7 5 · F · Esc"
+		var hint := "Arrastrar: orbitar · Sol: luz · Mayús: desplazar · Rueda: zoom · 1 3 7 5 · F · Esc"
 		if rect.size.x < 330.0:
 			hint = "Orbitar · Mayús desplazar · Alt luz · Esc"
 		if is_mannequin():
@@ -1375,6 +1783,7 @@ func _draw() -> void:
 		hint = tr(hint)
 		draw_string(font, rect.position + Vector2(6, 14), hint, HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 12.0, 10, Color.WHITE)
 		_draw_gizmo()
+		_draw_light_gizmo()
 		if is_mannequin():
 			pose_gizmo().draw(self)
 
@@ -1397,6 +1806,7 @@ func get_state() -> Dictionary:
 	s["model_shadows"] = model_shadows
 	s["light_color"] = light_color
 	s["ambient_energy"] = ambient_energy
+	s["shadow_softness"] = shadow_softness
 	s["extrude_depth"] = extrude_depth
 	s["extrude_bevel"] = extrude_bevel
 	s["extrude_material"] = extrude_material
@@ -1407,4 +1817,6 @@ func get_state() -> Dictionary:
 	s["bevel_shape"] = bevel_shape
 	s["ground_shadow"] = ground_shadow
 	s["ground_shadow_strength"] = ground_shadow_strength
+	s["prim_kind"] = prim_kind
+	s["prim_color"] = prim_color
 	return s

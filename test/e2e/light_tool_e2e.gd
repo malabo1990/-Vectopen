@@ -157,7 +157,15 @@ func run_mode(mode: String) -> void:
 	await K.frames(4)
 	var pr: Rect2 = p.get_global_rect()
 	var vh: float = root.get_visible_rect().size.y
-	K.check("%s: el panel no llega al borde inferior (deja margen)" % mode, pr.end.y <= vh - 12.0, "fin %.0f de %.0f" % [pr.end.y, vh])
+	# acoplado en el inspector (que se desplaza) puede seguir por debajo:
+	# solo el panel flotante tiene que caber
+	var docked := false
+	var up: Node = p.get_parent()
+	while up:
+		if up is ScrollContainer:
+			docked = true
+		up = up.get_parent()
+	K.check("%s: el panel no llega al borde inferior (deja margen)" % mode, docked or pr.end.y <= vh - 12.0, "fin %.0f de %.0f%s" % [pr.end.y, vh, " (acoplado)" if docked else ""])
 	var types_row: Control = p.find_child("Types", true, false)
 	K.check("%s: tipos de luz en UNA fila de iconos" % mode, types_row is HBoxContainer and (p.find_child("Type_spot", true, false) as Button).tooltip_text != "")
 	var fold: Button = p.find_child("ShadowFold", true, false)
@@ -206,7 +214,7 @@ func run_mode(mode: String) -> void:
 		mu.pressed = false
 		_send(mu)
 		await K.frames(3)
-		K.check("%s: botón central + arrastrar desplaza el panel Iluminación (si no cabe entero)" % mode, scr.scroll_vertical > 20 or not needs_scroll, "scroll %d, hace falta %s" % [scr.scroll_vertical, needs_scroll])
+		K.check("%s: botón central + arrastrar desplaza el panel Iluminación (si no cabe entero)" % mode, scr.scroll_vertical > minf(20.0, vb.max_value - vb.page - 1.0) or not needs_scroll, "scroll %d, hace falta %s, máx %.0f, bajo el ratón %s" % [scr.scroll_vertical, needs_scroll, vb.max_value - vb.page, str(get_root().get_viewport().gui_get_hovered_control().get_path()).get_file() if get_root().get_viewport().gui_get_hovered_control() else "-"])
 		scr.scroll_vertical = 0
 		p._fit()
 		await K.frames(3)

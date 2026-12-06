@@ -155,7 +155,7 @@ func run_mode(mode: String, bar: Control, side_name: String, text: Node2D, rect:
 	if mode == "modern":
 		check("modern: texto → figura refresca el inspector (no sigue «Texto»)", side.lbl_title.text != "Texto" and side.lbl_title.text != tr("Text"), side.lbl_title.text)
 		var fh := side.sec_fill.get_child(0).get_child(0) as Label
-		check("modern: con una figura el título vuelve a «Relleno»", fh.text == tr("FILL"), fh.text)
+		check("modern: con una figura el título vuelve a «Relleno»", fh.text == tr("FILL") or fh.text == _sentence(tr("FILL")), fh.text)
 		check("modern: la tipografía no sale con una figura", not side.sec_typography.is_visible_in_tree())
 	var fe := side.find_child("FullEffects", true, false) as Control
 	check("%s: figura → lista COMPLETA de efectos en el lateral" % mode, fe != null and fe.is_visible_in_tree())
@@ -257,3 +257,9 @@ func _run() -> void:
 		check("el test hizo todas sus comprobaciones", false, "%d de %d" % [checks, EXPECTED_CHECKS])
 	print("RESULT: %s" % ("OK" if fails == 0 else "%d FAIL" % fails))
 	quit(1 if fails else 0)
+
+## Títulos en tipo frase (como el inspector Modern 0.3).
+func _sentence(t: String) -> String:
+	if t == t.to_upper() and t.length() > 1:
+		return t.substr(0, 1) + t.substr(1).to_lower()
+	return t

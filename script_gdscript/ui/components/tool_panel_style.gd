@@ -24,6 +24,7 @@ const TITLE_FONT := 13
 static func apply_frame(panel: Control) -> void:
 	if not is_instance_valid(panel):
 		return
+	_follow_icon_scale(panel)
 	normalize_controls.call_deferred(panel)
 	var p := panel.get_parent()
 	if p and String(p.name) == "ToolPanelSlot":
@@ -139,6 +140,26 @@ static func style_switch(cb: CheckButton) -> void:
 		cb.add_theme_color_override(k, ProUIStyle.col("PANEL_TEXT"))
 
 ## Botón de acción con icono del tema (o solo texto).
+## Tamaño de icono de los paneles según Configuración ▸ Tamaño de iconos.
+static func icon_px(base: int = 14) -> int:
+	var px: int = load("res://script_gdscript/system/ui_scale.gd").scaled_icon_px(base)
+	return px
+
+## El panel se repinta (su _apply_theme) cuando cambia el tamaño de iconos en
+## Configuración: antes solo lo seguían las barras, no los paneles.
+static func _follow_icon_scale(panel: Control) -> void:
+	if panel.has_meta(&"_tps_icon_follow") or not panel.has_method("_apply_theme") or not panel.is_inside_tree():
+		return
+	var svc = load("res://script_gdscript/system/ui_scale.gd").service(panel.get_tree())
+	if svc == null or not svc.has_signal("icon_scale_changed"):
+		return
+	panel.set_meta(&"_tps_icon_follow", true)
+	var wr: WeakRef = weakref(panel)
+	svc.icon_scale_changed.connect(func(_s: float) -> void:
+		var pn = wr.get_ref()
+		if pn and pn.is_inside_tree():
+			pn.call_deferred("_apply_theme"))
+
 static func style_action(b: Button, icon_path: String = "") -> void:
 	if not is_instance_valid(b):
 		return
@@ -146,7 +167,7 @@ static func style_action(b: Button, icon_path: String = "") -> void:
 		b.set_meta("tps_icon", icon_path)
 	var path := String(b.get_meta("tps_icon", ""))
 	if path != "":
-		b.icon = ProUIStyle.icon(path, ProUIStyle.col("ICON_PRIMARY"), 14)
+		b.icon = ProUIStyle.icon(path, ProUIStyle.col("ICON_PRIMARY"), icon_px(14))
 		b.expand_icon = false
 	for st in ["normal", "hover", "pressed", "disabled"]:
 		var bg: String = {"normal": "BUTTON_BG", "hover": "BUTTON_HOVER", "pressed": "BUTTON_PRESSED", "disabled": "BUTTON_BG"}[st]

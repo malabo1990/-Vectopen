@@ -581,7 +581,11 @@ static func _serialize_element(node: Node2D) -> Dictionary:
 		base["view"] = {"yaw": node.view_yaw, "pitch": node.view_pitch,
 			"target": [node.view_target.x, node.view_target.y, node.view_target.z], "ortho": node.camera_ortho}
 		base["lighting"] = {"preset": node.light_preset, "shadows": node.model_shadows,
-			"color": _col(node.light_color), "ambient": node.ambient_energy}
+			"color": _col(node.light_color), "ambient": node.ambient_energy, "softness": node.shadow_softness}
+		if node.is_primitive():
+			base["primitive"] = {"kind": node.prim_kind, "color": _col(node.prim_color), "material": node.extrude_material}
+		if node.has_meta(_Patterns.META_FILL):
+			base["fill_pattern"] = (node.get_meta(_Patterns.META_FILL) as Dictionary).duplicate(true)
 		if node.is_mannequin():
 			base["mannequin"] = (node.mannequin as Dictionary).duplicate(true)
 			base["mannequin_color"] = _col(node.mannequin_color)
@@ -1084,6 +1088,8 @@ static func _add_visual_state(d: Dictionary, node: CanvasItem) -> void:
 		d["locked"] = true
 	if node.get_meta("casts_shadow", true) == false:
 		d["casts_shadow"] = false
+	if node.has_meta("light_uid"):   # objetos que alumbra una luz «solo elegidos»
+		d["light_uid"] = String(node.get_meta("light_uid"))
 	# Copia de un componente vinculado (VAL-23) y sus retoques locales.
 	if node.has_meta(Symbols.META_ID):
 		d["symbol_id"] = String(node.get_meta(Symbols.META_ID))
@@ -1173,6 +1179,8 @@ static func _read_visual_state(node: CanvasItem, d: Dictionary) -> void:
 		node.set_meta("locked", true)
 	if d.get("casts_shadow", true) == false:
 		node.set_meta("casts_shadow", false)
+	if d.has("light_uid"):
+		node.set_meta("light_uid", String(d["light_uid"]))
 	if d.has("blend_mode"):
 		_BlendModes.apply(node, String(d["blend_mode"]))
 	if d.get("table") is Dictionary:
@@ -1530,8 +1538,19 @@ static func _element_from(d: Dictionary) -> Node2D:
 				m3d.model_shadows = bool(l.get("shadows", true))
 				m3d.light_color = _to_col(l.get("color", [1, 1, 1, 1]))
 				m3d.ambient_energy = float(l.get("ambient", 1.0))
+				m3d.shadow_softness = float(l.get("softness", 30.0))
 			var mp: String = String(d.get("model_path", ""))
-			if d.get("mannequin") is Dictionary:
+			if d.get("fill_pattern") is Dictionary:
+				var fp3: Dictionary = d["fill_pattern"]
+				_Patterns.apply(m3d, String(fp3.get("id", "")), fp3)
+			if d.get("primitive") is Dictionary:
+				var pd: Dictionary = d["primitive"]
+				m3d.extrude_material = String(pd.get("material", "glossy"))
+				m3d.prim_color = _to_col(pd.get("color", [0.27, 0.55, 0.95, 1]))
+				# al abrir se respeta la cámara guardada (sin volver a encuadrar)
+				m3d._prim_fit_kind = String(pd.get("kind", "cube"))
+				m3d.prim_kind = String(pd.get("kind", "cube"))
+			elif d.get("mannequin") is Dictionary:
 				if d.has("mannequin_color"):
 					m3d.mannequin_color = _to_col(d["mannequin_color"])
 				m3d.set_mannequin(d["mannequin"])

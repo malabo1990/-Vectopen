@@ -483,14 +483,24 @@ func _populate_interface_section() -> void:
 	hint.text = tr("Atajo: Ctrl+Alt+= / Ctrl+Alt+-  ·  Ctrl+Alt+0 vuelve a automático")
 	hint.add_theme_font_size_override("font_size", 10)
 	_slot_container.add_child(hint)
-	svc.changed.connect(func(_s: float) -> void:
+	# referencia DÉBIL al desplegable y desconexión al quitarlo: al rehacer el
+	# panel, el desplegable viejo se borraba y cada cambio de escala daba
+	# «Lambda capture … was freed» (aviso de error interno al usuario)
+	var opt_ref: WeakRef = weakref(opt)
+	var on_scale := func(_s: float) -> void:
+		var o = opt_ref.get_ref()
+		if o == null:
+			return
 		var idx := 0
 		if not svc.is_auto():
 			for i in steps.size():
 				if absf(float(steps[i]) - float(svc.user_scale)) < 0.01:
 					idx = i + 1
-		if is_instance_valid(opt):
-			opt.select(idx))
+		(o as OptionButton).select(idx)
+	svc.changed.connect(on_scale)
+	opt.tree_exiting.connect(func() -> void:
+		if svc.changed.is_connected(on_scale):
+			svc.changed.disconnect(on_scale))
 	# Tamaño de iconos (independiente del tamaño de interfaz)
 	var ri := HBoxContainer.new()
 	_slot_container.add_child(ri)
@@ -518,14 +528,21 @@ func _populate_interface_section() -> void:
 		svc.set_icon_scale(0.0 if idx == 0 else float(isteps[idx - 1])))
 	ri.add_child(iopt)
 	if svc.has_signal("icon_scale_changed"):
-		svc.icon_scale_changed.connect(func(_s: float) -> void:
+		var iopt_ref: WeakRef = weakref(iopt)
+		var on_icon := func(_s: float) -> void:
+			var o = iopt_ref.get_ref()
+			if o == null:
+				return
 			var idx := 0
 			if not svc.is_icon_auto():
 				for i in isteps.size():
 					if absf(float(isteps[i]) - float(svc.user_icon_scale)) < 0.01:
 						idx = i + 1
-			if is_instance_valid(iopt):
-				iopt.select(idx))
+			(o as OptionButton).select(idx)
+		svc.icon_scale_changed.connect(on_icon)
+		iopt.tree_exiting.connect(func() -> void:
+			if svc.icon_scale_changed.is_connected(on_icon):
+				svc.icon_scale_changed.disconnect(on_icon))
 
 	# Tamaño de cursor (accesibilidad / baja visión)
 	var sc_cur := get_node_or_null("/root/SmartCursor")

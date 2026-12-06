@@ -43,6 +43,12 @@ var _gap: Control = null
 var _hint: Label = null
 var _titles: Array = []
 var _bars: Array = []
+## COMPACTO (inspector Modern, como Figma): una fila de alinear con «Alinear
+## a» en un desplegable pequeño; distribuir y espaciado solo con 2+ objetos;
+## sin títulos ni frase de ayuda (todo en las ayudas emergentes).
+var compact := false
+var _to_opt: OptionButton = null
+var _row2: Control = null
 
 func _init() -> void:
 	name = "AlignPanel"
@@ -102,6 +108,9 @@ func _bar() -> HBoxContainer:
 	return hb
 
 func _build() -> void:
+	if compact:
+		_build_compact()
+		return
 	# Alinear a
 	var head := HBoxContainer.new()
 	head.add_child(_title("ALINEAR A"))
@@ -184,6 +193,81 @@ func _build() -> void:
 	if _to_btns.has(cur):
 		_to_btns[cur].set_pressed_no_signal(true)
 
+func _build_compact() -> void:
+	add_theme_constant_override("separation", 4)
+	var al_bar := _bar()
+	for i in ALIGN.size():
+		var a: Array = ALIGN[i]
+		var b := _icon_button(a[1], a[2])
+		b.name = "Align_" + a[0]
+		b.custom_minimum_size = Vector2(24, 24)
+		var mode: String = a[0]
+		b.pressed.connect(func() -> void: _align(mode))
+		al_bar.add_child(b)
+		_align_btns.append(b)
+		if i == 2:
+			var sep := VSeparator.new()
+			sep.custom_minimum_size = Vector2(4, 0)
+			al_bar.add_child(sep)
+	_to_opt = OptionButton.new()
+	_to_opt.name = "AlignTo"
+	_to_opt.focus_mode = Control.FOCUS_NONE
+	_to_opt.flat = true
+	_to_opt.fit_to_longest_item = false
+	_to_opt.custom_minimum_size = Vector2(58, 24)
+	_to_opt.add_theme_font_size_override("font_size", 10)
+	_to_opt.tooltip_text = tr("Alinear a: la selección, la página o el objeto clave")
+	var shorts := {"selection": "Selección", "page": "Página", "key": "Clave"}
+	for t in TO:
+		_to_opt.add_item(tr(String(shorts.get(t[0], t[1]))))
+		_to_opt.set_item_metadata(_to_opt.item_count - 1, t[0])
+		_to_opt.set_item_tooltip(_to_opt.item_count - 1, tr(t[2]))
+	_to_opt.item_selected.connect(func(i: int) -> void: _set_to(String(_to_opt.get_item_metadata(i))))
+	al_bar.add_child(_to_opt)
+	var cur := _load_to()
+	for i in _to_opt.item_count:
+		if String(_to_opt.get_item_metadata(i)) == cur:
+			_to_opt.select(i)
+	# distribuir + espacio fijo, en una fila (solo con 2 o más)
+	var pc := PanelContainer.new()
+	pc.name = "DistRow"
+	add_child(pc)
+	_bars.append(pc)
+	_row2 = pc
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 1)
+	pc.add_child(hb)
+	for d in DIST:
+		var b := _icon_button(d[1], d[2])
+		b.name = "Dist_" + d[0]
+		b.custom_minimum_size = Vector2(24, 24)
+		var key2: String = d[0]
+		b.pressed.connect(func() -> void: _distribute(key2))
+		hb.add_child(b)
+		_dist_btns[key2] = b
+	_gap = _NumField.new("", "", tr("Separación exacta entre objetos, en px"))
+	_gap.name = "AlignGap"
+	_gap.min_value = 0.0
+	_gap.max_value = 10000.0
+	_gap.step = 1.0
+	_gap.suffix = "px"
+	_gap.custom_minimum_size = Vector2(56, 22)
+	_gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_gap.set_value_no_signal(20.0)
+	hb.add_child(_gap)
+	for sp2 in [["h", "spacing_h_pro.svg", "Separar en horizontal con este espacio (2 o más)"],
+			["v", "spacing_v_pro.svg", "Separar en vertical con este espacio (2 o más)"]]:
+		var b := _icon_button(sp2[1], sp2[2])
+		b.name = "Space_" + sp2[0]
+		b.custom_minimum_size = Vector2(24, 24)
+		b.size_flags_horizontal = Control.SIZE_SHRINK_END
+		var ax: String = sp2[0]
+		b.pressed.connect(func() -> void: _space(ax))
+		hb.add_child(b)
+		_space_btns[ax] = b
+	_hint = Label.new()   # (sin texto en compacto; lo usa _refresh_enabled)
+	_hint.visible = false
+
 # ── acciones ─────────────────────────────────────────────────────────────────
 func _ic() -> Node:
 	return get_node_or_null("/root/InspectorCore")
@@ -237,6 +321,11 @@ func _refresh_enabled() -> void:
 		_dist_btns[k].disabled = n < 3
 	for k in _space_btns:
 		_space_btns[k].disabled = n < 2
+	if compact:
+		if is_instance_valid(_row2):
+			_row2.visible = n >= 2
+		_hint.visible = false
+		return
 	if n == 0:
 		_hint.text = tr("Selecciona objetos para alinearlos.")
 	elif n == 1:
@@ -309,3 +398,10 @@ func _restyle() -> void:
 		b.add_theme_stylebox_override("focus", empty)
 	if _gap and _gap.has_method("apply_theme"):
 		_gap.apply_theme()
+	if is_instance_valid(_to_opt):
+		_to_opt.add_theme_color_override("font_color", muted)
+		_to_opt.add_theme_color_override("font_hover_color", txt)
+		_to_opt.add_theme_stylebox_override("normal", empty)
+		_to_opt.add_theme_stylebox_override("hover", sb_h)
+		_to_opt.add_theme_stylebox_override("pressed", sb_h)
+		_to_opt.add_theme_stylebox_override("focus", empty)

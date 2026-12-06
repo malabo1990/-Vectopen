@@ -55,7 +55,7 @@ func _ready() -> void:
 	_btn.flat = true
 	_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_btn.focus_mode = Control.FOCUS_NONE
-	_btn.add_theme_font_size_override("font_size", 10)
+	_btn.add_theme_font_size_override("font_size", 11)
 	_btn.pressed.connect(_toggle)
 	add_child(_btn)
 	_body = VBoxContainer.new()
@@ -84,11 +84,16 @@ func _ready() -> void:
 	_sync_visibility()
 
 func title() -> String:
+	var t: String
 	match kind:
-		FILTERS: return tr("FILTERS_SECTION")
-		VECTORIZE: return tr("VECTORIZE_SECTION")
-		SHADER: return "SHADER"
-		_: return "SCRIPT"
+		FILTERS: t = tr("FILTERS_SECTION")
+		VECTORIZE: t = tr("VECTORIZE_SECTION")
+		SHADER: t = "SHADER"
+		_: t = "SCRIPT"
+	# tipo frase, como los demás títulos del inspector (Figma)
+	if t == t.to_upper() and t.length() > 1:
+		t = t.substr(0, 1) + t.substr(1).to_lower()
+	return t
 
 func is_open() -> bool:
 	return bool(_open.get(kind, false))
@@ -159,6 +164,6 @@ func _apply_theme() -> void:
 	var S = tm.Slot if tm else null
 	var muted: Color = tm.get_color(S.TEXT_SECONDARY) if (tm and S) else Color(0.6, 0.6, 0.65)
 	var text: Color = tm.get_color(S.PANEL_TEXT) if (tm and S) else Color(0.9, 0.9, 0.9)
-	_btn.add_theme_color_override("font_color", muted)
+	_btn.add_theme_color_override("font_color", text)
 	_btn.add_theme_color_override("font_hover_color", text)
 	_btn.add_theme_color_override("font_pressed_color", text)

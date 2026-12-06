@@ -71,6 +71,25 @@ var _aspect_ratio: float = 1.0        # width / height
 var _btn_aspect: Button = null
 
 var _corners_linked := false
+## (Figma) un radio para las 4 esquinas; «⊞» las separa
+var _radius_link := false
+var _radius_all: Dial = null
+var _btn_indep: Button = null
+var _corners_grid: GridContainer = null
+var _indep := false
+var _radius_label: Label = null
+var _radius_pad: Control = null
+var _sub_labels: Array = []
+
+## Etiqueta pequeña encima de un grupo de campos (Figma: «Position»…).
+func _sub_label(t: String) -> Label:
+	var l := Label.new()
+	l.text = t
+	l.add_theme_font_size_override("font_size", 10)
+	l.add_theme_color_override("font_color", _MUTED)
+	l.clip_text = true
+	_sub_labels.append(l)
+	return l
 var _btn_link_corners: Button = null
 
 var _config_window: PanelConfigWindowsElement = null
@@ -496,13 +515,19 @@ func _build() -> void:
 	root.add_child(header_box)
 
 	var hdr := Label.new()
-	hdr.text = tr("LAYOUT")
+	var ht := tr("LAYOUT")
+	hdr.text = (ht.substr(0, 1) + ht.substr(1).to_lower()) if ht == ht.to_upper() else ht
 	hdr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	# Un título traducido largo se recorta con «…» en vez de ensanchar el panel.
 	hdr.clip_text = true
 	hdr.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	hdr.add_theme_color_override("font_color", _MUTED)
-	hdr.add_theme_font_size_override("font_size", 10)
+	hdr.add_theme_color_override("font_color", _TEXT)
+	hdr.add_theme_font_size_override("font_size", 11)
+	var fv := FontVariation.new()
+	fv.base_font = ThemeDB.get_project_theme().default_font if ThemeDB.get_project_theme() and ThemeDB.get_project_theme().default_font else ThemeDB.fallback_font
+	fv.variation_embolden = 0.45
+	hdr.add_theme_font_override("font", fv)
+	hdr.set_meta("tp_header", true)
 	header_box.add_child(hdr)
 
 	# Micro-icono Restablecer transformación (sustituye el botón voluminoso inferior)
@@ -528,7 +553,8 @@ func _build() -> void:
 	_update_toggle_button(_btn_presets, is_instance_valid(_config_window) and _config_window.visible)
 	header_box.add_child(_btn_presets)
 
-	# ── Fila 1: X [ 0 ] | Y [ 0 ] ──
+	# ── Fila 1: X [ 0 ] | Y [ 0 ] ── (con su etiqueta encima, como Figma)
+	root.add_child(_sub_label(tr("Posición")))
 	var row1 := HBoxContainer.new()
 	row1.add_theme_constant_override("separation", 6)
 	root.add_child(row1)
@@ -543,6 +569,7 @@ func _build() -> void:
 	row1.add_child(_btn_lock_position)
 
 	# ── Fila 2: W [ 0 ] | H [ 0 ] (con icono de cadena para bloquear proporción entre W y H) ──
+	root.add_child(_sub_label(tr("Dimensiones")))
 	var row2 := HBoxContainer.new()
 	row2.add_theme_constant_override("separation", 6)
 	root.add_child(row2)
@@ -557,47 +584,72 @@ func _build() -> void:
 	_update_toggle_button(_btn_aspect, _aspect_locked)
 	row2.add_child(_btn_aspect)
 
-	# ── Corner radii: 2x2 grid (TL TR / BL BR) above the rotation, so the four
-	# corners read as one block and are not confused with the other fields.
-	# The link toggle in the block header makes one edit drive all four.
-	var corners_header := HBoxContainer.new()
-	corners_header.add_theme_constant_override("separation", 4)
-	root.add_child(corners_header)
-	var corners_lbl := Label.new()
-	corners_lbl.text = tr("Corners")
-	corners_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	corners_lbl.add_theme_color_override("font_color", _MUTED)
-	corners_lbl.add_theme_font_size_override("font_size", 10)
-	corners_header.add_child(corners_lbl)
-	_btn_link_corners = _make_icon_button("", "Enlazar las 4 esquinas (un valor para todas)")
-	_btn_link_corners.custom_minimum_size = Vector2(22, 22)
-	_btn_link_corners.icon = _icon_blanco("res://icon/UI/menu/link.svg")
-	_btn_link_corners.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_btn_link_corners.pressed.connect(_toggle_link_corners)
-	_update_toggle_button(_btn_link_corners, _corners_linked)
-	corners_header.add_child(_btn_link_corners)
-	_corners_block = [corners_header]
+	# ── Fila 3 (como Figma): rotación · radio de las 4 esquinas · «⊞» separar.
+	# La rejilla TL TR / BL BR solo aparece con «⊞» (o si ya son distintas).
+	var lab_row := HBoxContainer.new()
+	lab_row.add_theme_constant_override("separation", 6)
+	root.add_child(lab_row)
+	var l_rot := _sub_label(tr("Rotación"))
+	l_rot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lab_row.add_child(l_rot)
+	_radius_label = _sub_label(tr("Radio de esquina"))
+	_radius_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lab_row.add_child(_radius_label)
+	var lab_pad := Control.new()
+	lab_pad.custom_minimum_size = Vector2(26, 0)
+	lab_row.add_child(lab_pad)
+	_radius_pad = lab_pad
+	var row_rot := HBoxContainer.new()
+	row_rot.add_theme_constant_override("separation", 6)
+	root.add_child(row_rot)
+	_rot = _make_dial(Dial.Kind.ROTATION, "∠", 360.0)
+	_rot.tooltip_text = tr("Rotación")
+	row_rot.add_child(_rot)
+	_radius_all = Dial.new(Dial.Kind.RADIUS, "◜", 400.0)
+	_radius_all.name = "RadiusAll"
+	_radius_all.tooltip_text = tr("Radio de las esquinas (las 4)")
+	_radius_all.tint(_ACCENT, _MUTED, _BG_CARD, _BORDER, _TEXT)
+	_radius_all.drag_started.connect(func():
+		_radius_link = true
+		_snap_prop("corner_tl"))
+	_radius_all.value_changed.connect(func(v):
+		_radius_link = true
+		_preview("corner_tl", v))
+	_radius_all.drag_ended.connect(func():
+		_radius_link = true
+		_commit_prop("corner_tl")
+		_radius_link = false)
+	_radius_all.submitted.connect(func(v):
+		_radius_link = true
+		_on_dial_submitted(v, "corner_tl")
+		_radius_link = false)
+	row_rot.add_child(_radius_all)
+	_btn_indep = _make_icon_button("⊞", tr("Esquinas por separado"))
+	_btn_indep.name = "CornersIndependent"
+	_btn_indep.custom_minimum_size = Vector2(26, 26)
+	_btn_indep.add_theme_font_size_override("font_size", 13)
+	_btn_indep.pressed.connect(func():
+		_indep = not _indep
+		_update_toggle_button(_btn_indep, _indep)
+		if is_instance_valid(_corners_grid):
+			_corners_grid.visible = _indep)
+	row_rot.add_child(_btn_indep)
+	_corners_block = [_radius_all, _btn_indep, _radius_label, _radius_pad]
+	_btn_link_corners = null
 
-	var corners_grid := GridContainer.new()
-	corners_grid.columns = 2
-	corners_grid.add_theme_constant_override("h_separation", 6)
-	corners_grid.add_theme_constant_override("v_separation", 6)
-	root.add_child(corners_grid)
-	_corners_block.append(corners_grid)
+	_corners_grid = GridContainer.new()
+	_corners_grid.name = "CornersGrid"
+	_corners_grid.columns = 2
+	_corners_grid.add_theme_constant_override("h_separation", 6)
+	_corners_grid.add_theme_constant_override("v_separation", 6)
+	_corners_grid.visible = false
+	root.add_child(_corners_grid)
 	_corners_container = null
 	for spec in [["corner_tl", "TL"], ["corner_tr", "TR"], ["corner_bl", "BL"], ["corner_br", "BR"]]:
 		var d := _make_dial(Dial.Kind.RADIUS, spec[1], 400.0)
 		d.tooltip_text = tr("Radio de esquina %s") % spec[1]
 		_corners[spec[0]] = d
-		corners_grid.add_child(d)
-
-	# ── Rotation on its own row ──
-	var row_rot := HBoxContainer.new()
-	row_rot.add_theme_constant_override("separation", 6)
-	root.add_child(row_rot)
-	_rot = _make_dial(Dial.Kind.ROTATION, "∠", 360.0)
-	_rot.tooltip_text = "Rotación"
-	row_rot.add_child(_rot)
+		_corners_grid.add_child(d)
 
 func _make_icon_button(txt: String, tooltip: String) -> Button:
 	var b := Button.new()
@@ -688,7 +740,8 @@ func _toggle_aspect_lock() -> void:
 
 func _toggle_link_corners() -> void:
 	_corners_linked = not _corners_linked
-	_update_toggle_button(_btn_link_corners, _corners_linked)
+	if is_instance_valid(_btn_link_corners):
+		_update_toggle_button(_btn_link_corners, _corners_linked)
 	if is_instance_valid(_corners_container):
 		_corners_container.visible = not _corners_linked
 
@@ -764,7 +817,7 @@ func _snap_prop(prop: String) -> void:
 	var props_to_snap := [prop]
 	if _aspect_locked and (prop == "width" or prop == "height"):
 		props_to_snap = ["width", "height"]
-	elif _corners_linked and prop.begins_with("corner_"):
+	elif (_corners_linked or _radius_link) and prop.begins_with("corner_"):
 		props_to_snap = ["corner_tl", "corner_tr", "corner_br", "corner_bl"]
 
 	for p in props_to_snap:
@@ -799,7 +852,7 @@ func _preview(prop: String, v: float) -> void:
 		for s in shapes:
 			ic._write(s, "width", w_val)
 			ic._write(s, "height", h_val)
-	elif _corners_linked and prop.begins_with("corner_"):
+	elif (_corners_linked or _radius_link) and prop.begins_with("corner_"):
 		for p in ["corner_tl", "corner_tr", "corner_br", "corner_bl"]:
 			for s in shapes:
 				ic._write(s, p, v)
@@ -836,7 +889,7 @@ func _commit_prop(prop: String) -> void:
 			ic.commit_live_multi(multi, "Inspector · size")
 		else:
 			for p in multi: ic.commit_live(p, multi[p])
-	elif _corners_linked and prop.begins_with("corner_"):
+	elif (_corners_linked or _radius_link) and prop.begins_with("corner_"):
 		var multi := {}
 		for p in ["corner_tl", "corner_tr", "corner_br", "corner_bl"]:
 			if _drag_snap.has(p): multi[p] = _drag_snap[p]
@@ -883,7 +936,7 @@ func _on_dial_submitted(v: float, prop: String) -> void:
 	var ic := get_node_or_null("/root/InspectorCore")
 	if ic == null:
 		return
-	if _corners_linked and prop.begins_with("corner_"):
+	if (_corners_linked or _radius_link) and prop.begins_with("corner_"):
 		if ic.has_method("apply_multi"):
 			var multi := {}
 			for p in ["corner_tl", "corner_tr", "corner_br", "corner_bl"]:
@@ -952,6 +1005,27 @@ func _refresh(props: Dictionary = {}) -> void:
 	for c in _corners_block:
 		if is_instance_valid(c):
 			c.visible = has_corners
+	# radio único: el valor si las 4 son iguales; si no, «—» y la rejilla a la vista
+	var same := true
+	var r0 := 0.0
+	if has_corners:
+		r0 = float(props["corner_tl"]["value"])
+		for p in ["corner_tr", "corner_br", "corner_bl"]:
+			if not props.has(p) or bool(props[p]["mixed"]) or absf(float(props[p]["value"]) - r0) > 0.001:
+				same = false
+		if bool(props["corner_tl"]["mixed"]):
+			same = false
+	if is_instance_valid(_radius_all) and has_corners:
+		if same:
+			_radius_all.set_value_silent(r0)
+		elif _radius_all.has_method("set_disabled_text"):
+			_radius_all.set_disabled_text("—")
+	if not same and not _indep:
+		_indep = true
+		if is_instance_valid(_btn_indep):
+			_update_toggle_button(_btn_indep, true)
+	if is_instance_valid(_corners_grid):
+		_corners_grid.visible = has_corners and _indep
 
 	if props.has("width") and props.has("height") and not _aspect_locked:
 		var w: float = float(props["width"].get("value", 100.0))
