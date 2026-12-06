@@ -527,6 +527,105 @@ func _populate_interface_section() -> void:
 			if is_instance_valid(iopt):
 				iopt.select(idx))
 
+	# Tamaño de cursor (accesibilidad / baja visión)
+	var sc_cur := get_node_or_null("/root/SmartCursor")
+	if sc_cur and sc_cur.has_method("set_cursor_scale"):
+		var rc := HBoxContainer.new()
+		_slot_container.add_child(rc)
+		var lc := Label.new()
+		lc.text = tr("Tamaño de cursor")
+		lc.tooltip_text = tr("Agranda o reduce el puntero (hasta 300 % para baja visión).")
+		lc.mouse_filter = Control.MOUSE_FILTER_STOP
+		lc.size_flags_horizontal = SIZE_EXPAND | SIZE_FILL
+		rc.add_child(lc)
+		var copt := OptionButton.new()
+		copt.name = "CursorScaleOption"
+		var csteps: Array = sc_cur.CURSOR_SCALE_STEPS
+		var clabels: Array = sc_cur.CURSOR_SCALE_LABELS
+		var csel := 1
+		var cbest := 999.0
+		for i in csteps.size():
+			var pct := int(round(float(csteps[i]) * 100.0))
+			copt.add_item("%d %% · %s" % [pct, tr(String(clabels[i]))], i)
+			var d := absf(float(csteps[i]) - float(sc_cur.cursor_scale))
+			if d < cbest:
+				cbest = d
+				csel = i
+		copt.select(csel)
+		copt.item_selected.connect(func(idx: int) -> void:
+			if idx >= 0 and idx < csteps.size():
+				sc_cur.set_cursor_scale(float(csteps[idx])))
+		rc.add_child(copt)
+
+	# Disposición de paneles (Izquierda / Derecha) y opciones Smart
+	var gui := get_node_or_null("/root/GlobalUI")
+	if gui and gui.has_method("set_layout_mirrored"):
+		var rm := HBoxContainer.new()
+		_slot_container.add_child(rm)
+		var lm := Label.new()
+		lm.text = tr("Panel herramientas (Pro / Modern)")
+		lm.tooltip_text = tr("Coloca Herramientas y Capas a la izquierda o a la derecha.")
+		lm.mouse_filter = Control.MOUSE_FILTER_STOP
+		lm.size_flags_horizontal = SIZE_EXPAND | SIZE_FILL
+		rm.add_child(lm)
+		var mopt := OptionButton.new()
+		mopt.name = "LayoutMirrorOption"
+		mopt.add_item(tr("Izquierda"), 0)
+		mopt.add_item(tr("Derecha"), 1)
+		mopt.select(1 if gui.is_layout_mirrored() else 0)
+		mopt.item_selected.connect(func(idx: int) -> void:
+			gui.set_layout_mirrored(idx == 1))
+		rm.add_child(mopt)
+
+		var rss := HBoxContainer.new()
+		_slot_container.add_child(rss)
+		var lss := Label.new()
+		lss.text = tr("Panel Capas en Smart")
+		lss.size_flags_horizontal = SIZE_EXPAND | SIZE_FILL
+		rss.add_child(lss)
+		var ssopt := OptionButton.new()
+		ssopt.name = "SmartPanelSideOption"
+		ssopt.add_item(tr("Izquierda"), 0)
+		ssopt.add_item(tr("Derecha"), 1)
+		ssopt.select(0 if gui.get_smart_panel_side() == "left" else 1)
+		ssopt.item_selected.connect(func(idx: int) -> void:
+			gui.set_smart_panel_side("left" if idx == 0 else "right"))
+		rss.add_child(ssopt)
+
+		var rsp := HBoxContainer.new()
+		_slot_container.add_child(rsp)
+		var lsp := Label.new()
+		lsp.text = tr("Barra Smart (Color, Efectos…)")
+		lsp.tooltip_text = tr("Coloca la barra superior de Smart a la izquierda, centro o derecha (el logo pasa al lado contrario).")
+		lsp.mouse_filter = Control.MOUSE_FILTER_STOP
+		lsp.size_flags_horizontal = SIZE_EXPAND | SIZE_FILL
+		rsp.add_child(lsp)
+		var sopt := OptionButton.new()
+		sopt.name = "SmartBarPosOption"
+		var spos_keys := ["left", "center", "right"]
+		var spos_lbls := ["Izquierda", "Centro", "Derecha"]
+		for i in spos_keys.size():
+			sopt.add_item(tr(spos_lbls[i]), i)
+		var cur_spos := spos_keys.find(String(gui.get_smart_bar_position()))
+		sopt.select(cur_spos if cur_spos >= 0 else 2)
+		sopt.item_selected.connect(func(idx: int) -> void:
+			if idx >= 0 and idx < spos_keys.size():
+				gui.set_smart_bar_position(spos_keys[idx]))
+		rsp.add_child(sopt)
+
+		var rsd := HBoxContainer.new()
+		_slot_container.add_child(rsd)
+		var lsd := Label.new()
+		lsd.text = tr("Arrastrar panel Capas en Smart")
+		lsd.size_flags_horizontal = SIZE_EXPAND | SIZE_FILL
+		rsd.add_child(lsd)
+		var csd := CheckBox.new()
+		csd.name = "SmartLayersDragCheck"
+		csd.button_pressed = gui.is_smart_layers_draggable()
+		csd.toggled.connect(func(on: bool) -> void:
+			gui.set_smart_layers_draggable(on))
+		rsd.add_child(csd)
+
 func _populate_files_section() -> void:
 	if not _slot_container:
 		return

@@ -55,8 +55,10 @@ func _on_tab_changed(index: int) -> void:
 # la categoría activa: título, descripción y sus ajustes en secciones, con
 # desplazamiento. Antes: pestañas pequeñas arriba con nombres mezclados
 # («reglas», «snap»), textos en inglés y ventana de 480 × 480.
-## Compacta (antes 780 × 540 se veía demasiado grande).
+## Tamaño por defecto + límites mínimo/máximo (redimensionable arrastrando bordes/esquina).
 const WIN_SIZE := Vector2(680, 480)
+const MIN_WIN_SIZE := Vector2(520, 360)
+const MAX_WIN_SIZE := Vector2(960, 720)
 const SIDEBAR_W := 176.0
 ## Categorías en el orden de la barra lateral: [página, nombre, icono, descripción].
 ## Las páginas «dibujo», «edicion» e «ia» salen de repartir la antigua
@@ -100,7 +102,8 @@ func _build_layout() -> void:
 	for k in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
 		mc.add_theme_constant_override(k, 0)
 	(box as BoxContainer).add_theme_constant_override("separation", 0)
-	custom_minimum_size = WIN_SIZE
+	clip_contents = true
+	custom_minimum_size = MIN_WIN_SIZE
 	# cabecera con margen propio y línea debajo
 	var header := box.get_node_or_null("Header") as Control
 	if header:
@@ -144,9 +147,16 @@ func _build_layout() -> void:
 	for k in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
 		sm.add_theme_constant_override(k, 10)
 	_sidebar_bg.add_child(sm)
+	var side_scroll := ScrollContainer.new()
+	side_scroll.name = "SideScroll"
+	side_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	side_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	side_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sm.add_child(side_scroll)
 	var side := VBoxContainer.new()
+	side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	side.add_theme_constant_override("separation", 2)
-	sm.add_child(side)
+	side_scroll.add_child(side)
 	_search = LineEdit.new()
 	_search.name = "Search"
 	_search.placeholder_text = tr("Buscar ajuste…")
@@ -199,6 +209,7 @@ func _build_layout() -> void:
 	var sc := scroll.get_v_scroll_bar()
 	if sc:
 		sc.custom_minimum_size.x = 8
+	_build_resize_handles()
 	_finish_layout.call_deferred()
 
 var _side: VBoxContainer
@@ -321,8 +332,113 @@ func _split_theme_page() -> void:
 			c.queue_free()
 
 var _dragging := false
-## Posición que dejó el usuario al arrastrar (se respeta al volver a abrir).
+## Posición y tamaño que dejó el usuario al arrastrar (se respetan al volver a abrir).
 var user_moved := false
+var user_resized := false
+var _resize_mode := ""   # "right" | "bottom" | "corner"
+var _resize_start_mouse := Vector2.ZERO
+var _resize_start_size := Vector2.ZERO
+var _resize_corner_grip: Control = null
+
+func _max_allowed_size() -> Vector2:
+	var vp := get_viewport_rect().size if get_viewport() else Vector2(1920, 1080)
+	if vp.x <= 0.0 or vp.y <= 0.0:
+		return MAX_WIN_SIZE
+	return Vector2(
+		minf(MAX_WIN_SIZE.x, maxf(MIN_WIN_SIZE.x, vp.x - 32.0)),
+		minf(MAX_WIN_SIZE.y, maxf(MIN_WIN_SIZE.y, vp.y - 48.0))
+	)
+
+func _min_allowed_size() -> Vector2:
+	var vp := get_viewport_rect().size if get_viewport() else Vector2(1920, 1080)
+	if vp.x <= 0.0 or vp.y <= 0.0:
+		return MIN_WIN_SIZE
+	return Vector2(minf(MIN_WIN_SIZE.x, maxf(320.0, vp.x - 32.0)), minf(MIN_WIN_SIZE.y, maxf(260.0, vp.y - 48.0)))
+
+func set_dialog_size(target: Vector2) -> void:
+	var lo := _min_allowed_size()
+	var hi := _max_allowed_size()
+	var w := clampf(target.x, lo.x, hi.x)
+	var h := clampf(target.y, lo.y, hi.y)
+	custom_minimum_size = lo
+	offset_right = offset_left + w
+	offset_bottom = offset_top + h
+	size = Vector2(w, h)
+
+func _build_resize_handles() -> void:
+	if has_node("ResizeOverlay"):
+		return
+	var overlay := Control.new()
+	overlay.name = "ResizeOverlay"
+	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.z_index = 40
+	add_child(overlay)
+
+	var h_right := Control.new()
+	h_right.name = "ResizeRight"
+	h_right.mouse_filter = Control.MOUSE_FILTER_STOP
+	h_right.mouse_default_cursor_shape = Control.CURSOR_HSIZE
+	h_right.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
+	h_right.offset_left = -6.0
+	h_right.offset_right = 2.0
+	h_right.offset_top = 8.0
+	h_right.offset_bottom = -14.0
+	h_right.gui_input.connect(_on_resize_input.bind("right"))
+	overlay.add_child(h_right)
+
+	var h_bottom := Control.new()
+	h_bottom.name = "ResizeBottom"
+	h_bottom.mouse_filter = Control.MOUSE_FILTER_STOP
+	h_bottom.mouse_default_cursor_shape = Control.CURSOR_VSIZE
+	h_bottom.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	h_bottom.offset_left = 8.0
+	h_bottom.offset_right = -14.0
+	h_bottom.offset_top = -6.0
+	h_bottom.offset_bottom = 2.0
+	h_bottom.gui_input.connect(_on_resize_input.bind("bottom"))
+	overlay.add_child(h_bottom)
+
+	var h_corner := Control.new()
+	h_corner.name = "ResizeCorner"
+	h_corner.mouse_filter = Control.MOUSE_FILTER_STOP
+	h_corner.mouse_default_cursor_shape = Control.CURSOR_FDIAGSIZE
+	h_corner.tooltip_text = tr("Arrastra para cambiar el tamaño de la ventana")
+	h_corner.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	h_corner.offset_left = -16.0
+	h_corner.offset_right = 0.0
+	h_corner.offset_top = -16.0
+	h_corner.offset_bottom = 0.0
+	h_corner.gui_input.connect(_on_resize_input.bind("corner"))
+	h_corner.draw.connect(func() -> void:
+		var tm := get_node_or_null("/root/ThemeManager")
+		var c: Color = tm.get_color(tm.Slot.TEXT_MUTED) if tm else Color(0.5, 0.5, 0.5, 0.7)
+		c.a = 0.65
+		h_corner.draw_line(Vector2(5, 13), Vector2(13, 5), c, 1.3, true)
+		h_corner.draw_line(Vector2(9, 13), Vector2(13, 9), c, 1.3, true)
+	)
+	overlay.add_child(h_corner)
+	_resize_corner_grip = h_corner
+
+func _on_resize_input(ev: InputEvent, mode: String) -> void:
+	if ev is InputEventMouseButton and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+		var mb := ev as InputEventMouseButton
+		if mb.pressed:
+			_resize_mode = mode
+			_resize_start_mouse = get_global_mouse_position()
+			_resize_start_size = Vector2(offset_right - offset_left, offset_bottom - offset_top)
+			if _resize_start_size.x <= 1.0 or _resize_start_size.y <= 1.0:
+				_resize_start_size = size
+		else:
+			_resize_mode = ""
+		accept_event()
+	elif ev is InputEventMouseMotion and _resize_mode != "":
+		var delta := get_global_mouse_position() - _resize_start_mouse
+		var nw := _resize_start_size.x + (delta.x if (_resize_mode == "right" or _resize_mode == "corner") else 0.0)
+		var nh := _resize_start_size.y + (delta.y if (_resize_mode == "bottom" or _resize_mode == "corner") else 0.0)
+		set_dialog_size(Vector2(nw, nh))
+		user_resized = true
+		_clamp_to_viewport()
+		accept_event()
 
 func _on_header_input(ev: InputEvent) -> void:
 	if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
@@ -639,16 +755,27 @@ func _clamp_to_viewport() -> void:
 	var vp := get_viewport_rect().size
 	if vp.x <= 0 or vp.y <= 0:
 		return
-	var w: float = maxf(size.x, custom_minimum_size.x)
-	var h: float = maxf(size.y, custom_minimum_size.y)
-	if offset_right > vp.x:
-		var shift_x = offset_right - vp.x + 16.0
-		offset_left = maxf(16.0, offset_left - shift_x)
+	var lo := _min_allowed_size()
+	var hi := _max_allowed_size()
+	var cur_w: float = offset_right - offset_left
+	var cur_h: float = offset_bottom - offset_top
+	if cur_w <= 1.0: cur_w = WIN_SIZE.x
+	if cur_h <= 1.0: cur_h = WIN_SIZE.y
+	var w := clampf(cur_w, lo.x, hi.x)
+	var h := clampf(cur_h, lo.y, hi.y)
+	custom_minimum_size = lo
+	offset_right = offset_left + w
+	offset_bottom = offset_top + h
+	if offset_right > vp.x - 8.0:
+		var shift_x = offset_right - (vp.x - 8.0)
+		offset_left = maxf(8.0, offset_left - shift_x)
 		offset_right = offset_left + w
-	if offset_bottom > vp.y:
-		var shift_y = offset_bottom - vp.y + 16.0
-		offset_top = maxf(16.0, offset_top - shift_y)
+	if offset_bottom > vp.y - 8.0:
+		var shift_y = offset_bottom - (vp.y - 8.0)
+		offset_top = maxf(8.0, offset_top - shift_y)
 		offset_bottom = offset_top + h
+	if is_instance_valid(_resize_corner_grip):
+		_resize_corner_grip.queue_redraw()
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not visible:

@@ -60,6 +60,8 @@ const PROPS := [
 	"effects", "filters", "custom_shader",
 	"shape_mode", "start_angle_deg", "end_angle_deg", "inner_radius_ratio", "points_count",
 	"sides", "is_regular", "poly_angle", "poly_aspect", "inner_corner_radius", "star_angle", "drop_curvature",
+	"bulge", "bulge_skew", "twist", "radial_twist", "alt_radius", "alt_angle",
+	"lame_exp", "wave_freq", "wave_amp", "wave_phase", "taper_x", "taper_y", "corner_round",
 	"model_path", "model_rotation_x", "model_rotation_y", "model_rotation_z", "camera_distance", "camera_fov", "light_energy", "light_rotation_x", "light_rotation_y",
 	"light_preset", "model_shadows", "light_color", "ambient_energy", "camera_ortho",
 	"extrude_depth", "extrude_bevel", "extrude_material",
@@ -545,8 +547,11 @@ func _read(shape, prop):
 			if shape.has_meta("drop_radius"):
 				return null
 			if "is_regular" in shape: return bool(shape.is_regular)
-		"poly_angle", "poly_aspect", "inner_corner_radius", "star_angle":
+		"poly_angle", "poly_aspect", "inner_corner_radius", "star_angle", "bulge", "bulge_skew", "twist", "radial_twist", "alt_radius", "alt_angle", "lame_exp", "wave_amp", "wave_phase", "taper_x", "taper_y", "corner_round":
 			if prop in shape: return float(shape.get(prop))
+			return null
+		"wave_freq":
+			if prop in shape: return int(shape.get(prop))
 			return null
 		"drop_curvature":
 			if shape.has_meta("drop_curvature"): return float(shape.get_meta("drop_curvature"))
@@ -848,6 +853,10 @@ func _process(_dt: float) -> void:
 		if sig != _pages_sig:
 			_pages_sig = sig
 			PageFields.refresh_all(get_tree())
+	var vp := get_viewport() if is_inside_tree() else null
+	var fo := vp.gui_get_focus_owner() if vp else null
+	if fo == null and _edit_key == "":
+		return
 	var st := TextCore.selection_style(get_tree()) if is_inside_tree() else {}
 	var key := ""
 	if not st.is_empty():
@@ -1787,8 +1796,10 @@ func _write_prop(shape, prop, value) -> void:
 				shape.sides = maxi(3, int(value))
 		"is_regular":
 			if "is_regular" in shape: shape.is_regular = bool(value)
-		"poly_angle", "poly_aspect", "inner_corner_radius", "star_angle":
+		"poly_angle", "poly_aspect", "inner_corner_radius", "star_angle", "bulge", "bulge_skew", "twist", "radial_twist", "alt_radius", "alt_angle", "lame_exp", "wave_amp", "wave_phase", "taper_x", "taper_y", "corner_round":
 			if prop in shape: shape.set(prop, float(value))
+		"wave_freq":
+			if prop in shape: shape.set(prop, int(value))
 		"brush_texture", "brush_texture_mode", "brush_texture_scale", "brush_texture_strength":
 			if shape is Line2D:
 				var tx: Dictionary = (shape.get_meta("brush_texture", {}) if shape.has_meta("brush_texture") else {}).duplicate()

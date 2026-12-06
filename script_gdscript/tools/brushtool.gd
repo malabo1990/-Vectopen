@@ -199,6 +199,11 @@ var brush_width: float = BRUSH_STROKE_WIDTH:
 		if not is_equal_approx(v, brush_width):
 			_settings_dirty = true
 		brush_width = v
+var _width_hud_layer: CanvasLayer = null
+var _width_hud_panel: PanelContainer = null
+var _width_hud_dot: Panel = null
+var _width_hud_lbl: Label = null
+var _width_hud_bar_fill: ColorRect = null
 ## Grosor, estilo o dureza cambiados y aún sin guardar (ver save_pressure_settings).
 var _settings_dirty := false
 var _is_resizing: bool = false
@@ -355,6 +360,10 @@ func deactivate() -> void:
 		save_pressure_settings()
 	Input.use_accumulated_input = _prev_accumulated
 	Input.set_custom_mouse_cursor(null)
+	var sc := get_node_or_null("/root/SmartCursor")
+	if sc and sc.has_method("apply_modern"):
+		sc.apply_modern()
+	_hide_width_hud()
 	_cursor_world = Vector2.INF
 	_last_stroke_end_pos = Vector2.INF
 	_last_stroke_artboard = null
@@ -598,19 +607,114 @@ func draw_preview(c: Node2D) -> void:
 		var r_now: float = maxf(brush_width * 0.5 * _pressure_to_scale(_smoothed_p), 1.0 * px)
 		c.draw_circle(pos, r_now, Color(brush_col, 0.35))
 
-	# HUD de grosor numérico al pulsar Shift o al redimensionar
-	if Input.is_key_pressed(KEY_SHIFT) or _is_resizing:
-		# con decimales en los grosores finos (antes 0,5 px salía «0 px»)
-		var txt := ("%d px" % int(round(brush_width))) if brush_width >= 10.0 else ("%s px" % String.num(brush_width, 1 if brush_width >= 1.0 else 2))
-		var font: Font = ThemeDB.fallback_font
-		var f_size: int = int(clampf(12.0 * px, 10.0, 24.0))
-		var str_sz := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, f_size)
-		var badge_origin := pos + Vector2(radius + 8.0 * px, -radius * 0.4)
-		var pad := 4.0 * px
-		var rect := Rect2(badge_origin.x - pad, badge_origin.y - str_sz.y - pad * 0.3, str_sz.x + pad * 2.0, str_sz.y + pad * 1.5)
-		c.draw_rect(rect, Color(0.1, 0.1, 0.14, 0.9), true)
-		c.draw_rect(rect, Color(1.0, 1.0, 1.0, 0.25), false, px)
-		c.draw_string(font, badge_origin, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, f_size, Color.WHITE)
+	# Indicador de grosor en espacio de PANTALLA (tamaño constante a cualquier zoom),
+	# visible SOLO durante Shift + clic y arrastre (_is_resizing).
+	_sync_width_hud(c, radius * zoom, brush_col)
+
+func _ensure_width_hud() -> void:
+	if is_instance_valid(_width_hud_panel):
+		return
+	var tree := get_tree()
+	if tree == null or tree.root == null:
+		return
+	_width_hud_layer = CanvasLayer.new()
+	_width_hud_layer.name = "BrushWidthHudLayer"
+	_width_hud_layer.layer = 126
+	tree.root.add_child(_width_hud_layer)
+	_width_hud_panel = PanelContainer.new()
+	_width_hud_panel.name = "BrushWidthHud"
+	_width_hud_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_width_hud_panel.visible = false
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.08, 0.09, 0.12, 0.94)
+	sb.border_color = Color(1.0, 1.0, 1.0, 0.22)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(8)
+	sb.content_margin_left = 8
+	sb.content_margin_right = 8
+	sb.content_margin_top = 5
+	sb.content_margin_bottom = 6
+	sb.shadow_color = Color(0, 0, 0, 0.35)
+	sb.shadow_size = 6
+	sb.shadow_offset = Vector2(0, 2)
+	_width_hud_panel.add_theme_stylebox_override("panel", sb)
+	_width_hud_layer.add_child(_width_hud_panel)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 4)
+	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_width_hud_panel.add_child(vb)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vb.add_child(row)
+
+	_width_hud_dot = Panel.new()
+	_width_hud_dot.custom_minimum_size = Vector2(10, 10)
+	_width_hud_dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_width_hud_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(_width_hud_dot)
+
+	_width_hud_lbl = Label.new()
+	_width_hud_lbl.add_theme_font_size_override("font_size", 12)
+	_width_hud_lbl.add_theme_color_override("font_color", Color(0.96, 0.96, 0.98))
+	_width_hud_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(_width_hud_lbl)
+
+	var bar_bg := ColorRect.new()
+	bar_bg.color = Color(1.0, 1.0, 1.0, 0.18)
+	bar_bg.custom_minimum_size = Vector2(68, 3)
+	bar_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vb.add_child(bar_bg)
+
+	_width_hud_bar_fill = ColorRect.new()
+	_width_hud_bar_fill.color = Color(0.28, 0.66, 1.0, 0.96)
+	_width_hud_bar_fill.position = Vector2.ZERO
+	_width_hud_bar_fill.size = Vector2(12, 3)
+	_width_hud_bar_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar_bg.add_child(_width_hud_bar_fill)
+
+func _hide_width_hud() -> void:
+	if is_instance_valid(_width_hud_panel):
+		_width_hud_panel.visible = false
+
+func _exit_tree() -> void:
+	if is_instance_valid(_width_hud_layer):
+		_width_hud_layer.queue_free()
+		_width_hud_layer = null
+		_width_hud_panel = null
+
+func _sync_width_hud(c: Node2D, screen_radius: float, brush_col: Color) -> void:
+	if not _is_resizing:
+		_hide_width_hud()
+		return
+	_ensure_width_hud()
+	if not is_instance_valid(_width_hud_panel):
+		return
+	var txt := ("%d px" % int(round(brush_width))) if brush_width >= 10.0 else ("%s px" % String.num(brush_width, 1 if brush_width >= 1.0 else 2))
+	_width_hud_lbl.text = txt
+	var dsb := StyleBoxFlat.new()
+	dsb.bg_color = brush_col
+	dsb.border_color = Color(1.0, 1.0, 1.0, 0.85)
+	dsb.set_border_width_all(1)
+	dsb.set_corner_radius_all(5)
+	_width_hud_dot.add_theme_stylebox_override("panel", dsb)
+	var ratio := clampf((brush_width - MIN_BRUSH_WIDTH) / (MAX_BRUSH_WIDTH - MIN_BRUSH_WIDTH), 0.0, 1.0)
+	_width_hud_bar_fill.size = Vector2(maxf(3.0, 68.0 * ratio), 3.0)
+	_width_hud_panel.visible = true
+	_width_hud_panel.reset_size()
+	var vp := c.get_viewport()
+	if vp:
+		var screen_pos: Vector2 = vp.get_canvas_transform() * _cursor_world
+		var vis := vp.get_visible_rect().size
+		var sz := _width_hud_panel.size
+		var px_pos := screen_pos + Vector2(clampf(screen_radius, 6.0, 120.0) + 14.0, -sz.y * 0.5)
+		if px_pos.x + sz.x > vis.x - 8.0:
+			px_pos.x = screen_pos.x - clampf(screen_radius, 6.0, 120.0) - sz.x - 14.0
+		px_pos.x = clampf(px_pos.x, 8.0, maxf(8.0, vis.x - sz.x - 8.0))
+		px_pos.y = clampf(px_pos.y, 8.0, maxf(8.0, vis.y - sz.y - 8.0))
+		_width_hud_panel.position = px_pos
 
 func _on_new_raw_point(local_mouse: Vector2, pressure: float) -> void:
 	var prev := raw_points[raw_points.size() - 1]

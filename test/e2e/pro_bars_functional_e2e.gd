@@ -182,5 +182,45 @@ func _run() -> void:
 		if prev:
 			prev.visible = false
 
+	# 10. ProStudio -> Transformar: botón de presets/medidas (polígonos y artboard) + rotación rápida + reset
+	K.api.select([r1])
+	await K.frames(6)
+	var b_presets: Button = studio.find_child("BtnProPresets", true, false) as Button
+	var b_rot_cw: Button = studio.find_child("BtnRotCW", true, false) as Button
+	var b_rot_ccw: Button = studio.find_child("BtnRotCCW", true, false) as Button
+	var b_reset: Button = studio.find_child("BtnTransformReset", true, false) as Button
+	var b_lock: Button = studio.find_child("BtnObjectLock", true, false) as Button
+	K.check("Pro Transformar: botones rápidos (Presets, ↺, ↺90, ↻90, Lock) presentes",
+		b_presets != null and b_rot_cw != null and b_rot_ccw != null and b_reset != null and b_lock != null)
+	if b_rot_cw and b_rot_ccw and b_reset:
+		b_rot_cw.pressed.emit()
+		await K.frames(4)
+		var rot1: float = float(ic.current_props().get("rotation", {}).get("value", -1.0))
+		K.check("Pro Transformar: ↻90 rota el objeto +90°", is_equal_approx(fposmod(rot1, 360.0), 90.0), "rot=%s" % rot1)
+		b_rot_ccw.pressed.emit()
+		await K.frames(4)
+		var rot2: float = float(ic.current_props().get("rotation", {}).get("value", -1.0))
+		K.check("Pro Transformar: ↺90 rota el objeto -90°", is_equal_approx(fposmod(rot2, 360.0), 0.0), "rot=%s" % rot2)
+		b_rot_cw.pressed.emit()
+		await K.frames(3)
+		b_reset.pressed.emit()
+		await K.frames(4)
+		var rot3: float = float(ic.current_props().get("rotation", {}).get("value", -1.0))
+		K.check("Pro Transformar: ↺ restablece rotación a 0°", is_equal_approx(fposmod(rot3, 360.0), 0.0), "rot=%s" % rot3)
+	if b_presets:
+		b_presets.pressed.emit()
+		await K.frames(6)
+		var cfg: Control = studio.find_child("Panel_config_windows_element", true, false) as Control
+		var vp := root.get_visible_rect()
+		var cfg_ok := cfg != null and cfg.is_visible_in_tree() and cfg.get_global_rect().position.x >= 0.0 and cfg.get_global_rect().end.x <= vp.size.x + 2.0
+		K.check("Pro Transformar: BtnProPresets abre Panel_config_windows_element dentro del viewport",
+			cfg_ok, "rect=%s vp=%s" % [cfg.get_global_rect() if cfg else Rect2(), vp.size])
+		await K.shot("pro_transform_presets")
+		if cfg:
+			cfg.visible = false
+	K.api.select([])
+	await K.frames(20)
+	await K.shot("pro_transform_page")
+
 	print("RESULT: %s" % ("OK" if K.fails == 0 else "%d FAIL" % K.fails))
 	quit(1 if K.fails else 0)

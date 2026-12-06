@@ -50,7 +50,7 @@ func _on_theme(_m = null) -> void:
 
 func _restyle() -> void:
 	if is_instance_valid(_label):
-		_label.add_theme_color_override("font_color", ProUIStyle.col("PANEL_TEXT"))
+		_label.add_theme_color_override("font_color", ProUIStyle.col("TEXT_SECONDARY"))
 	if is_instance_valid(toggle):
 		for k in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
 			toggle.add_theme_color_override(k, ProUIStyle.col("PANEL_TEXT"))

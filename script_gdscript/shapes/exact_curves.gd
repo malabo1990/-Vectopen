@@ -36,11 +36,17 @@ static func for_shape(shape: Node) -> Dictionary:
 		return _circle(shape)
 	if shape is VectorRectangle:
 		return _rect(shape)
+	if shape is VectorPolygon:
+		return _polygon(shape)
+	if shape is VectorStar:
+		return _star(shape)
 	return {}
 
 static func _circle(s: VectorCircle) -> Dictionary:
 	var h: Vector2 = s.size / 2.0
 	if h.x <= 0.0 or h.y <= 0.0:
+		return {}
+	if s.has_parametric_deform() or s.corner_round > 0.1:
 		return {}
 	match s.shape_mode:
 		"whole":
@@ -93,3 +99,80 @@ static func _rect(s: VectorRectangle) -> Dictionary:
 		clean[0][1] = clean[-1][1]
 		clean.pop_back()
 	return {"curve": _curve(clean), "closed": true}
+
+## Polígono (regular o libre, con o sin esquinas redondeadas):
+## · esquina viva = 1 nodo exacto;
+## · esquina redondeada = 2 nodos exactos (arco circular cúbico sin deformar).
+static func _polygon(s: VectorPolygon) -> Dictionary:
+	var raw := PackedVector2Array()
+	if s.is_regular:
+		var total := maxi(3, s.sides)
+		var off := deg_to_rad(s.poly_angle) - PI / 2.0
+		for i in total:
+			var a := i * (TAU / float(total)) + off
+			raw.append(Vector2(cos(a) * s.radius * s.poly_aspect, sin(a) * s.radius))
+	else:
+		raw = s.base_vertices if not s.base_vertices.is_empty() else s.vertices
+	if raw.size() < 3:
+		return {}
+	var radii := PackedFloat32Array()
+	radii.resize(raw.size())
+	radii.fill(maxf(0.0, s.corner_radius))
+	return {"curve": _rounded_poly_curve(raw, radii), "closed": s.closed}
+
+## Estrella (puntas, valles, bulge, torsión y alternancia con mínimo de nodos exactos).
+static func _star(s: VectorStar) -> Dictionary:
+	var half: Vector2 = s.size / 2.0
+	if half.x <= 0.0 or half.y <= 0.0:
+		return {}
+	var cv: Curve2D = s.build_exact_curve()
+	if cv.point_count < 3:
+		return {}
+	return {"curve": cv, "closed": true}
+
+## Convierte un polígono cerrado con radios por vértice en una Curve2D exacta
+## (1 nodo por esquina viva, 2 nodos con tiradores exactos por esquina redonda).
+static func _rounded_poly_curve(raw: PackedVector2Array, radii: PackedFloat32Array) -> Curve2D:
+	var n := raw.size()
+	var nodes: Array = []
+	for i in n:
+		var prev := raw[(i - 1 + n) % n]
+		var curr := raw[i]
+		var next := raw[(i + 1) % n]
+		var r := radii[i] if i < radii.size() else 0.0
+		var e1 := prev - curr
+		var e2 := next - curr
+		var l1 := e1.length()
+		var l2 := e2.length()
+		if r <= 0.05 or l1 < 0.001 or l2 < 0.001:
+			nodes.append([curr, Vector2.ZERO, Vector2.ZERO])
+			continue
+		var u1 := e1 / l1
+		var u2 := e2 / l2
+		var dot_v := clampf(u1.dot(u2), -0.9999, 0.9999)
+		var angle := acos(dot_v)
+		if angle < 0.05 or angle > PI - 0.05:
+			nodes.append([curr, Vector2.ZERO, Vector2.ZERO])
+			continue
+		var half_a := angle * 0.5
+		var tan_half := tan(half_a)
+		var max_d := minf(l1, l2) * 0.45
+		var d := minf(r / tan_half, max_d)
+		var eff_r := d * tan_half
+		var p_in := curr + u1 * d
+		var p_out := curr + u2 * d
+		var sweep := PI - angle
+		var k := (4.0 / 3.0) * tan(sweep * 0.25) * eff_r
+		nodes.append([p_in, Vector2.ZERO, -u1 * k])
+		nodes.append([p_out, -u2 * k, Vector2.ZERO])
+	# Fusionar nodos coincidentes si dos arcos adyacentes se tocan
+	var clean: Array = []
+	for nd in nodes:
+		if not clean.is_empty() and (clean[-1][0] as Vector2).distance_to(nd[0]) < 0.05:
+			clean[-1][2] = nd[2]
+			continue
+		clean.append(nd)
+	if clean.size() > 1 and (clean[0][0] as Vector2).distance_to(clean[-1][0]) < 0.05:
+		clean[0][1] = clean[-1][1]
+		clean.pop_back()
+	return _curve(clean)

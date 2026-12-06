@@ -107,7 +107,10 @@ func stroke_colors_for(points: PackedVector2Array) -> PackedColorArray:
 		fill_gradient = v
 		if fill_gradient and not fill_gradient.changed.is_connected(_on_fill_gradient_changed):
 			fill_gradient.changed.connect(_on_fill_gradient_changed)
-		_grad_tex = null
+		if _grad_tex is GradientTexture2D and fill_gradient != null and fill_gradient_type in [0, 1, 2]:
+			(_grad_tex as GradientTexture2D).gradient = fill_gradient
+		else:
+			_grad_tex = null
 		queue_redraw()
 ## 0 = lineal, 1 = radial, 2 = cónico, 3 = diamante, 4 = cuadrado/box, 5 = espiral.
 @export var fill_gradient_type: int = 0:
@@ -137,14 +140,24 @@ var _internal_point_update: bool = false
 ## Vector2(-1, -1) indica no inicializado (se calcula a partir de fill_gradient_angle).
 @export var fill_gradient_p0: Vector2 = Vector2(-1, -1):
 	set(v):
+		if fill_gradient_p0.is_equal_approx(v):
+			return
 		fill_gradient_p0 = v
-		_grad_tex = null
+		if _grad_tex is GradientTexture2D and fill_gradient_type in [0, 1, 2]:
+			(_grad_tex as GradientTexture2D).fill_from = get_gradient_p0_norm()
+		else:
+			_grad_tex = null
 		queue_redraw()
 
 @export var fill_gradient_p1: Vector2 = Vector2(-1, -1):
 	set(v):
+		if fill_gradient_p1.is_equal_approx(v):
+			return
 		fill_gradient_p1 = v
-		_grad_tex = null
+		if _grad_tex is GradientTexture2D and fill_gradient_type in [0, 1, 2]:
+			(_grad_tex as GradientTexture2D).fill_to = get_gradient_p1_norm()
+		else:
+			_grad_tex = null
 		queue_redraw()
 
 func get_gradient_p0_norm() -> Vector2:
@@ -418,7 +431,8 @@ func _subsample_points(pts: PackedVector2Array, max_pts: int = 64) -> PackedVect
 	return sampled
 
 func _on_fill_gradient_changed() -> void:
-	_grad_tex = null
+	if not (_grad_tex is GradientTexture2D and fill_gradient_type in [0, 1, 2]):
+		_grad_tex = null
 	queue_redraw()
 
 func has_gradient_fill() -> bool:
@@ -1155,7 +1169,8 @@ func _get_rendered_stroke_params(w: float = -1.0, col: Color = Color(-1, -1, -1,
 	# fino salía ancho y transparente, y con solapes de dos tonos).
 	return StrokeGeomJ.render_width(self, req_w, req_col)
 
-## Dibuja el contorno cerrado soportando estilos de trazo (Solid, Dashed, Dotted, Double).
+## Dibuja el contorno cerrado soportando los 14 estilos de trazo de StrokeGeom
+## (Sólido, Discontinuo, Punteado, Guion-punto, Doble, Triple, Ondulado, Zigzag, Vía…).
 func draw_stroke_ring(points: PackedVector2Array) -> void:
 	if stroke_width <= 0.0 or points.size() < 2 or mask_by_fill_only():
 		return
@@ -1165,22 +1180,17 @@ func draw_stroke_ring(points: PackedVector2Array) -> void:
 	var sp := _get_rendered_stroke_params()
 	var rend_w: float = sp[0]
 	var rend_col: Color = sp[1]
-	match stroke_style:
-		1: # Dashed: misma malla que los trazados (uniones, desfase, patrón)
-			_draw_patterned_ring(ring, rend_w, rend_col)
-		2: # Dotted
-			_draw_ring_dotted(ring, rend_col)
-		4: # Double
-			_draw_ring_double(ring, rend_col)
-		_: # Solid
-			draw_joined_ring(ring, rend_w, rend_col)
+	if stroke_style == 0:
+		draw_joined_ring(ring, rend_w, rend_col)
+	else:
+		_draw_patterned_ring(ring, rend_w, rend_col)
 	# UX-18: trazo detrás del relleno → el relleno se vuelve a pintar encima.
 	if stroke_behind_fill and points.size() >= 3:
 		draw_fill(points)
 
-## Discontinuo de las figuras con StrokeGeom (UX-18: desfase y patrón).
+## Contorno cerrado estilizado con StrokeGeom (todos los estilos 1..14 + uniones, desfase y patrón).
 func _draw_patterned_ring(ring: PackedVector2Array, rend_w: float, rend_col: Color) -> void:
-	var m := StrokeGeomJ.build(ring, true, 1, rend_w, 0, 0, PackedVector2Array(),
+	var m := StrokeGeomJ.build(ring, true, stroke_style, rend_w, 0, 0, PackedVector2Array(),
 		maxf(stroke_dash_len, 2.0), maxf(stroke_dash_gap, 2.0), stroke_join, stroke_miter_limit,
 		stroke_dash_offset, stroke_dash_pattern)
 	if (m["indices"] as PackedInt32Array).is_empty():
@@ -1290,37 +1300,33 @@ func _draw_ring_double(ring: PackedVector2Array, rend_col: Color = Color(-1, -1,
 
 func _ensure_grad_tex() -> Texture2D:
 	if _grad_tex == null and fill_gradient:
-		if fill_gradient_type in [1, 3, 4, 5, 6]:
+		if fill_gradient_type in [3, 4, 5, 6]:
 			_grad_tex = _generate_procedural_texture(fill_gradient_type)
 		else:
 			var gt := GradientTexture2D.new()
 			gt.gradient = fill_gradient
 			gt.repeat = GradientTexture2D.REPEAT_NONE
-			if fill_gradient_type == 2:
-				gt.width = 1024
-				gt.height = 1024
+			gt.width = 256
+			gt.height = 256
+			if fill_gradient_type == 1:
+				gt.fill = GradientTexture2D.FILL_RADIAL
+			elif fill_gradient_type == 2:
 				gt.fill = GradientTexture2D.FILL_CONIC
-				gt.fill_from = get_gradient_p0_norm()
-				gt.fill_to = get_gradient_p1_norm()
 			else:
-				gt.width = 1024
-				gt.height = 1024
 				gt.fill = GradientTexture2D.FILL_LINEAR
-				gt.fill_from = get_gradient_p0_norm()
-				gt.fill_to = get_gradient_p1_norm()
+			gt.fill_from = get_gradient_p0_norm()
+			gt.fill_to = get_gradient_p1_norm()
 			_grad_tex = gt
-	elif _grad_tex and fill_gradient_type in [0, 2]:
-		if _grad_tex is GradientTexture2D:
-			_grad_tex.fill_from = get_gradient_p0_norm()
-			_grad_tex.fill_to = get_gradient_p1_norm()
-	elif fill_gradient_type in [1, 3, 4, 5, 6]:
-		_grad_tex = _generate_procedural_texture(fill_gradient_type)
+	elif _grad_tex is GradientTexture2D and fill_gradient_type in [0, 1, 2]:
+		var gt := _grad_tex as GradientTexture2D
+		gt.fill_from = get_gradient_p0_norm()
+		gt.fill_to = get_gradient_p1_norm()
 	return _grad_tex
 
 func _generate_procedural_texture(type: int) -> ImageTexture:
 	if not is_instance_valid(fill_gradient) or fill_gradient.get_point_count() == 0:
 		return null
-	var res := 512
+	var res := 128 if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) else 256
 	var img := Image.create(res, res, false, Image.FORMAT_RGBA8)
 	var p0 := get_gradient_p0_norm()
 	var p1 := get_gradient_p1_norm()

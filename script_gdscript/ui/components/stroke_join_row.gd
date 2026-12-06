@@ -37,7 +37,7 @@ func _ready() -> void:
 		b.name = "BtnJoin%d" % j
 		b.toggle_mode = false
 		b.focus_mode = Control.FOCUS_NONE
-		b.custom_minimum_size = Vector2(24, 22)
+		b.custom_minimum_size = Vector2(28, 24)
 		b.tooltip_text = tr("Unión en %s") % tr(StrokeGeom.JOIN_LABELS[j]).to_lower()
 		b.set_meta("join", j)
 		var glyph := _JoinGlyph.new(j)
@@ -72,11 +72,21 @@ func _on_theme(_m = null) -> void:
 
 func _restyle() -> void:
 	if is_instance_valid(_label):
-		_label.add_theme_color_override("font_color", ProUIStyle.col("PANEL_TEXT"))
+		_label.add_theme_color_override("font_color", ProUIStyle.col("TEXT_SECONDARY"))
+	var tm := get_node_or_null("/root/ThemeManager")
+	var acc: Color = tm.get_interactive_color() if tm and tm.has_method("get_interactive_color") else ProUIStyle.col("ACCENT")
 	for b in buttons:
-		ProUIStyle.style_toggle(b, int(b.get_meta("join")) == _current)
+		var on: bool = int(b.get_meta("join")) == _current
+		var bg_n: Color = ProUIStyle.col("SURFACE_RAISED") if on else ProUIStyle.col("INPUT_BG")
+		var bd_n: Color = acc if on else ProUIStyle.col("INPUT_BORDER")
+		b.add_theme_stylebox_override("normal", ProUIStyle.flat(bg_n, 5, bd_n, 0, 1))
+		b.add_theme_stylebox_override("hover", ProUIStyle.flat(ProUIStyle.col("BUTTON_HOVER"), 5, acc if on else ProUIStyle.col("BORDER_STRONG"), 0, 1))
+		b.add_theme_stylebox_override("pressed", ProUIStyle.flat(ProUIStyle.col("BUTTON_PRESSED"), 5, acc, 0, 1))
+		b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 		for c in b.get_children():
-			if c is Control:
+			if c is _JoinGlyph:
+				(c as _JoinGlyph).active = on
+				(c as _JoinGlyph).accent = acc
 				(c as Control).queue_redraw()
 	if is_instance_valid(limit_field):
 		limit_field.enabled = _current == StrokeGeom.JOIN_MITER
@@ -124,20 +134,66 @@ func _on_props(props: Dictionary) -> void:
 	_restyle()
 	_guard = false
 
-## Dibujo de la unión: una esquina gruesa con la unión de ese botón.
+## Dibujo moderno de la unión (estilo Figma / Affinity): esquina a 90° centrada,
+## nítida, contenida dentro del botón y con línea guía de ruta interior.
 class _JoinGlyph extends Control:
 	var join := 0
+	var active := false
+	var accent := Color(0.18, 0.50, 0.92, 1.0)
 	func _init(j: int) -> void:
 		join = j
 	func _draw() -> void:
 		var s := size
-		var c := ProUIStyle.col("ICON_PRIMARY")
-		var w := minf(s.x, s.y) * 0.32
-		var pts := PackedVector2Array([Vector2(s.x * 0.22, s.y * 0.82), Vector2(s.x * 0.5, s.y * 0.22),
-			Vector2(s.x * 0.78, s.y * 0.82)])
-		var m := StrokeGeom.build(pts, false, 0, w, 0, 0, PackedVector2Array(), 1.0, 1.0, join, 10.0)
-		if not (m["indices"] as PackedInt32Array).is_empty():
-			RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), m["indices"], m["points"], PackedColorArray([c]))
+		var side := minf(s.x, s.y)
+		var ox := (s.x - side) * 0.5
+		var oy := (s.y - side) * 0.5
+		var col: Color = accent if active else ProUIStyle.col("ICON_PRIMARY")
+		var band_col := Color(col.r, col.g, col.b, 0.36)
+		# Esquina en L (abajo-izq -> arriba-izq -> arriba-der) con margen limpio
+		var x0 := ox + side * 0.25
+		var y0 := oy + side * 0.25
+		var x1 := ox + side * 0.78
+		var y1 := oy + side * 0.78
+		var thick := maxf(4.5, side * 0.28)
+		var half_t := thick * 0.5
+		var cx := x0 + half_t
+		var cy := y0 + half_t
+
+		# 1) Banda exterior del trazo con la unión exacta (Inglete / Redonda / Bisel)
+		var outer := PackedVector2Array()
+		if join == StrokeGeom.JOIN_MITER:
+			outer = PackedVector2Array([
+				Vector2(x0, y1), Vector2(x0, y0), Vector2(x1, y0),
+				Vector2(x1, y0 + thick), Vector2(x0 + thick, y0 + thick), Vector2(x0 + thick, y1)
+			])
+		elif join == StrokeGeom.JOIN_BEVEL:
+			var cut := thick * 0.85
+			outer = PackedVector2Array([
+				Vector2(x0, y1), Vector2(x0, y0 + cut), Vector2(x0 + cut, y0), Vector2(x1, y0),
+				Vector2(x1, y0 + thick), Vector2(x0 + thick, y0 + thick), Vector2(x0 + thick, y1)
+			])
+		else:
+			# JOIN_ROUND: esquina exterior redondeada con arco suave de 8 pasos
+			var r := thick * 0.95
+			var arc_c := Vector2(x0 + r, y0 + r)
+			outer.append(Vector2(x0, y1))
+			for i in range(9):
+				var a := PI + float(i) * (PI * 0.5 / 8.0)
+				outer.append(arc_c + Vector2(cos(a) * r, sin(a) * r))
+			outer.append(Vector2(x1, y0))
+			outer.append(Vector2(x1, y0 + thick))
+			outer.append(Vector2(x0 + thick, y0 + thick))
+			outer.append(Vector2(x0 + thick, y1))
+		draw_colored_polygon(outer, band_col)
+		# Contorno fino nítido de la banda
+		var ring := PackedVector2Array(outer)
+		ring.append(outer[0])
+		draw_polyline(ring, col, 1.15, true)
+
+		# 2) Ruta central del trazo + nodo de vértice
+		var guide := PackedVector2Array([Vector2(cx, y1), Vector2(cx, cy), Vector2(x1, cy)])
+		draw_polyline(guide, col, 1.35, true)
+		draw_rect(Rect2(cx - 1.4, cy - 1.4, 2.8, 2.8), col, true)
 
 func _flush() -> void:
 	var par := get_parent() as CanvasItem

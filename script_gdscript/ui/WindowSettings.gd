@@ -18,6 +18,11 @@ var _maximize := false
 var _size_idx := -1
 var _scale_opt: OptionButton
 var _icon_opt: OptionButton
+var _cursor_opt: OptionButton
+var _layout_btns: Dictionary = {}
+var _smart_side_btns: Dictionary = {}
+var _smart_pos_btns: Dictionary = {}
+var _smart_drag_check: CheckButton
 var _mode_btns: Dictionary = {}
 var _size_btns: Array = []
 var _max_check: CheckButton
@@ -142,6 +147,116 @@ func _build() -> void:
 	_fill_icon_list()
 	if svc and svc.has_signal("icon_scale_changed"):
 		svc.icon_scale_changed.connect(func(_s: float) -> void: _fill_icon_list())
+
+	# Tamaño de cursor (accesibilidad / baja visión)
+	_section("Tamaño de cursor (Baja visión)")
+	var sc_cur := get_node_or_null("/root/SmartCursor")
+	var rc := _row()
+	var cminus := _button("−", "Cursor más pequeño")
+	cminus.name = "CursorScaleMinus"
+	cminus.size_flags_horizontal = Control.SIZE_FILL
+	cminus.custom_minimum_size = Vector2(TOUCH_H * 1.4, TOUCH_H)
+	cminus.add_theme_font_size_override("font_size", 18)
+	cminus.pressed.connect(func() -> void:
+		if sc_cur and sc_cur.has_method("step_cursor_scale"):
+			sc_cur.step_cursor_scale(-1))
+	rc.add_child(cminus)
+	_cursor_opt = OptionButton.new()
+	_cursor_opt.name = "CursorScaleList"
+	_cursor_opt.focus_mode = Control.FOCUS_NONE
+	_cursor_opt.custom_minimum_size = Vector2(0, TOUCH_H)
+	_cursor_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_cursor_opt.item_selected.connect(func(idx: int) -> void:
+		if sc_cur and sc_cur.has_method("set_cursor_scale"):
+			var steps: Array = sc_cur.CURSOR_SCALE_STEPS
+			if idx >= 0 and idx < steps.size():
+				sc_cur.set_cursor_scale(float(steps[idx])))
+	rc.add_child(_cursor_opt)
+	var cplus := _button("+", "Cursor más grande")
+	cplus.name = "CursorScalePlus"
+	cplus.size_flags_horizontal = Control.SIZE_FILL
+	cplus.custom_minimum_size = Vector2(TOUCH_H * 1.4, TOUCH_H)
+	cplus.add_theme_font_size_override("font_size", 18)
+	cplus.pressed.connect(func() -> void:
+		if sc_cur and sc_cur.has_method("step_cursor_scale"):
+			sc_cur.step_cursor_scale(1))
+	rc.add_child(cplus)
+	var creset := _button("Normal", "Restablecer cursor al 100 %")
+	creset.name = "CursorScaleReset"
+	creset.size_flags_horizontal = Control.SIZE_FILL
+	creset.custom_minimum_size = Vector2(TOUCH_H * 1.8, TOUCH_H)
+	creset.pressed.connect(func() -> void:
+		if sc_cur and sc_cur.has_method("set_cursor_scale"):
+			sc_cur.set_cursor_scale(1.0))
+	rc.add_child(creset)
+	_fill_cursor_list()
+	if sc_cur and sc_cur.has_signal("modern_cursor_changed"):
+		sc_cur.modern_cursor_changed.connect(func() -> void: _fill_cursor_list())
+	add_child(HSeparator.new())
+
+	# Disposición de paneles (Izquierda / Derecha para Pro y Modern)
+	var gui := get_node_or_null("/root/GlobalUI")
+	_section("Panel de herramientas y Capas (Pro y Modern)")
+	var rl := _row()
+	for spec in [[false, "Izquierda"], [true, "Derecha"]]:
+		var b := _button(String(spec[1]), "Coloca Herramientas y Capas a la izquierda o a la derecha (el inspector pasa al lado contrario)")
+		b.name = "LayoutMirror_" + ("right" if bool(spec[0]) else "left")
+		b.toggle_mode = true
+		var is_mir: bool = bool(spec[0])
+		b.pressed.connect(func() -> void:
+			if gui and gui.has_method("set_layout_mirrored"):
+				gui.set_layout_mirrored(is_mir)
+			_restyle())
+		rl.add_child(b)
+		_layout_btns[is_mir] = b
+
+	# Panel Capas en Smart (solo Izquierda / Derecha)
+	_section("Panel Capas en Smart")
+	var rss := _row()
+	for spec in [["left", "Izquierda"], ["right", "Derecha"]]:
+		var b := _button(String(spec[1]), "Coloca el panel de Capas y herramientas de Smart a la izquierda o a la derecha")
+		b.name = "SmartPanelSide_" + String(spec[0])
+		b.toggle_mode = true
+		var side_key: String = String(spec[0])
+		b.pressed.connect(func() -> void:
+			if gui and gui.has_method("set_smart_panel_side"):
+				gui.set_smart_panel_side(side_key)
+			_restyle())
+		rss.add_child(b)
+		_smart_side_btns[side_key] = b
+
+	# Barra superior Smart (Color, Efectos, Patrones, Vista previa) — Izquierda / Centro / Derecha (logo al lado contrario)
+	_section("Barra Smart (Color, Efectos, Patrones, Vista previa)")
+	var rsp := _row()
+	for spec in [["left", "Izquierda"], ["center", "Centro"], ["right", "Derecha"]]:
+		var b := _button(String(spec[1]), "Coloca la barra superior de Smart a la izquierda, en el centro o a la derecha (el logo pasa al lado contrario)")
+		b.name = "SmartBarPos_" + String(spec[0])
+		b.toggle_mode = true
+		var pos_key: String = String(spec[0])
+		b.pressed.connect(func() -> void:
+			if gui and gui.has_method("set_smart_bar_position"):
+				gui.set_smart_bar_position(pos_key)
+			_restyle())
+		rsp.add_child(b)
+		_smart_pos_btns[pos_key] = b
+
+	# Arrastrar panel Capas en Smart
+	var rsd := _row()
+	var lsd := Label.new()
+	lsd.text = tr("Permitir arrastrar panel Capas en Smart")
+	lsd.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rsd.add_child(lsd)
+	_smart_drag_check = CheckButton.new()
+	_smart_drag_check.name = "SmartLayersDragToggle"
+	_smart_drag_check.focus_mode = Control.FOCUS_NONE
+	_smart_drag_check.button_pressed = is_instance_valid(gui) and gui.has_method("is_smart_layers_draggable") and gui.is_smart_layers_draggable()
+	_smart_drag_check.toggled.connect(func(on: bool) -> void:
+		if gui and gui.has_method("set_smart_layers_draggable"):
+			gui.set_smart_layers_draggable(on))
+	rsd.add_child(_smart_drag_check)
+
+	if gui and gui.has_signal("layout_prefs_changed"):
+		gui.layout_prefs_changed.connect(func() -> void: _restyle())
 	add_child(HSeparator.new())
 
 	# Modo de ventana
@@ -221,6 +336,26 @@ func _fill_icon_list() -> void:
 				sel = i + 1
 	_icon_opt.select(sel)
 
+func _fill_cursor_list() -> void:
+	if _cursor_opt == null:
+		return
+	var sc_cur := get_node_or_null("/root/SmartCursor")
+	_cursor_opt.clear()
+	var steps: Array = sc_cur.CURSOR_SCALE_STEPS if (sc_cur and "CURSOR_SCALE_STEPS" in sc_cur) else [0.75, 1.0, 1.35, 1.85, 2.5, 3.0]
+	var labels: Array = sc_cur.CURSOR_SCALE_LABELS if (sc_cur and "CURSOR_SCALE_LABELS" in sc_cur) else ["Pequeño", "Normal", "Grande", "Muy grande", "Extra grande", "Máximo (baja visión)"]
+	var cur_val: float = float(sc_cur.cursor_scale) if (sc_cur and "cursor_scale" in sc_cur) else 1.0
+	var sel := 1
+	var best_d := 999.0
+	for i in steps.size():
+		var pct := int(round(float(steps[i]) * 100.0))
+		var lbl := tr(String(labels[i])) if i < labels.size() else ""
+		_cursor_opt.add_item("%d %% · %s" % [pct, lbl] if lbl != "" else "%d %%" % pct, i)
+		var d := absf(float(steps[i]) - cur_val)
+		if d < best_d:
+			best_d = d
+			sel = i
+	_cursor_opt.select(sel)
+
 ## Estilo: el botón elegido de cada grupo se marca (como pestañas).
 func _restyle() -> void:
 	var tm := get_node_or_null("/root/ThemeManager")
@@ -236,17 +371,31 @@ func _restyle() -> void:
 	var text_sec: Color = tm.get_color(S.TEXT_SECONDARY)
 	for k in _mode_btns:
 		_style_choice(_mode_btns[k], k == _mode, boxes, text_col, text_sec)
+	var gui := get_node_or_null("/root/GlobalUI")
+	var mir: bool = is_instance_valid(gui) and gui.has_method("is_layout_mirrored") and gui.is_layout_mirrored()
+	for k in _layout_btns:
+		_style_choice(_layout_btns[k], bool(k) == mir, boxes, text_col, text_sec)
+	var sside: String = gui.get_smart_panel_side() if (is_instance_valid(gui) and gui.has_method("get_smart_panel_side")) else "right"
+	for k in _smart_side_btns:
+		_style_choice(_smart_side_btns[k], String(k) == sside, boxes, text_col, text_sec)
+	var spos: String = gui.get_smart_bar_position() if (is_instance_valid(gui) and gui.has_method("get_smart_bar_position")) else "right"
+	for k in _smart_pos_btns:
+		_style_choice(_smart_pos_btns[k], String(k) == spos, boxes, text_col, text_sec)
+	if is_instance_valid(_smart_drag_check):
+		_smart_drag_check.set_pressed_no_signal(is_instance_valid(gui) and gui.has_method("is_smart_layers_draggable") and gui.is_smart_layers_draggable())
 	for i in _size_btns.size():
 		_style_choice(_size_btns[i], i == _size_idx, boxes, text_col, text_sec)
-	for n in ["UIScaleMinus", "UIScalePlus", "UIScaleAuto", "IconScaleMinus", "IconScalePlus", "IconScaleAuto"]:
+	for n in ["UIScaleMinus", "UIScalePlus", "UIScaleAuto", "IconScaleMinus", "IconScalePlus", "IconScaleAuto", "CursorScaleMinus", "CursorScalePlus", "CursorScaleReset"]:
 		var b := find_child(n, true, false) as Button
 		if b:
 			_style_choice(b, false, boxes, text_col, text_col)
-			b.add_theme_font_size_override("font_size", 16 if not n.ends_with("Auto") else 12)
+			b.add_theme_font_size_override("font_size", 16 if not (n.ends_with("Auto") or n.ends_with("Reset")) else 12)
 	if _scale_opt:
 		_scale_opt.add_theme_font_size_override("font_size", 12)
 	if _icon_opt:
 		_icon_opt.add_theme_font_size_override("font_size", 12)
+	if _cursor_opt:
+		_cursor_opt.add_theme_font_size_override("font_size", 12)
 
 func _box(bg: Color, border: Color, bw: int = 1) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()

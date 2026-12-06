@@ -341,6 +341,9 @@ func switch_tool(tool_type: String) -> void:
 		tool_manager.notify_external_tool(tool_type.to_lower())
 	elif tool_manager and tool_manager.has_method("switch_tool") and tool_manager.has_method("get_available_tools") and tool_manager.get_available_tools().has(tool_type.to_lower()):
 		tool_manager.switch_tool(tool_type)
+	var sc := get_node_or_null("/root/SmartCursor")
+	if sc and sc.has_method("set_tool_badge"):
+		sc.set_tool_badge(tool_type)
 
 # ── Procesamiento de Entrada Centralizado ────────────────────────────────────
 

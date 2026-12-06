@@ -114,6 +114,13 @@ func _ready() -> void:
 	var current_mode: String = gui.get_ui_mode() if is_instance_valid(gui) else "smart"
 	apply_ui_mode(current_mode)
 	_connect_icon_scale.call_deferred()
+	if get_viewport() and not get_viewport().size_changed.is_connected(_on_viewport_resized):
+		get_viewport().size_changed.connect(_on_viewport_resized)
+
+func _on_viewport_resized() -> void:
+	if _ui_mode() == "smart" and not _smart_user_dragged:
+		_position_smart_visual_bar()
+		_fit_smart_panel_height.call_deferred()
 
 func _connect_icon_scale() -> void:
 	var sc := get_tree().root.get_node_or_null("UIScaleService") if get_tree() else null
@@ -241,9 +248,11 @@ func _store_defaults() -> void:
 
 func _connect_events() -> void:
 	var gui = get_node_or_null("/root/GlobalUI")
-	if is_instance_valid(gui) and gui.has_signal("ui_mode_changed"):
-		if not gui.ui_mode_changed.is_connected(_on_ui_mode_changed):
+	if is_instance_valid(gui):
+		if gui.has_signal("ui_mode_changed") and not gui.ui_mode_changed.is_connected(_on_ui_mode_changed):
 			gui.ui_mode_changed.connect(_on_ui_mode_changed)
+		if gui.has_signal("layout_prefs_changed") and not gui.layout_prefs_changed.is_connected(_on_layout_prefs_changed):
+			gui.layout_prefs_changed.connect(_on_layout_prefs_changed)
 
 	var ge = get_node_or_null("/root/GlobalEvents")
 	if is_instance_valid(ge) and ge.has_signal("request_settings_dialog"):
@@ -331,23 +340,62 @@ func _on_phase_panel_added(panel: Control) -> void:
 	# así que si arrancamos en Modern hay que acoplar los paneles ahora.
 	# (ProStudio también llega por fases: lo mismo en Pro.)
 	_ensure_tool_panels_hosted()
-	# los paneles de la barra de arriba (color, efectos) llegan en la fase 2
-	if String(panel.name) in ["pickr_color_windows", "panel__effects", "panel__patterns"]:
-		_place_under_bar(panel)
+	# los paneles de la barra de arriba (color, efectos, patrones, vista previa) llegan en la fase 2
+	if String(panel.name) in ["pickr_color_windows", "panel__effects", "panel__patterns", "Panel_PREVIEW"]:
+		_hook_smart_bar_panel(panel)
+		if _ui_mode() == "smart":
+			_place_under_bar(panel)
 
-## Panel de la barra de arriba a la derecha (Smart): justo DEBAJO de la barra
-## con EDGE_GAP de separación (antes empezaba pegado, en y = 66) y a 16 px
-## del borde derecho; conserva su altura.
+func _hook_smart_bar_panel(p: Control) -> void:
+	if not is_instance_valid(p):
+		return
+	if not p.visibility_changed.is_connected(_on_smart_bar_panel_visibility):
+		p.visibility_changed.connect(_on_smart_bar_panel_visibility.bind(p))
+
+func _on_smart_bar_panel_visibility(p: Control) -> void:
+	if is_instance_valid(p) and p.visible and _ui_mode() == "smart":
+		_place_under_bar.call_deferred(p)
+
+## Panel de la barra superior (Smart): justo DEBAJO de BARRA_VISUAL alineado con
+## su posición actual (Izquierda, Centro o Derecha), sin pisar el panel Capas.
 func _place_under_bar(p: Control) -> void:
 	if not is_instance_valid(p):
 		return
 	var bar_bottom := 66.0
 	if is_instance_valid(barra_visual_panel) and barra_visual_panel.is_inside_tree():
 		bar_bottom = barra_visual_panel.get_global_rect().end.y
-	var h := p.offset_bottom - p.offset_top
+	var min_sz := p.get_combined_minimum_size()
+	var w := maxf(min_sz.x, absf(p.offset_right - p.offset_left))
+	var h := maxf(min_sz.y, absf(p.offset_bottom - p.offset_top))
+	if w < 120.0:
+		w = maxf(280.0, p.size.x)
+	if h < 120.0:
+		h = maxf(300.0, p.size.y)
+	var vp := get_viewport().get_visible_rect().size if get_viewport() else Vector2(1920, 1080)
+	h = minf(h, maxf(180.0, vp.y - bar_bottom - EDGE_GAP * 2.0))
+	p.anchor_top = 0.0
+	p.anchor_bottom = 0.0
 	p.offset_top = bar_bottom + EDGE_GAP
 	p.offset_bottom = p.offset_top + h
-	p.offset_right = -16.0
+	var smart_pos := _smart_bar_pos()
+	if smart_pos == "left":
+		p.anchor_left = 0.0
+		p.anchor_right = 0.0
+		p.grow_horizontal = Control.GROW_DIRECTION_END
+		p.offset_left = 24.0 + EDGE_GAP
+		p.offset_right = p.offset_left + w
+	elif smart_pos == "center":
+		p.anchor_left = 0.5
+		p.anchor_right = 0.5
+		p.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		p.offset_left = -w * 0.5
+		p.offset_right = w * 0.5
+	else:
+		p.anchor_left = 1.0
+		p.anchor_right = 1.0
+		p.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		p.offset_right = -16.0
+		p.offset_left = -16.0 - w
 
 func _on_request_settings_dialog() -> void:
 	if not is_instance_valid(manager_windws_regla):
@@ -374,13 +422,16 @@ func _position_settings_dialog() -> void:
 		return
 	var dialog_w: float = ManagerWindowsRegla.WIN_SIZE.x
 	var dialog_h: float = ManagerWindowsRegla.WIN_SIZE.y
+	if manager_windws_regla.get("user_resized"):
+		dialog_w = clampf(manager_windws_regla.offset_right - manager_windws_regla.offset_left, ManagerWindowsRegla.MIN_WIN_SIZE.x, ManagerWindowsRegla.MAX_WIN_SIZE.x)
+		dialog_h = clampf(manager_windws_regla.offset_bottom - manager_windws_regla.offset_top, ManagerWindowsRegla.MIN_WIN_SIZE.y, ManagerWindowsRegla.MAX_WIN_SIZE.y)
 	# si el usuario la arrastró, se queda donde la dejó
 	if manager_windws_regla.get("user_moved"):
 		return
 	# centrada en la ventana, como las preferencias de Blender / Godot
 	var vp := get_viewport().get_visible_rect().size if get_viewport() else Vector2(1920, 1080)
-	dialog_w = minf(dialog_w, vp.x - 32.0)
-	dialog_h = minf(dialog_h, vp.y - 32.0)
+	dialog_w = minf(dialog_w, minf(ManagerWindowsRegla.MAX_WIN_SIZE.x, vp.x - 32.0))
+	dialog_h = minf(dialog_h, minf(ManagerWindowsRegla.MAX_WIN_SIZE.y, vp.y - 48.0))
 	# centro de la PANTALLA (el contenedor de Pro/Modern empieza bajo la barra)
 	var origin := Vector2.ZERO
 	var par := manager_windws_regla.get_parent() as Control
@@ -395,6 +446,83 @@ func _position_settings_dialog() -> void:
 
 func _on_ui_mode_changed(new_mode: String) -> void:
 	apply_ui_mode(new_mode)
+
+func _on_layout_prefs_changed() -> void:
+	apply_ui_mode(_ui_mode())
+
+func _is_mirrored() -> bool:
+	var gui := get_node_or_null("/root/GlobalUI")
+	return is_instance_valid(gui) and gui.has_method("is_layout_mirrored") and gui.is_layout_mirrored()
+
+func _smart_bar_pos() -> String:
+	var gui := get_node_or_null("/root/GlobalUI")
+	if is_instance_valid(gui) and gui.has_method("get_smart_bar_position"):
+		return String(gui.get_smart_bar_position())
+	return "right"
+
+func _smart_panel_side() -> String:
+	var gui := get_node_or_null("/root/GlobalUI")
+	if is_instance_valid(gui) and gui.has_method("get_smart_panel_side"):
+		return String(gui.get_smart_panel_side())
+	return "right"
+
+func _is_smart_layers_draggable() -> bool:
+	var gui := get_node_or_null("/root/GlobalUI")
+	return is_instance_valid(gui) and gui.has_method("is_smart_layers_draggable") and gui.is_smart_layers_draggable()
+
+## Posiciona la barra superior Smart (Color, Efectos, Patrones, Vista previa, Zoom)
+## a la izquierda, centro o derecha y sitúa el Logo en el lado contrario.
+func _position_smart_visual_bar() -> void:
+	var smart_pos := _smart_bar_pos()
+	if is_instance_valid(barra_visual_panel):
+		var bv_w: float = maxf(215.0, barra_visual_panel.get_combined_minimum_size().x)
+		if smart_pos == "left":
+			barra_visual_panel.anchor_left = 0.0
+			barra_visual_panel.anchor_right = 0.0
+			barra_visual_panel.offset_left = 24.0 + EDGE_GAP
+			barra_visual_panel.offset_right = 24.0 + EDGE_GAP + bv_w
+			barra_visual_panel.grow_horizontal = Control.GROW_DIRECTION_END
+		elif smart_pos == "center":
+			barra_visual_panel.anchor_left = 0.5
+			barra_visual_panel.anchor_right = 0.5
+			barra_visual_panel.offset_left = -bv_w * 0.5
+			barra_visual_panel.offset_right = bv_w * 0.5
+			barra_visual_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		else:
+			barra_visual_panel.anchor_left = 1.0
+			barra_visual_panel.anchor_right = 1.0
+			barra_visual_panel.offset_right = -16.0
+			barra_visual_panel.offset_left = -16.0 - bv_w
+			barra_visual_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	if is_instance_valid(logo_node):
+		if not logo_node.has_meta("default_logo_rect"):
+			logo_node.set_meta("default_logo_rect", [
+				logo_node.anchor_left, logo_node.anchor_right,
+				logo_node.offset_left, logo_node.offset_right,
+				logo_node.grow_horizontal
+			])
+		var ld: Array = logo_node.get_meta("default_logo_rect")
+		var logo_w: float = maxf(48.0, logo_node.size.x if logo_node.size.x > 1.0 else absf(float(ld[3]) - float(ld[2])))
+		if smart_pos == "left":
+			logo_node.anchor_left = 1.0
+			logo_node.anchor_right = 1.0
+			logo_node.offset_right = -EDGE_GAP
+			logo_node.offset_left = -EDGE_GAP - logo_w
+			logo_node.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		else:
+			logo_node.anchor_left = float(ld[0])
+			logo_node.anchor_right = float(ld[1])
+			logo_node.offset_left = float(ld[2])
+			logo_node.offset_right = float(ld[3])
+			logo_node.grow_horizontal = int(ld[4]) as Control.GrowDirection
+	var par := get_parent()
+	if is_instance_valid(par):
+		for pname in ["pickr_color_windows", "panel__effects", "panel__patterns", "Panel_PREVIEW"]:
+			var fp := par.find_child(pname, true, false) as Control
+			if is_instance_valid(fp):
+				_hook_smart_bar_panel(fp)
+				if fp.visible and _ui_mode() == "smart":
+					_place_under_bar(fp)
 
 ## Crea el lateral de Pro la primera vez que hace falta.
 func _ensure_pro_studio() -> void:
@@ -464,11 +592,12 @@ func _apply_smart_mode() -> void:
 	if is_instance_valid(pro_status_bar):
 		pro_status_bar.visible = false
 	
+	var panel_side := _smart_panel_side()
 	if is_instance_valid(barra_visual_panel):
 		barra_visual_panel.visible = true
-
 	if is_instance_valid(logo_node):
 		logo_node.visible = true
+	_position_smart_visual_bar()
 
 	if is_instance_valid(keyboard_node):
 		keyboard_node.visible = true
@@ -509,35 +638,48 @@ func _apply_smart_mode() -> void:
 			manager_windws_regla.offset_left = 24.0
 			manager_windws_regla.offset_top = 24.0
 
-	# Restaurar Layout y su PanelContainer al diseno original de Vectopen
+	# Restaurar Layout y su PanelContainer en Smart (solo izquierda o derecha)
 	if is_instance_valid(layout_node) and _has_stored_defaults:
 		layout_node.visible = true
-		layout_node.anchor_left = _default_layout_anchor_left
-		layout_node.anchor_right = _default_layout_anchor_right
 		layout_node.anchor_top = _default_layout_anchor_top
 		layout_node.anchor_bottom = _default_layout_anchor_bottom
-		layout_node.offset_left = _default_layout_offset_left
-		layout_node.offset_right = _default_layout_offset_right
 		layout_node.offset_top = _default_layout_offset_top
 		layout_node.offset_bottom = _default_layout_offset_bottom
-		layout_node.grow_horizontal = _default_layout_grow_horizontal as Control.GrowDirection
+		if panel_side == "left":
+			layout_node.anchor_left = 0.0
+			layout_node.anchor_right = 0.0
+			layout_node.offset_left = 0.0
+			layout_node.offset_right = 106.0
+			layout_node.grow_horizontal = Control.GROW_DIRECTION_END
+		else:
+			layout_node.anchor_left = _default_layout_anchor_left
+			layout_node.anchor_right = _default_layout_anchor_right
+			layout_node.offset_left = _default_layout_offset_left
+			layout_node.offset_right = _default_layout_offset_right
+			layout_node.grow_horizontal = _default_layout_grow_horizontal as Control.GrowDirection
 
 		var inner = layout_node.get_node_or_null("PanelContainer") as Control
 		if inner:
-			inner.anchor_left = _default_inner_anchor_left
-			inner.anchor_right = _default_inner_anchor_right
 			inner.anchor_top = _default_inner_anchor_top
 			inner.anchor_bottom = _default_inner_anchor_bottom
-			# 10 px de aire con el borde derecho de la ventana (antes tocaba)
-			inner.offset_right = -EDGE_GAP
-			inner.offset_left = _default_inner_offset_left - _default_inner_offset_right - EDGE_GAP
 			var smart_w := _saved_panel_width("smart")
-			if smart_w > 0.0:
-				inner.offset_left = inner.offset_right - smart_w
+			var panel_w: float = smart_w if smart_w > 0.0 else absf(_default_inner_offset_left - _default_inner_offset_right)
+			if panel_side == "left":
+				inner.anchor_left = 0.0
+				inner.anchor_right = 0.0
+				inner.offset_left = 24.0 + EDGE_GAP
+				inner.offset_right = inner.offset_left + panel_w
+				inner.grow_horizontal = Control.GROW_DIRECTION_END
+			else:
+				inner.anchor_left = _default_inner_anchor_left
+				inner.anchor_right = _default_inner_anchor_right
+				# 10 px de aire con el borde derecho de la ventana (antes tocaba)
+				inner.offset_right = -EDGE_GAP
+				inner.offset_left = inner.offset_right - panel_w
+				inner.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 			inner.offset_top = _default_inner_offset_top
 			inner.offset_bottom = _default_inner_offset_bottom
 			inner.custom_minimum_size = _default_inner_min_size
-			inner.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 
 			# Estilo de Capas en Smart mode con radio redondeado y color de tema reactivo
 			var tm = get_node_or_null("/root/ThemeManager")
@@ -585,18 +727,93 @@ func _apply_smart_mode() -> void:
 			var toggle_ctrl = inner.get_node_or_null("Control") as Control
 			if toggle_ctrl:
 				toggle_ctrl.visible = true
-				_place_layers_gear(toggle_ctrl, false)
+				_place_layers_gear(toggle_ctrl, panel_side == "left")
+			_sync_smart_layers_drag(inner, true)
 
 	_release_tool_panels()
 	_update_toolbar_subpanels_direction(false)
 	_theme_smart_floating_controls()
 	_fit_smart_panel_height.call_deferred()
 
-## Smart mode: the floating layers card has a fixed 450px height from the scene,
-## but the vertical tool column is taller, so it used to poke out below the card.
-## Grow the card so it always wraps the whole tool column.
+var _smart_drag_active: bool = false
+var _smart_user_dragged: bool = false
+var _smart_drag_offset: Vector2 = Vector2.ZERO
+
+## Barra discreta superior para arrastrar libremente el panel Capas en modo Smart
+## cuando el usuario activa la opción en Configuración.
+func _sync_smart_layers_drag(inner: Control, in_smart: bool) -> void:
+	if not is_instance_valid(inner):
+		return
+	var grip := inner.get_node_or_null("SmartLayersDragHandle") as Control
+	var enabled := in_smart and _is_smart_layers_draggable()
+	if not enabled:
+		if is_instance_valid(grip):
+			grip.visible = false
+		_smart_drag_active = false
+		_smart_user_dragged = false
+		return
+	if grip == null:
+		grip = Panel.new()
+		grip.name = "SmartLayersDragHandle"
+		grip.mouse_filter = Control.MOUSE_FILTER_STOP
+		grip.mouse_default_cursor_shape = Control.CURSOR_MOVE
+		grip.tooltip_text = tr("Arrastra para mover el panel de Capas")
+		grip.z_index = 20
+		grip.set_anchors_preset(Control.PRESET_TOP_WIDE)
+		grip.offset_left = 36.0
+		grip.offset_right = -36.0
+		grip.offset_top = 0.0
+		grip.offset_bottom = 14.0
+		var pill := ColorRect.new()
+		pill.name = "GripPill"
+		pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pill.set_anchors_preset(Control.PRESET_CENTER)
+		pill.offset_left = -22.0
+		pill.offset_right = 22.0
+		pill.offset_top = -2.0
+		pill.offset_bottom = 2.0
+		grip.add_child(pill)
+		grip.gui_input.connect(_on_smart_layers_drag_input.bind(inner))
+		inner.add_child(grip)
+	var empty_sb := StyleBoxEmpty.new()
+	grip.add_theme_stylebox_override("panel", empty_sb)
+	var tm := get_node_or_null("/root/ThemeManager")
+	var pill_node := grip.get_node_or_null("GripPill") as ColorRect
+	if pill_node:
+		pill_node.color = tm.get_color(tm.Slot.BORDER_STRONG) if tm else Color(0.5, 0.5, 0.5, 0.6)
+	grip.visible = true
+	grip.move_to_front()
+
+func _on_smart_layers_drag_input(event: InputEvent, inner: Control) -> void:
+	if not is_instance_valid(inner) or not _is_smart_layers_draggable() or _ui_mode() != "smart":
+		_smart_drag_active = false
+		return
+	if event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+		var mb := event as InputEventMouseButton
+		if mb.pressed:
+			_smart_drag_active = true
+			_smart_drag_offset = inner.get_global_mouse_position() - inner.global_position
+		else:
+			_smart_drag_active = false
+			if is_instance_valid(layout_node):
+				var tools := layout_node.find_child("Herramientas", true, false) as Control
+				if is_instance_valid(tools):
+					for sub_name in TOOL_PANEL_NAMES:
+						var sp := tools.get_node_or_null(sub_name) as Control
+						if is_instance_valid(sp) and sp.is_visible_in_tree():
+							_align_subpanel.call_deferred(sp)
+	elif event is InputEventMouseMotion and _smart_drag_active:
+		var vp := get_viewport().get_visible_rect().size
+		var target := inner.get_global_mouse_position() - _smart_drag_offset
+		target.x = clampf(target.x, 24.0, maxf(24.0, vp.x - inner.size.x))
+		target.y = clampf(target.y, 24.0, maxf(24.0, vp.y - minf(inner.size.y, 80.0)))
+		inner.global_position = target
+		_smart_user_dragged = true
+
+## Smart mode: ajusta la altura del panel flotante de Capas+Herramientas y lo
+## CENTRA VERTICALMENTE dentro del área libre entre la barra superior y el borde
+## inferior (evitando que se corte o solape en cualquier resolución de pantalla).
 func _fit_smart_panel_height() -> void:
-	# Wait one frame so the containers have their final layout
 	if is_inside_tree():
 		await get_tree().process_frame
 	var gui = get_node_or_null("/root/GlobalUI")
@@ -607,26 +824,42 @@ func _fit_smart_panel_height() -> void:
 	var inner = layout_node.get_node_or_null("PanelContainer") as Control
 	if inner == null:
 		return
+	var vp := get_viewport().get_visible_rect().size if get_viewport() else Vector2(1920, 1080)
+	var top_limit := 74.0
+	if is_instance_valid(barra_visual_panel) and barra_visual_panel.is_visible_in_tree():
+		top_limit = maxf(top_limit, barra_visual_panel.get_global_rect().end.y + EDGE_GAP)
+	if is_instance_valid(logo_node) and logo_node.is_visible_in_tree():
+		top_limit = maxf(top_limit, logo_node.get_global_rect().end.y + EDGE_GAP)
+	var bottom_limit := vp.y - EDGE_GAP
+	if _smart_panel_side() == "left" and is_instance_valid(keyboard_node) and keyboard_node.is_visible_in_tree():
+		bottom_limit = minf(bottom_limit, keyboard_node.get_global_rect().position.y - EDGE_GAP)
+	var avail_h := maxf(260.0, bottom_limit - top_limit)
+
+	var needed := _default_inner_min_size.y
 	var tools = inner.find_child("Herramientas", true, false) as Control
-	if tools == null or not tools.visible:
-		return
-	# The tool column draws its own card as a child that isn't reflected in its
-	# minimum size, so measure the lowest visible child directly.
-	var bottom := tools.get_global_rect().end.y
-	for c in tools.get_children():
-		if c is Control and c.visible:
-			bottom = maxf(bottom, (c as Control).get_global_rect().end.y)
-	var margin_bottom := 0.0
-	var mc = inner.get_node_or_null("MarginContainer") as MarginContainer
-	if mc:
-		margin_bottom = float(mc.get_theme_constant("margin_bottom"))
-	var sb := inner.get_theme_stylebox("panel")
-	if sb:
-		margin_bottom += sb.get_margin(SIDE_BOTTOM)
-	var needed: float = bottom - inner.global_position.y + margin_bottom
-	if needed > inner.size.y + 0.5:
-		inner.custom_minimum_size.y = needed
-		inner.offset_bottom = inner.offset_top + needed
+	if tools and tools.visible:
+		var bottom := tools.get_global_rect().end.y
+		for c in tools.get_children():
+			if c is Control and c.visible:
+				bottom = maxf(bottom, (c as Control).get_global_rect().end.y)
+		var margin_bottom := 0.0
+		var mc = inner.get_node_or_null("MarginContainer") as MarginContainer
+		if mc:
+			margin_bottom = float(mc.get_theme_constant("margin_bottom"))
+		var sb := inner.get_theme_stylebox("panel")
+		if sb:
+			margin_bottom += sb.get_margin(SIDE_BOTTOM)
+		needed = maxf(needed, bottom - inner.global_position.y + margin_bottom)
+
+	var target_h := clampf(needed, minf(260.0, avail_h), avail_h)
+	var center_y := (top_limit + bottom_limit) * 0.5
+	var top_global := clampf(center_y - target_h * 0.5, top_limit, maxf(top_limit, bottom_limit - target_h))
+	var parent_top := layout_node.get_global_rect().position.y
+	inner.custom_minimum_size.y = target_h
+	inner.anchor_top = 0.0
+	inner.anchor_bottom = 0.0
+	inner.offset_top = top_global - parent_top
+	inner.offset_bottom = inner.offset_top + target_h
 
 func _apply_modern_mode() -> void:
 	# Modern Panel: Figma UI3 style.
@@ -655,19 +888,29 @@ func _apply_modern_mode() -> void:
 	if is_instance_valid(control2_node):
 		control2_node.visible = false
 
+	var mirrored := _is_mirrored()
 	if is_instance_valid(docked_inspector):
 		docked_inspector.visible = true
 		if docked_inspector.has_method("set_density"):
 			docked_inspector.set_density(false)
-		docked_inspector.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
-		docked_inspector.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		var insp_w := right_dock_width("modern")
+		if mirrored:
+			docked_inspector.set_anchors_preset(Control.PRESET_LEFT_WIDE)
+			docked_inspector.grow_horizontal = Control.GROW_DIRECTION_END
+			docked_inspector.anchor_left = 0.0
+			docked_inspector.anchor_right = 0.0
+			docked_inspector.offset_left = 0.0
+			docked_inspector.offset_right = insp_w
+		else:
+			docked_inspector.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
+			docked_inspector.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+			docked_inspector.anchor_left = 1.0
+			docked_inspector.anchor_right = 1.0
+			docked_inspector.offset_left = -insp_w
+			docked_inspector.offset_right = 0.0
 		docked_inspector.grow_vertical = Control.GROW_DIRECTION_BOTH
-		docked_inspector.anchor_left = 1.0
-		docked_inspector.anchor_right = 1.0
 		docked_inspector.anchor_top = 0.0
 		docked_inspector.anchor_bottom = 1.0
-		docked_inspector.offset_left = -right_dock_width("modern")
-		docked_inspector.offset_right = 0.0
 		docked_inspector.offset_top = 36.0 # Bajo la ModernTopBar
 		docked_inspector.offset_bottom = 0.0
 
@@ -676,18 +919,25 @@ func _apply_modern_mode() -> void:
 		windows_regla.offset_top = 36.0
 		_update_modern_rulers(true)
 
-	# Mover Layout / Capas al lateral izquierdo como drawer de capas (x = 42 a 302, y = 36 a fin)
+	# Mover Layout / Capas al lateral izquierdo (o derecho si está invertido para zurdos)
 	if is_instance_valid(layout_node):
 		layout_node.visible = true
-		layout_node.anchor_left = 0.0
-		layout_node.anchor_right = 0.0
 		layout_node.anchor_top = 0.0
 		layout_node.anchor_bottom = 1.0
-		layout_node.offset_left = 0.0
-		layout_node.offset_right = MODERN_LEFT_W
 		layout_node.offset_top = 36.0
 		layout_node.offset_bottom = 0.0
-		layout_node.grow_horizontal = Control.GROW_DIRECTION_END
+		if mirrored:
+			layout_node.anchor_left = 1.0
+			layout_node.anchor_right = 1.0
+			layout_node.offset_left = -MODERN_LEFT_W
+			layout_node.offset_right = 0.0
+			layout_node.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		else:
+			layout_node.anchor_left = 0.0
+			layout_node.anchor_right = 0.0
+			layout_node.offset_left = 0.0
+			layout_node.offset_right = MODERN_LEFT_W
+			layout_node.grow_horizontal = Control.GROW_DIRECTION_END
 
 		var inner = layout_node.get_node_or_null("PanelContainer") as Control
 		if inner:
@@ -712,8 +962,8 @@ func _apply_modern_mode() -> void:
 				sb.bg_color = Color(0.98, 0.98, 0.99, 1.0)
 				sb.border_color = Color(0.88, 0.88, 0.90, 1.0)
 			sb.set_corner_radius_all(0)
-			sb.border_width_right = 1
-			sb.border_width_left = 0
+			sb.border_width_right = 0 if mirrored else 1
+			sb.border_width_left = 1 if mirrored else 0
 			sb.border_width_top = 0
 			sb.border_width_bottom = 0
 			sb.content_margin_left = 0
@@ -757,7 +1007,8 @@ func _apply_modern_mode() -> void:
 			var toggle_ctrl = inner.get_node_or_null("Control") as Control
 			if toggle_ctrl:
 				toggle_ctrl.visible = true
-				_place_layers_gear(toggle_ctrl, true)
+				_place_layers_gear(toggle_ctrl, not mirrored)
+			_sync_smart_layers_drag(inner, false)
 
 	_ensure_tool_panels_hosted()
 	# El inspector se crea en la fase 2: reintentar tras el frame por si aún no existe.
@@ -813,10 +1064,12 @@ func _apply_professional_mode() -> void:
 	if is_instance_valid(control2_node):
 		control2_node.visible = false
 
+	var mirrored := _is_mirrored()
+	var studio_w: float = right_dock_width("professional")
 	if is_instance_valid(windows_regla):
 		windows_regla.offset_top = chrome_top
 		windows_regla.offset_bottom = -PRO_STATUS_H
-		var left_x: float = PRO_LEFT_W
+		var left_x: float = (studio_w if (is_instance_valid(pro_studio) and not _inspector_floating) else 0.0) if mirrored else PRO_LEFT_W
 		var regla_v = windows_regla.get_node_or_null("regla vertical") as Control
 		if regla_v:
 			regla_v.offset_left = left_x
@@ -835,7 +1088,7 @@ func _apply_professional_mode() -> void:
 		var regla_h = windows_regla.get_node_or_null("regla horizontal") as Control
 		if regla_h:
 			regla_h.offset_left = left_x + 24.0
-			var right_offset: float = -right_dock_width("professional") if is_instance_valid(pro_studio) and not _inspector_floating else 0.0
+			var right_offset: float = -PRO_LEFT_W if mirrored else (-studio_w if is_instance_valid(pro_studio) and not _inspector_floating else 0.0)
 			regla_h.offset_right = right_offset
 		if windows_regla.has_method("_aplicar_estilo_tema"):
 			windows_regla._aplicar_estilo_tema()
@@ -844,34 +1097,49 @@ func _apply_professional_mode() -> void:
 	if is_instance_valid(docked_inspector):
 		docked_inspector.visible = false
 
-	# Activar ProStudio lateral derecho (si flota, lo coloca su ventana)
+	# Activar ProStudio (derecha en estándar, izquierda si está invertido para zurdos)
 	if is_instance_valid(pro_studio) and not _inspector_floating:
 		pro_studio.visible = true
-		pro_studio.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
-		pro_studio.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		if mirrored:
+			pro_studio.set_anchors_preset(Control.PRESET_LEFT_WIDE)
+			pro_studio.grow_horizontal = Control.GROW_DIRECTION_END
+			pro_studio.anchor_left = 0.0
+			pro_studio.anchor_right = 0.0
+			pro_studio.offset_left = 0.0
+			pro_studio.offset_right = studio_w
+		else:
+			pro_studio.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
+			pro_studio.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+			pro_studio.anchor_left = 1.0
+			pro_studio.anchor_right = 1.0
+			pro_studio.offset_left = -studio_w
+			pro_studio.offset_right = 0.0
 		pro_studio.grow_vertical = Control.GROW_DIRECTION_BOTH
-		pro_studio.anchor_left = 1.0
-		pro_studio.anchor_right = 1.0
 		pro_studio.anchor_top = 0.0
 		pro_studio.anchor_bottom = 1.0
-		pro_studio.custom_minimum_size.x = right_dock_width("professional")
-		pro_studio.offset_left = -right_dock_width("professional")
-		pro_studio.offset_right = 0.0
+		pro_studio.custom_minimum_size.x = studio_w
 		pro_studio.offset_top = chrome_top
 		pro_studio.offset_bottom = -PRO_STATUS_H
 
-	# Barra de herramientas y capas acopladas a la izquierda con herramientas visibles
+	# Barra de herramientas y capas acopladas (izquierda en estándar, derecha en invertido)
 	if is_instance_valid(layout_node):
 		layout_node.visible = true
-		layout_node.anchor_left = 0.0
-		layout_node.anchor_right = 0.0
 		layout_node.anchor_top = 0.0
 		layout_node.anchor_bottom = 1.0
-		layout_node.offset_left = 0.0
-		layout_node.offset_right = PRO_LEFT_W
 		layout_node.offset_top = chrome_top
 		layout_node.offset_bottom = -PRO_STATUS_H
-		layout_node.grow_horizontal = Control.GROW_DIRECTION_END
+		if mirrored:
+			layout_node.anchor_left = 1.0
+			layout_node.anchor_right = 1.0
+			layout_node.offset_left = -PRO_LEFT_W
+			layout_node.offset_right = 0.0
+			layout_node.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		else:
+			layout_node.anchor_left = 0.0
+			layout_node.anchor_right = 0.0
+			layout_node.offset_left = 0.0
+			layout_node.offset_right = PRO_LEFT_W
+			layout_node.grow_horizontal = Control.GROW_DIRECTION_END
 
 		var inner = layout_node.get_node_or_null("PanelContainer") as Control
 		if inner:
@@ -896,8 +1164,8 @@ func _apply_professional_mode() -> void:
 				sb.bg_color = Color(0.14, 0.14, 0.16, 1.0)
 				sb.border_color = Color(0.24, 0.24, 0.26, 1.0)
 			sb.set_corner_radius_all(0)
-			sb.border_width_right = 1
-			sb.border_width_left = 0
+			sb.border_width_right = 0 if mirrored else 1
+			sb.border_width_left = 1 if mirrored else 0
 			sb.border_width_top = 0
 			sb.border_width_bottom = 0
 			sb.content_margin_left = 0
@@ -934,7 +1202,8 @@ func _apply_professional_mode() -> void:
 			var toggle_ctrl = inner.get_node_or_null("Control") as Control
 			if toggle_ctrl:
 				toggle_ctrl.visible = true
-				_place_layers_gear(toggle_ctrl, true)
+				_place_layers_gear(toggle_ctrl, not mirrored)
+			_sync_smart_layers_drag(inner, false)
 
 	# En modo Pro los paneles de herramienta flotan a la izquierda junto a Capas
 	# (como Affinity), sin meterse en ProStudio a la derecha (eso queda solo en Modern).
@@ -950,8 +1219,8 @@ func _update_toolbar_subpanels_direction(is_pro: bool, is_modern: bool = false) 
 	if not is_instance_valid(tools):
 		return
 
-	var is_docked_left: bool = is_pro or is_modern
-	var left_base: float = (PRO_LEFT_W + 5.0) if is_pro else ((MODERN_LEFT_W + 5.0) if is_modern else -325.0)
+	var is_docked_left: bool = ((is_pro or is_modern) and not _is_mirrored()) or (not is_pro and not is_modern and _smart_panel_side() == "left")
+	var left_base: float = (PRO_LEFT_W + 5.0) if is_pro else ((MODERN_LEFT_W + 5.0) if is_modern else 330.0)
 
 	var poly = tools.get_node_or_null("polygon") as Control
 	if is_instance_valid(poly):
@@ -1040,6 +1309,18 @@ func _align_subpanel(sp: Control) -> void:
 	if absf(delta) > 0.5:
 		sp.offset_left += delta
 		sp.offset_right += delta
+	# Limitar también en vertical para que ningún subpanel quede tapado arriba o abajo
+	var vp := get_viewport().get_visible_rect().size
+	var top_min := 74.0 if _ui_mode() == "smart" else (pro_chrome_top() + 28.0 if _ui_mode() == "professional" else 64.0)
+	var bot_max := vp.y - (PRO_STATUS_H + EDGE_GAP if _ui_mode() == "professional" else EDGE_GAP)
+	var dy := 0.0
+	if r.end.y > bot_max:
+		dy = bot_max - r.end.y
+	if r.position.y + dy < top_min:
+		dy = top_min - r.position.y
+	if absf(dy) > 0.5:
+		sp.offset_top += dy
+		sp.offset_bottom += dy
 
 ## Acoplado en el inspector (Modern/Pro): lo coloca su contenedor, no se mueve.
 func _is_docked_tool_panel(sp: Control) -> bool:
@@ -1159,6 +1440,7 @@ func _ensure_patterns_panel(bv: Node, main_root: Node) -> void:
 		panel.name = "panel__patterns"
 		panel.visible = false
 		panel.z_index = 10
+		_hook_smart_bar_panel(panel)
 		# mismo sitio y tamaño que el panel Efectos (arriba a la derecha)
 		panel.anchor_left = 1.0
 		panel.anchor_right = 1.0
@@ -1256,6 +1538,7 @@ func _docked_free_area() -> Rect2:
 	var mode: String = gui.get_ui_mode() if is_instance_valid(gui) else "smart"
 	var top := 40.0
 	var bottom := vp.y
+	var left := 0.0
 	var right := vp.x
 	var bar: Control = modern_top_bar if mode == "modern" else pro_top_bar
 	var side: Control = docked_inspector if mode == "modern" else pro_studio
@@ -1269,9 +1552,15 @@ func _docked_free_area() -> Rect2:
 			top = maxf(top, rh.get_global_rect().end.y)
 	if mode == "professional" and is_instance_valid(pro_status_bar) and pro_status_bar.is_visible_in_tree():
 		bottom = minf(bottom, pro_status_bar.get_global_rect().position.y)
-	if is_instance_valid(side) and side.is_visible_in_tree():
-		right = side.get_global_rect().position.x
-	return Rect2(Vector2(0, top), Vector2(right, maxf(100.0, bottom - top)))
+	if _is_mirrored():
+		if is_instance_valid(side) and side.is_visible_in_tree():
+			left = side.get_global_rect().end.x + 24.0
+		if is_instance_valid(layout_node) and layout_node.is_visible_in_tree():
+			right = layout_node.get_global_rect().position.x
+	else:
+		if is_instance_valid(side) and side.is_visible_in_tree():
+			right = side.get_global_rect().position.x
+	return Rect2(Vector2(left, top), Vector2(maxf(120.0, right - left), maxf(100.0, bottom - top)))
 
 func _place_floating(p: Control) -> void:
 	var gui := get_node_or_null("/root/GlobalUI")
@@ -1408,7 +1697,12 @@ func _update_modern_rulers(sidebar_open: bool) -> void:
 	if not is_instance_valid(windows_regla):
 		return
 
-	var left_x: float = MODERN_LEFT_W if sidebar_open else 0.0
+	var mirrored := _is_mirrored()
+	var left_x: float
+	if mirrored:
+		left_x = right_dock_width("modern") if (is_instance_valid(docked_inspector) and docked_inspector.visible) else 0.0
+	else:
+		left_x = MODERN_LEFT_W if sidebar_open else 0.0
 
 	var regla_v = windows_regla.get_node_or_null("regla vertical") as Control
 	if regla_v:
@@ -1430,7 +1724,9 @@ func _update_modern_rulers(sidebar_open: bool) -> void:
 	if regla_h:
 		regla_h.offset_left = left_x + 24.0
 		var right_offset: float = 0.0
-		if is_instance_valid(pro_studio) and pro_studio.visible and not _inspector_floating:
+		if mirrored:
+			right_offset = -_current_panel_width() if sidebar_open else 0.0
+		elif is_instance_valid(pro_studio) and pro_studio.visible and not _inspector_floating:
 			right_offset = -right_dock_width("professional")
 		elif is_instance_valid(docked_inspector) and docked_inspector.visible:
 			right_offset = -right_dock_width("modern")
@@ -1612,16 +1908,12 @@ func _theme_smart_floating_controls() -> void:
 	if is_instance_valid(barra_visual_panel):
 		_setup_smart_zoom_controls()
 
-		# Disposición compacta y minimalista
+		# Disposición compacta y minimalista (respeta Izquierda / Centro / Derecha)
 		barra_visual_panel.custom_minimum_size = Vector2(0, 32)
-		barra_visual_panel.anchor_left = 1.0
-		barra_visual_panel.anchor_right = 1.0
-		barra_visual_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 		barra_visual_panel.offset_top = 34.0
 		barra_visual_panel.offset_bottom = 60.0
-		barra_visual_panel.offset_right = -16.0
-		barra_visual_panel.offset_left = -215.0
 		barra_visual_panel.z_index = 100
+		_position_smart_visual_bar()
 
 		var margin_container = barra_visual_panel.get_node_or_null("MarginContainer") as MarginContainer
 		if margin_container:
@@ -1908,14 +2200,17 @@ func _ensure_edge_resizer() -> void:
 	_edge_resizer.released.connect(_on_panel_edge_released)
 	_sync_edge_resizer()
 
-## Qué borde y de qué panel, según el modo.
+## Qué borde y de qué panel, según el modo y si está invertido (zurdo).
 func _sync_edge_resizer() -> void:
 	if not is_instance_valid(_edge_resizer) or not is_instance_valid(layout_node):
 		return
 	var gui := get_node_or_null("/root/GlobalUI")
 	var mode: String = gui.get_ui_mode() if is_instance_valid(gui) else "smart"
 	_edge_resizer.target = layout_node.get_node_or_null("PanelContainer") as Control
-	_edge_resizer.edge_left = mode == "smart"
+	if mode == "smart":
+		_edge_resizer.edge_left = _smart_panel_side() == "right"
+	else:
+		_edge_resizer.edge_left = _is_mirrored()
 	_edge_resizer.get_parent().move_child(_edge_resizer, -1)
 
 func _current_panel_width() -> float:
@@ -1930,11 +2225,17 @@ func _on_panel_edge_dragged(dx: float) -> void:
 		return
 	var lo: float = PANEL_MIN_W.get(mode, 240.0)
 	if mode == "smart":
-		# Borde izquierdo: hacia la izquierda = más ancho.
-		var w := clampf(inner.size.x - dx, lo, PANEL_MAX_W)
-		inner.offset_left = inner.offset_right - w
+		var sside := _smart_panel_side()
+		if sside == "left":
+			var w_l := clampf(inner.size.x + dx, lo, PANEL_MAX_W)
+			inner.offset_right = inner.offset_left + w_l
+		else:
+			# Borde izquierdo: hacia la izquierda = más ancho.
+			var w := clampf(inner.size.x - dx, lo, PANEL_MAX_W)
+			inner.offset_left = inner.offset_right - w
 	else:
-		var w2 := clampf(inner.size.x + dx, lo, PANEL_MAX_W)
+		var delta_w := -dx if _is_mirrored() else dx
+		var w2 := clampf(inner.size.x + delta_w, lo, PANEL_MAX_W)
 		set_left_dock_width(w2)
 		var host := layout_node.find_child("Configuracion de Capas", true, false) as Control
 		if host and host.visible:
@@ -1951,6 +2252,7 @@ func set_left_dock_width(w: float) -> void:
 	var mode: String = gui.get_ui_mode() if gui and gui.has_method("get_ui_mode") else "smart"
 	if mode == "smart" or not is_instance_valid(layout_node):
 		return
+	var mirrored := _is_mirrored()
 	var full: float = PRO_LEFT_W if mode == "professional" else MODERN_LEFT_W
 	# Ancho elegido por el usuario arrastrando el borde (si lo hay).
 	var saved := _saved_panel_width(mode)
@@ -1959,33 +2261,37 @@ func set_left_dock_width(w: float) -> void:
 	var inner = layout_node.get_node_or_null("PanelContainer") as Control
 	var width: float = full if w < 0.0 else w
 	if inner:
-		# crece hacia la DERECHA (heredaba «hacia la izquierda» del modo Smart
-		# y, si el contenido pedía más ancho, se salía de la pantalla)
-		inner.grow_horizontal = Control.GROW_DIRECTION_END
+		inner.grow_horizontal = Control.GROW_DIRECTION_BEGIN if mirrored else Control.GROW_DIRECTION_END
 		inner.custom_minimum_size.x = 0.0
 		if w < 0.0:
-			# ancho normal, o el que de verdad necesita el contenido si es mayor
 			width = maxf(full, inner.get_combined_minimum_size().x)
 		inner.custom_minimum_size.x = width
-	layout_node.offset_right = layout_node.offset_left + width
-	if is_instance_valid(windows_regla):
-		var regla_v = windows_regla.get_node_or_null("regla vertical") as Control
-		if regla_v:
-			regla_v.offset_left = width
-			regla_v.offset_right = width + 24.0
-		var btn_settings = windows_regla.get_node_or_null("Button") as Control
-		if btn_settings:
-			btn_settings.offset_left = width
-			btn_settings.offset_right = width + 24.0
-		# La esquina entre reglas va con ellas (antes se quedaba en el ancho
-		# viejo: cuadrado suelto junto al ⚙ de Capas).
-		var corner = windows_regla.get_node_or_null("RulerCorner") as Control
-		if corner:
-			corner.offset_left = width
-			corner.offset_right = width + 24.0
-		var regla_h = windows_regla.get_node_or_null("regla horizontal") as Control
-		if regla_h:
-			regla_h.offset_left = width + 24.0
+	if mirrored:
+		layout_node.offset_left = -width
+		layout_node.offset_right = 0.0
+		if is_instance_valid(windows_regla):
+			var regla_h = windows_regla.get_node_or_null("regla horizontal") as Control
+			if regla_h:
+				regla_h.offset_right = -width
+				regla_h.queue_redraw()
+	else:
+		layout_node.offset_right = layout_node.offset_left + width
+		if is_instance_valid(windows_regla):
+			var regla_v = windows_regla.get_node_or_null("regla vertical") as Control
+			if regla_v:
+				regla_v.offset_left = width
+				regla_v.offset_right = width + 24.0
+			var btn_settings = windows_regla.get_node_or_null("Button") as Control
+			if btn_settings:
+				btn_settings.offset_left = width
+				btn_settings.offset_right = width + 24.0
+			var corner = windows_regla.get_node_or_null("RulerCorner") as Control
+			if corner:
+				corner.offset_left = width
+				corner.offset_right = width + 24.0
+			var regla_h = windows_regla.get_node_or_null("regla horizontal") as Control
+			if regla_h:
+				regla_h.offset_left = width + 24.0
 	if mode == "professional":
 		var tools := layout_node.find_child("Herramientas", true, false) as Control
 		if is_instance_valid(tools):
@@ -2029,21 +2335,39 @@ func _right_panel() -> Control:
 		"professional": return null if _inspector_floating else pro_studio
 	return null
 
-## Aplica el ancho `w` al lateral derecho del modo actual y aparta la regla.
+## Aplica el ancho `w` al lateral del inspector del modo actual y aparta las reglas.
 func set_right_dock_width(w: float) -> void:
 	var mode := _ui_mode()
+	var mirrored := _is_mirrored()
 	w = clampf(w, RIGHT_MIN_W, _right_max_w())
 	var p := _right_panel()
 	if p == null:
 		return
 	if mode == "professional":
 		p.custom_minimum_size.x = w
-	p.offset_left = -w
-	p.offset_right = 0.0
-	var regla_h = windows_regla.get_node_or_null("regla horizontal") as Control if is_instance_valid(windows_regla) else null
-	if regla_h:
-		regla_h.offset_right = -w
-		regla_h.queue_redraw()
+	if mirrored:
+		p.offset_left = 0.0
+		p.offset_right = w
+		if is_instance_valid(windows_regla):
+			var regla_v = windows_regla.get_node_or_null("regla vertical") as Control
+			if regla_v:
+				regla_v.offset_left = w
+				regla_v.offset_right = w + 24.0
+			var corner = windows_regla.get_node_or_null("RulerCorner") as Control
+			if corner:
+				corner.offset_left = w
+				corner.offset_right = w + 24.0
+			var regla_h = windows_regla.get_node_or_null("regla horizontal") as Control
+			if regla_h:
+				regla_h.offset_left = w + 24.0
+				regla_h.queue_redraw()
+	else:
+		p.offset_left = -w
+		p.offset_right = 0.0
+		var regla_h = windows_regla.get_node_or_null("regla horizontal") as Control if is_instance_valid(windows_regla) else null
+		if regla_h:
+			regla_h.offset_right = -w
+			regla_h.queue_redraw()
 
 func _ensure_right_resizer() -> void:
 	if not is_instance_valid(_right_resizer):
@@ -2052,13 +2376,14 @@ func _ensure_right_resizer() -> void:
 			return
 		_right_resizer = load("res://script_gdscript/ui/components/panel_edge_resizer.gd").new()
 		_right_resizer.name = "InspectorEdgeResizer"
-		_right_resizer.edge_left = true
+		_right_resizer.edge_left = not _is_mirrored()
 		host.add_child(_right_resizer)
 		_right_resizer.dragged.connect(func(dx: float) -> void:
 			@warning_ignore("confusable_local_declaration")
 			var p := _right_panel()
 			if p:
-				set_right_dock_width(p.size.x - dx))   # hacia la izquierda = más ancho
+				var delta_w := dx if _is_mirrored() else -dx
+				set_right_dock_width(p.size.x + delta_w))
 		_right_resizer.released.connect(func() -> void:
 			@warning_ignore("confusable_local_declaration")
 			var p := _right_panel()
@@ -2068,6 +2393,7 @@ func _ensure_right_resizer() -> void:
 			var mode := _ui_mode()
 			load("res://script_gdscript/ui/panels/layers_settings.gd").save_value("inspector_width_" + mode, 0.0)
 			set_right_dock_width(float(RIGHT_DEFAULT_W.get(mode, 268.0))))
+	_right_resizer.edge_left = not _is_mirrored()
 	_right_resizer.target = _right_panel()
 	_right_resizer.get_parent().move_child(_right_resizer, -1)
 	var p := _right_panel()

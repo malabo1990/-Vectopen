@@ -124,6 +124,14 @@ func _toggle_gradient_mode() -> void:
 						GlobalEvents.object_style_changed.emit()
 					if GlobalEvents.has_signal("gradient_changed"):
 						GlobalEvents.gradient_changed.emit(s.fill_gradient)
+				if s.has_gradient_fill():
+					var ml_g := Engine.get_main_loop() as SceneTree
+					var cc_g := ml_g.root.get_node_or_null("ColorCore") if ml_g and ml_g.root else null
+					if cc_g and cc_g.has_method("make_linear") and cc_g.has_method("set_paint"):
+						var p_g: Dictionary = cc_g.make_linear(s.fill_gradient, s.fill_gradient_angle, s.get_gradient_p0_norm(), s.get_gradient_p1_norm())
+						cc_g.set_paint(p_g, "fill")
+					if GlobalEvents.has_signal("gradient_stop_selected") and s.fill_gradient.get_point_count() > 0:
+						GlobalEvents.gradient_stop_selected.emit(s.fill_gradient.get_color(0), 0)
 	if is_instance_valid(_bounding_box):
 		_bounding_box.is_gradient_tool_active = is_gradient_mode
 		if not is_gradient_mode and _bounding_box.has_method("deactivate_gradient_mode"):

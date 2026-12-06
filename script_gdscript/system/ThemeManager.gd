@@ -284,6 +284,129 @@ const DARK_CONTRAST_PALETTE: Dictionary = {
 }
 
 # ============================================================================
+#      TOKENS — ACCESIBILIDAD: DALTONISMO CLARO (OKABE-ITO)
+# ============================================================================
+# Paleta validada científicamente para protanopía, deuteranopía y tritanopía:
+# acento azul (#0072B2), negativo bermellón (#D55E00), aviso ámbar (#E69F00),
+# afirmativo verde-azulado (#009E73) y bordes nítidos de alto contraste.
+
+const COLORBLIND_LIGHT_PALETTE: Dictionary = {
+	Slot.PANEL_BG: Color(1.0, 1.0, 1.0, 1.0), # #FFFFFF
+	Slot.PANEL_SURFACE: Color(0.961, 0.965, 0.973, 1.0), # #F5F6F8
+	Slot.PANEL_TEXT: Color(0.067, 0.075, 0.094, 1.0), # #111318
+	Slot.ACCENT: Color(0.0, 0.447, 0.698, 1.0), # #0072B2 Okabe-Ito Blue
+	Slot.ACCENT_HOVER: Color(0.0, 0.353, 0.553, 1.0), # #005A8D
+	Slot.AFFIRMATIVE: Color(0.0, 0.620, 0.451, 1.0), # #009E73 Okabe-Ito Bluish Green
+	Slot.NEGATIVE: Color(0.835, 0.369, 0.0, 1.0), # #D55E00 Okabe-Ito Vermilion
+	Slot.WARNING: Color(0.902, 0.624, 0.0, 1.0), # #E69F00 Okabe-Ito Orange
+	Slot.BUTTON_BG: Color(0.953, 0.961, 0.973, 1.0), # #F3F5F8
+	Slot.BUTTON_HOVER: Color(0.878, 0.906, 0.941, 1.0), # #E0E7F0
+	Slot.BUTTON_PRESSED: Color(0.800, 0.855, 0.918, 1.0), # #CCDAEA
+	Slot.BUTTON_TEXT: Color(0.067, 0.075, 0.094, 1.0),
+	Slot.BUTTON_SELECTED: Color(0.761, 0.871, 0.949, 1.0), # #C2DEF2
+	Slot.TOOLBAR_BG: Color(0.949, 0.957, 0.969, 1.0),
+	Slot.RULER_BG: Color(0.910, 0.922, 0.941, 1.0),
+	Slot.CANVAS_BG: Color(0.929, 0.937, 0.953, 1.0),
+	Slot.ARBOARD_BG: Color(1, 1, 1, 1),
+	Slot.INPUT_BG: Color(0.929, 0.937, 0.953, 1.0),
+	Slot.INPUT_HOVER: Color(0.875, 0.894, 0.922, 1.0),
+	Slot.INPUT_FOCUS: Color(1.0, 1.0, 1.0, 1.0),
+	Slot.INPUT_BORDER: Color(0.561, 0.588, 0.639, 1.0), # #8F96A3
+	Slot.SCROLLBAR_BG: Color(0, 0, 0, 0.08),
+	Slot.SCROLLBAR_GRAB: Color(0.35, 0.40, 0.48, 0.60),
+	Slot.WIDGET_BG: Color(1, 1, 1, 1),
+	Slot.BORDER: Color(0.561, 0.588, 0.639, 1.0), # #8F96A3
+	Slot.BORDER_STRONG: Color(0.392, 0.424, 0.475, 1.0), # #646C79
+	Slot.TEXT_SECONDARY: Color(0.247, 0.271, 0.314, 1.0), # #3F4550
+	Slot.TEXT_MUTED: Color(0.376, 0.404, 0.455, 1.0),
+	Slot.TEXT_DISABLED: Color(0.541, 0.569, 0.616, 1.0),
+	Slot.ICON_PRIMARY: Color(0.067, 0.075, 0.094, 1.0),
+	Slot.ICON_MUTED: Color(0.314, 0.341, 0.392, 1.0),
+	Slot.SURFACE_RAISED: Color(0.898, 0.918, 0.949, 1.0),
+	Slot.ACCENT_SOFT: Color(0.0, 0.447, 0.698, 0.16),
+}
+
+# ============================================================================
+#      TOKENS — ACCESIBILIDAD: DALTONISMO OSCURO (OKABE-ITO)
+# ============================================================================
+
+const COLORBLIND_DARK_PALETTE: Dictionary = {
+	Slot.PANEL_BG: Color(0.078, 0.086, 0.102, 1.0), # #14161A
+	Slot.PANEL_SURFACE: Color(0.114, 0.125, 0.149, 1.0), # #1D2026
+	Slot.PANEL_TEXT: Color(0.961, 0.969, 0.980, 1.0), # #F5F7FA
+	Slot.ACCENT: Color(0.337, 0.706, 0.914, 1.0), # #56B4E9 Okabe-Ito Sky Blue
+	Slot.ACCENT_HOVER: Color(0.486, 0.784, 0.949, 1.0), # #7CC8F2
+	Slot.AFFIRMATIVE: Color(0.0, 0.722, 0.580, 1.0), # #00B894 Teal
+	Slot.NEGATIVE: Color(0.941, 0.471, 0.188, 1.0), # #F07830 Bright Vermilion
+	Slot.WARNING: Color(0.941, 0.769, 0.098, 1.0), # #F0C419 Okabe-Ito Yellow
+	Slot.BUTTON_BG: Color(0.129, 0.141, 0.169, 1.0),
+	Slot.BUTTON_HOVER: Color(0.188, 0.212, 0.255, 1.0),
+	Slot.BUTTON_PRESSED: Color(0.243, 0.275, 0.333, 1.0),
+	Slot.BUTTON_TEXT: Color(0.961, 0.969, 0.980, 1.0),
+	Slot.BUTTON_SELECTED: Color(0.145, 0.345, 0.490, 1.0),
+	Slot.TOOLBAR_BG: Color(0.059, 0.067, 0.082, 1.0),
+	Slot.RULER_BG: Color(0.047, 0.055, 0.067, 1.0),
+	Slot.CANVAS_BG: Color(0.059, 0.067, 0.082, 1.0),
+	Slot.ARBOARD_BG: Color(1, 1, 1, 1),
+	Slot.INPUT_BG: Color(0.090, 0.102, 0.125, 1.0),
+	Slot.INPUT_HOVER: Color(0.165, 0.188, 0.227, 1.0),
+	Slot.INPUT_FOCUS: Color(0.067, 0.078, 0.098, 1.0),
+	Slot.INPUT_BORDER: Color(0.329, 0.369, 0.439, 1.0),
+	Slot.SCROLLBAR_BG: Color(0, 0, 0, 0.28),
+	Slot.SCROLLBAR_GRAB: Color(0.48, 0.54, 0.64, 1.0),
+	Slot.WIDGET_BG: Color(0.114, 0.125, 0.149, 1.0),
+	Slot.BORDER: Color(0.290, 0.318, 0.376, 1.0), # #4A5160
+	Slot.BORDER_STRONG: Color(0.408, 0.451, 0.529, 1.0), # #687387
+	Slot.TEXT_SECONDARY: Color(0.776, 0.808, 0.859, 1.0),
+	Slot.TEXT_MUTED: Color(0.580, 0.620, 0.686, 1.0),
+	Slot.TEXT_DISABLED: Color(0.392, 0.427, 0.486, 1.0),
+	Slot.ICON_PRIMARY: Color(0.961, 0.969, 0.980, 1.0),
+	Slot.ICON_MUTED: Color(0.600, 0.643, 0.710, 1.0),
+	Slot.SURFACE_RAISED: Color(0.165, 0.184, 0.224, 1.0),
+	Slot.ACCENT_SOFT: Color(0.337, 0.706, 0.914, 0.22),
+}
+
+# ============================================================================
+#      TOKENS — ACCESIBILIDAD: ALTO CONTRASTE CLARO (BAJA VISIÓN)
+# ============================================================================
+
+const HIGH_CONTRAST_LIGHT_PALETTE: Dictionary = {
+	Slot.PANEL_BG: Color(1.0, 1.0, 1.0, 1.0), # #FFFFFF
+	Slot.PANEL_SURFACE: Color(0.980, 0.980, 0.980, 1.0),
+	Slot.PANEL_TEXT: Color(0.0, 0.0, 0.0, 1.0), # #000000
+	Slot.ACCENT: Color(0.0, 0.267, 0.800, 1.0), # #0044CC WCAG AAA
+	Slot.ACCENT_HOVER: Color(0.0, 0.200, 0.650, 1.0),
+	Slot.AFFIRMATIVE: Color(0.0, 0.460, 0.300, 1.0),
+	Slot.NEGATIVE: Color(0.760, 0.220, 0.0, 1.0),
+	Slot.WARNING: Color(0.700, 0.440, 0.0, 1.0),
+	Slot.BUTTON_BG: Color(1.0, 1.0, 1.0, 1.0),
+	Slot.BUTTON_HOVER: Color(0.880, 0.910, 0.980, 1.0),
+	Slot.BUTTON_PRESSED: Color(0.780, 0.840, 0.960, 1.0),
+	Slot.BUTTON_TEXT: Color(0.0, 0.0, 0.0, 1.0),
+	Slot.BUTTON_SELECTED: Color(0.760, 0.840, 1.0, 1.0),
+	Slot.TOOLBAR_BG: Color(1.0, 1.0, 1.0, 1.0),
+	Slot.RULER_BG: Color(0.940, 0.940, 0.940, 1.0),
+	Slot.CANVAS_BG: Color(0.900, 0.900, 0.900, 1.0),
+	Slot.ARBOARD_BG: Color(1, 1, 1, 1),
+	Slot.INPUT_BG: Color(1.0, 1.0, 1.0, 1.0),
+	Slot.INPUT_HOVER: Color(0.930, 0.950, 0.990, 1.0),
+	Slot.INPUT_FOCUS: Color(1.0, 1.0, 1.0, 1.0),
+	Slot.INPUT_BORDER: Color(0.100, 0.100, 0.100, 1.0), # #1A1A1A
+	Slot.SCROLLBAR_BG: Color(0, 0, 0, 0.10),
+	Slot.SCROLLBAR_GRAB: Color(0.15, 0.15, 0.15, 0.80),
+	Slot.WIDGET_BG: Color(1, 1, 1, 1),
+	Slot.BORDER: Color(0.180, 0.180, 0.180, 1.0), # #2E2E2E
+	Slot.BORDER_STRONG: Color(0.0, 0.0, 0.0, 1.0), # #000000
+	Slot.TEXT_SECONDARY: Color(0.120, 0.120, 0.120, 1.0),
+	Slot.TEXT_MUTED: Color(0.240, 0.240, 0.240, 1.0),
+	Slot.TEXT_DISABLED: Color(0.450, 0.450, 0.450, 1.0),
+	Slot.ICON_PRIMARY: Color(0.0, 0.0, 0.0, 1.0),
+	Slot.ICON_MUTED: Color(0.180, 0.180, 0.180, 1.0),
+	Slot.SURFACE_RAISED: Color(0.910, 0.935, 0.985, 1.0),
+	Slot.ACCENT_SOFT: Color(0.0, 0.267, 0.800, 0.18),
+}
+
+# ============================================================================
 #                       CATÁLOGO DE TEMAS DISPONIBLES
 # ============================================================================
 
@@ -294,6 +417,9 @@ const THEMES: Dictionary = {
 	"blender_gray": BLENDER_GRAY_PALETTE,
 	"dark": DARK_PALETTE,
 	"dark_contrast": DARK_CONTRAST_PALETTE,
+	"colorblind_light": COLORBLIND_LIGHT_PALETTE,
+	"colorblind_dark": COLORBLIND_DARK_PALETTE,
+	"high_contrast_light": HIGH_CONTRAST_LIGHT_PALETTE,
 }
 
 const THEME_LABELS: Dictionary = {
@@ -302,6 +428,9 @@ const THEME_LABELS: Dictionary = {
 	"blender_gray": "Gris de Blender",
 	"dark": "Dark",
 	"dark_contrast": "Dark Contraste",
+	"colorblind_light": "Daltonismo · Claro (Okabe-Ito)",
+	"colorblind_dark": "Daltonismo · Oscuro (Okabe-Ito)",
+	"high_contrast_light": "Alto Contraste · Claro",
 }
 
 var current_mode: String = "light"
@@ -359,7 +488,7 @@ func toggle() -> void:
 	set_mode("light" if is_dark() else "dark")
 
 func is_dark() -> bool:
-	return current_mode != "light" and current_mode != "blanco"
+	return current_mode not in ["light", "blanco", "colorblind_light", "high_contrast_light"]
 
 ## Highlight for interactive states (selection, focus, drop targets): white on
 ## dark themes (blue reads poorly there), the accent blue on the light theme.

@@ -169,6 +169,13 @@ func _ready() -> void:
 	var tm = get_node_or_null("/root/ThemeManager")
 	if tm and tm.has_signal("theme_changed"):
 		tm.theme_changed.connect(_on_theme_changed)
+	var ge := get_node_or_null("/root/GlobalEvents")
+	if ge:
+		if ge.has_signal("gradient_stop_selected") and not ge.gradient_stop_selected.is_connected(_on_external_gradient_active):
+			ge.gradient_stop_selected.connect(_on_external_gradient_active)
+	var cc := get_node_or_null("/root/ColorCore")
+	if cc and cc.has_signal("paint_changed") and not cc.paint_changed.is_connected(_on_colorcore_paint_changed_modern):
+		cc.paint_changed.connect(_on_colorcore_paint_changed_modern)
 
 ## UX-15: las etiquetas (cabeceras de sección, «Opacidad»…) se colorean al
 ## crearse; al cambiar de tema se quedaban con el gris del tema anterior
@@ -2290,12 +2297,44 @@ func _hook_full_stroke_color() -> void:
 				cp.accept_event()
 				_open_color_popover("stroke", cp))
 
-func _open_color_popover(target: String, anchor: Control) -> void:
+var _opening_color_popover: bool = false
+
+func _on_external_gradient_active(_col: Color, _idx: int = 0) -> void:
+	if _opening_color_popover or not is_visible_in_tree():
+		return
+	if is_instance_valid(_color_popover) and _color_popover.visible:
+		return
+	var target: String = _active_color_target if _active_color_target in ["fill", "stroke"] else "fill"
+	var anchor: Control = picker_stroke if (target == "stroke" and is_instance_valid(picker_stroke)) else picker_fill
+	if is_instance_valid(anchor):
+		_open_color_popover(target, anchor, true)
+
+func _on_colorcore_paint_changed_modern(paint: Dictionary) -> void:
+	if _opening_color_popover or not is_visible_in_tree():
+		return
+	if String(paint.get("type", "solid")) == "solid":
+		return
+	if is_instance_valid(_color_popover) and _color_popover.visible:
+		return
+	var cc := get_node_or_null("/root/ColorCore")
+	var t: String = String(cc.get("active_target")) if cc and "active_target" in cc else "fill"
+	if t != "stroke":
+		t = "fill"
+	var anchor: Control = picker_stroke if (t == "stroke" and is_instance_valid(picker_stroke)) else picker_fill
+	if is_instance_valid(anchor):
+		_open_color_popover(t, anchor, true)
+
+func _open_color_popover(target: String, anchor: Control, force_open: bool = false) -> void:
+	if _opening_color_popover:
+		return
+	_opening_color_popover = true
 	_ensure_color_popover()
 	if not is_instance_valid(_color_popover):
+		_opening_color_popover = false
 		return
-	if _color_popover.visible and _active_color_target == target:
+	if not force_open and _color_popover.visible and _active_color_target == target:
 		_color_popover.visible = false
+		_opening_color_popover = false
 		return
 
 	_active_color_target = target
@@ -2318,7 +2357,13 @@ func _open_color_popover(target: String, anchor: Control) -> void:
 	if cc and cc.has_method("set_target"):
 		cc.set_target(target)
 
-	if is_instance_valid(_pickr_instance) and _pickr_instance.has_method("mostrar_color"):
+	var synced_grad := false
+	if cc and target in ["fill", "stroke"] and cc.has_method("get_paint"):
+		var p: Dictionary = cc.get_paint(target)
+		if String(p.get("type", "solid")) != "solid" and is_instance_valid(_pickr_instance) and _pickr_instance.has_method("_on_colorcore_paint_changed"):
+			_pickr_instance._on_colorcore_paint_changed(p)
+			synced_grad = true
+	if not synced_grad and is_instance_valid(_pickr_instance) and _pickr_instance.has_method("mostrar_color"):
 		_pickr_instance.mostrar_color(cur_col)
 
 	_color_popover.visible = true
@@ -2329,11 +2374,12 @@ func _open_color_popover(target: String, anchor: Control) -> void:
 	var pos_y: float = anchor.global_position.y - 20.0
 	var vp_rect := get_viewport_rect()
 	pos_y = clampf(pos_y, 40.0, maxf(40.0, vp_rect.size.y - _color_popover.size.y - 10.0))
-	_color_popover.global_position = Vector2(pos_x, pos_y)
+	_color_popover.global_position = Vector2(clampf(pos_x, 4.0, maxf(4.0, vp_rect.size.x - pop_w - 4.0)), pos_y)
 	# Al pasar a degradado el selector crece: antes se salía por debajo de la
 	# pantalla (el «+» de la paleta y las muestras quedaban fuera).
 	if not _color_popover.resized.is_connected(_keep_color_popover_on_screen):
 		_color_popover.resized.connect(_keep_color_popover_on_screen)
+	_opening_color_popover = false
 
 func _keep_color_popover_on_screen() -> void:
 	if not is_instance_valid(_color_popover) or not _color_popover.visible:
@@ -2346,6 +2392,16 @@ func _keep_color_popover_on_screen() -> void:
 		_color_popover.global_position = p
 
 func _on_popover_color_actualizado(col: Color) -> void:
+	# En modo degradado, PickrColor ya aplica el color a la parada activa vía
+	# gradient_editor -> ColorCore.set_paint; NO sobrescribir con color sólido.
+	if is_instance_valid(_pickr_instance) and String(_pickr_instance.get("current_tab")) != "solid":
+		if _active_color_target == "fill" and is_instance_valid(picker_fill):
+			picker_fill.color = col
+			if is_instance_valid(lbl_fill_hex):
+				lbl_fill_hex.text = "#" + col.to_html(false).to_upper()
+		elif _active_color_target == "stroke" and is_instance_valid(picker_stroke):
+			picker_stroke.color = col
+		return
 	match _active_color_target:
 		"fill":
 			if is_instance_valid(picker_fill):

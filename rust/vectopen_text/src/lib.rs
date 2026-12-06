@@ -1093,6 +1093,20 @@ impl VectorRichText {
 
     // ── Formato de párrafo ─────────────────────────────────────────────────────
 
+    /// Rectángulos (locales) que ocupan los caracteres [start, end): para
+    /// marcar palabras (corrector ortográfico).
+    #[func]
+    pub fn get_range_rects(&self, start: i64, end: i64) -> Array<Rect2> {
+        let mut out = Array::new();
+        if end <= start || start < 0 {
+            return out;
+        }
+        for r in self.layout.selection_rects(start as usize, end as usize) {
+            out.push(r);
+        }
+        out
+    }
+
     /// Dirección: 0 automática, 1 izquierda → derecha, 2 derecha → izquierda.
     #[func]
     pub fn set_text_direction(&mut self, dir: i64) {

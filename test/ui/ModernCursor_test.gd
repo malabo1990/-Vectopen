@@ -100,3 +100,15 @@ func test_tooltip_con_estilo_nuevo() -> void:
 	assert_bool(sb.bg_color.v < 0.1).is_true()
 	assert_int(sb.corner_radius_top_left).is_greater_equal(8)
 	assert_that(th.get_color("font_color", "TooltipLabel")).is_equal(Color.WHITE)
+
+func test_insignia_de_herramienta_en_cursor() -> void:
+	var plain := Kit.texture("normal", 1.0, 0, "").get_image().get_data()
+	for tool_id in ["polygon", "rectangle", "ellipse", "star", "pen", "node", "brush", "text", "3d"]:
+		var tex := Kit.texture("normal", 1.0, 0, tool_id)
+		assert_object(tex).is_not_null()
+		assert_int(tex.get_width()).is_equal(32)
+		assert_bool(tex.get_image().get_data() == plain).is_false()
+	sc.set_tool_badge("polygon")
+	assert_str(sc.active_tool_badge).is_equal("polygon")
+	sc.set_tool_badge("select")
+	assert_str(sc.active_tool_badge).is_equal("")

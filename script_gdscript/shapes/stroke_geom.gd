@@ -205,24 +205,28 @@ static func _pattern(m: Dictionary, pts: PackedVector2Array, closed: bool, pat: 
 		i += 2
 
 ## Varias líneas paralelas: [[grosor relativo, desplazamiento relativo]…]
-## (respecto al grosor total; el borde exterior coincide con él).
+## (respecto al grosor total; en trazos finos < 4 px mantiene separación mínima visible).
 static func _lines(m: Dictionary, pts: PackedVector2Array, closed: bool, spec: Array,
 		width: float, cap_s: int, cap_e: int, jn: Array = []) -> void:
+	var min_span: float = 5.0 if spec.size() >= 3 else 3.8
+	var span: float = maxf(width, min_span)
 	for l in spec:
-		var sub := maxf(1.0, width * float(l[0]))
-		var o := offset_line(pts, width * float(l[1]), closed) if not is_zero_approx(float(l[1])) else pts
+		var rel_w: float = float(l[0])
+		var sub: float = maxf(0.85, width * rel_w) if width >= min_span else maxf(0.75, span * rel_w)
+		var o := offset_line(pts, span * float(l[1]), closed) if not is_zero_approx(float(l[1])) else pts
 		_strip(m, o, _const_half(o.size(), sub * 0.5), closed, cap_s, cap_e, jn)
 
 ## Onda (seno) o zigzag que ocupa el grosor del trazo, con un número entero
-## de ciclos (acaba en el eje).
+## de ciclos (acaba en el eje). En trazos finos garantiza amplitud visible.
 static func _wave(m: Dictionary, pts: PackedVector2Array, _closed: bool, width: float,
 		wavelength: float, zigzag: bool) -> void:
 	var cum := _cumulative(pts)
 	var total := cum[cum.size() - 1]
 	if total <= 0.0:
 		return
-	var line_w := maxf(1.0, width * 0.2)
-	var amp := maxf(0.0, width * 0.5 - line_w * 0.5)
+	var eff_w := maxf(width, 6.0)
+	var line_w := maxf(1.0, width * 0.22) if width >= 5.0 else clampf(width * 0.55, 0.85, 1.4)
+	var amp := maxf(2.2, eff_w * 0.5 - line_w * 0.5)
 	var cycles := maxf(1.0, roundf(total / wavelength))
 	var steps := int(cycles) * (2 if zigzag else 24)
 	var out := PackedVector2Array()
@@ -245,7 +249,8 @@ static func _wave(m: Dictionary, pts: PackedVector2Array, _closed: bool, width: 
 
 ## Vía: línea central fina + traviesas perpendiculares repartidas.
 static func _rail(m: Dictionary, pts: PackedVector2Array, closed: bool, width: float, spacing: float, jn: Array = []) -> void:
-	var line_w := maxf(1.0, width * 0.18)
+	var line_w := maxf(1.0, width * 0.18) if width >= 5.0 else clampf(width * 0.5, 0.85, 1.3)
+	var tick_half := maxf(width * 0.5, 3.2)
 	_strip(m, pts, _const_half(pts.size(), line_w * 0.5), closed, 0, 0, jn)
 	var cum := _cumulative(pts)
 	var total := cum[cum.size() - 1]
@@ -254,7 +259,7 @@ static func _rail(m: Dictionary, pts: PackedVector2Array, closed: bool, width: f
 		var d := total * float(k) / float(n)
 		var p := point_at(pts, cum, d)
 		var t := (point_at(pts, cum, minf(d + 0.5, total)) - point_at(pts, cum, maxf(d - 0.5, 0.0))).normalized()
-		var nrm := Vector2(-t.y, t.x) * width * 0.5
+		var nrm := Vector2(-t.y, t.x) * tick_half
 		var tick := PackedVector2Array([p - nrm, p + nrm])
 		_strip(m, tick, _const_half(2, line_w * 0.5), false, 0, 0)
 
@@ -435,13 +440,13 @@ static func build(pts: PackedVector2Array, closed: bool, style: int, width: floa
 		4:
 			_lines(m, pts, closed, [[0.3, 0.35], [0.3, -0.35]], width, cap_start, cap_end, jn)
 		5:   # guion-punto
-			_pattern(m, pts, closed, [dash, gap, 0.0, gap], width, cap_start, cap_end, jn)
+			_pattern(m, pts, closed, [dash, gap, 0.0, gap], width, cap_start, cap_end, jn, dash_offset)
 		6:   # guion-punto-punto
-			_pattern(m, pts, closed, [dash, gap, 0.0, gap, 0.0, gap], width, cap_start, cap_end, jn)
+			_pattern(m, pts, closed, [dash, gap, 0.0, gap, 0.0, gap], width, cap_start, cap_end, jn, dash_offset)
 		7:   # guiones largos
-			_pattern(m, pts, closed, [dash * 2.5, gap], width, cap_start, cap_end, jn)
+			_pattern(m, pts, closed, [dash * 2.5, gap], width, cap_start, cap_end, jn, dash_offset)
 		8:   # guiones cortos
-			_pattern(m, pts, closed, [maxf(width, dash * 0.35), gap * 0.6], width, cap_start, cap_end, jn)
+			_pattern(m, pts, closed, [maxf(width, dash * 0.35), gap * 0.6], width, cap_start, cap_end, jn, dash_offset)
 		9:   # triple
 			_lines(m, pts, closed, [[0.2, 0.4], [0.2, 0.0], [0.2, -0.4]], width, cap_start, cap_end, jn)
 		10:  # grueso + fino
@@ -451,7 +456,7 @@ static func build(pts: PackedVector2Array, closed: bool, style: int, width: floa
 		12:  # zigzag
 			_wave(m, pts, closed, width, maxf(dash, width * 1.2), true)
 		13:  # puntos cuadrados (tramos de largo = grosor, remate plano)
-			_pattern(m, pts, closed, [width, gap], width, 0, 0, jn)
+			_pattern(m, pts, closed, [width, gap], width, 0, 0, jn, dash_offset)
 		14:  # vía (línea fina con traviesas)
 			_rail(m, pts, closed, width, maxf(dash, width * 0.8), jn)
 		_:

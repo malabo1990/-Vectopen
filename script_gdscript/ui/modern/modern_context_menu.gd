@@ -223,7 +223,7 @@ func _build_level_2_contextual_items(kind: String) -> void:
 			_add_menu_item("text_to_curves", "Convertir a curvas (Bézier)", "Ctrl+Shift+O")
 			_add_separator()
 		"brush":
-			_add_menu_item("text_to_curves", "Convertir trazo en contorno", "Ctrl+Shift+O")
+			_add_menu_item("text_to_curves", "Convertir trazo en contorno", "Ctrl+Shift+O", "outline_stroke")
 			var selb := ContextMenuActions.selection(self)
 			if selb.size() == 1 and selb[0].has_meta("brush_ref"):
 				_add_menu_item("release_text_on_path", "Separar texto del trazado", "")
@@ -262,6 +262,7 @@ func _build_level_2_contextual_items(kind: String) -> void:
 
 func _build_menu() -> void:
 	for c in get_children():
+		remove_child(c)
 		c.queue_free()
 	_items.clear()
 
@@ -366,6 +367,9 @@ func _build_theme_switcher(container: Control) -> void:
 			visible = false
 		)
 		hbox.add_child(b)
+	var rpad := Control.new()
+	rpad.custom_minimum_size = Vector2(6, 0)
+	hbox.add_child(rpad)
 
 ## Low-contrast hairline with breathing room, easier on low-vision users.
 func _add_separator() -> void:
@@ -386,7 +390,7 @@ func _add_separator() -> void:
 const _MENU_ICON_DIR := "res://icon/UI/menu/"
 const _ICON_ALIASES := {"ungroup_all": "ungroup"}
 
-func _add_menu_item(id: String, label: String, shortcut: String) -> void:
+func _add_menu_item(id: String, label: String, shortcut: String, icon_override: String = "") -> void:
 	var tm = get_node_or_null("/root/ThemeManager")
 	var S = tm.Slot if tm else null
 	var text_col: Color = tm.get_color(S.PANEL_TEXT) if (tm and S) else Color(0.92, 0.92, 0.94, 1.0)
@@ -398,6 +402,7 @@ func _add_menu_item(id: String, label: String, shortcut: String) -> void:
 	var btn := Button.new()
 	btn.flat = true
 	btn.focus_mode = Control.FOCUS_NONE
+	btn.clip_contents = true
 	btn.custom_minimum_size = Vector2(0, 26)
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
@@ -414,7 +419,8 @@ func _add_menu_item(id: String, label: String, shortcut: String) -> void:
 	icon_rect.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
 	icon_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var icon_path: String = _MENU_ICON_DIR + String(_ICON_ALIASES.get(id, id)) + ".svg"
+	var icon_key: String = icon_override if icon_override != "" else String(_ICON_ALIASES.get(id, id))
+	var icon_path: String = _MENU_ICON_DIR + icon_key + ".svg"
 	icon_rect.texture = ProUIStyle.icon(icon_path, icon_col, 16)
 	hbox.add_child(icon_rect)
 
@@ -428,8 +434,9 @@ func _add_menu_item(id: String, label: String, shortcut: String) -> void:
 	hbox.add_child(lbl_name)
 
 	# Shortcut: plain muted text pushed to the far right edge
+	var lbl_shortcut: Label = null
 	if shortcut != "":
-		var lbl_shortcut := Label.new()
+		lbl_shortcut = Label.new()
 		lbl_shortcut.name = "Shortcut"
 		lbl_shortcut.text = shortcut
 		lbl_shortcut.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -439,8 +446,16 @@ func _add_menu_item(id: String, label: String, shortcut: String) -> void:
 		hbox.add_child(lbl_shortcut)
 
 	btn.add_child(hbox)
-	# The row is anchored (not a container child), so size the button from it
-	btn.custom_minimum_size.x = hbox.get_combined_minimum_size().x + 18.0
+	_vbox.add_child(btn)
+
+	# Medir con la fuente real del árbol para que el atajo NUNCA se salga del borde derecho
+	var font_name: Font = lbl_name.get_theme_font("font")
+	var name_w: float = font_name.get_string_size(lbl_name.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x if font_name else lbl_name.get_combined_minimum_size().x
+	var sc_w: float = 0.0
+	if lbl_shortcut:
+		var font_sc: Font = lbl_shortcut.get_theme_font("font")
+		sc_w = (font_sc.get_string_size(lbl_shortcut.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x if font_sc else lbl_shortcut.get_combined_minimum_size().x) + 18.0
+	btn.custom_minimum_size.x = maxf(hbox.get_combined_minimum_size().x + 22.0, 8.0 + 16.0 + 10.0 + name_w + sc_w + 14.0)
 
 	var hov_sb := StyleBoxFlat.new()
 	hov_sb.bg_color = hover_bg
@@ -460,12 +475,17 @@ func _add_menu_item(id: String, label: String, shortcut: String) -> void:
 		_execute_action(id)
 	)
 
-	_vbox.add_child(btn)
 	_items[id] = btn
 
 func popup_at(pos: Vector2) -> void:
 	_setup_styles()
 	_build_menu()
+	var max_row_w := 244.0
+	if is_instance_valid(_vbox):
+		for child in _vbox.get_children():
+			if child is Control:
+				max_row_w = maxf(max_row_w, (child as Control).custom_minimum_size.x)
+	custom_minimum_size.x = max_row_w + 14.0
 	visible = true
 	reset_size()
 	var vp_size := get_viewport_rect().size

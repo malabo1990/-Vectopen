@@ -24,6 +24,8 @@ func _ready() -> void:
 	if GlobalEvents:
 		if GlobalEvents.has_signal("data_tool_changed"):
 			GlobalEvents.data_tool_changed.connect(_on_tool_changed)
+		if GlobalEvents.has_signal("tool_changed"):
+			GlobalEvents.tool_changed.connect(_on_tool_changed)
 		if GlobalEvents.has_signal("data_selection_changed"):
 			GlobalEvents.data_selection_changed.connect(_on_selection_changed)
 		if GlobalEvents.has_signal("performance_warning"):
@@ -93,6 +95,7 @@ func set_accessibility_mode(enabled: bool) -> void:
 # ==========================================
 
 func _on_tool_changed(tool_name: String) -> void:
+	set_tool_badge(tool_name)
 	match tool_name:
 		"MoveTool", "SelectTool":
 			set_state(CursorStateMachine.CursorState.ACTIVE)
@@ -129,14 +132,24 @@ func _restore_state() -> void:
 
 
 var _last_shape := -1
+var _last_emit_shape := -1
+var _last_emit_anim := -1
+var _last_emit_size := -1.0
+var _last_emit_color := Color(-1, -1, -1, -1)
 
 func _update_cursor() -> void:
-	var final_size = _fsm.current_size * _fsm.pulse_factor
+	var final_size: float = _fsm.current_size * _fsm.pulse_factor
 	var shp := _fsm.animation_to_cursor_shape()
 	if shp != _last_shape:
 		_last_shape = shp
 		Input.set_default_cursor_shape(shp)
-	cursor_changed.emit(_fsm.current_shape, _fsm.current_color, _fsm.current_animation, final_size)
+	if _fsm.current_shape != _last_emit_shape or _fsm.current_animation != _last_emit_anim \
+			or absf(final_size - _last_emit_size) > 0.01 or _fsm.current_color != _last_emit_color:
+		_last_emit_shape = _fsm.current_shape
+		_last_emit_anim = _fsm.current_animation
+		_last_emit_size = final_size
+		_last_emit_color = _fsm.current_color
+		cursor_changed.emit(_fsm.current_shape, _fsm.current_color, _fsm.current_animation, final_size)
 
 
 # =============================================================================
@@ -153,12 +166,27 @@ const PREFS_PATH := "user://vectopen_files.cfg"
 const FLASH_S := 0.35
 const WAIT_STEP_S := 0.08
 const BUSY_TIMEOUT_S := 60.0
+const VECTOPEN_SHAPES := [
+	Input.CURSOR_ARROW,
+	Input.CURSOR_CROSS,
+	Input.CURSOR_POINTING_HAND,
+	Input.CURSOR_DRAG,
+	Input.CURSOR_CAN_DROP,
+	Input.CURSOR_MOVE,
+]
+
+const CURSOR_SCALE_MIN := 0.75
+const CURSOR_SCALE_MAX := 3.0
+const CURSOR_SCALE_STEPS := [0.75, 1.0, 1.35, 1.85, 2.5, 3.0]
+const CURSOR_SCALE_LABELS := ["Pequeño", "Normal", "Grande", "Muy grande", "Extra grande", "Máximo (baja visión)"]
 
 signal modern_cursor_changed
 
 var modern_enabled := true
-var cursor_scale := 1.0          # 1 normal · 1.5 grande · 2 muy grande
+var cursor_scale := 1.0          # 0.75 pequeño · 1.0 normal · 1.35 grande · 1.85–3.0 baja visión
+var active_tool_badge := ""      # insignia contextual abajo a la derecha (polygon, pen, brush…)
 var _arrow_state := ""           # estado aplicado ahora a CURSOR_ARROW
+var _arrow_badge := ""           # insignia aplicada ahora a CURSOR_ARROW
 var _flash_state := ""
 var _flash_left := 0.0
 var _busy := 0
@@ -178,7 +206,7 @@ func _modern_setup() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(PREFS_PATH) == OK:
 		modern_enabled = bool(cfg.get_value("ui", "modern_cursor", true))
-		cursor_scale = clampf(float(cfg.get_value("ui", "cursor_scale", 1.0)), 1.0, 3.0)
+		cursor_scale = clampf(float(cfg.get_value("ui", "cursor_scale", 1.0)), CURSOR_SCALE_MIN, CURSOR_SCALE_MAX)
 	if not OS.has_feature("headless") and DisplayServer.get_name() != "headless":
 		_build_overlay()
 	_connect_modern_signals.call_deferred()
@@ -198,12 +226,12 @@ func _connect_modern_signals() -> void:
 			if ge.has_signal(sg):
 				ge.connect(sg, func(_a = null, _b = null) -> void: set_busy(false))
 
-## Escala total: preferencia × escala de la pantalla.
+## Escala total: preferencia × escala de la pantalla (tope 240 px para X11/Wayland/Windows).
 func _total_scale() -> float:
 	var ds := 1.0
 	if DisplayServer.get_name() != "headless":
 		ds = maxf(1.0, DisplayServer.screen_get_scale())
-	return cursor_scale * ds
+	return clampf(cursor_scale * ds, 0.75, 7.5)
 
 func set_modern_enabled(on: bool) -> void:
 	modern_enabled = on
@@ -211,9 +239,20 @@ func set_modern_enabled(on: bool) -> void:
 	apply_modern()
 
 func set_cursor_scale(sc: float) -> void:
-	cursor_scale = clampf(sc, 1.0, 3.0)
+	cursor_scale = clampf(sc, CURSOR_SCALE_MIN, CURSOR_SCALE_MAX)
 	_save_pref("cursor_scale", cursor_scale)
 	apply_modern()
+
+func step_cursor_scale(dir: int) -> void:
+	var best := 1
+	var best_d := 999.0
+	for i in CURSOR_SCALE_STEPS.size():
+		var d := absf(float(CURSOR_SCALE_STEPS[i]) - cursor_scale)
+		if d < best_d:
+			best_d = d
+			best = i
+	var next_i := clampi(best + dir, 0, CURSOR_SCALE_STEPS.size() - 1)
+	set_cursor_scale(float(CURSOR_SCALE_STEPS[next_i]))
 
 func _save_pref(key: String, v) -> void:
 	var cfg := ConfigFile.new()
@@ -225,7 +264,7 @@ func _save_pref(key: String, v) -> void:
 func apply_modern() -> void:
 	_arrow_state = ""
 	if not modern_enabled:
-		for shp in [Input.CURSOR_ARROW, Input.CURSOR_FORBIDDEN, Input.CURSOR_WAIT, Input.CURSOR_BUSY]:
+		for shp in VECTOPEN_SHAPES + [Input.CURSOR_FORBIDDEN, Input.CURSOR_WAIT, Input.CURSOR_BUSY]:
 			Input.set_custom_mouse_cursor(null, shp)
 		modern_cursor_changed.emit()
 		return
@@ -245,7 +284,15 @@ func restore_shapes(shapes: Array) -> void:
 		apply_modern()
 
 func arrow_texture() -> Texture2D:
-	return _Kit.texture("normal", _total_scale()) if modern_enabled else null
+	return _Kit.texture("normal", _total_scale(), 0, active_tool_badge) if modern_enabled else null
+
+## Fija la insignia contextual (abajo a la derecha del cursor) para la herramienta activa.
+func set_tool_badge(tool_name: String) -> void:
+	var b := _Kit.normalize_badge(tool_name)
+	if b == active_tool_badge:
+		return
+	active_tool_badge = b
+	_refresh_arrow(true)
 
 func arrow_hotspot() -> Vector2:
 	return _Kit.hotspot(_total_scale())
@@ -264,13 +311,21 @@ func _refresh_arrow(force := false) -> void:
 	if not modern_enabled:
 		return
 	var st := current_arrow_state()
-	if st == _arrow_state and not force and st != "wait":
+	if st == _arrow_state and active_tool_badge == _arrow_badge and not force and st != "wait":
 		return
 	var sc := _total_scale()
-	var tex: Texture2D = _Kit.texture(st, sc, _wait_frame if st == "wait" else 0)
+	var hs := _Kit.hotspot(sc)
+	var tex: Texture2D = _Kit.texture(st, sc, _wait_frame if st == "wait" else 0, active_tool_badge)
 	_arrow_state = st
+	_arrow_badge = active_tool_badge
 	if tex:
-		Input.set_custom_mouse_cursor(tex, Input.CURSOR_ARROW, _Kit.hotspot(sc))
+		# En modo pincel no pisar nunca CURSOR_ARROW con el triángulo (ni tras
+		# confirmar un trazo en el historial); solo vuelve al cambiar de herramienta.
+		var is_brush := active_tool_badge == "brush"
+		for shp in VECTOPEN_SHAPES:
+			if is_brush and shp == Input.CURSOR_ARROW:
+				continue
+			Input.set_custom_mouse_cursor(tex, shp, hs)
 
 func _apply_wait_frame() -> void:
 	var sc := _total_scale()

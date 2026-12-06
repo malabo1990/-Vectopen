@@ -97,3 +97,48 @@ func test_color_core_palette_json_and_gpl_export() -> void:
 	# Limpieza de ficheros temporales de test
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(json_path))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(gpl_path))
+
+func test_gradient_bar_drag_stop_survives_loopback() -> void:
+	var GradEditorScript: Script = load("res://script_gdscript/ui/control_gradient.gd")
+	var ed: Control = auto_free(GradEditorScript.new())
+	var cr := ColorRect.new()
+	cr.size = Vector2(200, 24)
+	ed.add_child(cr)
+	ed.color_rect = cr
+	add_child(ed)
+	ed.emit_global = false
+
+	# Simular loopback externo de PickrColor:
+	# 1) gradient_edited -> set_gradient_resource
+	# 2) GlobalEvents.gradient_stop_selected -> select_stop_by_index (antes borraba _active_dragging_handle al hacer clic)
+	ed.gradient_edited.connect(func(g: Gradient) -> void:
+		ed.set_gradient_resource(g, 0, 0.0, true))
+	var cb_stop := func(_c: Color, idx: int) -> void:
+		ed.select_stop_by_index(idx)
+	GlobalEvents.gradient_stop_selected.connect(cb_stop)
+
+	assert_int(ed.stops.size()).is_equal(2)
+	var first_stop = ed.stops[0]
+	first_stop.dragging = true
+	ed._select_stop(first_stop)
+	assert_bool(ed._active_dragging_handle == first_stop).is_true()
+
+	# Mover ratón al 40 % de la barra (80 px de 200 px)
+	var cr_rect: Rect2 = cr.get_global_rect()
+	var mm := InputEventMouseMotion.new()
+	mm.global_position = Vector2(cr_rect.position.x + 80.0, cr_rect.position.y + 12.0)
+	ed._input(mm)
+
+	# El arrastre NO se cancela y la parada se movió a ~0.40
+	assert_bool(ed._active_dragging_handle == first_stop).is_true()
+	assert_float(first_stop.pos_ratio).is_between(0.38, 0.42)
+
+	# Soltar botón finaliza el arrastre limpiamente (también con emit_global=true contra ColorCore)
+	ed.emit_global = true
+	var mb_up := InputEventMouseButton.new()
+	mb_up.button_index = MOUSE_BUTTON_LEFT
+	mb_up.pressed = false
+	mb_up.global_position = mm.global_position
+	ed._input(mb_up)
+	assert_bool(ed._active_dragging_handle == null).is_true()
+	GlobalEvents.gradient_stop_selected.disconnect(cb_stop)

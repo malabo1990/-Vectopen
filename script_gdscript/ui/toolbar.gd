@@ -42,8 +42,11 @@ func _init_toolbar() -> void:
 	if sc and sc.has_signal("icon_scale_changed") and not sc.icon_scale_changed.is_connected(_on_icon_scale_changed):
 		sc.icon_scale_changed.connect(_on_icon_scale_changed)
 	var gui := get_node_or_null("/root/GlobalUI")
-	if gui and gui.has_signal("ui_mode_changed") and not gui.ui_mode_changed.is_connected(_on_ui_mode_changed):
-		gui.ui_mode_changed.connect(_on_ui_mode_changed)
+	if gui:
+		if gui.has_signal("ui_mode_changed") and not gui.ui_mode_changed.is_connected(_on_ui_mode_changed):
+			gui.ui_mode_changed.connect(_on_ui_mode_changed)
+		if gui.has_signal("layout_prefs_changed") and not gui.layout_prefs_changed.is_connected(_aplicar_tema):
+			gui.layout_prefs_changed.connect(_aplicar_tema)
 
 func _is_pro_mode() -> bool:
 	var gui := get_node_or_null("/root/GlobalUI")
@@ -150,10 +153,13 @@ func _aplicar_tema() -> void:
 		var sb := StyleBoxFlat.new()
 		if is_pro:
 			# Raíl acoplado plano estilo Affinity (solo en modo Pro)
+			var gui := get_node_or_null("/root/GlobalUI")
+			var mirrored: bool = is_instance_valid(gui) and gui.has_method("is_layout_mirrored") and gui.is_layout_mirrored()
 			sb.bg_color = tm.get_color(S.TOOLBAR_BG)
 			sb.set_corner_radius_all(0)
 			sb.border_color = tm.get_color(S.BORDER)
-			sb.border_width_right = 1
+			sb.border_width_left = 1 if mirrored else 0
+			sb.border_width_right = 0 if mirrored else 1
 			sb.content_margin_left = 3
 			sb.content_margin_right = 3
 			sb.content_margin_top = 4

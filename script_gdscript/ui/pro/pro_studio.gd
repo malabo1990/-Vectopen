@@ -155,6 +155,12 @@ var _spin_y: NumericField
 var _spin_w: NumericField
 var _spin_h: NumericField
 var _btn_aspect_lock: Button
+var _btn_obj_lock: Button
+var _btn_presets: Button
+var _btn_rot_ccw: Button
+var _btn_rot_cw: Button
+var _btn_transform_reset: Button
+var _config_window: Control = null
 var _is_aspect_locked: bool = false
 var _spin_rot: NumericField
 var _clock_rot: RotationClockWidget
@@ -234,6 +240,9 @@ func _rebuild() -> void:
 		_color_popover.queue_free()
 		_color_popover = null
 		_pickr_instance = null
+	if is_instance_valid(_config_window):
+		_config_window.queue_free()
+		_config_window = null
 	if is_instance_valid(_root):
 		# Keep the old tree inside the scene until it is freed: its widgets are
 		# still connected to the theme_changed emission currently in progress.
@@ -993,6 +1002,41 @@ func _build_stroke_page() -> void:
 # ── 4. TRANSFORM ──
 func _build_transform_page() -> void:
 	_sec_transform = _page()
+	# Cabecera compacta con acciones rápidas (paridad con Smart + estilo Pro)
+	var quick_row := _hrow(3)
+	quick_row.name = "TransformQuickRow"
+	_sec_transform.add_child(quick_row)
+	var lbl_geo := ProUIStyle.label(tr("GEOMETRÍA"), true, 10)
+	lbl_geo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	quick_row.add_child(lbl_geo)
+
+	_btn_transform_reset = ProUIStyle.action_button("↺", "", tr("Restablecer rotación y esquinas"))
+	_btn_transform_reset.name = "BtnTransformReset"
+	_btn_transform_reset.custom_minimum_size = Vector2(22, ProUIStyle.ROW_H)
+	_btn_transform_reset.pressed.connect(_on_transform_reset)
+	quick_row.add_child(_btn_transform_reset)
+
+	_btn_rot_ccw = ProUIStyle.action_button("↺90", "", tr("Rotar -90°"))
+	_btn_rot_ccw.name = "BtnRotCCW"
+	_btn_rot_ccw.custom_minimum_size = Vector2(30, ProUIStyle.ROW_H)
+	_btn_rot_ccw.pressed.connect(func(): _rotate_by(-90.0))
+	quick_row.add_child(_btn_rot_ccw)
+
+	_btn_rot_cw = ProUIStyle.action_button("↻90", "", tr("Rotar +90°"))
+	_btn_rot_cw.name = "BtnRotCW"
+	_btn_rot_cw.custom_minimum_size = Vector2(30, ProUIStyle.ROW_H)
+	_btn_rot_cw.pressed.connect(func(): _rotate_by(90.0))
+	quick_row.add_child(_btn_rot_cw)
+
+	quick_row.add_child(ProUIStyle.vsep())
+
+	_btn_presets = ProUIStyle.toggle_button("", "res://icon/UI/preset_menu.svg", tr("Medidas y formatos de polígonos, formas y artboards…"))
+	_btn_presets.name = "BtnProPresets"
+	_btn_presets.custom_minimum_size = Vector2(24, ProUIStyle.ROW_H)
+	ProUIStyle.style_toggle(_btn_presets, false)
+	_btn_presets.pressed.connect(_toggle_presets_window)
+	quick_row.add_child(_btn_presets)
+
 	var main_row := _hrow(8)
 	_sec_transform.add_child(main_row)
 
@@ -1027,9 +1071,11 @@ func _build_transform_page() -> void:
 	_spin_y = _field("Y", "", -99999.0, 99999.0, 1.0)
 	_spin_y.value_changed.connect(_on_y_changed)
 	row_xy.add_child(_spin_y)
-	var pad := Control.new()
-	pad.custom_minimum_size = Vector2(22, 0)
-	row_xy.add_child(pad)
+	_btn_obj_lock = ProUIStyle.toggle_button("", "res://icon/UI/menu/toggle_lock.svg", tr("Bloquear o desbloquear objeto"))
+	_btn_obj_lock.name = "BtnObjectLock"
+	ProUIStyle.style_toggle(_btn_obj_lock, false)
+	_btn_obj_lock.pressed.connect(_toggle_object_lock)
+	row_xy.add_child(_btn_obj_lock)
 
 	var row_wh := _hrow(4)
 	fields.add_child(row_wh)
@@ -1068,10 +1114,20 @@ func _build_transform_page() -> void:
 	row_r.add_child(pad2)
 	# En Pro, Alinear y distribuir vive en el popover de ProTopBar (como Affinity),
 	# sin duplicarlo aquí en Transformar.
+	var sep_page := ProUIStyle.hline()
+	_sec_transform.add_child(sep_page)
 	var page := PageSection.new(true, true)
 	page.name = "ProPageSection"
 	_sec_transform.add_child(page)
-	_sec_transform.add_child(InspectorExtraProps.create(["name", "opacity", "visible",
+	_style_pro_page_section(page)
+	sep_page.visible = page.visible
+	page.visibility_changed.connect(func():
+		if is_instance_valid(sep_page):
+			sep_page.visible = page.visible
+	)
+	var sep_extra := ProUIStyle.hline()
+	_sec_transform.add_child(sep_extra)
+	var extra: Control = InspectorExtraProps.create(["name", "opacity", "visible",
 		"corner_radius", "corner_tl", "corner_tr", "corner_br", "corner_bl", "corner_style", "corner_style_tl", "corner_style_tr", "corner_style_br", "corner_style_bl",
 		"sides", "is_regular", "poly_angle", "poly_aspect",
 		"points_count", "inner_radius_ratio", "inner_corner_radius", "star_angle",
@@ -1093,7 +1149,13 @@ func _build_transform_page() -> void:
 		"lamp_type", "lamp_color", "lamp_energy", "lamp_radius", "lamp_angle", "lamp_falloff", "lamp_mode", "lamp_shadows",
 		"lamp_cone", "lamp_shadow_color", "lamp_shadow_soft", "lamp_shadow_length", "lamp_shadow_fade", "lamp_height", "casts_shadow", "group_shadow_joint",
 		"table_header", "table_zebra", "table_font_size", "table_row_h", "table_border", "table_align",
-		"table_header_bg", "table_header_fg", "table_cell_bg", "table_zebra_bg", "table_text_color", "table_border_color"], "ExtraProps"))
+		"table_header_bg", "table_header_fg", "table_cell_bg", "table_zebra_bg", "table_text_color", "table_border_color"], "ExtraProps")
+	_sec_transform.add_child(extra)
+	sep_extra.visible = extra.visible
+	extra.visibility_changed.connect(func():
+		if is_instance_valid(sep_extra):
+			sep_extra.visible = extra.visible
+	)
 
 # ── 5. TEXT ──
 func _build_typography_page() -> void:
@@ -1693,6 +1755,123 @@ func _on_rotation_changed(val: float) -> void:
 	if _sync_guard: return
 	_apply_inspector_prop("rotation", val)
 
+func _rotate_by(delta_deg: float) -> void:
+	var ic := get_node_or_null("/root/InspectorCore")
+	if ic == null:
+		return
+	var props: Dictionary = ic.current_props()
+	if not props.has("rotation"):
+		return
+	var cur: float = float(props["rotation"].get("value", 0.0))
+	ic.apply("rotation", fposmod(cur + delta_deg, 360.0))
+
+func _on_transform_reset() -> void:
+	var ic := get_node_or_null("/root/InspectorCore")
+	if ic == null:
+		return
+	var props: Dictionary = ic.current_props()
+	var reset_map := {}
+	if props.has("rotation"):
+		reset_map["rotation"] = 0.0
+	for p in ["corner_tl", "corner_tr", "corner_br", "corner_bl"]:
+		if props.has(p):
+			reset_map[p] = 0.0
+	if reset_map.is_empty():
+		return
+	if ic.has_method("apply_multi"):
+		ic.apply_multi(reset_map, tr("Restablecer transformación"))
+	else:
+		for k in reset_map:
+			ic.apply(k, reset_map[k])
+
+func _toggle_object_lock() -> void:
+	ContextMenuActions.execute("toggle_lock", self)
+	_sync_object_lock_state()
+
+func _sync_object_lock_state() -> void:
+	if not is_instance_valid(_btn_obj_lock):
+		return
+	var locked := false
+	var sm := get_node_or_null("/root/SelectionManager")
+	if sm and sm.has_method("get_selected"):
+		for n in sm.get_selected():
+			if is_instance_valid(n) and ("locked" in n) and bool(n.get("locked")):
+				locked = true
+				break
+	ProUIStyle.style_toggle(_btn_obj_lock, locked)
+
+func _ensure_presets_window() -> void:
+	if is_instance_valid(_config_window):
+		return
+	var scene := load("res://scenes/ui/panel_config_windows_element.tscn") as PackedScene
+	if scene == null:
+		return
+	_config_window = scene.instantiate() as Control
+	_config_window.name = "Panel_config_windows_element"
+	add_child(_config_window)
+	_config_window.visible = false
+	if "target_mode" in _config_window:
+		_config_window.target_mode = 0   # Auto: polígono/forma seleccionada o artboard activo
+	if _config_window.has_signal("closed"):
+		_config_window.closed.connect(func():
+			if is_instance_valid(_btn_presets):
+				ProUIStyle.style_toggle(_btn_presets, false)
+		)
+	_config_window.visibility_changed.connect(func():
+		if is_instance_valid(_btn_presets) and is_instance_valid(_config_window):
+			ProUIStyle.style_toggle(_btn_presets, _config_window.visible)
+	)
+
+func _toggle_presets_window() -> void:
+	_ensure_presets_window()
+	if not is_instance_valid(_config_window):
+		return
+	_config_window.visible = not _config_window.visible
+	if _config_window.visible:
+		_position_presets_window()
+	if is_instance_valid(_btn_presets):
+		ProUIStyle.style_toggle(_btn_presets, _config_window.visible)
+
+func _position_presets_window() -> void:
+	if not is_instance_valid(_config_window):
+		return
+	_config_window.top_level = true
+	_config_window.z_index = 240
+	var vp_rect := get_viewport_rect()
+	var safe := Rect2(vp_rect.position + Vector2(12, 36), vp_rect.size - Vector2(24, 60))
+	var win := _config_window.get_combined_minimum_size().max(_config_window.size)
+	var x := global_position.x - win.x - 8.0
+	if x < safe.position.x:
+		x = global_position.x + size.x + 8.0
+	x = clampf(x, safe.position.x, maxf(safe.position.x, safe.end.x - win.x))
+	var y := clampf(global_position.y, safe.position.y, maxf(safe.position.y, safe.end.y - win.y))
+	_config_window.global_position = Vector2(x, y)
+
+## Adapta visualmente PageSection al estilo plano Pro sin tocar el componente compartido con Modern.
+func _style_pro_page_section(page: PageSection) -> void:
+	if not is_instance_valid(page):
+		return
+	var normal_sb := ProUIStyle.flat(ProUIStyle.col("INPUT_BG"), 3, ProUIStyle.col("INPUT_BORDER"), 6, 2)
+	var hover_sb := ProUIStyle.flat(ProUIStyle.col("BUTTON_HOVER"), 3, ProUIStyle.col("BORDER_STRONG"), 6, 2)
+	var pressed_sb := ProUIStyle.flat(ProUIStyle.col("BUTTON_PRESSED"), 3, ProUIStyle.col("BORDER_STRONG"), 6, 2)
+	for btn in [page.btn_rotate, page.btn_sizes]:
+		if not is_instance_valid(btn):
+			continue
+		btn.custom_minimum_size.y = ProUIStyle.ROW_H
+		btn.add_theme_stylebox_override("normal", normal_sb)
+		btn.add_theme_stylebox_override("hover", hover_sb)
+		btn.add_theme_stylebox_override("pressed", pressed_sb)
+		btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+		btn.add_theme_color_override("font_color", ProUIStyle.col("PANEL_TEXT"))
+		btn.add_theme_color_override("font_hover_color", ProUIStyle.col("PANEL_TEXT"))
+	if is_instance_valid(page.swatch):
+		var sw_sb := ProUIStyle.flat(Color(0, 0, 0, 0), 3, ProUIStyle.col("BORDER_STRONG"), 2, 2)
+		page.swatch.custom_minimum_size = Vector2(26, ProUIStyle.ROW_H)
+		page.swatch.add_theme_stylebox_override("normal", sw_sb)
+		page.swatch.add_theme_stylebox_override("hover", sw_sb)
+		page.swatch.add_theme_stylebox_override("pressed", sw_sb)
+		page.swatch.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+
 # ── STROKE ──
 func _set_stroke_style(style_idx: int) -> void:
 	_stroke_style = style_idx
@@ -1816,6 +1995,10 @@ func _on_inspector_changed(props: Dictionary) -> void:
 	_gate_pages(props)
 	_sync_guard = true
 	_has_selection = not props.is_empty() and props.has("pos_x")
+	for btn in [_btn_obj_lock, _btn_rot_ccw, _btn_rot_cw, _btn_transform_reset]:
+		if is_instance_valid(btn):
+			btn.disabled = not _has_selection
+	_sync_object_lock_state()
 	var v: Variant
 	v = _prop(props, "pos_x")
 	if v != null: _spin_x.value = v
@@ -1942,11 +2125,22 @@ func _open_color_popover(target: String, anchor: Control) -> void:
 		pos_y = anchor.global_position.y + anchor.size.y + 4.0
 	else:
 		pos_x = global_position.x - pop_w - 8.0
+		if pos_x < 8.0:
+			pos_x = global_position.x + size.x + 8.0
+		pos_x = clampf(pos_x, 8.0, maxf(8.0, vp_rect.size.x - pop_w - 8.0))
 		pos_y = anchor.global_position.y - 20.0
 	pos_y = clampf(pos_y, 36.0, maxf(36.0, vp_rect.size.y - _color_popover.size.y - 10.0))
 	_color_popover.global_position = Vector2(pos_x, pos_y)
 
 func _input(event: InputEvent) -> void:
+	if is_instance_valid(_config_window) and _config_window.is_visible_in_tree():
+		if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+			_config_window.visible = false
+			if is_instance_valid(_btn_presets):
+				ProUIStyle.style_toggle(_btn_presets, false)
+			if get_viewport():
+				get_viewport().set_input_as_handled()
+			return
 	if not (is_instance_valid(_color_popover) and _color_popover.is_visible_in_tree()):   # VAL-67
 		return
 	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:

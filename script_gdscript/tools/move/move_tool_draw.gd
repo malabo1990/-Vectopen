@@ -268,6 +268,13 @@ func wants_click_at(gm: Vector2) -> bool:
 	_lyh.layout = LayoutHandles.target(selected_shapes)
 	if _lyh.layout != null and _lyh.hit(gm, z) != "":
 		return true
+	_shh.shape = ShapeHandles.target(selected_shapes)
+	if _shh.shape != null:
+		if _shh.hit(gm, z) != "":
+			return true
+		var sp := canvas.get_viewport().get_canvas_transform() * gm if (is_instance_valid(canvas) and canvas.get_viewport()) else gm
+		if _shh.hit_chip(sp) != "":
+			return true
 	return false
 
 ## Tiradores del contenedor seleccionado (margen y separación, como Figma).
@@ -312,6 +319,55 @@ func _layout_input(event: InputEvent, gm: Vector2) -> bool:
 ## Tiradores de la luz seleccionada (alcance, dirección, apertura).
 const LightHandles = preload("res://script_gdscript/tools/move/light_handles.gd")
 var _lth := LightHandles.new()
+
+## Tiradores paramétricos en lienzo para Polígonos, Estrellas, Rectángulos y Arcos.
+const ShapeHandles = preload("res://script_gdscript/tools/move/shape_handles.gd")
+var _shh := ShapeHandles.new()
+
+func _shape_handle_input(event: InputEvent, gm: Vector2) -> bool:
+	_shh.shape = ShapeHandles.target(selected_shapes)
+	if _shh.shape == null:
+		if _shh.drag != "":
+			_shh.cancel()
+		_shh.hover = ""
+		_shh.hover_chip = ""
+		return false
+	var z := _view_zoom()
+	var sp := canvas.get_viewport().get_canvas_transform() * gm if (is_instance_valid(canvas) and canvas.get_viewport()) else gm
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed and not event.double_click:
+			var ch := _shh.hit_chip(sp)
+			if ch != "":
+				if _shh.trigger_chip(ch, canvas):
+					call("_update_bounding_box")
+					canvas.queue_redraw()
+					return true
+			var h := _shh.hit(gm, z)
+			if h != "":
+				_shh.begin(h, gm)
+				call("_bbox_pass", true)
+				canvas.queue_redraw()
+				return true
+		elif not event.pressed and _shh.drag != "":
+			_shh.finish()
+			call("_bbox_pass", false)
+			call("_update_bounding_box")
+			canvas.queue_redraw()
+			return true
+	elif event is InputEventMouseMotion:
+		if _shh.drag != "":
+			if _shh.update(gm):
+				call("_update_bounding_box")
+				canvas.queue_redraw()
+			return true
+		var hv := _shh.hit(gm, z)
+		var hch := _shh.hit_chip(sp) if hv == "" else ""
+		if hv != _shh.hover or hch != _shh.hover_chip:
+			_shh.hover = hv
+			_shh.hover_chip = hch
+			Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND if (hv != "" or hch != "") else Input.CURSOR_ARROW)
+			canvas.queue_redraw()
+	return false
 
 func _light_input(event: InputEvent, gm: Vector2) -> bool:
 	_lth.light = LightHandles.target(selected_shapes)
@@ -451,6 +507,9 @@ func draw_preview(c: Node2D) -> void:
 	_lyh.layout = LayoutHandles.target(selected_shapes)
 	if _lyh.layout != null:
 		_lyh.draw(c, _view_zoom())
+	_shh.shape = ShapeHandles.target(selected_shapes)
+	if _shh.shape != null:
+		_shh.draw(c, _view_zoom())
 
 	# Guías del imán inteligente (solo mientras se arrastra una figura)
 	if is_dragging_shape and (not _snap_guides.is_empty() or not _snap_spacing.is_empty()):

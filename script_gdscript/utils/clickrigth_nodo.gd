@@ -867,12 +867,12 @@ func _build_theme_switcher() -> void:
 		else:
 			b.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
 		var hov_sb := StyleBoxFlat.new()
-		hov_sb.bg_color = tm.get_color(S.BUTTON_HOVER)
+		hov_sb.bg_color = tm.get_color(S.BUTTON_HOVER) 
 		hov_sb.set_corner_radius_all(4)
-		b.add_theme_stylebox_override("hover", hov_sb)
+		b.add_theme_stylebox_override("hover", hov_sb) 
 		var tid: String = t["id"]
 		# BUG: llamaba a tm.apply_preset(), que no existe → error de script
-		# (al jugar desde el editor, el depurador pausaba: «se congela»).
+ 		# (al jugar desde el editor, el depurador pausaba: «se congela»).
 		b.pressed.connect(func():
 			tm.set_mode(tid)
 			_close_context_menus()

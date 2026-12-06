@@ -100,8 +100,13 @@ static func kind_icon(k: int) -> PackedVector2Array:
 ## escalar. Curvas muestreadas como la gota, para que se puedan editar con
 ## nodos, combinar (booleanas) y exportar como cualquier polígono.
 const CUSTOM_PRESETS := [
-	["Corazón", "heart"], ["Flecha", "arrow"], ["Flecha doble", "arrow2"], ["Cruz", "cross"],
+	["Corazón clásico", "heart"], ["Corazón suave", "heart_soft"], ["Corazón geométrico", "heart_geo"], ["Corazón estilizado", "heart_tall"],
+	["Escudo", "shield"], ["Diamante", "diamond"], ["Hoja", "leaf"], ["Trébol", "clover"],
+	["Flecha", "arrow"], ["Flecha doble", "arrow2"], ["Cruz", "cross"],
 	["Luna", "moon"], ["Rayo", "bolt"], ["Bocadillo", "bubble"], ["Nube", "cloud"],
+]
+const DROP_PRESETS := [
+	["Afilada", 0.0], ["Lágrima", 0.30], ["Clásica", 0.50], ["Redonda", 0.90],
 ]
 
 static func _circle_pts(c: Vector2, r: float, n: int = 48) -> PackedVector2Array:
@@ -132,6 +137,41 @@ static func custom_points(id: String) -> PackedVector2Array:
 				var t := TAU * i / 96.0
 				pts.append(Vector2(16.0 * pow(sin(t), 3),
 					-(13.0 * cos(t) - 5.0 * cos(2 * t) - 2.0 * cos(3 * t) - cos(4 * t))))
+		"heart_soft":
+			for i in 96:
+				var t := TAU * i / 96.0
+				pts.append(Vector2(17.5 * pow(sin(t), 3),
+					-(12.5 * cos(t) - 4.2 * cos(2 * t) - 1.4 * cos(3 * t) - 0.6 * cos(4 * t))))
+		"heart_geo":
+			var sq := PackedVector2Array([Vector2(0, 48), Vector2(-34, 14), Vector2(0, -20), Vector2(34, 14)])
+			var c1 := _circle_pts(Vector2(-17, -3), 24.0, 48)
+			var c2 := _circle_pts(Vector2(17, -3), 24.0, 48)
+			pts = _largest(Geometry2D.merge_polygons(_largest(Geometry2D.merge_polygons(sq, c1)), c2))
+		"heart_tall":
+			for i in 96:
+				var t := TAU * i / 96.0
+				pts.append(Vector2(13.0 * pow(sin(t), 3),
+					-(15.0 * cos(t) - 5.2 * cos(2 * t) - 2.2 * cos(3 * t) - cos(4 * t))))
+		"shield":
+			pts = PackedVector2Array([Vector2(0, -50), Vector2(42, -34), Vector2(38, 12), Vector2(0, 50), Vector2(-38, 12), Vector2(-42, -34)])
+		"diamond":
+			pts = PackedVector2Array([Vector2(-24, -44), Vector2(24, -44), Vector2(48, -14), Vector2(0, 48), Vector2(-48, -14)])
+		"leaf":
+			for i in 64:
+				var t := float(i) / 64.0
+				var x := sin(t * PI) * 34.0
+				var y := lerpf(-50.0, 50.0, t)
+				pts.append(Vector2(x, y))
+			for i in range(63, -1, -1):
+				var t := float(i) / 64.0
+				var x := -sin(t * PI) * 34.0
+				var y := lerpf(-50.0, 50.0, t)
+				pts.append(Vector2(x, y))
+		"clover":
+			var base := _circle_pts(Vector2(0, -22), 24.0, 40)
+			for c in [Vector2(22, 0), Vector2(0, 22), Vector2(-22, 0)]:
+				base = _largest(Geometry2D.merge_polygons(base, _circle_pts(c, 24.0, 40)))
+			pts = base
 		"arrow":
 			pts = PackedVector2Array([Vector2(-50, -14), Vector2(8, -14), Vector2(8, -36), Vector2(50, 0),
 				Vector2(8, 36), Vector2(8, 14), Vector2(-50, 14)])
@@ -173,21 +213,77 @@ const POLY_PRESETS := [
 	["Pentágono", 5, 0.0, 1.0], ["Hexágono", 6, 0.0, 1.0], ["Octógono", 8, 22.5, 1.0],
 	["Dodecágono", 12, 0.0, 1.0], ["∞", 64, 0.0, 1.0],
 ]
-## Preajustes de estrella: [nombre, puntas, profundidad, redondeo puntas, redondeo valles]
+## Preajustes de estrella (VectorForge): nombre + diccionario de parámetros.
 const STAR_PRESETS := [
-	["Clásica", 5, 0.382, 0.0, -1.0], ["4 puntas", 4, 0.3, 0.0, -1.0], ["6 puntas", 6, 0.5, 0.0, -1.0],
-	["Redondeada", 5, 0.45, 8.0, -1.0], ["Flor", 8, 0.62, 30.0, 0.0], ["Explosión", 16, 0.7, 0.0, -1.0],
-	["Sello", 24, 0.86, 2.0, -1.0], ["Brillo", 4, 0.18, 0.0, 6.0],
+	["Clásica", {"points_count": 5, "inner_radius_ratio": 0.382, "star_radius": 0.0, "inner_corner_radius": -1.0, "bulge": 0.0, "bulge_skew": 0.0, "twist": 0.0, "radial_twist": 0.0, "alt_radius": 0.0, "alt_angle": 0.0}],
+	["Redondeada", {"points_count": 5, "inner_radius_ratio": 0.46, "star_radius": 10.0, "inner_corner_radius": 8.0, "bulge": 0.0, "bulge_skew": 0.0, "twist": 0.0, "radial_twist": 0.0, "alt_radius": 0.0, "alt_angle": 0.0}],
+	["Rosa de los Vientos", {"points_count": 8, "inner_radius_ratio": 0.28, "star_radius": 0.0, "inner_corner_radius": 0.0, "bulge": 0.0, "bulge_skew": 0.0, "twist": 0.0, "radial_twist": 0.0, "alt_radius": 42.0, "alt_angle": 0.0}],
+	["Engranaje", {"points_count": 16, "inner_radius_ratio": 0.78, "star_radius": 2.5, "inner_corner_radius": 2.5, "bulge": 0.0, "bulge_skew": 0.0, "twist": 0.0, "radial_twist": 0.0, "alt_radius": 0.0, "alt_angle": 0.0}],
+	["Sello certificado", {"points_count": 24, "inner_radius_ratio": 0.86, "star_radius": 2.0, "inner_corner_radius": 2.0, "bulge": 12.0, "bulge_skew": 0.0, "twist": 0.0, "radial_twist": 0.0, "alt_radius": 0.0, "alt_angle": 0.0}],
+	["Flor geométrica", {"points_count": 8, "inner_radius_ratio": 0.54, "star_radius": 18.0, "inner_corner_radius": 0.0, "bulge": 38.0, "bulge_skew": 0.0, "twist": 0.0, "radial_twist": 0.0, "alt_radius": 0.0, "alt_angle": 0.0}],
+	["Espiral cósmica", {"points_count": 7, "inner_radius_ratio": 0.38, "star_radius": 4.0, "inner_corner_radius": 4.0, "bulge": -24.0, "bulge_skew": 18.0, "twist": 26.0, "radial_twist": 0.0, "alt_radius": 0.0, "alt_angle": 0.0}],
+	["Brillo", {"points_count": 4, "inner_radius_ratio": 0.18, "star_radius": 0.0, "inner_corner_radius": 10.0, "bulge": 0.0, "bulge_skew": 0.0, "twist": 0.0, "radial_twist": 0.0, "alt_radius": 0.0, "alt_angle": 0.0}],
 ]
 
+## Preajustes de círculo / elipse (CircleForge): nombre + diccionario de parámetros.
+const CIRCLE_PRESETS := [
+	["Círculo puro", {"shape_mode": "whole", "ring_ratio": 0.5, "start_angle_deg": 0.0, "end_angle_deg": 360.0, "lame_exp": 2.0, "wave_freq": 0, "wave_amp": 0.0, "wave_phase": 0.0, "taper_x": 0.0, "taper_y": 0.0, "corner_round": 0.0}],
+	["Anillo (Donut)", {"shape_mode": "donut", "ring_ratio": 0.52, "start_angle_deg": 0.0, "end_angle_deg": 360.0, "lame_exp": 2.0, "wave_freq": 0, "wave_amp": 0.0, "wave_phase": 0.0, "taper_x": 0.0, "taper_y": 0.0, "corner_round": 0.0}],
+	["Sector / Pac-Man", {"shape_mode": "pie", "ring_ratio": 0.5, "start_angle_deg": 35.0, "end_angle_deg": 325.0, "lame_exp": 2.0, "wave_freq": 0, "wave_amp": 0.0, "wave_phase": 0.0, "taper_x": 0.0, "taper_y": 0.0, "corner_round": 0.0}],
+	["Arco 270°", {"shape_mode": "arc", "ring_ratio": 0.5, "start_angle_deg": 0.0, "end_angle_deg": 270.0, "lame_exp": 2.0, "wave_freq": 0, "wave_amp": 0.0, "wave_phase": 0.0, "taper_x": 0.0, "taper_y": 0.0, "corner_round": 0.0}],
+	["Squircle (iOS)", {"shape_mode": "whole", "ring_ratio": 0.5, "start_angle_deg": 0.0, "end_angle_deg": 360.0, "lame_exp": 4.0, "wave_freq": 0, "wave_amp": 0.0, "wave_phase": 0.0, "taper_x": 0.0, "taper_y": 0.0, "corner_round": 0.0}],
+	["Astroide / Lente", {"shape_mode": "whole", "ring_ratio": 0.5, "start_angle_deg": 0.0, "end_angle_deg": 360.0, "lame_exp": 0.55, "wave_freq": 0, "wave_amp": 0.0, "wave_phase": 0.0, "taper_x": 0.0, "taper_y": 0.0, "corner_round": 0.0}],
+	["Flor onda", {"shape_mode": "whole", "ring_ratio": 0.5, "start_angle_deg": 0.0, "end_angle_deg": 360.0, "lame_exp": 2.0, "wave_freq": 8, "wave_amp": 9.0, "wave_phase": 0.0, "taper_x": 0.0, "taper_y": 0.0, "corner_round": 0.0}],
+	["Anillo Squircle", {"shape_mode": "donut", "ring_ratio": 0.55, "start_angle_deg": 0.0, "end_angle_deg": 360.0, "lame_exp": 4.0, "wave_freq": 0, "wave_amp": 0.0, "wave_phase": 0.0, "taper_x": 0.0, "taper_y": 0.0, "corner_round": 0.0}],
+]
+
+static func _star_preset_icon(cfg: Dictionary) -> PackedVector2Array:
+	var st := VectorStar.new()
+	st.size = Vector2(80, 80)
+	st.points_count = int(cfg.get("points_count", 5))
+	st.inner_radius_ratio = float(cfg.get("inner_radius_ratio", 0.382))
+	st.corner_radius = float(cfg.get("star_radius", 0.0)) * 0.55
+	var ir: float = float(cfg.get("inner_corner_radius", -1.0))
+	st.inner_corner_radius = ir * 0.55 if ir >= 0.0 else -1.0
+	st.bulge = float(cfg.get("bulge", 0.0))
+	st.bulge_skew = float(cfg.get("bulge_skew", 0.0))
+	st.twist = float(cfg.get("twist", 0.0))
+	st.radial_twist = float(cfg.get("radial_twist", 0.0))
+	st.alt_radius = float(cfg.get("alt_radius", 0.0))
+	st.alt_angle = float(cfg.get("alt_angle", 0.0))
+	var pts: PackedVector2Array = st.get_effect_points()
+	st.free()
+	return pts
+
+static func _circle_preset_icon(cfg: Dictionary) -> PackedVector2Array:
+	var ci := VectorCircle.new()
+	ci.size = Vector2(80, 80)
+	ci.shape_mode = String(cfg.get("shape_mode", "whole"))
+	ci.inner_radius_ratio = float(cfg.get("ring_ratio", 0.5))
+	ci.start_angle_deg = float(cfg.get("start_angle_deg", 0.0))
+	ci.end_angle_deg = float(cfg.get("end_angle_deg", 360.0))
+	ci.lame_exp = float(cfg.get("lame_exp", 2.0))
+	ci.wave_freq = int(cfg.get("wave_freq", 0))
+	ci.wave_amp = float(cfg.get("wave_amp", 0.0)) * 0.6
+	ci.wave_phase = float(cfg.get("wave_phase", 0.0))
+	ci.taper_x = float(cfg.get("taper_x", 0.0))
+	ci.taper_y = float(cfg.get("taper_y", 0.0))
+	var pts: PackedVector2Array = ci.get_effect_points()
+	ci.free()
+	return pts
+
 var kind: Kind = Kind.POLYGON
+var _advanced_mode: bool = false
+var _mode_btns: Array[Button] = []
 ## Valores actuales (para crear figuras nuevas y mostrar).
 var values := {
 	"sides": 5, "corner_radius": 0.0, "poly_angle": 0.0, "poly_aspect": 1.0,
 	"points_count": 5, "inner_radius_ratio": 0.382, "star_radius": 0.0, "inner_corner_radius": -1.0, "star_angle": 0.0,
+	"bulge": 0.0, "bulge_skew": 0.0, "twist": 0.0, "radial_twist": 0.0, "alt_radius": 0.0, "alt_angle": 0.0,
 	"rect_radius": 0.0, "independent": false, "corner_tl": 0.0, "corner_tr": 0.0, "corner_br": 0.0, "corner_bl": 0.0,
 	"corner_style": "round", "corner_style_tl": "round", "corner_style_tr": "round", "corner_style_br": "round", "corner_style_bl": "round",
 	"shape_mode": "whole", "ring_ratio": 0.5, "start_angle_deg": 0.0, "end_angle_deg": 360.0,
+	"lame_exp": 2.0, "wave_freq": 0, "wave_amp": 0.0, "wave_phase": 0.0, "taper_x": 0.0, "taper_y": 0.0, "corner_round": 0.0,
 	"drop_curvature": 0.5, "custom_shape": "heart",
 }
 
@@ -336,6 +432,9 @@ func _on_tab(k: Kind) -> void:
 	# Formas sueltas: sin herramienta de arrastre, se crean con un clic.
 	if ce and ce.has_method("switch_tool") and String(KIND_TOOL[k]) != "":
 		ce.switch_tool(String(KIND_TOOL[k]))
+	var sc := get_node_or_null("/root/SmartCursor")
+	if sc and sc.has_method("set_tool_badge") and String(KIND_TOOL[k]) != "":
+		sc.set_tool_badge(String(KIND_TOOL[k]))
 
 ## Cambia de figura. Solo aquí (y al cambiar de tipo de selección) se
 ## reconstruyen los controles.
@@ -363,6 +462,7 @@ func _build_params() -> void:
 		c.queue_free()
 	_fields.clear()
 	_chips.clear()
+	_mode_btns.clear()
 	match kind:
 		Kind.POLYGON:
 			_presets(POLY_PRESETS, func(p: Array) -> PackedVector2Array:
@@ -373,15 +473,25 @@ func _build_params() -> void:
 			_field("poly_angle", "Giro", -360, 360, 0.5, "°", "↻")
 			_field("poly_aspect", "Proporción", 5, 500, 1, "%", "↔", 100.0)
 		Kind.STAR:
+			_mode_toggle_row()
 			_presets(STAR_PRESETS, func(p: Array) -> PackedVector2Array:
-				return star_points(int(p[1]), float(p[2]), float(p[3]) * 0.5, float(p[4]) * 0.5 if float(p[4]) >= 0.0 else -1.0), func(p: Array) -> void:
-				_apply_values({"points_count": p[1], "inner_radius_ratio": p[2], "star_radius": p[3], "inner_corner_radius": p[4]}))
-			_field("points_count", "Puntas", 3, 500, 1, "", "✦")
+				return _star_preset_icon(p[1] as Dictionary), func(p: Array) -> void:
+				_apply_values((p[1] as Dictionary).duplicate()))
+			_field("points_count", "Puntas", 3, 64, 1, "", "✦")
 			_field("inner_radius_ratio", "Profundidad", 5, 95, 1, "%", "◇", 100.0)
-			_field("star_radius", "Redondeo puntas", 0, 500, 0.5, "px", "◜")
-			_field("inner_corner_radius", "Redondeo valles", -1, 500, 0.5, "px", "◡")
+			_field("star_radius", "Curva picos ext.", 0, 500, 0.5, "px", "◜")
+			_field("inner_corner_radius", "Curva picos int.", -1, 500, 0.5, "px", "◡")
 			_field("star_angle", "Giro", -360, 360, 0.5, "°", "↻")
-			_hint("Redondeo valles -1 = igual que las puntas")
+			if _advanced_mode:
+				_params.add_child(HSeparator.new())
+				_field("bulge", "Curvatura arista", -100, 100, 1, "%", "◠")
+				_field("bulge_skew", "Asimetría curva", -80, 80, 1, "%", "∿")
+				_field("twist", "Torsión interior", -180, 180, 1, "°", "⟲")
+				_field("radial_twist", "Torsión radial", -120, 120, 1, "°", "🌀")
+				_field("alt_radius", "Alternar radio", -80, 80, 1, "%", "✧")
+				_field("alt_angle", "Alternar ángulo", -45, 45, 0.5, "°", "∠")
+			else:
+				_hint("Picos int. -1 = igual que ext. · Activa Avanzado para Bulge, torsión y alternancia.")
 		Kind.RECTANGLE:
 			_field("rect_radius", "Redondeo", 0, 1000, 0.5, "px", "◜")
 			_corner_style_row("corner_style", "Tipo de esquina")
@@ -402,9 +512,13 @@ func _build_params() -> void:
 					_field(c[0], c[1], 0, 1000, 0.5, "px", "◜")
 					_corner_style_row("corner_style_" + String(c[0]).substr(7), "   Tipo")
 		Kind.ELLIPSE:
+			_mode_toggle_row()
+			_presets(CIRCLE_PRESETS, func(p: Array) -> PackedVector2Array:
+				return _circle_preset_icon(p[1] as Dictionary), func(p: Array) -> void:
+				_apply_values((p[1] as Dictionary).duplicate()))
 			var row := _row("Forma")
 			var opt := OptionButton.new()
-			for it in [["whole", "Elipse completa"], ["donut", "Anillo"], ["pie", "Tarta / sector"], ["arc", "Arco abierto"]]:
+			for it in [["whole", "Elipse completa"], ["donut", "Anillo"], ["pie", "Tarta / sector"], ["arc", "Arco abierto"], ["chord", "Cuerda"]]:
 				opt.add_item(it[1])
 				opt.set_item_metadata(opt.item_count - 1, it[0])
 			opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -416,7 +530,21 @@ func _build_params() -> void:
 			_field("ring_ratio", "Hueco del anillo", 5, 95, 1, "%", "◎", 100.0)
 			_field("start_angle_deg", "Ángulo inicio", -360, 360, 1, "°", "∠")
 			_field("end_angle_deg", "Ángulo fin", -360, 360, 1, "°", "∠")
+			if _advanced_mode:
+				_params.add_child(HSeparator.new())
+				_field("lame_exp", "Superelipse (Lamé)", 0.2, 10.0, 0.05, "", "▢")
+				_field("wave_freq", "Onda frecuencia", 0, 24, 1, "", "∿")
+				_field("wave_amp", "Onda amplitud", 0, 100, 0.5, "px", "↕")
+				_field("wave_phase", "Onda fase", 0, 360, 1, "°", "↻")
+				_field("taper_x", "Conicidad X", -75, 75, 1, "%", "↔")
+				_field("taper_y", "Conicidad Y", -75, 75, 1, "%", "↕")
+				_field("corner_round", "Redondeo extremos", 0, 100, 1, "%", "◜")
+			else:
+				_hint("Activa Avanzado para Squircle (Lamé), ondas armónicas y conicidad.")
 		Kind.DROP:
+			_presets(DROP_PRESETS, func(p: Array) -> PackedVector2Array:
+				return WaterDropTool.drop_points(40.0, 0.0, float(p[1])), func(p: Array) -> void:
+				_apply_values({"drop_curvature": float(p[1])}))
 			_field("drop_curvature", "Curvatura", 0, 100, 1, "%", "◠", 100.0)
 			_hint("0 % = lados rectos · 50 % = gota clásica · 100 % = muy redonda")
 		Kind.CUSTOM:
@@ -424,7 +552,8 @@ func _build_params() -> void:
 				return custom_points(String(p[1])), func(p: Array) -> void:
 				values["custom_shape"] = String(p[1])
 				create_in_center())
-			_hint("Clic en una forma para crearla en el centro de la mesa de trabajo.")
+			_field("corner_radius", "Redondeo", 0, 100, 1, " px", "╭")
+			_hint("Clic en una forma (4 tipos de corazón, escudo, hoja, trébol…) para crearla.")
 	_sync_fields()
 
 ## Tipos de esquina del rectángulo (redonda, redondeado INVERSO, chaflán…),
@@ -472,6 +601,28 @@ static func _corner_icon(style: String) -> Texture2D:
 				img.set_pixel(x, y, col)
 	img.resize(16, 16, Image.INTERPOLATE_BILINEAR)
 	return ImageTexture.create_from_image(img)
+
+func _mode_toggle_row() -> void:
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 4)
+	_params.add_child(hb)
+	for pair in [["Simple", false], ["Avanzado", true]]:
+		var b := Button.new()
+		b.text = tr(String(pair[0]))
+		b.focus_mode = Control.FOCUS_NONE
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size = Vector2(0, 24)
+		b.add_theme_font_size_override("font_size", 11)
+		var adv_flag: bool = bool(pair[1])
+		b.set_meta("adv", adv_flag)
+		b.pressed.connect(func() -> void:
+			if _advanced_mode == adv_flag:
+				return
+			_advanced_mode = adv_flag
+			_build_params()
+			_apply_theme())
+		hb.add_child(b)
+		_mode_btns.append(b)
 
 func _row(text: String) -> HBoxContainer:
 	var row := HBoxContainer.new()
@@ -654,6 +805,12 @@ func _read_from(s: Node) -> void:
 			values["star_radius"] = float(s.corner_radius)
 			values["inner_corner_radius"] = float(s.inner_corner_radius)
 			values["star_angle"] = float(s.star_angle)
+			values["bulge"] = float(s.bulge)
+			values["bulge_skew"] = float(s.bulge_skew)
+			values["twist"] = float(s.twist)
+			values["radial_twist"] = float(s.radial_twist)
+			values["alt_radius"] = float(s.alt_radius)
+			values["alt_angle"] = float(s.alt_angle)
 		Kind.RECTANGLE:
 			var c: Vector4 = s.get_corner_radii()
 			values["rect_radius"] = float(s.corner_radius)
@@ -677,6 +834,13 @@ func _read_from(s: Node) -> void:
 			values["ring_ratio"] = float(s.inner_radius_ratio)
 			values["start_angle_deg"] = float(s.start_angle_deg)
 			values["end_angle_deg"] = float(s.end_angle_deg)
+			values["lame_exp"] = float(s.lame_exp)
+			values["wave_freq"] = int(s.wave_freq)
+			values["wave_amp"] = float(s.wave_amp)
+			values["wave_phase"] = float(s.wave_phase)
+			values["taper_x"] = float(s.taper_x)
+			values["taper_y"] = float(s.taper_y)
+			values["corner_round"] = float(s.corner_round)
 		Kind.DROP:
 			values["drop_curvature"] = float(s.get_meta("drop_curvature", 0.5))
 	_sync_fields()
@@ -739,6 +903,12 @@ func create_in_center() -> Node:
 			st.corner_radius = float(values["star_radius"])
 			st.inner_corner_radius = float(values["inner_corner_radius"])
 			st.star_angle = float(values["star_angle"])
+			st.bulge = float(values["bulge"])
+			st.bulge_skew = float(values["bulge_skew"])
+			st.twist = float(values["twist"])
+			st.radial_twist = float(values["radial_twist"])
+			st.alt_radius = float(values["alt_radius"])
+			st.alt_angle = float(values["alt_angle"])
 			st.set_doc_position(DVec2.from_v2(center))
 			node = st
 		Kind.RECTANGLE:
@@ -765,6 +935,13 @@ func create_in_center() -> Node:
 			c.inner_radius_ratio = float(values["ring_ratio"])
 			c.start_angle_deg = float(values["start_angle_deg"])
 			c.end_angle_deg = float(values["end_angle_deg"])
+			c.lame_exp = float(values["lame_exp"])
+			c.wave_freq = int(values["wave_freq"])
+			c.wave_amp = float(values["wave_amp"])
+			c.wave_phase = float(values["wave_phase"])
+			c.taper_x = float(values["taper_x"])
+			c.taper_y = float(values["taper_y"])
+			c.corner_round = float(values["corner_round"])
 			node = c
 		Kind.CUSTOM:
 			var cid := String(values["custom_shape"])
@@ -836,6 +1013,16 @@ func _apply_theme() -> void:
 		_status.add_theme_color_override("font_color", ProUIStyle.col("TEXT_SECONDARY"))
 	for k in _tabs:
 		_style_tab(_tabs[k], k == kind)
+	for b in _mode_btns:
+		if is_instance_valid(b):
+			var on: bool = bool(b.get_meta("adv", false)) == _advanced_mode
+			var tm_m := get_node_or_null("/root/ThemeManager")
+			var act_m: Color = tm_m.get_interactive_color() if tm_m and tm_m.has_method("get_interactive_color") else ProUIStyle.col("ACCENT")
+			var sb_m := ProUIStyle.flat(ProUIStyle.col("SURFACE_RAISED") if on else ProUIStyle.col("INPUT_BG"), 4, act_m if on else ProUIStyle.col("BORDER"), 6, 1)
+			for st_m in ["normal", "hover", "pressed"]:
+				b.add_theme_stylebox_override(st_m, sb_m)
+			b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+			b.add_theme_color_override("font_color", act_m if on else ProUIStyle.col("TEXT_SECONDARY"))
 	for b in _chips:
 		if is_instance_valid(b):
 			b.add_theme_stylebox_override("normal", ProUIStyle.flat(ProUIStyle.col("INPUT_BG"), 4, ProUIStyle.col("INPUT_BORDER"), 6, 0))

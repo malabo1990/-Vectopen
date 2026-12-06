@@ -59,7 +59,7 @@ var _notifying: bool = false
 var _live := false
 var _live_before := {}      # prop → {figura: valor antes}
 var _live_last := Color()
-const _LIVE_PROPS := {"fill": ["fill_paint", "fill_color"], "stroke": ["stroke_color"]}
+const _LIVE_PROPS := {"fill": ["fill_paint", "fill_color"], "stroke": ["stroke_paint", "stroke_color"]}
 
 func is_live() -> bool:
 	return _live
@@ -96,9 +96,12 @@ func _apply_live(tgt: String) -> void:
 	for s in ic.selection():
 		if tgt == "fill":
 			ic._write(s, "fill_paint", _fill_paint)
-			ic._write(s, "fill_color", fill_color)
+			if String(_fill_paint.get("type", "solid")) == "solid":
+				ic._write(s, "fill_color", fill_color)
 		else:
-			ic._write(s, "stroke_color", stroke_color)
+			ic._write(s, "stroke_paint", _stroke_paint)
+			if String(_stroke_paint.get("type", "solid")) == "solid":
+				ic._write(s, "stroke_color", stroke_color)
 	if ic.has_method("post_write_live"):
 		ic.post_write_live(false)
 	_applying = false
@@ -115,7 +118,12 @@ func end_live() -> void:
 		ic.commit_live_multi(_live_before, "Color")
 		_applying = false
 	_live_before.clear()
-	_add_recent(_live_last)
+	if _live_last.a > 0.0:
+		_add_recent(_live_last)
+	_notifying = true
+	changed.emit(fill_color, stroke_color, active_target)
+	paint_changed.emit(active_paint())
+	_notifying = false
 
 func _input(event: InputEvent) -> void:
 	if _live and event is InputEventMouseButton and not event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
@@ -250,6 +258,12 @@ func set_paint(paint: Dictionary, target: String = "") -> void:
 		if not new_paint.has("angle") and _fill_paint.has("angle"):
 			new_paint["angle"] = _fill_paint["angle"]
 	_fill_paint = new_paint
+	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and _can_live():
+		if not _live:
+			_begin_live("fill")
+		_live_last = paint.get("color", Color(0, 0, 0, 0)) if paint.get("type", "solid") == "solid" else Color(0, 0, 0, 0)
+		_apply_live("fill")
+		return
 	if paint.get("type", "solid") == "solid":
 		fill_color = paint.get("color", fill_color)
 		_add_recent(fill_color)
@@ -264,6 +278,12 @@ func set_paint(paint: Dictionary, target: String = "") -> void:
 ## Degradado (o color) en el trazo de la selección.
 func _set_stroke_paint(paint: Dictionary) -> void:
 	_stroke_paint = paint.duplicate(true)
+	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and _can_live():
+		if not _live:
+			_begin_live("stroke")
+		_live_last = paint.get("color", Color(0, 0, 0, 0)) if paint.get("type", "solid") == "solid" else Color(0, 0, 0, 0)
+		_apply_live("stroke")
+		return
 	if paint.get("type", "solid") == "solid":
 		stroke_color = paint.get("color", stroke_color)
 		_add_recent(stroke_color)

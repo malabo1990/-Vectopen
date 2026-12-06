@@ -608,14 +608,31 @@ func _sync_fields_wrapper_transform() -> void:
 	_fields_wrapper.rotation = -rotation
 	_fields_wrapper.scale = Vector2(f, f)
 
+var _last_proc_zoom: float = -1.0
+var _last_proc_rot: float = NAN
+var _last_proc_size: Vector2 = Vector2(-1, -1)
+var _last_proc_pos: Vector2 = Vector2(INF, INF)
+
 func _process(_delta: float) -> void:
 	_heal_stuck_drag()
 	if not visible:
 		return
-	_apply_zoom_compensation()
-	_sync_fields_wrapper_transform()
-	queue_redraw()   # el contorno sigue a la figura (tamaño/rotación) y al zoom
-	_update_axis_lock_indicators()
+	var z: float = _get_zoom_scale()
+	var dirty := (
+		absf(z - _last_proc_zoom) > 0.0001
+		or is_nan(_last_proc_rot) or absf(rotation - _last_proc_rot) > 0.0001
+		or not size.is_equal_approx(_last_proc_size)
+		or not global_position.is_equal_approx(_last_proc_pos)
+	)
+	if dirty:
+		_last_proc_zoom = z
+		_last_proc_rot = rotation
+		_last_proc_size = size
+		_last_proc_pos = global_position
+		_apply_zoom_compensation()
+		_sync_fields_wrapper_transform()
+		queue_redraw()
+		_update_axis_lock_indicators()
 
 ## Autocuración: al pulsar sobre el interior del gizmo (`_on_drag_panel_gui_input`)
 ## ponemos `_is_dragging_canvas_area` y `move_tool.is_dragging_shape` a `true`.
@@ -949,6 +966,11 @@ func _on_drag_panel_gui_input(event: InputEvent) -> void:
 	# Tiradores del contenedor (margen y separación).
 	if event is InputEventMouse and move_tool_reference.has_method("_layout_input"):
 		if move_tool_reference._layout_input(event, gm):
+			accept_event()
+			return
+	# Tiradores paramétricos en lienzo (Polígono, Estrella, Rectángulo, Arco).
+	if event is InputEventMouse and move_tool_reference.has_method("_shape_handle_input"):
+		if move_tool_reference._shape_handle_input(event, gm):
 			accept_event()
 			return
 

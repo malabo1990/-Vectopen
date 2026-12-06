@@ -503,18 +503,16 @@ func _on_press(path_local_mouse: Vector2) -> bool:
 			canvas.queue_redraw()
 			return true
 
-	# Opción C: Combar o insertar sobre segmento
-	var closest_path_local = curve.get_closest_point(path_local_mouse)
-	if path_local_mouse.distance_to(closest_path_local) <= tolerance * 1.5:
-		var target_idx = _find_segment_index_by_point(closest_path_local)
-		if target_idx != -1:
-			_pending_segment_press = true
-			_press_mouse_local = path_local_mouse
-			seg_drag_idx = target_idx
-			seg_drag_initial_pt = closest_path_local
-			transform_initial_mouse_local = path_local_mouse
-			_save_snapshot()
-			return true
+	# Opción C: Combar o insertar sobre segmento (incluye el último tramo de cierre en formas cerradas)
+	var hit := _closest_segment_hit(curve, _is_closed(), path_local_mouse, tolerance * 1.5)
+	if not hit.is_empty() and float(hit["dist"]) <= tolerance * 1.5:
+		_pending_segment_press = true
+		_press_mouse_local = path_local_mouse
+		seg_drag_idx = int(hit["index"])
+		seg_drag_initial_pt = hit["point"]
+		transform_initial_mouse_local = path_local_mouse
+		_save_snapshot()
+		return true
 
 	# Opción D.0: Clic dentro del polígono relleno del edit_path actual
 	var is_edit_closed: bool = edit_path.closed if ("closed" in edit_path) else (edit_path.has_meta("is_closed") and bool(edit_path.get_meta("is_closed")))
@@ -825,26 +823,66 @@ func _insert_node_at(curve: Curve2D, i: int, t: float) -> int:
 	curve.add_point(sp, r0 - sp, r1 - sp, i + 1)
 	return i + 1
 
+## Punto más cercano sobre TODOS los tramos de `curve`, incluyendo el tramo de
+## cierre (último nodo → nodo 0) cuando `is_closed == true`. Godot's Curve2D es
+## siempre abierto internamente, así que `curve.get_closest_point` y `curve.sample`
+## ignoran el tramo final de cierre.
+func _closest_segment_hit(curve: Curve2D, is_closed: bool, path_local_pt: Vector2, max_dist: float = INF) -> Dictionary:
+	if curve == null or curve.point_count < 2:
+		return {}
+	var num_segs: int = curve.point_count if is_closed else curve.point_count - 1
+	var best_idx: int = -1
+	var best_t: float = 0.5
+	var best_pt: Vector2 = Vector2.ZERO
+	var min_d2: float = max_dist * max_dist if max_dist < INF else INF
+	var pad: float = max_dist if max_dist < INF else 0.0
+	for i in range(num_segs):
+		var c := _seg_ctrl(curve, i)
+		# Rechazo rápido O(1) por envolvente convexa (AABB de los 4 puntos de control)
+		if max_dist < INF:
+			var p0: Vector2 = c[0]
+			var p1: Vector2 = c[1]
+			var p2: Vector2 = c[2]
+			var p3: Vector2 = c[3]
+			var min_x := minf(minf(p0.x, p1.x), minf(p2.x, p3.x)) - pad
+			var max_x := maxf(maxf(p0.x, p1.x), maxf(p2.x, p3.x)) + pad
+			if path_local_pt.x < min_x or path_local_pt.x > max_x:
+				continue
+			var min_y := minf(minf(p0.y, p1.y), minf(p2.y, p3.y)) - pad
+			var max_y := maxf(maxf(p0.y, p1.y), maxf(p2.y, p3.y)) + pad
+			if path_local_pt.y < min_y or path_local_pt.y > max_y:
+				continue
+		for step in range(13):
+			var t_val := float(step) / 12.0
+			var pt := _bez(c, t_val)
+			var d2 := path_local_pt.distance_squared_to(pt)
+			if d2 < min_d2:
+				min_d2 = d2
+				best_idx = i
+				best_t = t_val
+				best_pt = pt
+	if best_idx < 0:
+		return {}
+	# Refinado por búsqueda ternaria sobre el tramo ganador
+	var c_best := _seg_ctrl(curve, best_idx)
+	var lo := maxf(best_t - 1.0 / 12.0, 0.0)
+	var hi := minf(best_t + 1.0 / 12.0, 1.0)
+	for _it in range(12):
+		var m1 := lerpf(lo, hi, 1.0 / 3.0)
+		var m2 := lerpf(lo, hi, 2.0 / 3.0)
+		if path_local_pt.distance_squared_to(_bez(c_best, m1)) < path_local_pt.distance_squared_to(_bez(c_best, m2)):
+			hi = m2
+		else:
+			lo = m1
+	best_t = (lo + hi) * 0.5
+	best_pt = _bez(c_best, best_t)
+	return {"index": best_idx, "t": best_t, "point": best_pt, "dist": path_local_pt.distance_to(best_pt)}
+
 func _find_segment_index_by_point(path_local_pt: Vector2) -> int:
 	if not is_instance_valid(edit_path) or not (edit_path.curve is Curve2D):
 		return -1
-	var curve: Curve2D = edit_path.curve
-	if curve.point_count < 2: return -1
-
-	var is_closed: bool = edit_path.closed if ("closed" in edit_path) else (edit_path.has_meta("is_closed") and bool(edit_path.get_meta("is_closed")))
-	var num_segs: int = curve.point_count if is_closed else curve.point_count - 1
-	var best_idx: int = -1
-	var min_dist: float = INF 
-
-	for i in range(num_segs):
-		for step in range(9):
-			var t_val: float = float(step) / 8.0
-			var pt := curve.sample(i, t_val)
-			var d := path_local_pt.distance_to(pt)
-			if d < min_dist:
-				min_dist = d
-				best_idx = i
-	return best_idx
+	var hit := _closest_segment_hit(edit_path.curve, _is_closed(), path_local_pt)
+	return int(hit.get("index", -1))
 
 func _update_segment_hover(path_local_mouse: Vector2) -> void:
 	if not is_instance_valid(edit_path) or not (edit_path.curve is Curve2D):
@@ -867,45 +905,26 @@ func _update_segment_hover(path_local_mouse: Vector2) -> void:
 	var effective_scale: float = maxf(zoom * edit_path.global_scale.x, 0.0001)
 	var tolerance: float = (CLICK_TOLERANCE * 1.5) / effective_scale
 
-	var closest_path_local: Vector2 = curve.get_closest_point(path_local_mouse)
-	var dist: float = path_local_mouse.distance_to(closest_path_local)
+	var hit := _closest_segment_hit(curve, _is_closed(), path_local_mouse, tolerance * 1.2)
+	if not hit.is_empty() and float(hit["dist"]) <= tolerance * 1.2:
+		var best_idx: int = int(hit["index"])
+		var best_t: float = float(hit["t"])
+		var closest_path_local: Vector2 = hit["point"]
+		var c_seg := _seg_ctrl(curve, best_idx)
+		var p_prev: Vector2 = _bez(c_seg, maxf(best_t - 0.05, 0.0))
+		var p_next: Vector2 = _bez(c_seg, minf(best_t + 0.05, 1.0))
+		var tangent: Vector2 = (p_next - p_prev).normalized()
+		if tangent.length_squared() < 0.001:
+			tangent = Vector2.RIGHT
+		var normal: Vector2 = tangent.orthogonal().normalized()
 
-	if dist <= tolerance:
-		var is_closed: bool = edit_path.closed if ("closed" in edit_path) else (edit_path.has_meta("is_closed") and bool(edit_path.get_meta("is_closed")))
-		var num_segs: int = curve.point_count if is_closed else curve.point_count - 1
-
-		var best_idx: int = -1
-		var best_t: float = 0.5
-		var min_d: float = INF
-
-		for i in range(num_segs):
-			for step in range(11):
-				var t_val: float = float(step) / 10.0
-				var p_sample: Vector2 = curve.sample(i, t_val)
-				var d_sample: float = path_local_mouse.distance_to(p_sample)
-				if d_sample < min_d:
-					min_d = d_sample
-					best_idx = i
-					best_t = t_val
-
-		if best_idx != -1 and min_d <= tolerance * 1.2:
-			var t_prev: float = maxf(best_t - 0.05, 0.0)
-			var t_next: float = minf(best_t + 0.05, 1.0)
-			var p_prev: Vector2 = curve.sample(best_idx, t_prev)
-			var p_next: Vector2 = curve.sample(best_idx, t_next)
-			var tangent: Vector2 = (p_next - p_prev).normalized()
-			if tangent.length_squared() < 0.001:
-				tangent = Vector2.RIGHT
-
-			var normal: Vector2 = tangent.orthogonal().normalized()
-
-			if hovered_segment_idx != best_idx or hovered_segment_point.distance_to(closest_path_local) > 0.5:
-				hovered_segment_idx = best_idx
-				hovered_segment_point = closest_path_local
-				hovered_segment_normal = normal
-				if is_instance_valid(canvas):
-					canvas.queue_redraw()
-			return
+		if hovered_segment_idx != best_idx or hovered_segment_point.distance_to(closest_path_local) > 0.5:
+			hovered_segment_idx = best_idx
+			hovered_segment_point = closest_path_local
+			hovered_segment_normal = normal
+			if is_instance_valid(canvas):
+				canvas.queue_redraw()
+		return
 
 	if hovered_segment_idx != -1:
 		hovered_segment_idx = -1
@@ -1565,10 +1584,11 @@ func draw_preview(c: Node2D) -> void:
 			var a0 := edit_path.to_global(curve.get_point_position(hovered_segment_idx))
 			var a1 := edit_path.to_global(curve.get_point_position((hovered_segment_idx + 1) % curve.point_count))
 			var screen_len: float = (a1.distance_to(a0) + (curve.get_point_out(hovered_segment_idx).length() + curve.get_point_in((hovered_segment_idx + 1) % curve.point_count).length()) * edit_path.global_scale.x) * zoom
+			var c_hi := _seg_ctrl(curve, hovered_segment_idx)
 			var num_samples := clampi(int(screen_len / 3.0), 24, 2000)
 			for s in range(num_samples + 1):
 				var t_val := float(s) / float(num_samples)
-				var pt_loc := curve.sample(hovered_segment_idx, t_val)
+				var pt_loc := _bez(c_hi, t_val)
 				seg_pts.append(c.to_local(edit_path.to_global(pt_loc)))
 			if seg_pts.size() >= 2:
 				c.draw_polyline(seg_pts, hi_col, 1.5 * inv, true)
