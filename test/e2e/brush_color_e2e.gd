@@ -78,12 +78,13 @@ func _run() -> void:
 			var l3 := await stroke(ab, Vector2(100, 400), Vector2(400, 450))
 			K.check("modern: al volver al pincel recuerda el último color (rojo)", l3 != null and absf((l3.default_color as Color).r - 0.9) < 0.02, str(l3.default_color if l3 else null))
 		else:
-			# otro modo (otra «sesión»): se lee de la configuración guardada
+			# otra «sesión» (color de fábrica): empieza en NEGRO aunque se
+			# guardara otro color (pedido del usuario: cada sesión en negro)
 			BT.brush_color = Color.BLACK
 			K.canvas.switch_tool("brush")
 			await K.frames(3)
 			var l4 := await stroke(ab, Vector2(100, 100), Vector2(400, 150))
-			K.check("%s: el color guardado se recupera (rojo)" % mode, l4 != null and absf((l4.default_color as Color).r - 0.9) < 0.02, str(l4.default_color if l4 else null))
+			K.check("%s: una sesión nueva dibuja en NEGRO (no recupera el guardado)" % mode, l4 != null and (l4.default_color as Color).is_equal_approx(Color(0, 0, 0, l4.default_color.a)), str(l4.default_color if l4 else null))
 		K.canvas.switch_tool("move")
 	print("RESULT: %s" % ("OK" if K.fails == 0 else "%d FAIL" % K.fails))
 	quit(1 if K.fails else 0)

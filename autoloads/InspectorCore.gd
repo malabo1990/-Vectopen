@@ -104,9 +104,16 @@ func _ready() -> void:
 					_read(n, "stroke_profile")).call_deferred())
 	var ge := get_node_or_null("/root/GlobalEvents")
 	if ge:
-		for sig in ["selection_changed", "object_transformed", "object_style_changed", "data_selection_cleared", "object_deleted"]:
+		# Selección: aviso inmediato (el inspector responde al clic).
+		for sig in ["selection_changed", "data_selection_cleared", "object_deleted"]:
 			if ge.has_signal(sig) and not ge.is_connected(sig, _on_event):
 				ge.connect(sig, _on_event)
+		# Transformar / estilo: llegan en RÁFAGAS (editar texto, mover,
+		# efectos…): UN aviso por fotograma (antes cada uno reconstruía
+		# las propiedades y sincronizaba ~35 paneles: ~12 ms por evento).
+		for sig in ["object_transformed", "object_style_changed"]:
+			if ge.has_signal(sig) and not ge.is_connected(sig, _on_event_burst):
+				ge.connect(sig, _on_event_burst)
 
 var _event_pending := false
 ## A partir de este número de objetos, los avisos se agrupan en uno por
@@ -135,6 +142,31 @@ func _on_event(_a = null, _b = null) -> void:
 	if f == _last_emit_frame and props == _last_emit_props:
 		return
 	_last_emit_frame = f
+	_last_emit_props = props
+	changed.emit(props)
+
+func _on_event_burst(_a = null, _b = null) -> void:
+	if not is_inside_tree() or _in_post_write:
+		return
+	if _burst_pending:
+		return
+	_burst_pending = true
+	# En el PRÓXIMO fotograma (no call_deferred): si un oyente vuelve a
+	# emitir estilo al recibir el aviso, call_deferred se encolaba en la
+	# misma tanda y no terminaba nunca.
+	get_tree().process_frame.connect(_emit_burst, CONNECT_ONE_SHOT)
+
+var _burst_pending := false
+
+func _emit_burst() -> void:
+	_burst_pending = false
+	if not is_inside_tree() or _in_post_write:
+		return
+	_sync_selection()
+	var props := current_props()
+	if props == _last_emit_props:
+		return   # nada cambió para el inspector: no reconstruir paneles
+	_last_emit_frame = Engine.get_process_frames()
 	_last_emit_props = props
 	changed.emit(props)
 

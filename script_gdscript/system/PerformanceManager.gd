@@ -248,13 +248,23 @@ func _detect_renderer() -> void:
 	if OS.has_feature("mobile"):
 		renderer_api = RendererAPI.VULKAN_MOBILE
 
-	var driver_arr = OS.get_video_adapter_driver_info()
-	if driver_arr is Array:
-		gpu_driver = "%s" % driver_arr[0] if driver_arr.size() >= 1 else ""
-		if driver_arr.size() >= 2:
-			gpu_driver += " %s" % driver_arr[1]
-	else:
-		gpu_driver = str(driver_arr) if driver_arr else "unknown"
+	# (el controlador se consulta SOLO cuando se pide el texto informativo:
+	# en Linux nativo OS.get_video_adapter_driver_info lanza programas
+	# externos y costaba ~750 ms en cada arranque)
+
+## Controlador gráfico (se calcula la primera vez que se pide).
+func driver_info() -> String:
+	if gpu_driver == "":
+		var driver_arr = OS.get_video_adapter_driver_info()
+		if driver_arr is Array:
+			gpu_driver = "%s" % driver_arr[0] if driver_arr.size() >= 1 else ""
+			if driver_arr.size() >= 2:
+				gpu_driver += " %s" % driver_arr[1]
+		else:
+			gpu_driver = str(driver_arr) if driver_arr else "unknown"
+		if gpu_driver.strip_edges() == "":
+			gpu_driver = "unknown"
+	return gpu_driver
 
 func _detect_gpu() -> void:
 	gpu_name = RenderingServer.get_video_adapter_name()
@@ -585,7 +595,7 @@ func set_resolution_scale(scale: float) -> void:
 		RenderingServer.viewport_set_scaling_3d_scale(vr, resolution_scale)
 
 func get_readable_gpu_info() -> String:
-	return "GPU: %s | Driver: %s" % [gpu_name, gpu_driver]
+	return "GPU: %s | Driver: %s" % [gpu_name, driver_info()]
 
 func get_readable_stats() -> String:
 	var fps = Engine.get_frames_per_second()
