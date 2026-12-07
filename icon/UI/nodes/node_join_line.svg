@@ -1,6 +1,10 @@
-<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <path d="M4.5 19V13.5M19.5 19V13.5" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round"/>
-  <rect x="2" y="8" width="5.5" height="5.5" rx="1" stroke="#FFFFFF" stroke-width="2"/>
-  <rect x="16.5" y="8" width="5.5" height="5.5" rx="1" stroke="#FFFFFF" stroke-width="2"/>
-  <path d="M7.5 10.75H16.5" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"/>
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="51px" height="51px" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Two vertical path tails -->
+  <path d="M5.5 19.5V13.5M18.5 19.5V13.5" stroke="#FFFFFF" stroke-width="1.7" stroke-linecap="round"/>
+  <!-- Two hollow endpoint nodes -->
+  <rect x="3" y="8" width="5" height="5" rx="1.1" stroke="#FFFFFF" stroke-width="1.7"/>
+  <rect x="16" y="8" width="5" height="5" rx="1.1" stroke="#FFFFFF" stroke-width="1.7"/>
+  <!-- New connecting line segment -->
+  <path d="M8.5 10.5H15.5" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round"/>
 </svg>

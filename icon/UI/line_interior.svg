@@ -1,8 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
-  <!-- Banda de trazo hacia el INTERIOR del contorno -->
-  <path d="M6.5 20V6.5H20V12H12V20H6.5Z" fill="#FFFFFF" fill-opacity="0.38"/>
-  <!-- Contorno / ruta en el borde EXTERIOR -->
-  <path d="M5 20V5H20" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="miter"/>
-  <!-- Nodo de esquina -->
-  <rect x="3.5" y="3.5" width="3" height="3" rx="0.6" fill="#FFFFFF"/>
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="51px" height="51px" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Stroke band strictly INSIDE the outer shape path -->
+  <path fill-rule="evenodd" clip-rule="evenodd" d="M4.5 4.5H19.5V19.5H4.5V4.5ZM9.5 9.5V14.5H14.5V9.5H9.5Z" fill="#FFFFFF" fill-opacity="0.38"/>
+  <!-- Crisp outer shape path -->
+  <rect x="4" y="4" width="16" height="16" stroke="#FFFFFF" stroke-width="1.7" stroke-linejoin="round"/>
 </svg>

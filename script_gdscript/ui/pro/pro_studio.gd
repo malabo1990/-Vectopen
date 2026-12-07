@@ -948,7 +948,7 @@ func _build_stroke_page() -> void:
 	_sec_stroke.add_child(row_w)
 	row_w.add_child(_row_label("Ancho"))
 	# USR-39: campo común (antes un paso de deshacer por píxel arrastrado).
-	_spin_stroke_w = _StrokeWidthField.new("")
+	_spin_stroke_w = _StrokeWidthField.new("≡")
 	_spin_stroke_w.set_value_no_signal(1.0)
 	row_w.add_child(_spin_stroke_w)
 	var style := _segmented(row_w, [

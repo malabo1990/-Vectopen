@@ -12,6 +12,7 @@
 extends PanelContainer
 
 const TPS = preload("res://script_gdscript/ui/components/tool_panel_style.gd")
+const FxIcons = preload("res://script_gdscript/ui/panels/effects/fx_icons.gd")
 const LightScript = preload("res://script_gdscript/shapes/vector_light.gd")
 const LightToolScript = preload("res://script_gdscript/tools/LightTool.gd")
 const NF = preload("res://script_gdscript/ui/components/numeric_field.gd")
@@ -544,7 +545,14 @@ func _apply_theme() -> void:
 	for l in _sections:
 		TPS.style_section_label(l)
 	for k in _type_buttons:
-		TPS.style_toggle(_type_buttons[k], (_type_buttons[k] as Button).button_pressed)
+		var b := _type_buttons[k] as Button
+		TPS.style_toggle(b, b.button_pressed)
+		var tex := FxIcons.icon("light_" + String(k), ProUIStyle.col("ICON_PRIMARY"), TPS.icon_px(17))
+		if tex:
+			b.icon = tex
+			b.text = ""
+			b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			b.expand_icon = false
 	for pc in _cards:
 		TPS.style_card(pc)
 	if _reset:

@@ -1,7 +1,10 @@
-<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <path d="M6.5 7H17.5M18 8.5V15.5M17.5 17H6.5M6 15.5V8.5" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round"/>
-  <rect x="3.5" y="4.5" width="4.5" height="4.5" rx="1" fill="#FFFFFF"/>
-  <rect x="16" y="4.5" width="4.5" height="4.5" rx="1" fill="#FFFFFF"/>
-  <rect x="16" y="15" width="4.5" height="4.5" rx="1" fill="#FFFFFF"/>
-  <rect x="3.5" y="15" width="4.5" height="4.5" rx="1" fill="#FFFFFF"/>
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="51px" height="51px" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Closed contour lines between 4 corner nodes -->
+  <path d="M8.5 6H15.5M18 8.5V15.5M15.5 18H8.5M6 15.5V8.5" stroke="#FFFFFF" stroke-width="1.7" stroke-linecap="round"/>
+  <!-- 4 crisp corner nodes -->
+  <rect x="3.8" y="3.8" width="4.4" height="4.4" rx="1" stroke="#FFFFFF" stroke-width="1.65"/>
+  <rect x="15.8" y="3.8" width="4.4" height="4.4" rx="1" stroke="#FFFFFF" stroke-width="1.65"/>
+  <rect x="15.8" y="15.8" width="4.4" height="4.4" rx="1" stroke="#FFFFFF" stroke-width="1.65"/>
+  <rect x="3.8" y="15.8" width="4.4" height="4.4" rx="1" stroke="#FFFFFF" stroke-width="1.65"/>
 </svg>

@@ -124,30 +124,67 @@ const _ALIGN_EXTRAS := [
 		["send_backward", "Enviar atrás"], ["send_to_back", "Enviar al fondo"]],
 ]
 
+func _make_align_section_label(text: String) -> Label:
+	var lbl := Label.new()
+	lbl.name = "SecLbl_" + text.replace(" ", "_")
+	lbl.text = tr(text)
+	lbl.add_theme_font_size_override("font_size", 10)
+	lbl.set_meta("_align_sec_lbl", true)
+	return lbl
+
 func _setup_align_panel_extras() -> void:
 	var base := get_node_or_null(_ALIGN_TOOLS) as Container
 	if base == null or base.has_node("ExtrasSeparator"):
 		return
-	var ref := base.get_node_or_null("HBoxContainer4/Button") as Button
-	var btn_size := ref.custom_minimum_size if ref else Vector2(28, 28)
+	base.add_theme_constant_override("separation", 5)
+	var btn_size := Vector2(40, 28)
+
+	# Asegurar que el grid superior y las filas de alineación llenan el mismo ancho (4 columnas exactas)
+	var top_box := base.get_node_or_null("BoxContainer") as BoxContainer
+	if top_box:
+		top_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var grid := top_box.get_node_or_null("GridContainer") as GridContainer
+		if grid:
+			grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			grid.add_theme_constant_override("h_separation", 4)
+			grid.add_theme_constant_override("v_separation", 4)
+		var lbl_pos := _make_align_section_label("Posición")
+		base.add_child(lbl_pos)
+		base.move_child(lbl_pos, top_box.get_index())
+
+	var h4 := base.get_node_or_null("HBoxContainer4") as HBoxContainer
+	if h4:
+		h4.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h4.add_theme_constant_override("separation", 4)
+		var lbl_al := _make_align_section_label("Alinear y distribuir")
+		base.add_child(lbl_al)
+		base.move_child(lbl_al, h4.get_index())
+	var h5 := base.get_node_or_null("HBoxContainer5") as HBoxContainer
+	if h5:
+		h5.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h5.add_theme_constant_override("separation", 4)
+
 	var sep := HSeparator.new()
 	sep.name = "ExtrasSeparator"
 	base.add_child(sep)
+	base.add_child(_make_align_section_label("Transformar y orden"))
 	for row_spec in _ALIGN_EXTRAS:
 		var row := HBoxContainer.new()
-		row.alignment = BoxContainer.ALIGNMENT_CENTER
-		if ref and ref.get_parent() is HBoxContainer:
-			row.add_theme_constant_override("separation", ref.get_parent().get_theme_constant("separation"))
+		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_theme_constant_override("separation", 4)
 		base.add_child(row)
 		for spec in row_spec:
 			var action_id: String = spec[0]
 			var b := Button.new()
 			b.name = "Btn_" + action_id
 			b.custom_minimum_size = btn_size
+			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			b.focus_mode = Control.FOCUS_NONE
 			b.tooltip_text = tr(spec[1])
 			b.icon = load("res://icon/UI/menu/%s.svg" % action_id)
+			b.expand_icon = false
 			b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			b.vertical_icon_alignment = VERTICAL_ALIGNMENT_CENTER
 			b.pressed.connect(func(): ContextMenuActions.execute(action_id, self))
 			row.add_child(b)
 
@@ -155,6 +192,7 @@ func _setup_align_panel_extras() -> void:
 	var bool_sep := HSeparator.new()
 	bool_sep.name = "BooleanSeparator"
 	base.add_child(bool_sep)
+	base.add_child(_make_align_section_label("Booleanas"))
 
 	var bool_rows := [
 		[
@@ -173,9 +211,8 @@ func _setup_align_panel_extras() -> void:
 	for r_idx in range(bool_rows.size()):
 		var b_row := HBoxContainer.new()
 		b_row.name = "BooleanRow" + str(r_idx + 1)
-		b_row.alignment = BoxContainer.ALIGNMENT_CENTER
-		if ref and ref.get_parent() is HBoxContainer:
-			b_row.add_theme_constant_override("separation", ref.get_parent().get_theme_constant("separation"))
+		b_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b_row.add_theme_constant_override("separation", 4)
 		base.add_child(b_row)
 
 		for b_spec in bool_rows[r_idx]:
@@ -183,15 +220,11 @@ func _setup_align_panel_extras() -> void:
 			var b_btn := Button.new()
 			b_btn.name = "Btn_Bool_" + op_key
 			b_btn.custom_minimum_size = btn_size
+			b_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			b_btn.focus_mode = Control.FOCUS_NONE
 			b_btn.tooltip_text = tr(b_spec[2])
 			if ResourceLoader.exists(b_spec[1]):
-				var raw_tex: Texture2D = load(b_spec[1])
-				var tm = get_node_or_null("/root/ThemeManager")
-				if tm and tm.has_method("make_white_icon"):
-					b_btn.icon = tm.make_white_icon(raw_tex, 16)
-				else:
-					b_btn.icon = raw_tex
+				b_btn.icon = load(b_spec[1])
 				b_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 				b_btn.vertical_icon_alignment = VERTICAL_ALIGNMENT_CENTER
 				b_btn.expand_icon = false
@@ -201,6 +234,13 @@ func _setup_align_panel_extras() -> void:
 					bc.apply_operation(op_key)
 			)
 			b_row.add_child(b_btn)
+		# Alinear fila de 3 botones con las columnas 1-3 del grid de 4 columnas
+		while b_row.get_child_count() < 4:
+			var pad := Control.new()
+			pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			pad.custom_minimum_size = Vector2(btn_size.x, 0)
+			pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			b_row.add_child(pad)
 
 # ── Barra de pestañas superiores (button_tab_tools2) ─────────────────────────
 const _TAB_BAR := "PanelContainer/MarginContainer/VBoxContainer/button_tab_tools2"
@@ -412,20 +452,37 @@ func _aplicar_tema() -> void:
 			(sc as Label).add_theme_color_override("font_color", text_secondary)
 	_build_theme_switcher()
 
-	# 4. Tab 1: Herramientas de alineación
+	# 4. Tab 1: Herramientas de alineación (rejilla uniforme de 4 columnas)
 	var align_base = get_node_or_null(_ALIGN_TOOLS)
 	if align_base:
+		var align_norm := chip_norm.duplicate() as StyleBoxFlat
+		align_norm.set_content_margin_all(4)
+		var align_hov := chip_hov.duplicate() as StyleBoxFlat
+		align_hov.set_content_margin_all(4)
+		var align_prs := chip_prs.duplicate() as StyleBoxFlat
+		align_prs.set_content_margin_all(4)
 		for b in align_base.find_children("", "Button", true, false):
 			var btn := b as Button
-			btn.add_theme_stylebox_override("normal", chip_norm)
-			btn.add_theme_stylebox_override("hover", chip_hov)
-			btn.add_theme_stylebox_override("pressed", chip_prs)
-			if btn.icon and tm.has_method("make_white_icon"):
-				btn.icon = tm.make_white_icon(btn.icon, 16)
+			btn.add_theme_stylebox_override("normal", align_norm)
+			btn.add_theme_stylebox_override("hover", align_hov)
+			btn.add_theme_stylebox_override("pressed", align_prs)
+			btn.custom_minimum_size = Vector2(40, 28)
+			btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			btn.expand_icon = false
+			btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			btn.vertical_icon_alignment = VERTICAL_ALIGNMENT_CENTER
+			if not _action_original_icons.has(btn) and btn.icon:
+				_action_original_icons[btn] = btn.icon
+			var raw_al_icon: Texture2D = _action_original_icons.get(btn, btn.icon)
+			if raw_al_icon and tm.has_method("make_white_icon"):
+				btn.icon = tm.make_white_icon(raw_al_icon, 17)
 			btn.modulate = Color.WHITE
 			btn.add_theme_color_override("icon_normal_color", icon_primary)
 			btn.add_theme_color_override("icon_hover_color", panel_text)
 			btn.add_theme_color_override("icon_pressed_color", accent)
+		for lbl in align_base.find_children("", "Label", true, false):
+			if (lbl as Label).get_meta("_align_sec_lbl", false):
+				(lbl as Label).add_theme_color_override("font_color", text_secondary)
 		for cr in align_base.find_children("", "ColorRect", true, false):
 			(cr as ColorRect).color = icon_primary
 
@@ -832,64 +889,65 @@ func _build_theme_switcher() -> void:
 
 	var hbox := HBoxContainer.new()
 	hbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hbox.add_theme_constant_override("separation", 3)
+	hbox.add_theme_constant_override("separation", 6)
 	hbox.alignment = BoxContainer.ALIGNMENT_CENTER
 	panel.add_child(hbox)
 
 	var lbl := Label.new()
 	lbl.text = tr("Tema:")
-	lbl.add_theme_font_size_override("font_size", 10)
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl.add_theme_font_size_override("font_size", 11)
 	lbl.add_theme_color_override("font_color", text_muted)
 	hbox.add_child(lbl)
 
-	var themes: Array = [
-		{"id": "light", "label": "Claro", "icon": "☀️"},
-		{"id": "dark", "label": "Oscuro", "icon": "🌙"},
-		{"id": "dark_contrast", "label": "Contraste", "icon": "⬛"},
-		{"id": "godot_blue", "label": "Godot", "icon": "🔷"},
-		{"id": "blender_gray", "label": "Blender", "icon": "🔶"},
-	]
-
-	for t in themes:
+	var theme_ids: Array = ["light", "dark", "dark_contrast", "godot_blue", "blender_gray"]
+	for tid in theme_ids:
+		if not tm.THEMES.has(tid):
+			continue
+		var palette: Dictionary = tm.THEMES[tid]
 		var b := Button.new()
-		b.text = t["icon"]
-		b.tooltip_text = tr(t["label"])
-		b.custom_minimum_size = Vector2(22, 20)
+		b.tooltip_text = tr(String(tm.THEME_LABELS.get(tid, tid)))
+		b.custom_minimum_size = Vector2(16, 16)
+		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		b.focus_mode = Control.FOCUS_NONE
-		b.add_theme_font_size_override("font_size", 10)
-		if tm.current_mode == t["id"]:
-			var act_sb := StyleBoxFlat.new()
-			act_sb.bg_color = tm.get_color(S.BUTTON_SELECTED)
-			act_sb.border_color = tm.get_color(S.ACCENT)
-			act_sb.set_border_width_all(1)
-			act_sb.set_corner_radius_all(4)
-			b.add_theme_stylebox_override("normal", act_sb)
-		else:
-			b.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
-		var hov_sb := StyleBoxFlat.new()
-		hov_sb.bg_color = tm.get_color(S.BUTTON_HOVER) 
-		hov_sb.set_corner_radius_all(4)
-		b.add_theme_stylebox_override("hover", hov_sb) 
-		var tid: String = t["id"]
-		# BUG: llamaba a tm.apply_preset(), que no existe → error de script
- 		# (al jugar desde el editor, el depurador pausaba: «se congela»).
+		var active: bool = (tm.current_mode == tid)
+		var dot := StyleBoxFlat.new()
+		dot.bg_color = palette[S.PANEL_BG]
+		dot.set_corner_radius_all(8)
+		dot.set_border_width_all(2 if active else 1)
+		dot.border_color = tm.get_color(S.PANEL_TEXT) if active else tm.get_color(S.BORDER_STRONG)
+		b.add_theme_stylebox_override("normal", dot)
+		var hov := dot.duplicate() as StyleBoxFlat
+		hov.border_color = tm.get_color(S.PANEL_TEXT)
+		b.add_theme_stylebox_override("hover", hov)
+		b.add_theme_stylebox_override("pressed", hov)
+		var mode_id: String = tid
 		b.pressed.connect(func():
-			tm.set_mode(tid)
+			tm.set_mode(mode_id)
 			_close_context_menus()
 		)
 		hbox.add_child(b)
 
 	var btn_gear := Button.new()
-	btn_gear.text = "⚙️"
 	btn_gear.tooltip_text = tr("Preferencias...")
 	btn_gear.custom_minimum_size = Vector2(20, 20)
+	btn_gear.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	btn_gear.focus_mode = Control.FOCUS_NONE
-	btn_gear.add_theme_font_size_override("font_size", 10)
+	btn_gear.expand_icon = false
+	btn_gear.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	btn_gear.vertical_icon_alignment = VERTICAL_ALIGNMENT_CENTER
+	if ResourceLoader.exists("res://icon/UI/settings.svg"):
+		var raw_gear: Texture2D = load("res://icon/UI/settings.svg")
+		btn_gear.icon = tm.make_white_icon(raw_gear, 14) if tm.has_method("make_white_icon") else raw_gear
+		btn_gear.add_theme_color_override("icon_normal_color", tm.get_color(S.ICON_PRIMARY))
+		btn_gear.add_theme_color_override("icon_hover_color", tm.get_color(S.PANEL_TEXT))
+		btn_gear.add_theme_color_override("icon_pressed_color", tm.get_color(S.ACCENT))
 	btn_gear.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
 	var gear_hov := StyleBoxFlat.new()
 	gear_hov.bg_color = tm.get_color(S.BUTTON_HOVER)
 	gear_hov.set_corner_radius_all(4)
 	btn_gear.add_theme_stylebox_override("hover", gear_hov)
+	btn_gear.add_theme_stylebox_override("pressed", gear_hov)
 	btn_gear.pressed.connect(func():
 		var tcp = get_node_or_null("ThemeConfigPanel") as Control
 		if tcp:

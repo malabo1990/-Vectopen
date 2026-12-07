@@ -703,6 +703,9 @@ func _update_button_group_ui(buttons: Array[Button], selected_index: int) -> voi
 
 func _style_toggle_button(b: Button, active: bool) -> void:
 	b.modulate = Color(1.0, 1.0, 1.0, 1.0)
+	b.expand_icon = false
+	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b.vertical_icon_alignment = VERTICAL_ALIGNMENT_CENTER
 	
 	var sb := StyleBoxFlat.new()
 	sb.set_corner_radius_all(6)
@@ -712,6 +715,12 @@ func _style_toggle_button(b: Button, active: bool) -> void:
 	sb.content_margin_bottom = 4
 	
 	var tm := get_node_or_null("/root/ThemeManager") if is_inside_tree() else null
+	if b.icon and tm and tm.has_method("make_white_icon"):
+		if not b.has_meta(&"_trazos_raw_icon"):
+			b.set_meta(&"_trazos_raw_icon", b.icon)
+		var raw_ic: Texture2D = b.get_meta(&"_trazos_raw_icon")
+		if raw_ic:
+			b.icon = tm.make_white_icon(raw_ic, 16)
 	var S = tm.Slot if tm else null
 	var col_act: Color = tm.get_color(S.ACCENT) if tm else _COLOR_BORDER_ACTIVE
 	var col_off: Color = tm.get_color(S.ICON_MUTED) if tm else _COLOR_TEXT_SECONDARY

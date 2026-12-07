@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="51px" height="51px" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Smooth flowing wave curve through central node -->
+  <path d="M3 19.5C4.5 14.5 7 12.2 9.6 11.4M21 15C19 10.5 16.5 9.2 14.3 9.8" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round"/>
+  <!-- Tilted asymmetric tangent handles (short left, long right) -->
+  <path d="M6.2 12.6L9.4 11.4M14.6 9.6L19.6 7.8" stroke="#FFFFFF" stroke-width="1.7" stroke-linecap="round"/>
+  <circle cx="4.8" cy="13.1" r="1.8" fill="#FFFFFF"/>
+  <circle cx="20.8" cy="7.3" r="1.8" fill="#FFFFFF"/>
+  <!-- Smooth circular node -->
+  <circle cx="12" cy="10.5" r="2.7" stroke="#FFFFFF" stroke-width="2"/>
+</svg>

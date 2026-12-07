@@ -1,5 +1,9 @@
-<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <path d="M2 16H6.5M13.5 16H19" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round"/>
-  <rect x="6.5" y="12.5" width="7" height="7" rx="1.2" stroke="#FFFFFF" stroke-width="2"/>
-  <path d="M15 4L21 10M21 4L15 10" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"/>
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="51px" height="51px" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Path curving into/out of node -->
+  <path d="M2.5 16.5C4.5 16.5 6 16.5 7.5 16.5M13.5 16.5C15 16.5 16.5 16.5 19.5 16.5" stroke="#FFFFFF" stroke-width="1.7" stroke-linecap="round"/>
+  <!-- Hollow square node -->
+  <rect x="7.5" y="13.5" width="6" height="6" rx="1.2" stroke="#FFFFFF" stroke-width="1.7"/>
+  <!-- Crisp delete X badge -->
+  <path d="M15.5 4.5L20.5 9.5M20.5 4.5L15.5 9.5" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round"/>
 </svg>

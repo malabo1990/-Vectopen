@@ -193,19 +193,19 @@ func _build_ui() -> void:
 	modes_grid.add_theme_constant_override("v_separation", 6)
 	modes_box.add_child(modes_grid)
 
-	_btn_mode_sharp = _create_action_button("Cúspide", "Tiradores independientes en ángulo (esquinas pronunciadas)")
+	_btn_mode_sharp = _create_action_button("Cúspide", "Tiradores independientes en ángulo (esquinas pronunciadas)", IC + "node_cusp.svg")
 	_btn_mode_sharp.pressed.connect(func(): _apply_node_mode("sharp"))
 	modes_grid.add_child(_btn_mode_sharp)
 
-	_btn_mode_smooth = _create_action_button("Suave", "Tiradores opuestos alineados en tangente continua")
+	_btn_mode_smooth = _create_action_button("Suave", "Tiradores opuestos alineados en tangente continua", IC + "node_smooth.svg")
 	_btn_mode_smooth.pressed.connect(func(): _apply_node_mode("smooth"))
 	modes_grid.add_child(_btn_mode_smooth)
 
-	_btn_mode_symmetric = _create_action_button("Simétrico", "Tiradores alineados con igual longitud y curvatura uniforme")
+	_btn_mode_symmetric = _create_action_button("Simétrico", "Tiradores alineados con igual longitud y curvatura uniforme", IC + "node_symmetric.svg")
 	_btn_mode_symmetric.pressed.connect(func(): _apply_node_mode("symmetric"))
 	modes_grid.add_child(_btn_mode_symmetric)
 
-	_btn_mode_retract = _create_action_button("Recto", "Retira todos los tiradores, dejando un vértice recto")
+	_btn_mode_retract = _create_action_button("Recto", "Retira todos los tiradores, dejando un vértice recto", IC + "node_retract.svg")
 	_btn_mode_retract.pressed.connect(func(): _apply_node_mode("retract"))
 	modes_grid.add_child(_btn_mode_retract)
 

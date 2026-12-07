@@ -1,1 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16"><g fill="none" stroke="#000" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="2.6" r="1.6"/><path d="M8 4.4v5M8 5.6 4.6 8.2M8 5.6l3.4 2.6M8 9.4l-2.4 5M8 9.4l2.4 5"/></g><circle cx="8" cy="9.4" r="0.9"/><circle cx="4.6" cy="8.2" r="0.8"/><circle cx="11.4" cy="8.2" r="0.8"/></svg>
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="51px" height="51px" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Articulated artist mannequin silhouette -->
+  <circle cx="12" cy="4.4" r="2.2" stroke="#000000" stroke-width="1.45"/>
+  <!-- Sculpted torso (rounded trapezoid) -->
+  <path d="M9 8.8C9 8.2 9.5 7.8 10.2 7.8H13.8C14.5 7.8 15 8.2 15 8.8L14.2 13.6C14.1 14.1 13.7 14.5 13.1 14.5H10.9C10.3 14.5 9.9 14.1 9.8 13.6L9 8.8Z" stroke="#000000" stroke-width="1.45" stroke-linejoin="round"/>
+  <!-- Arms & legs -->
+  <path d="M9 8.8L5.5 13.2M15 8.8L18.5 13.2" stroke="#000000" stroke-width="1.45" stroke-linecap="round"/>
+  <path d="M10.8 14.5L9.2 21M13.2 14.5L14.8 21" stroke="#000000" stroke-width="1.45" stroke-linecap="round"/>
+</svg>

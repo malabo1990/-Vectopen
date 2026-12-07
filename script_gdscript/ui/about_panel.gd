@@ -14,7 +14,8 @@ const SOCIAL := [
 	["reddit", "Reddit", "res://icon/UI/reddit-circle.svg", "https://www.reddit.com/r/Vectopen_editor/"],
 	["x", "X · @malabo_6", "res://icon/UI/x.svg", "https://x.com/malabo_6"],
 ]
-const LOGO := "res://icon/logo/logo_vectopen.png"
+const FxIcons = preload("res://script_gdscript/ui/panels/effects/fx_icons.gd")
+const LOGO := "res://icon/app/vectopen_app_icon.svg"
 ## Donaciones: tiempo de desarrollo y Vectopen Web (en el navegador).
 const SPONSOR_URL := "https://github.com/sponsors/malabo1990"
 
@@ -56,22 +57,10 @@ func _ready() -> void:
 	logo.texture = load(LOGO)
 	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	logo.custom_minimum_size = Vector2(34, 34)
-	# Logo original (negro) sobre baldosa clara: se ve también en tema oscuro.
-	var tile := PanelContainer.new()
-	tile.name = "LogoTile"
-	var tsb := StyleBoxFlat.new()
-	tsb.bg_color = Color("#f4f5f8")
-	tsb.set_corner_radius_all(10)
-	tsb.border_color = Color(0, 0, 0, 0.08)
-	tsb.set_border_width_all(1)
-	tsb.content_margin_left = 5
-	tsb.content_margin_right = 5
-	tsb.content_margin_top = 4
-	tsb.content_margin_bottom = 4
-	tile.add_theme_stylebox_override("panel", tsb)
-	tile.add_child(logo)
-	head.add_child(tile)
+	logo.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	logo.custom_minimum_size = Vector2(48, 48)
+	logo.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(logo)
 	var hv := VBoxContainer.new()
 	hv.add_theme_constant_override("separation", 0)
 	hv.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -138,9 +127,12 @@ func _ready() -> void:
 	contact.name = "Contact"
 	contact.text = tr("Contactar / informar de un error")
 	contact.tooltip_text = tr("Escribe al técnico: se prepara un aviso en GitHub con el informe técnico (nada se envía solo)")
+	contact.set_meta("fx_icon", "about_contact")
 	contact.focus_mode = Control.FOCUS_NONE
 	contact.custom_minimum_size = Vector2(0, 30)
 	contact.add_theme_font_size_override("font_size", 11)
+	contact.add_theme_constant_override("icon_max_width", 16)
+	contact.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	contact.pressed.connect(func() -> void:
 		var eh := get_node_or_null("/root/ErrorHandler")
 		if eh and eh.has_method("open_contact"):
@@ -149,12 +141,14 @@ func _ready() -> void:
 	_social.append(contact)
 	var sp := Button.new()
 	sp.name = "Support"
-	sp.text = "♥  " + tr("Apoyar Vectopen")
+	sp.text = tr("Apoyar Vectopen")
 	sp.tooltip_text = tr("Las donaciones pagan tiempo de desarrollo y la versión web de Vectopen.") + "\n" + SPONSOR_URL
+	sp.set_meta("fx_icon", "about_heart")
 	sp.focus_mode = Control.FOCUS_NONE
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sp.custom_minimum_size = Vector2(0, 30)
 	sp.add_theme_font_size_override("font_size", 11)
+	sp.add_theme_constant_override("icon_max_width", 16)
 	sp.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	sp.pressed.connect(func() -> void: OS.shell_open(SPONSOR_URL))
 	v.add_child(sp)
@@ -382,6 +376,8 @@ func _restyle() -> void:
 		_style_button(b, surface, hover, border, text)
 		if b.has_meta("icon_path"):
 			b.icon = ProUIStyle.icon(String(b.get_meta("icon_path")), text, 32)
+		elif b.has_meta("fx_icon"):
+			b.icon = FxIcons.icon(String(b.get_meta("fx_icon")), text, 32)
 	# El botón principal destaca con el color de acento.
 	_style_button(btn_install, accent, accent.lightened(0.12), accent, Color.WHITE)
 	for k in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:

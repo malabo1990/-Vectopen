@@ -1,1 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16"><rect x="2.5" y="2.5" width="11" height="11" rx="2" fill="none" stroke="#000" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 5.5 V10.5 M5.5 8 H10.5" fill="none" stroke="#000" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="51px" height="51px" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Back square peek -->
+  <path d="M15.5 7.5V5.2C15.5 4.1 14.6 3.2 13.5 3.2H5.2C4.1 3.2 3.2 4.1 3.2 5.2V13.5C3.2 14.6 4.1 15.5 5.2 15.5H7.5" stroke="#000000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Front square -->
+  <rect x="8.5" y="8.5" width="12.3" height="12.3" rx="2.2" stroke="#000000" stroke-width="1.5" stroke-linejoin="round"/>
+  <!-- Crisp plus sign inside front square -->
+  <path d="M14.65 11.8V17.5M11.8 14.65H17.5" stroke="#000000" stroke-width="1.5" stroke-linecap="round"/>
+</svg>

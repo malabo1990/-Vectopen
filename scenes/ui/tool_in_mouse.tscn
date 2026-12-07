@@ -20,7 +20,8 @@
 [ext_resource type="PackedScene" uid="uid://cxgd1tro50rxc" path="res://scenes/ui/panel_trazos.tscn" id="29_u5n12"]
 [ext_resource type="Script" path="res://script_gdscript/ui/smart_menu_extras.gd" id="40_smart_extras"]
 [ext_resource type="Texture2D" uid="uid://dm3f6spejgupx" path="res://icon/UI/trash.svg" id="30_trash"]
-[ext_resource type="Texture2D" uid="uid://ui0g5asjikxs" path="res://icon/UI/design-pencil.svg" id="31_pencil"]
+[ext_resource type="Texture2D" uid="uid://cy6dwjds111yb" path="res://icon/UI/menu/rename.svg" id="31_pencil"]
+[ext_resource type="Texture2D" uid="uid://dtopkuylunrkg" path="res://icon/UI/menu/duplicate.svg" id="41_duplicate"]
 [ext_resource type="Texture2D" uid="uid://b3mm0djm4q6t6" path="res://icon/UI/align_center_h_pro.svg" id="32_align_ch"]
 [ext_resource type="Texture2D" uid="uid://bhp1iuy74axsj" path="res://icon/UI/align_left_pro.svg" id="33_align_l"]
 [ext_resource type="Texture2D" uid="uid://ryobkq23rbrt" path="res://icon/UI/align_right_pro.svg" id="34_align_r"]
@@ -517,7 +518,7 @@ theme_override_styles/normal = SubResource("StyleBoxFlat_chip_normal")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_chip_pressed")
 theme_override_styles/hover = SubResource("StyleBoxFlat_chip_hover")
 text = "Duplicate"
-icon = ExtResource("9_do8d7")
+icon = ExtResource("41_duplicate")
 alignment = 0
 expand_icon = true
 

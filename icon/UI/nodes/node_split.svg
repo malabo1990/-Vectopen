@@ -1,6 +1,10 @@
-<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <path d="M2 16L4.5 12M22 16L19.5 12" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round"/>
-  <rect x="3.5" y="8.5" width="5" height="5" rx="1" stroke="#FFFFFF" stroke-width="2"/>
-  <rect x="15.5" y="8.5" width="5" height="5" rx="1" stroke="#FFFFFF" stroke-width="2"/>
-  <path d="M12 3.5V9M12 13V20.5" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round"/>
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="51px" height="51px" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Left & right separated path segments -->
+  <path d="M2.5 17L4.8 14M21.5 17L19.2 14" stroke="#FFFFFF" stroke-width="1.7" stroke-linecap="round"/>
+  <!-- Two separated hollow endpoint nodes -->
+  <rect x="4" y="9" width="4.8" height="4.8" rx="1.1" stroke="#FFFFFF" stroke-width="1.7"/>
+  <rect x="15.2" y="9" width="4.8" height="4.8" rx="1.1" stroke="#FFFFFF" stroke-width="1.7"/>
+  <!-- Clean vertical split dashed cut -->
+  <path d="M12 4.5V8.5M12 11.5V15.5M12 18.5V20" stroke="#FFFFFF" stroke-width="1.65" stroke-linecap="round"/>
 </svg>
