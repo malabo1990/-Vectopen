@@ -101,6 +101,24 @@ var _app_logger: Logger = null
 var _last_notice_ms := -NOTICE_GAP_MS
 var _seen := {}
 
+## Avisos INTERNOS del motor que no son fallos de la app ni afectan al
+## usuario: se guardan en el informe, pero sin el aviso «Se ha producido un
+## error interno» (issue #11: en Steam Deck, al abrir un menú emergente,
+## Godot 4.7.0 avisaba de que desconectaba señales de la ventana principal
+## que no estaban conectadas — contabilidad interna de las ventanas
+## emergentes, callable vacío, sin script nuestro en la traza).
+class ErrorHandlerNoise:
+	const PATTERNS := [
+		"Attempt to disconnect a nonexistent connection from 'root:",
+	]
+	static func is_engine_noise(text: String, file: String, trace: String) -> bool:
+		if file.begins_with("res://") or trace.strip_edges() != "":
+			return false   # algo NUESTRO lo provocó: avisar
+		for p in PATTERNS:
+			if text.begins_with(p) and text.contains("callable: ''"):
+				return true
+		return false
+
 class _AppErrorLogger extends Logger:
 	var owner_node: Node = null
 	func _log_error(function: String, file: String, line: int, code: String, rationale: String,
@@ -117,7 +135,7 @@ class _AppErrorLogger extends Logger:
 				if (file == "" or not file.begins_with("res://")) and bt.get_frame_count() > 0:
 					where = "%s:%d (%s)" % [bt.get_frame_file(0), bt.get_frame_line(0), bt.get_frame_function(0)]
 		_BugReport.capture(text, where, trace)
-		if is_instance_valid(owner_node):
+		if is_instance_valid(owner_node) and not ErrorHandlerNoise.is_engine_noise(text, file, trace):
 			owner_node.call_deferred("_on_app_error", text)
 
 func _enter_tree() -> void:
