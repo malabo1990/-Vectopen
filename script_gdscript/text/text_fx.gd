@@ -150,8 +150,12 @@ func refresh(force: bool) -> void:
 	if fx_changed:
 		_shaped = shaped
 		_build_layers(enabled_effects(shape))
-	if fx_changed or zoom_changed:
+	if fx_changed or (zoom_changed and _baked.is_empty()):
 		_update_uniforms(fx)
+	elif zoom_changed:
+		# se ve la textura horneada (los grupos están ocultos): uniformes al
+		# rehornear o al volver a en vivo
+		_uniforms_dirty = true
 	if fx_changed or geom_changed:
 		_redraw_all()
 	# Horneado: tras unos instantes sin cambios, cada CanvasGroup (sombra,
@@ -164,6 +168,11 @@ func refresh(force: bool) -> void:
 		# Zoom: se sigue mostrando la textura horneada (escalada) y se
 		# rehornea a la nueva resolución al parar. Volver a en vivo durante el
 		# zoom costaba ~0,3 ms por texto y frame.
+		_bake_at = Time.get_ticks_msec() + BAKE_DELAY_MS
+	elif zoom_changed and _bake_at > 0:
+		# sigue el zoom: el rehorneado espera a que pare (hornear lee la
+		# imagen de la GPU y frena el fotograma; con 100 textos, en mitad
+		# del gesto)
 		_bake_at = Time.get_ticks_msec() + BAKE_DELAY_MS
 
 # ── geometría ────────────────────────────────────────────────────────────────
@@ -211,6 +220,8 @@ func _build_layers(fx: Array) -> void:
 	_front = _ensure_layer("TextFxFront", true)
 	_clear(_back)
 	_clear(_front)
+	_groups.clear()
+	_any_center = false
 	var hide_label := false
 	if _has_shape(shape):
 		# las letras DEFORMADAS sustituyen al texto original
@@ -281,8 +292,26 @@ static func covers_fill(e: Dictionary) -> bool:
 			return true
 	return false
 
+## Grupos (CanvasGroup) de las capas, en orden de creación: se guardan aquí
+## para no buscarlos con find_children en cada fotograma (zoom/paneo con 100
+## textos con efectos: ~8 ms por fotograma solo en búsquedas y uniformes).
+var _groups: Array = []
+## Algún grupo necesita el centro en pantalla (desenfoque radial / giratorio).
+var _any_center := false
+## Cambió el zoom mientras se veía la versión horneada: los uniformes se
+## ponen al día al rehornear o al volver a en vivo (no en cada fotograma).
+var _uniforms_dirty := false
+
+func _group_list() -> Array:
+	for g in _groups:
+		if not is_instance_valid(g):
+			_groups = _groups.filter(func(x): return is_instance_valid(x))
+			break
+	return _groups
+
 func _group(parent: Node, shader_path: String, e: Dictionary) -> CanvasGroup:
 	var g := CanvasGroup.new()
+	_groups.append(g)
 	g.use_mipmaps = true   # desenfoques grandes: se muestrea un mip suavizado
 	var m := ShaderMaterial.new()
 	m.shader = load(shader_path)
@@ -302,56 +331,56 @@ func _drawer(parent: Node, kind: String, e: Dictionary, on: Node2D = null) -> No
 	return d
 
 func _update_uniforms(_fx: Array) -> void:
-	for layer in [_back, _front]:
-		if not is_instance_valid(layer):
-			continue
-		for g in layer.find_children("*", "CanvasGroup", true, false):
-			var e: Dictionary = g.get_meta("fx", {})
-			var m := g.material as ShaderMaterial
-			var t := canonical(String(e.get("type", "")))
-			var radius := 0.0
-			match t:
-				"drop_shadow":
-					radius = float(e.get("blur", 6.0))
-					m.set_shader_parameter("u_use_tint", true)
-					m.set_shader_parameter("u_tint", _col(e.get("color"), Color(0, 0, 0, 0.4)))
-				"blur":
-					radius = float(e.get("radius", 5.0))
-					m.set_shader_parameter("u_use_tint", false)
-					var bt: int = maxi(0, ["gaussian", "motion", "radial", "spin"].find(String(e.get("blur_type", "gaussian"))))
-					var ba := deg_to_rad(float(e.get("angle", 0.0)))
-					m.set_shader_parameter("u_type", bt)
-					m.set_shader_parameter("u_dir", Vector2(cos(ba), sin(ba)))
-					m.set_shader_parameter("u_zoom_k", float(e.get("radius", 5.0)) / 50.0)
-					m.set_shader_parameter("u_spin", deg_to_rad(float(e.get("radius", 5.0))))
-					g.set_meta("needs_center", bt >= 2)
-				"inner_shadow":
-					radius = maxf(0.5, float(e.get("blur", 4.0)))
-					m.set_shader_parameter("u_color", _col(e.get("color"), Color(0, 0, 0, 0.5)))
-				"3d", "bevel_emboss":
-					FxLight.set_uniforms(m, null, e)
-					m.set_shader_parameter("u_px_per_unit", _zoom)
-					var sz := float(e.get("size", e.get("radius", 20.0)))
-					radius = sz + float(e.get("soften", 0.0))
-				"outline":
-					# la dilatación ya viene en la geometría (_outline_polys)
-					radius = 0.0
-					m.set_shader_parameter("u_color", _col(e.get("color"), Color.BLACK))
-				"inner_glow":
-					# pleno en el borde y se apaga hacia dentro en ~radio
-					radius = maxf(0.5, float(e.get("radius", 8.0)))
-					var c := _col(e.get("color"), Color.WHITE)
-					c.a *= clampf(float(e.get("opacity", 1.0)), 0.0, 1.0)
-					m.set_shader_parameter("u_color", c)
-					m.set_shader_parameter("u_gain", 2.0)
-			m.set_shader_parameter("u_radius", radius * _zoom)
-			# El halo gaussiano llega a 3σ = 1,5 × radio. Margen holgado en
-			# px de pantalla Y en unidades del lienzo (antes radio × 2 sin
-			# zoom: con zoom > 1 el desenfoque se cortaba en el borde).
-			g.fit_margin = radius * 1.7 * maxf(1.0, _zoom) + 4.0
-			if t == "blur" and String(e.get("blur_type", "gaussian")) in ["radial", "spin"]:
-				g.fit_margin = 160.0   # el arrastre radial / giratorio sale lejos
-			g.clear_margin = g.fit_margin
+	_uniforms_dirty = false
+	_any_center = false
+	for g in _group_list():
+		var e: Dictionary = g.get_meta("fx", {})
+		var m := g.material as ShaderMaterial
+		var t := canonical(String(e.get("type", "")))
+		var radius := 0.0
+		match t:
+			"drop_shadow":
+				radius = float(e.get("blur", 6.0))
+				m.set_shader_parameter("u_use_tint", true)
+				m.set_shader_parameter("u_tint", _col(e.get("color"), Color(0, 0, 0, 0.4)))
+			"blur":
+				radius = float(e.get("radius", 5.0))
+				m.set_shader_parameter("u_use_tint", false)
+				var bt: int = maxi(0, ["gaussian", "motion", "radial", "spin"].find(String(e.get("blur_type", "gaussian"))))
+				var ba := deg_to_rad(float(e.get("angle", 0.0)))
+				m.set_shader_parameter("u_type", bt)
+				m.set_shader_parameter("u_dir", Vector2(cos(ba), sin(ba)))
+				m.set_shader_parameter("u_zoom_k", float(e.get("radius", 5.0)) / 50.0)
+				m.set_shader_parameter("u_spin", deg_to_rad(float(e.get("radius", 5.0))))
+				g.set_meta("needs_center", bt >= 2)
+				_any_center = _any_center or bt >= 2
+			"inner_shadow":
+				radius = maxf(0.5, float(e.get("blur", 4.0)))
+				m.set_shader_parameter("u_color", _col(e.get("color"), Color(0, 0, 0, 0.5)))
+			"3d", "bevel_emboss":
+				FxLight.set_uniforms(m, null, e)
+				m.set_shader_parameter("u_px_per_unit", _zoom)
+				var sz := float(e.get("size", e.get("radius", 20.0)))
+				radius = sz + float(e.get("soften", 0.0))
+			"outline":
+				# la dilatación ya viene en la geometría (_outline_polys)
+				radius = 0.0
+				m.set_shader_parameter("u_color", _col(e.get("color"), Color.BLACK))
+			"inner_glow":
+				# pleno en el borde y se apaga hacia dentro en ~radio
+				radius = maxf(0.5, float(e.get("radius", 8.0)))
+				var c := _col(e.get("color"), Color.WHITE)
+				c.a *= clampf(float(e.get("opacity", 1.0)), 0.0, 1.0)
+				m.set_shader_parameter("u_color", c)
+				m.set_shader_parameter("u_gain", 2.0)
+		m.set_shader_parameter("u_radius", radius * _zoom)
+		# El halo gaussiano llega a 3σ = 1,5 × radio. Margen holgado en
+		# px de pantalla Y en unidades del lienzo (antes radio × 2 sin
+		# zoom: con zoom > 1 el desenfoque se cortaba en el borde).
+		g.fit_margin = radius * 1.7 * maxf(1.0, _zoom) + 4.0
+		if t == "blur" and String(e.get("blur_type", "gaussian")) in ["radial", "spin"]:
+			g.fit_margin = 160.0   # el arrastre radial / giratorio sale lejos
+		g.clear_margin = g.fit_margin
 
 func _redraw_all() -> void:
 	for layer in [_back, _front]:
@@ -364,7 +393,7 @@ func _redraw_all() -> void:
 ## Desenfoque radial / giratorio: centro del texto en UV de pantalla (cambia
 ## al desplazar la vista). Solo para los grupos que lo usan y en vivo.
 func _update_centers() -> void:
-	if not is_instance_valid(_front) or not is_instance_valid(shape):
+	if not _any_center or not is_instance_valid(_front) or not is_instance_valid(shape):
 		return
 	var vp := shape.get_viewport()
 	if vp == null:
@@ -374,8 +403,8 @@ func _update_centers() -> void:
 	if shape is Line2D:
 		c_local = _geom().bounds().get_center()
 	var c_screen: Vector2 = shape.get_global_transform_with_canvas() * c_local
-	for g in _front.find_children("*", "CanvasGroup", true, false):
-		if g.get_meta("needs_center", false) and g.visible:
+	for g in _group_list():
+		if g.get_meta("needs_center", false) and g.visible and _front.is_ancestor_of(g):
 			(g.material as ShaderMaterial).set_shader_parameter("u_center", c_screen / vs)
 
 # ── horneado a textura ───────────────────────────────────────────────────────
@@ -386,6 +415,8 @@ var _baked_zoom := 0.0
 var _baked: Array = []   # [{group, sprite}]
 
 func _unbake() -> void:
+	if _uniforms_dirty and not _baked.is_empty():
+		_update_uniforms([])
 	for b in _baked:
 		if is_instance_valid(b["sprite"]):
 			b["sprite"].queue_free()
@@ -429,10 +460,9 @@ func _bake() -> void:
 	var dl = _geom()
 	if dl == null:
 		return
-	var groups: Array = []
-	for layer in [_back, _front]:
-		if is_instance_valid(layer):
-			groups += layer.find_children("*", "CanvasGroup", true, false)
+	if _uniforms_dirty:
+		_update_uniforms([])
+	var groups: Array = _group_list().duplicate()
 	if groups.is_empty():
 		return
 	_baking = true
