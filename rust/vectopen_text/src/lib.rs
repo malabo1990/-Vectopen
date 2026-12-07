@@ -1115,6 +1115,23 @@ impl VectorRichText {
         self.base_mut().queue_redraw();
     }
 
+    /// Escritura vertical (japonés, chino, coreano): columnas de derecha a
+    /// izquierda, letras de arriba abajo.
+    #[func]
+    pub fn set_vertical(&mut self, on: bool) {
+        if self.layout.vertical == on {
+            return;
+        }
+        self.layout.vertical = on;
+        self.recalculate();
+        self.base_mut().queue_redraw();
+    }
+
+    #[func]
+    pub fn is_vertical(&self) -> bool {
+        self.layout.vertical
+    }
+
     #[func]
     pub fn get_text_direction(&self) -> i64 {
         self.layout.direction as i64

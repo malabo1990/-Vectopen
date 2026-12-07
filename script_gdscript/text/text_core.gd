@@ -452,6 +452,8 @@ const DIRECTIONS := {"auto": 0, "ltr": 1, "rtl": 2}
 static func apply_script_settings(shape: Node, vrt) -> void:
 	if vrt == null:
 		return
+	if vrt.has_method("set_vertical"):
+		vrt.set_vertical(String(shape.get_meta("text_orientation", "horizontal")) == "vertical")
 	if vrt.has_method("set_text_direction"):
 		vrt.set_text_direction(int(DIRECTIONS.get(String(shape.get_meta("text_direction", "auto")), 0)))
 	if vrt.has_method("set_language"):

@@ -42,6 +42,7 @@ const SPECS := {
 	"start_angle_deg": ["Ángulo inicio", "num", -360, 360, 1, "°", 1.0],
 	"end_angle_deg": ["Ángulo fin", "num", -360, 360, 1, "°", 1.0],
 	"drop_curvature": ["Curvatura", "num", 0, 100, 1, "%", 100.0],
+	"text_orientation": ["Orientación", "option", [["horizontal", "Horizontal"], ["vertical", "Vertical (japonés, chino, coreano)"]]],
 	"text_direction": ["Dirección", "option", [["auto", "Automática"], ["ltr", "Izquierda → derecha"], ["rtl", "Derecha → izquierda"]]],
 	"text_language": ["Idioma", "option", [["", "Automático"], ["es", "Español"], ["en", "English"], ["fr", "Français"], ["de", "Deutsch"], ["pt", "Português"], ["it", "Italiano"], ["ru", "Русский"], ["ar", "العربية"], ["he", "עברית"], ["fa", "فارسی"], ["hi", "हिन्दी"], ["bn", "বাংলা"], ["ja", "日本語"], ["zh", "中文"], ["ko", "한국어"], ["th", "ไทย"], ["tr", "Türkçe"], ["sw", "Kiswahili"]]],
 	"ot_liga": ["Ligaduras", "check"],

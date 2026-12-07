@@ -358,7 +358,7 @@ static func _serialize_element(node: Node2D) -> Dictionary:
 		if node.has_meta("stroke_width"): base["stroke_width"] = float(node.get_meta("stroke_width"))
 		if node.has_meta("stroke_color"): base["stroke_color"] = _col(node.get_meta("stroke_color"))
 		if node.has_meta("columns"): base["columns"] = int(node.get_meta("columns"))
-		for tk in ["text_direction", "text_language"]:
+		for tk in ["text_direction", "text_language", "text_orientation"]:
 			if node.has_meta(tk) and String(node.get_meta(tk)) != "":
 				base[tk] = String(node.get_meta(tk))
 		if node.has_meta("ot_features") and not (node.get_meta("ot_features") as Dictionary).is_empty():
@@ -1695,7 +1695,7 @@ static func _text_from(d: Dictionary) -> Node2D:
 	if d.has("stroke_width"): cont.set_meta("stroke_width", float(d["stroke_width"]))
 	if d.has("stroke_color"): cont.set_meta("stroke_color", _to_col(d["stroke_color"]))
 	if d.has("columns"): cont.set_meta("columns", int(d["columns"]))
-	for tk in ["text_direction", "text_language"]:
+	for tk in ["text_direction", "text_language", "text_orientation"]:
 		if d.has(tk): cont.set_meta(tk, String(d[tk]))
 	if d.get("ot_features") is Dictionary: cont.set_meta("ot_features", (d["ot_features"] as Dictionary).duplicate())
 	if d.has("column_gap"): cont.set_meta("column_gap", float(d["column_gap"]))

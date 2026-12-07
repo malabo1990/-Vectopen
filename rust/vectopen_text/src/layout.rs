@@ -65,6 +65,27 @@ pub struct LayoutEngine {
     pub language: String,
     /// Funciones OpenType: [(etiqueta, valor)] — liga, smcp, onum, tnum…
     pub features: Vec<(String, i64)>,
+    /// ESCRITURA VERTICAL (japonés, chino, coreano): letras de arriba abajo
+    /// en columnas de derecha a izquierda. Cada salto de línea abre columna;
+    /// en párrafos, también al llegar al alto del marco.
+    pub vertical: bool,
+    /// Vertical: origen (línea base) de cada glifo, en el MISMO orden en que
+    /// draw / glyph_outlines recorren los glifos (línea → glifo → repetición).
+    pub vglyph_pos: Vec<Vector2>,
+    /// Vertical: primer índice de vglyph_pos de cada línea.
+    pub vline_start: Vec<usize>,
+    /// Vertical: celdas (rango de caracteres → rectángulo) para cursor,
+    /// selección y clic.
+    pub vcells: Vec<VCell>,
+    /// Vertical: columnas (primer carácter, rectángulo) — también vacías.
+    pub vcols: Vec<(usize, Rect2)>,
+}
+
+#[derive(Clone, Debug)]
+pub struct VCell {
+    pub start: usize,
+    pub end: usize,
+    pub rect: Rect2,
 }
 
 impl Default for LayoutEngine {
@@ -83,6 +104,11 @@ impl Default for LayoutEngine {
             direction: 0,
             language: String::new(),
             features: Vec::new(),
+            vertical: false,
+            vglyph_pos: Vec::new(),
+            vline_start: Vec::new(),
+            vcells: Vec::new(),
+            vcols: Vec::new(),
         }
     }
 }
@@ -112,6 +138,10 @@ impl LayoutEngine {
         self.lines.clear();
         self.paragraphs.clear();
         self.vert_offset = 0.0;
+        self.vglyph_pos.clear();
+        self.vline_start.clear();
+        self.vcells.clear();
+        self.vcols.clear();
 
         let font = match default_font {
             Some(f) => f,
@@ -133,7 +163,10 @@ impl LayoutEngine {
         let mut tp = TextParagraph::new_gd();
 
         // Configurar ancho de envoltura para párrafos considerando columnas y paddings
-        let wrap_w = if self.is_paragraph && self.frame.width > 20.0 {
+        // Vertical: sin ajuste horizontal (las columnas se cortan por alto).
+        let wrap_w = if self.vertical {
+            -1.0
+        } else if self.is_paragraph && self.frame.width > 20.0 {
             let col_w = self.frame.column_width();
             let left_ind = doc.para_style.indent_left.max(0.0);
             let right_ind = doc.para_style.indent_right.max(0.0);
@@ -175,13 +208,18 @@ impl LayoutEngine {
             }
             let slice: String = doc_chars[char_offset..char_offset + take].iter().collect();
             let mut run_font = Self::resolve_font_variation(&font, style_fonts, &r.style);
-            if !self.features.is_empty() {
+            if !self.features.is_empty() || self.vertical {
                 // funciones OpenType sobre la fuente del run
                 let mut fv = FontVariation::new_gd();
                 fv.set_base_font(&run_font);
                 let mut d = Dictionary::<Variant, Variant>::new();
                 for (tag, val) in &self.features {
                     d.set(&GString::from(tag.as_str()).to_variant(), &val.to_variant());
+                }
+                if self.vertical {
+                    // formas verticales de 、。「」ー…（fuentes CJK que las traen）
+                    d.set(&GString::from("vert").to_variant(), &1i64.to_variant());
+                    d.set(&GString::from("vrt2").to_variant(), &1i64.to_variant());
                 }
                 fv.set_opentype_features(&d);
                 run_font = fv.upcast();
@@ -299,7 +337,111 @@ impl LayoutEngine {
             false
         };
 
+        if self.vertical {
+            self.layout_vertical(&tp, line_spacing, doc);
+        }
         self.paragraphs.push(tp);
+    }
+
+    /// Coloca los glifos ya formados (horizontalmente) en columnas
+    /// verticales: cada letra derecha, de arriba abajo, centrada en su
+    /// columna; columnas de derecha a izquierda.
+    fn layout_vertical(&mut self, tp: &Gd<TextParagraph>, line_spacing: f32, doc: &TextDocument) {
+        let Some(ts) = TextServerManager::singleton().get_primary_interface() else { return };
+        let pad_l = if self.is_paragraph { self.frame.padding_left } else { 0.0 };
+        let pad_r = if self.is_paragraph { self.frame.padding_right } else { 0.0 };
+        let pad_t = if self.is_paragraph { self.frame.padding_top } else { 0.0 };
+        let pad_b = if self.is_paragraph { self.frame.padding_bottom } else { 0.0 };
+        let avail_h = if self.is_paragraph && self.frame.height > 20.0 && self.frame.height < 50000.0 {
+            (self.frame.height - pad_t - pad_b).max(20.0)
+        } else {
+            f32::MAX
+        };
+        // 1.ª pasada: columna, y y alto de celda de cada glifo
+        struct G { col: usize, y: f32, h: f32, adv: f32, a: f32, d: f32, start: usize, end: usize, punct: bool }
+        let mut gs: Vec<G> = Vec::new();
+        let mut cols: Vec<(f32, f32, usize)> = Vec::new();   // (ancho, alto usado, 1.er carácter)
+        let n = tp.get_line_count();
+        for l in 0..n {
+            let a = tp.get_line_ascent(l);
+            let d = tp.get_line_descent(l);
+            let cw = a + d + line_spacing;
+            let r = tp.get_line_range(l);
+            cols.push((cw, 0.0, r.x.max(0) as usize));
+            self.vline_start.push(gs.len());
+            for g in ts.shaped_text_get_glyphs(tp.get_line_rid(l)).iter_shared() {
+                let adv = g.get("advance").and_then(|v| v.try_to::<f32>().ok()).unwrap_or(0.0);
+                let repeat = g.get("repeat").and_then(|v| v.try_to::<i64>().ok()).unwrap_or(1).max(1);
+                let start = g.get("start").and_then(|v| v.try_to::<i64>().ok()).unwrap_or(0).max(0) as usize;
+                let end = g.get("end").and_then(|v| v.try_to::<i64>().ok()).unwrap_or(start as i64 + 1).max(start as i64) as usize;
+                // salto de línea final: sin celda visible
+                let ch = doc.text.chars().nth(start).unwrap_or(' ');
+                let h = if ch == '\n' || ch == '\r' { 0.0 } else { adv.max(0.0) };
+                for _ in 0..repeat {
+                    let ci = cols.len() - 1;
+                    if h > 0.0 && cols[ci].1 > 0.0 && cols[ci].1 + h > avail_h {
+                        cols.push((cw, 0.0, start));   // no cabe: columna nueva
+                    }
+                    let ci = cols.len() - 1;
+                    // 、。，． van arriba a la derecha de su casilla en vertical
+                    // (la fuente de respaldo CJK no aplica «vert» desde aquí)
+                    let punct = matches!(ch, '、' | '。' | '，' | '．' | '︒' | '︑');
+                    gs.push(G { col: ci, y: cols[ci].1, h, adv, a, d, start, end, punct });
+                    cols[ci].1 += h;
+                }
+            }
+        }
+        let total_w: f32 = cols.iter().map(|c| c.0).sum();
+        let max_h: f32 = cols.iter().map(|c| c.1).fold(0.0, f32::max);
+        let inner_w = if self.is_paragraph { (self.frame.width - pad_l - pad_r).max(total_w) } else { total_w };
+        let col_h = if avail_h < f32::MAX { avail_h } else { max_h };
+        // borde izquierdo de cada columna (la 1.ª, a la derecha)
+        let mut lefts: Vec<f32> = Vec::with_capacity(cols.len());
+        let mut x = pad_l + inner_w;
+        for c in &cols {
+            x -= c.0;
+            lefts.push(x);
+        }
+        // alineación a lo largo de la columna: izquierda = arriba,
+        // centro = centro, derecha = abajo
+        let shift = |used: f32| -> f32 {
+            match doc.para_style.align {
+                HAlign::Center => ((col_h - used) * 0.5).max(0.0),
+                HAlign::Right => (col_h - used).max(0.0),
+                _ => 0.0,
+            }
+        };
+        for g in &gs {
+            let left = lefts[g.col];
+            let cw = cols[g.col].0;
+            let top = pad_t + shift(cols[g.col].1) + g.y;
+            // glifo derecho centrado en la columna; caja de la letra (em)
+            // centrada en la celda
+            let mut gx = left + (cw - g.adv) * 0.5;
+            let mut base = top + g.h * 0.5 + (g.a - g.d) * 0.5;
+            if g.punct {
+                gx += g.adv * 0.6;
+                base -= g.h * 0.6;
+            }
+            self.vglyph_pos.push(Vector2::new(gx, base));
+            if g.h > 0.0 {
+                self.vcells.push(VCell { start: g.start, end: g.end, rect: Rect2::new(Vector2::new(left, top), Vector2::new(cw, g.h)) });
+            }
+        }
+        for (i, c) in cols.iter().enumerate() {
+            self.vcols.push((c.2, Rect2::new(Vector2::new(lefts[i], pad_t + shift(c.1)), Vector2::new(c.0, c.1.max(1.0)))));
+        }
+        // los rectángulos de línea pasan a ser los de su columna
+        for (l, line) in self.lines.iter_mut().enumerate() {
+            if let Some(ci) = gs.get(self.vline_start.get(l).copied().unwrap_or(usize::MAX)).map(|g| g.col) {
+                line.rect = self.vcols[ci].1;
+            } else if l < self.vcols.len() {
+                line.rect = self.vcols[l].1;
+            }
+        }
+        let content_h = if avail_h < f32::MAX { avail_h } else { max_h.max(20.0) };
+        self.content_size = Vector2::new(inner_w + pad_l + pad_r, content_h + pad_t + pad_b);
+        self.is_overset = self.is_paragraph && self.frame.width > 10.0 && total_w + pad_l + pad_r > self.frame.width + 1.0;
     }
 
     /// Resuelve negrita/cursiva: primero el archivo REAL del estilo
@@ -399,6 +541,9 @@ impl LayoutEngine {
 
     /// Hit-testing: convierte coordenadas locales de ratón a índice de carácter
     pub fn hit_test(&self, point: Vector2) -> usize {
+        if self.vertical {
+            return self.v_hit_test(point);
+        }
         if self.lines.is_empty() {
             return 0;
         }
@@ -470,6 +615,9 @@ impl LayoutEngine {
 
     /// Retorna el rectángulo visual del cursor (caret) para una posición de carácter
     pub fn caret_rect(&self, char_idx: usize) -> Rect2 {
+        if self.vertical {
+            return self.v_caret_rect(char_idx);
+        }
         if self.lines.is_empty() {
             let base_x = if self.is_paragraph { self.frame.padding_left } else { 0.0 };
             let base_y = if self.is_paragraph { self.frame.padding_top } else { 2.0 };
@@ -527,6 +675,14 @@ impl LayoutEngine {
         let mut rects = Vec::new();
         let s = start.min(end);
         let e = start.max(end);
+        if self.vertical {
+            for c in &self.vcells {
+                if c.start < e && c.end > s {
+                    rects.push(c.rect);
+                }
+            }
+            return rects;
+        }
         if s == e || self.lines.is_empty() {
             return rects;
         }
@@ -570,6 +726,58 @@ impl LayoutEngine {
         }
 
         rects
+    }
+
+    /// Vertical: carácter bajo el punto (mitad de arriba de una letra =
+    /// antes de ella; mitad de abajo = después).
+    fn v_hit_test(&self, p: Vector2) -> usize {
+        let mut best: Option<(f32, usize)> = None;
+        for c in &self.vcells {
+            let r = c.rect;
+            let dx = (r.position.x - p.x).max(p.x - (r.position.x + r.size.x)).max(0.0);
+            let dy = (r.position.y - p.y).max(p.y - (r.position.y + r.size.y)).max(0.0);
+            let d = dx * dx * 4.0 + dy * dy;   // la columna pesa más que la altura
+            let idx = if p.y > r.position.y + r.size.y * 0.5 { c.end } else { c.start };
+            if best.map_or(true, |(bd, _)| d < bd) {
+                best = Some((d, idx));
+            }
+        }
+        // columna vacía (línea en blanco) más cerca que cualquier letra
+        for (start, r) in &self.vcols {
+            if p.x >= r.position.x && p.x <= r.position.x + r.size.x
+                && !self.vcells.iter().any(|c| c.rect.position.x == r.position.x) {
+                return *start;
+            }
+        }
+        best.map(|b| b.1).unwrap_or(0)
+    }
+
+    /// Vertical: el cursor es una raya HORIZONTAL encima de la letra.
+    fn v_caret_rect(&self, idx: usize) -> Rect2 {
+        for c in &self.vcells {
+            if c.start == idx {
+                return Rect2::new(c.rect.position, Vector2::new(c.rect.size.x, 2.0));
+            }
+        }
+        // después de la última letra de su columna
+        let mut after: Option<&VCell> = None;
+        for c in &self.vcells {
+            if c.end == idx {
+                after = Some(c);
+            }
+        }
+        // salvo que idx empiece una columna vacía (línea en blanco)
+        for (start, r) in &self.vcols {
+            if *start == idx && !self.vcells.iter().any(|c| c.start >= idx && c.rect.position.x == r.position.x) {
+                if after.map_or(true, |a| a.rect.position.x != r.position.x) {
+                    return Rect2::new(r.position, Vector2::new(r.size.x, 2.0));
+                }
+            }
+        }
+        if let Some(c) = after {
+            return Rect2::new(c.rect.position + Vector2::new(0.0, c.rect.size.y - 2.0), Vector2::new(c.rect.size.x, 2.0));
+        }
+        Rect2::new(Vector2::ZERO, Vector2::new(24.0, 2.0))
     }
 
     /// Dibuja el texto en el CanvasItem de Godot (soporta colores, opacidad, desplazamiento de baseline y trazos por letra/run)
@@ -639,6 +847,7 @@ impl LayoutEngine {
                 // 2 pasadas: contornos (trazo) debajo, relleno encima.
                 for pass in 0..2 {
                     let mut x = 0.0f32;
+                    let mut vk = self.vline_start.get(l_idx).copied().unwrap_or(0);
                     for g in glyphs.iter_shared() {
                         let advance = g.get("advance").and_then(|v| v.try_to::<f32>().ok()).unwrap_or(0.0);
                         let repeat = g.get("repeat").and_then(|v| v.try_to::<i64>().ok()).unwrap_or(1).max(1);
@@ -651,7 +860,12 @@ impl LayoutEngine {
                         for _ in 0..repeat {
                             if let Some(fr) = font_rid {
                                 if index != 0 && fr.is_valid() {
-                                    let gp = baseline + Vector2::new(x, -st.baseline_shift) + offset;
+                                    let gp = if self.vertical {
+                                        pos + self.vglyph_pos.get(vk).copied().unwrap_or(Vector2::ZERO)
+                                            + Vector2::new(st.baseline_shift, 0.0) + offset
+                                    } else {
+                                        baseline + Vector2::new(x, -st.baseline_shift) + offset
+                                    };
                                     let screen_px = font_size as f32 * oversampling;
                                     let vector = raster_cap > 0.0 && screen_px > raster_cap;
                                     // Raster: nunca más de raster_cap px por letra.
@@ -694,6 +908,7 @@ impl LayoutEngine {
                                 }
                             }
                             x += advance;
+                            vk += 1;
                         }
                     }
                 }
@@ -826,6 +1041,7 @@ impl LayoutEngine {
                 let line = &self.lines[l_idx];
                 let baseline = line.rect.position + Vector2::new(0.0, line.ascent);
                 let mut x = 0.0f32;
+                let mut vk = self.vline_start.get(l_idx).copied().unwrap_or(0);
                 for g in ts.shaped_text_get_glyphs(tp.get_line_rid(l)).iter_shared() {
                     let advance = g.get("advance").and_then(|v| v.try_to::<f32>().ok()).unwrap_or(0.0);
                     let repeat = g.get("repeat").and_then(|v| v.try_to::<i64>().ok()).unwrap_or(1).max(1);
@@ -838,7 +1054,12 @@ impl LayoutEngine {
                     for _ in 0..repeat {
                         if let Some(fr) = font_rid {
                             if index != 0 && fr.is_valid() {
-                                let gp = baseline + Vector2::new(x, -st.baseline_shift) + offset;
+                                let gp = if self.vertical {
+                                    self.vglyph_pos.get(vk).copied().unwrap_or(Vector2::ZERO)
+                                        + Vector2::new(st.baseline_shift, 0.0) + offset
+                                } else {
+                                    baseline + Vector2::new(x, -st.baseline_shift) + offset
+                                };
                                 let data = ts.font_get_glyph_contours(fr, REF, index);
                                 let pts: Option<PackedVector3Array> = data.get("points").and_then(|v| v.try_to().ok());
                                 let ends: Option<PackedInt32Array> = data.get("contours").and_then(|v| v.try_to().ok());
@@ -855,12 +1076,14 @@ impl LayoutEngine {
                             }
                         }
                         x += advance;
+                        vk += 1;
                     }
                 }
             }
         }
-        // En párrafos el dibujo se desplaza por el relleno del marco.
-        if self.is_paragraph {
+        // En párrafos el dibujo se desplaza por el relleno del marco
+        // (en vertical el relleno ya va en vglyph_pos).
+        if self.is_paragraph && !self.vertical {
             let d = Vector2::new(self.frame.padding_left, self.frame.padding_top + self.vert_offset);
             for g in &mut out {
                 for (a, _, _) in &mut g.subs {

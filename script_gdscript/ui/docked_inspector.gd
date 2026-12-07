@@ -517,7 +517,7 @@ func _build_ui() -> void:
 		"table_header_bg", "table_header_fg", "table_cell_bg", "table_zebra_bg", "table_text_color", "table_border_color"], "ExtraProps"))
 	extra_group.add_child(_fold("Tipo por esquina", InspectorExtraProps.create(["corner_style_tl", "corner_style_tr", "corner_style_br", "corner_style_bl"], "ExtraCornerTypes")))
 	# dirección, idioma y funciones OpenType: poco usadas → plegadas
-	extra_group.add_child(_fold("Texto avanzado", InspectorExtraProps.create(["text_direction", "text_language", "ot_liga", "ot_dlig", "ot_smcp", "ot_onum", "ot_tnum", "ot_frac", "ot_zero", "ot_ss01", "ot_swsh"], "ExtraTextAdvanced")))
+	extra_group.add_child(_fold("Texto avanzado", InspectorExtraProps.create(["text_orientation", "text_direction", "text_language", "ot_liga", "ot_dlig", "ot_smcp", "ot_onum", "ot_tnum", "ot_frac", "ot_zero", "ot_ss01", "ot_swsh"], "ExtraTextAdvanced")))
 
 	# ── SECCION E: RELLENO (FILL - FILA COMPACTA) ──
 	_build_fill_section()

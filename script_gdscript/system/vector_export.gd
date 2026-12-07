@@ -737,6 +737,10 @@ static func _text(n: Node, xf: Transform2D, op: float, out: Dictionary) -> void:
 				if not polys.is_empty():
 					out["items"].append(_item(_lines(xf, polys, true), c, null, 0.0, op, 0, true))
 			return
+	# ESCRITURA VERTICAL: las letras tal como las coloca el motor nativo
+	# (columnas de derecha a izquierda), ya en curvas
+	if String(n.get_meta("text_orientation", "horizontal")) == "vertical" and _vertical_text(n, xf, op, out):
+		return
 	var txt := String(n.get_meta("text", ""))
 	var dl := n.get_node_or_null("DisplayLabel") as Label
 	if txt == "" and dl:
@@ -752,6 +756,34 @@ static func _text(n: Node, xf: Transform2D, op: float, out: Dictionary) -> void:
 		"color": col, "family": String(n.get_meta("font_family", "sans-serif")),
 		"bold": int(n.get_meta("font_weight", 400)) >= 600, "italic": bool(n.get_meta("font_italic", false)),
 		"line_height": 1.2 + float(n.get_meta("line_spacing", 0)) / 100.0, "opacity": op})
+
+static func _vertical_text(n: Node, xf: Transform2D, op: float, out: Dictionary) -> bool:
+	var vrt = n.get_node_or_null("VectorRichText")
+	if vrt == null or not vrt.has_method("get_glyph_outlines") or not vrt.has_method("is_vertical") or not vrt.is_vertical():
+		return false
+	var local: Transform2D = (vrt as CanvasItem).get_transform() if vrt is CanvasItem else Transform2D.IDENTITY
+	var m := xf * local
+	var any := false
+	for o in vrt.get_glyph_outlines():
+		var subs: Array = []
+		for sd in o["subs"]:
+			var A: PackedVector2Array = sd["anchors"]
+			var I: PackedVector2Array = sd["ins"]
+			var O: PackedVector2Array = sd["outs"]
+			if A.size() < 2:
+				continue
+			var ops: Array = [["M", m * A[0]]]
+			for k in A.size():
+				var k2 := (k + 1) % A.size()
+				ops.append(["C", m * (A[k] + O[k]), m * (A[k2] + I[k2]), m * A[k2]])
+			subs.append({"ops": ops, "closed": true})
+		if subs.is_empty():
+			continue
+		var it := _item(subs, o["fill"], null, 0.0, op, 0, false)
+		it["nonzero_glyphs"] = true
+		out["items"].append(it)
+		any = true
+	return any
 
 # ── geometría → ops (en coordenadas del artboard) ────────────────────────────
 static func _lines(xf: Transform2D, polys: Array, closed: bool) -> Array:

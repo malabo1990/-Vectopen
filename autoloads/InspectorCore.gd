@@ -49,7 +49,7 @@ const PROPS := [
 	"columns", "column_gap",
 	"font_family", "font_weight", "font_italic",
 	"fill_paint", "stroke_paint", "text_align", "text_valign", "text",
-	"text_direction", "text_language", "ot_liga", "ot_dlig", "ot_smcp", "ot_onum", "ot_tnum", "ot_frac", "ot_zero", "ot_ss01", "ot_swsh",
+	"text_orientation", "text_direction", "text_language", "ot_liga", "ot_dlig", "ot_smcp", "ot_onum", "ot_tnum", "ot_frac", "ot_zero", "ot_ss01", "ot_swsh",
 	"corner_tl", "corner_tr", "corner_br", "corner_bl", "corner_style",
 	"corner_style_tl", "corner_style_tr", "corner_style_br", "corner_style_bl",
 	"stroke_cap_start", "stroke_cap_end", "stroke_style",
@@ -382,6 +382,9 @@ func _read(shape, prop):
 				return float(shape.get_meta("text_outline", 0))
 			if "stroke_width" in shape: return shape.stroke_width
 			if shape is Line2D: return shape.width
+			return null
+		"text_orientation":
+			if _is_text(shape): return String(shape.get_meta("text_orientation", "horizontal"))
 			return null
 		"text_direction":
 			if _is_text(shape): return String(shape.get_meta("text_direction", "auto"))
@@ -1685,6 +1688,13 @@ func _write_prop(shape, prop, value) -> void:
 			_write_fill_paint(shape, value)
 		"stroke_paint":
 			_write_stroke_paint(shape, value)
+		"text_orientation":
+			if _is_text(shape):
+				shape.set_meta("text_orientation", "vertical" if String(value) == "vertical" else "horizontal")
+				if String(value) == "vertical" and String(shape.get_meta("text_language", "")) == "":
+					shape.set_meta("text_language", "ja")   # forma de letra japonesa por defecto
+				_apply_script_to_text(shape)
+				_refit_text_shape(shape)
 		"text_direction", "text_language":
 			if _is_text(shape):
 				shape.set_meta(prop, String(value))
@@ -2619,7 +2629,21 @@ func _refit_text_now(shape: Node2D) -> void:
 	var me: Control = shape.get_node_or_null("MultiLineEdit")
 	if me == null: me = shape.get_node_or_null("TitleEdit")
 	var st := String(shape.get_meta("shape_type", ""))
-	if st == "text_paragraph":
+	if st == "text_paragraph" and vrt and vrt.has_method("is_vertical") and vrt.is_vertical():
+		# VERTICAL: el alto del marco lo decide el usuario (las columnas se
+		# cortan ahí) y el ancho crece con las columnas, hacia la izquierda
+		var vh := float(shape.get_meta("height", 300.0))
+		vrt.set_frame_size(Vector2(1.0, vh))
+		var vw := maxf(40.0, vrt.get_content_size().x)
+		vrt.set_frame_size(Vector2(vw, vh))
+		vrt.custom_minimum_size = Vector2(vw, vh)
+		vrt.size = Vector2(vw, vh)
+		shape.set_meta("width", vw)
+		for c in [dl, me]:
+			if c:
+				c.custom_minimum_size = Vector2(vw, vh)
+				c.size = Vector2(vw, vh)
+	elif st == "text_paragraph":
 		var w := float(shape.get_meta("width", 350.0))
 		var h := 100.0
 		if vrt:
