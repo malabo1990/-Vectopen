@@ -483,7 +483,6 @@ func _build_ui() -> void:
 
 	# ── SECCION D: TIPOGRAFÍA (TEXTO CONTEXTUAL) ──
 	_build_typography_section()
-	_embed_full(sec_typography, "res://scenes/ui/panel_tooltext.tscn", "FullTypography")
 
 	# ── SECCIONES PARAMÉTRICAS (CÍRCULO, ESTRELLA, ESQUINAS) ──
 	_build_parametric_circle_section()
@@ -528,14 +527,9 @@ func _build_ui() -> void:
 	# extremos, estilo, perfil y unión), no la fila compacta de antes
 	# («Center/Inside/Outside» a 9 px, ojo y «−»).
 	_build_stroke_section()
-	_embed_full(sec_stroke, "res://scenes/ui/panel_trazos.tscn", "FullStroke")
-	_hook_full_stroke_color.call_deferred()
 
 	# ── SECCION G: EFECTOS (SHADOW - FILA COMPACTA) ──
 	_build_effects_section()
-	_embed_full(sec_effects, "res://scenes/ui/panels/effects/effects.tscn", "FullEffects")
-	_effects_header_add.call_deferred()
-	_stroke_header_add.call_deferred()
 	# (Patrones: botón «Patrones» de la barra de arriba → panel flotante)
 	# Filtros y Vectorizar también aquí (antes solo en la ventana de Smart).
 	content_container.add_child(InspectorFxSections.create(InspectorFxSections.FILTERS, "SecFilters"))
@@ -545,8 +539,37 @@ func _build_ui() -> void:
 
 	# ── SECCION H: EXPORTAR (SOLO CUANDO HAY ELEMENTO SELECCIONADO) ──
 	_build_export_section()
+	# Tipografía, Trazo y Efectos completos (~130 ms) y los módulos plegables:
+	# al arrancar no hay selección y esas secciones están ocultas → se
+	# construyen JUSTO DESPUÉS del primer fotograma (antes, en una prueba o si
+	# algo pide el inspector ya, con ensure_full_panels()).
+	if _built_by_test():
+		ensure_full_panels.call_deferred()
+	else:
+		RenderingServer.frame_post_draw.connect(ensure_full_panels, CONNECT_ONE_SHOT | CONNECT_DEFERRED)
+
+var _full_panels_done := false
+
+## Construye ya los paneles completos (si aún no lo estaban). Idempotente.
+func ensure_full_panels() -> void:
+	if _full_panels_done or not is_inside_tree():
+		return
+	_full_panels_done = true
+	_embed_full(sec_typography, "res://scenes/ui/panel_tooltext.tscn", "FullTypography")
+	_embed_full(sec_stroke, "res://scenes/ui/panel_trazos.tscn", "FullStroke")
+	_embed_full(sec_effects, "res://scenes/ui/panels/effects/effects.tscn", "FullEffects")
+	_hook_full_stroke_color()
+	_effects_header_add()
+	_stroke_header_add()
 	# módulos plegables (clic en el título), como pidió el usuario
-	_setup_collapsibles.call_deferred()
+	_setup_collapsibles()
+	_update_from_inspector()
+
+func _built_by_test() -> bool:
+	for a in OS.get_cmdline_args():
+		if String(a).begins_with("res://test/"):
+			return true
+	return false
 
 const InspectorFxSections = preload("res://script_gdscript/ui/components/inspector_fx_sections.gd")
 const InspectorExtraProps = preload("res://script_gdscript/ui/components/inspector_extra_props.gd")
@@ -2465,6 +2488,9 @@ func _on_selection_size_changed(count: int) -> void:
 			_boolean_bar_panel.visible = show_bool
 
 func _on_inspector_changed(props: Dictionary) -> void:
+	# hay selección antes del primer fotograma: los paneles completos, ya
+	if not _full_panels_done and not props.is_empty():
+		ensure_full_panels()
 	_syncing = true
 	if is_instance_valid(picker_fill) and props.has("fill_color") and not props["fill_color"].get("mixed", false):
 		var col: Color = props["fill_color"]["value"]
