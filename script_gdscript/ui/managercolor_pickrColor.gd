@@ -366,6 +366,7 @@ func _apply_btn_style(btn: Button, is_active: bool) -> void:
 	# color plano y se ven como formas negras (regresión de UX-15).
 	for k in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_hover_pressed_color", "icon_focus_color", "icon_disabled_color"]:
 		btn.add_theme_color_override(k, Color.WHITE)
+	btn.set_meta("icon_untinted", true)   # icono en color: el blanco no es un fallo de contraste
 	btn.add_theme_color_override("font_color", text_col if is_active else muted_col)
 	btn.add_theme_font_size_override("font_size", 11)
 

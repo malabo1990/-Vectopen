@@ -223,5 +223,9 @@ func _on_menu(cmd: int) -> void:
 
 func restyle(title_col: Color, text_col: Color) -> void:
 	_title.add_theme_color_override("font_color", title_col)
-	_empty.add_theme_color_override("font_color", text_col)
+	_title.add_theme_font_size_override("font_size", 10)
+	_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	# texto de ayuda en gris (antes del mismo color que el contenido)
+	_empty.add_theme_color_override("font_color", title_col)
+	_empty.add_theme_font_size_override("font_size", 11)
 	_list.add_theme_color_override("font_color", text_col)

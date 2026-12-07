@@ -171,6 +171,42 @@ static func style_add_button(b: Button) -> void:
 		b.add_theme_color_override(k, c("PANEL_TEXT"))
 	b.add_theme_color_override("font_disabled_color", c("TEXT_DISABLED"))
 
+## Botón «chip» de las barras de los paneles laterales, IGUAL que el de Capas
+## (layers_system._chip_sb): relleno suave sin borde, esquinas 7 px. Activado
+## (toggle): tinte de acento con borde de acento. Todos los estados con texto
+## e icono del tema (antes el tema claro sacaba blanco al pasar el ratón).
+static func style_chip(b: Button, size: Vector2 = Vector2(28, 26)) -> void:
+	b.focus_mode = Control.FOCUS_NONE
+	b.flat = false
+	if size != Vector2.ZERO:
+		b.custom_minimum_size = size
+	b.add_theme_stylebox_override("normal", flat(c("INPUT_BG"), 7, Color(0, 0, 0, 0), 6, 3))
+	b.add_theme_stylebox_override("hover", flat(c("BUTTON_HOVER"), 7, Color(0, 0, 0, 0), 6, 3))
+	b.add_theme_stylebox_override("pressed", flat(c("ACCENT_SOFT"), 7, c("ACCENT"), 6, 3))
+	b.add_theme_stylebox_override("hover_pressed", flat(c("ACCENT_SOFT"), 7, c("ACCENT"), 6, 3))
+	b.add_theme_stylebox_override("disabled", flat(c("INPUT_BG"), 7, Color(0, 0, 0, 0), 6, 3))
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	for k in ["font_color", "font_hover_color", "font_focus_color"]:
+		b.add_theme_color_override(k, c("PANEL_TEXT"))
+	for k in ["font_pressed_color", "font_hover_pressed_color"]:
+		b.add_theme_color_override(k, c("ACCENT"))
+	b.add_theme_color_override("font_disabled_color", c("TEXT_DISABLED"))
+	b.add_theme_color_override("icon_normal_color", c("ICON_PRIMARY"))
+	b.add_theme_color_override("icon_focus_color", c("ICON_PRIMARY"))
+	b.add_theme_color_override("icon_hover_color", c("PANEL_TEXT"))
+	b.add_theme_color_override("icon_pressed_color", c("ACCENT"))
+	b.add_theme_color_override("icon_hover_pressed_color", c("ACCENT"))
+	b.add_theme_color_override("icon_disabled_color", c("TEXT_DISABLED"))
+	b.add_theme_font_size_override("font_size", 12)
+
+## Título de sección de los paneles laterales (COLORES DEL DOCUMENTO,
+## COMPONENTES, RETÍCULA…): versalitas pequeñas en gris, todas iguales.
+static func style_section_title(l: Label) -> void:
+	l.uppercase = true
+	l.add_theme_font_size_override("font_size", 10)
+	l.add_theme_color_override("font_color", c("TEXT_SECONDARY"))
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+
 static func style_icon_button(b: Button, danger: bool) -> void:
 	b.flat = true
 	b.focus_mode = Control.FOCUS_NONE

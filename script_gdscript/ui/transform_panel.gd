@@ -765,14 +765,39 @@ func _position_config_window() -> void:
 	# ancho fijo de 340 y sin límite por abajo: podía salirse de la pantalla).
 	var vp_rect := get_viewport_rect()
 	var safe := Rect2(vp_rect.position + Vector2(28, 28), vp_rect.size - Vector2(36, 36))
-	var win := _config_window.get_combined_minimum_size().max(_config_window.size)
-	var panel_global := global_position
-	var x := panel_global.x - win.x - 8.0                 # a la izquierda del panel
-	if x < safe.position.x:
-		x = panel_global.x + size.x + 8.0                 # o a la derecha
+	var win: Vector2 = _config_window.get_combined_minimum_size().max(_config_window.size)
+	# Junto a la TARJETA entera que contiene este bloque (el inspector
+	# flotante de Smart), no junto al bloque «Diseño»: éste es más estrecho y
+	# la ventana acababa encima del inspector.
+	var host := _host_rect(vp_rect)
+	var room_left := host.position.x - safe.position.x
+	var room_right := safe.end.x - host.end.x
+	var x: float
+	if room_right >= win.x + 8.0 and (room_right >= room_left or room_left < win.x + 8.0):
+		x = host.end.x + 8.0                               # a la derecha
+	elif room_left >= win.x + 8.0:
+		x = host.position.x - win.x - 8.0                  # a la izquierda
+	else:
+		x = host.end.x + 8.0 if room_right >= room_left else host.position.x - win.x - 8.0
 	x = clampf(x, safe.position.x, maxf(safe.position.x, safe.end.x - win.x))
-	var y := clampf(panel_global.y - 10.0, safe.position.y, maxf(safe.position.y, safe.end.y - win.y))
+	var y := clampf(host.position.y, safe.position.y, maxf(safe.position.y, safe.end.y - win.y))
 	_config_window.global_position = AdaptiveUIManager.fit_floating(self, Rect2(Vector2(x, y), win)).position
+
+## Rectángulo global de la tarjeta flotante que contiene este panel: sube por
+## los padres mientras no ocupen casi toda la ventana (capas a pantalla
+## completa, raíz de la interfaz).
+func _host_rect(vp_rect: Rect2) -> Rect2:
+	var r := get_global_rect()
+	var n := get_parent()
+	while n is Control:
+		var c := n as Control
+		var gr := c.get_global_rect()
+		if gr.size.x > vp_rect.size.x * 0.6 or gr.size.y > vp_rect.size.y * 0.95:
+			break
+		if c.is_visible_in_tree() and gr.size.x > 0.0:
+			r = r.merge(gr)
+		n = n.get_parent()
+	return r
 
 func _on_preset_size_applied(_w: float, _h: float, _name: String) -> void:
 	_refresh()

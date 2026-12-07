@@ -105,6 +105,7 @@ func _verificar_referencias() -> void:
 ## UX-20: panel compacto (antes 460×458 casi vacío), textos en español y el
 ## contador con el valor real (decía «2» con 3 colores).
 const PANEL_W := 300.0
+var _refit_done := false
 const PAD := 14
 
 func _configurar_componentes() -> void:
@@ -147,6 +148,16 @@ func _fit_size() -> void:
 	var h := margin.get_combined_minimum_size().y
 	custom_minimum_size = Vector2(PANEL_W, h)
 	size = Vector2(PANEL_W, h)
+	# El FlowContainer calcula su alto con el ANCHO que tenía: con el ancho
+	# nuevo, otra pasada (antes quedaba mucho espacio vacío debajo).
+	if not _refit_done:
+		_refit_done = true
+		await get_tree().process_frame
+		_refit_done = false
+		if is_inside_tree():
+			h = margin.get_combined_minimum_size().y
+			custom_minimum_size = Vector2(PANEL_W, h)
+			size = Vector2(PANEL_W, h)
 	# Con el tamaño nuevo, el selector la vuelve a colocar dentro de la pantalla.
 	var g := _gestor()
 	if g and g.has_method("_on_picker_moved"):
@@ -189,49 +200,44 @@ func _actualizar_paleta_interfaz(cantidad: int) -> void:
 			# Centro Perfecto
 			color_calculado = color_base
 			
-		# 3. Creación del Nodo de Interfaz Inyectado
-		var cell := PanelContainer.new()
-		cell.custom_minimum_size = sample_min_size
+		# 3. Muestra + su código debajo (antes el código iba DENTRO de la
+		# muestra y no cabía: «#3366E6» se salía por los lados)
+		var hex := "#" + color_calculado.to_html(false).to_upper()
+		var cell := VBoxContainer.new()
+		cell.add_theme_constant_override("separation", 3)
+		cell.custom_minimum_size = Vector2(46, 0)
+		cell.mouse_filter = Control.MOUSE_FILTER_STOP
 		cell.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		cell.tooltip_text = "#" + color_calculado.to_html(false).to_upper()
+		cell.tooltip_text = hex
 
 		# Rounded swatch; the reference color gets an interactive ring
 		var is_base := color_calculado.is_equal_approx(color_base)
 		var tm := get_node_or_null("/root/ThemeManager")
 		var ring: Color = tm.get_interactive_color() if (tm and tm.has_method("get_interactive_color")) else ProUIStyle.col("ACCENT")
-		var sw := ProUIStyle.flat(color_calculado, 6, ring if is_base else ProUIStyle.col("BORDER"))
+		var swatch := Panel.new()
+		swatch.custom_minimum_size = Vector2(46, 34)
+		swatch.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var sw := ProUIStyle.flat(color_calculado, 7, ring if is_base else ProUIStyle.col("BORDER"))
 		if is_base:
 			sw.set_border_width_all(2)
-		cell.add_theme_stylebox_override("panel", sw)
+		swatch.add_theme_stylebox_override("panel", sw)
+		cell.add_child(swatch)
 		var color_box := ColorRect.new()   # keeps the color for the click handler
 		color_box.color = color_calculado
 		color_box.visible = false
 		cell.add_child(color_box)
-		
-		# Texto en formato HEX con contraste inteligente y sombra garantizada
+
 		var label_hex := Label.new()
-		label_hex.text = "#" + color_calculado.to_html(false).to_upper()
-		label_hex.add_theme_font_size_override("font_size", font_size_hex)
-		
-		var lum: float = 0.299 * color_calculado.r + 0.587 * color_calculado.g + 0.114 * color_calculado.b
-		if lum > 0.55:
-			label_hex.add_theme_color_override("font_color", Color(0.10, 0.10, 0.14, 1.0))
-			label_hex.add_theme_color_override("font_shadow_color", Color(1, 1, 1, 0.6))
-		else:
-			label_hex.add_theme_color_override("font_color", Color(0.98, 0.98, 1.0, 1.0))
-			label_hex.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.6))
-		label_hex.add_theme_constant_override("shadow_offset_x", 1)
-		label_hex.add_theme_constant_override("shadow_offset_y", 1)
-		
+		label_hex.text = hex.substr(1)
 		label_hex.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		label_hex.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-		label_hex.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-		label_hex.offset_bottom = -4.0
+		label_hex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		label_hex.add_theme_font_size_override("font_size", font_size_hex)
+		label_hex.add_theme_color_override("font_color", ProUIStyle.col("PANEL_TEXT") if is_base else ProUIStyle.col("TEXT_SECONDARY"))
 		cell.add_child(label_hex)
-		
+
 		# Evento de clic: Si pulsas la muestra, se convierte en el nuevo color de referencia
 		cell.gui_input.connect(func(event): _on_cell_clicked(event, color_box.color))
-		
+
 		container_samples.add_child(cell)
 	_fit_size.call_deferred()
 

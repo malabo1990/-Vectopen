@@ -177,6 +177,12 @@ func _apply_theme_colors() -> void:
 		search_edit.remove_theme_stylebox_override("normal")
 		search_edit.remove_theme_stylebox_override("focus")
 		search_edit.remove_theme_color_override("font_color")
+		# margen interior: la lupa y el texto no tocan el borde (la lupa salía cortada)
+		for st in ["normal", "focus"]:
+			var ssb := search_edit.get_theme_stylebox(st).duplicate() as StyleBox
+			ssb.content_margin_left = 10
+			ssb.content_margin_right = 10
+			search_edit.add_theme_stylebox_override(st, ssb)
 	for le in [custom_w_edit, custom_h_edit]:
 		if le:
 			le.remove_theme_stylebox_override("normal")
@@ -327,7 +333,16 @@ func _update_orientation_button() -> void:
 	btn_orientation.add_theme_stylebox_override("normal", on_sb if is_landscape else ProUIStyle.flat(ProUIStyle.col("BUTTON_BG"), 6, ProUIStyle.col("BORDER"), 8, 4))
 	btn_orientation.add_theme_stylebox_override("hover", ProUIStyle.flat(ProUIStyle.col("BUTTON_HOVER"), 6, ProUIStyle.col("BORDER_STRONG"), 8, 4))
 	btn_orientation.add_theme_stylebox_override("pressed", ProUIStyle.flat(ProUIStyle.col("BUTTON_PRESSED"), 6, ProUIStyle.col("ACCENT"), 8, 4))
-	for k in ["font_color", "font_hover_color", "font_pressed_color"]:
+	# dibujo de la página a la izquierda y el texto justo detrás (antes el
+	# texto iba pegado a la derecha con un hueco en medio)
+	btn_orientation.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	for st in ["normal", "hover", "pressed"]:
+		var osb := btn_orientation.get_theme_stylebox(st) as StyleBoxFlat
+		if osb:
+			osb.content_margin_left = 32
+			osb.content_margin_right = 12
+	btn_orientation.custom_minimum_size = Vector2(0, 28)
+	for k in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
 		btn_orientation.add_theme_color_override(k, ProUIStyle.col("PANEL_TEXT"))
 	btn_orientation.add_theme_font_size_override("font_size", 11)
 	if is_instance_valid(_orient_glyph):

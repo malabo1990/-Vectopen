@@ -77,7 +77,7 @@ func _init() -> void:
 	_zoom.min_value = 32
 	_zoom.max_value = 128
 	_zoom.step = 4
-	_zoom.custom_minimum_size = Vector2(80, 0)
+	_zoom.custom_minimum_size = Vector2(64, 0)
 	_zoom.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_zoom.tooltip_text = "Tamaño de las miniaturas"
 	_zoom.value_changed.connect(func(v: float) -> void: set_thumb_size(int(v)))
@@ -94,7 +94,7 @@ func _init() -> void:
 	var body := VBoxContainer.new()
 	body.name = "Body"
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	body.add_theme_constant_override("separation", 4)
+	body.add_theme_constant_override("separation", 12)
 	scroll.add_child(body)
 	# Colores globales del documento (encargo 25: manual de marca)
 	body.add_child(preload("res://script_gdscript/ui/components/doc_colors_row.gd").new())
@@ -194,7 +194,7 @@ func set_thumb_size(px: int) -> void:
 	thumb_size = clampi(px, 32, 128)
 	for g in find_children("*", "ItemList", true, false):
 		g.fixed_icon_size = Vector2i(thumb_size, thumb_size)
-		g.fixed_column_width = thumb_size + 28
+		g.fixed_column_width = thumb_size + 20
 	if _zoom and int(_zoom.value) != thumb_size:
 		_zoom.set_value_no_signal(thumb_size)
 	var cfg := ConfigFile.new()
@@ -269,9 +269,12 @@ func _make_section(s: Dictionary, items: Array, searching: bool) -> Control:
 	grid.icon_mode = ItemList.ICON_MODE_TOP
 	grid.max_columns = 0
 	grid.same_column_width = true
-	grid.fixed_column_width = thumb_size + 28
+	grid.fixed_column_width = thumb_size + 20
 	grid.fixed_icon_size = Vector2i(thumb_size, thumb_size)
-	grid.max_text_lines = 2
+	# una línea con «…»: antes dos líneas cortadas a mitad de palabra
+	grid.max_text_lines = 1
+	grid.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	grid.icon_scale = 1.0
 	grid.auto_height = true
 	grid.select_mode = ItemList.SELECT_SINGLE
 	grid.allow_rmb_select = true   # sin esto el clic derecho no llega (menú del recurso)
@@ -284,6 +287,7 @@ func _make_section(s: Dictionary, items: Array, searching: bool) -> Control:
 		var idx := grid.add_item(String(it["name"]), tex)
 		grid.set_item_metadata(idx, it)
 		grid.set_item_tooltip(idx, "%s\nArrastra al artboard o a otra sección · doble clic: colocar" % it["name"])
+	grid.set_meta("empty", items.is_empty())
 	if items.is_empty():
 		var idx2 := grid.add_item("Suelta aquí")
 		grid.set_item_selectable(idx2, false)
@@ -581,18 +585,18 @@ func restyle() -> void:
 	ProUIStyle.style_line_edit(_search)
 	ProUIStyle.style_slider(_zoom)
 	for b in find_children("*", "Button", true, false):
-		if b == _add_btn or b.has_meta("small"):
-			b.add_theme_font_size_override("font_size", 11)
-			b.add_theme_color_override("font_color", FxUI.c("PANEL_TEXT"))
-			b.add_theme_stylebox_override("normal", FxUI.flat(FxUI.c("INPUT_BG"), 5, FxUI.c("INPUT_BORDER"), 8, 2))
-			b.add_theme_stylebox_override("hover", FxUI.flat(FxUI.c("BUTTON_HOVER"), 5, FxUI.c("BORDER_STRONG"), 8, 2))
-			b.add_theme_stylebox_override("pressed", FxUI.flat(FxUI.c("BUTTON_PRESSED"), 5, FxUI.c("ACCENT"), 8, 2))
-			b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+		if b == _add_btn:
+			FxUI.style_add_button(b)
+		elif b.has_meta("small"):
+			# «⋯» y «+»: los mismos chips que la barra de Capas
+			FxUI.style_chip(b, Vector2(26, 24))
 		elif b is SectionHeader:
 			var active: bool = b.get_meta("active", false)
 			b.add_theme_font_size_override("font_size", 11)
 			b.add_theme_color_override("font_color", FxUI.c("PANEL_TEXT") if active else FxUI.c("TEXT_SECONDARY"))
 			b.add_theme_color_override("font_hover_color", FxUI.c("PANEL_TEXT"))
+			b.add_theme_color_override("font_pressed_color", FxUI.c("PANEL_TEXT"))
+			b.add_theme_color_override("font_hover_pressed_color", FxUI.c("PANEL_TEXT"))
 			var bg := FxUI.c("ACCENT_SOFT") if b.get_meta("drop_hover", false) else (FxUI.c("SURFACE_RAISED") if active else Color(0, 0, 0, 0))
 			b.add_theme_stylebox_override("normal", FxUI.flat(bg, 4, FxUI.c("ACCENT") if b.get_meta("drop_hover", false) else Color(0, 0, 0, 0), 6, 1))
 			b.add_theme_stylebox_override("hover", FxUI.flat(FxUI.c("BUTTON_HOVER"), 4, Color(0, 0, 0, 0), 6, 1))
@@ -600,14 +604,23 @@ func restyle() -> void:
 			b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	for g in find_children("*", "ItemList", true, false):
 		var hov: bool = g.get_meta("drop_hover", false)
-		g.add_theme_stylebox_override("panel", FxUI.flat(FxUI.c("ACCENT_SOFT") if hov else FxUI.c("INPUT_BG"), 6, FxUI.c("ACCENT") if hov else FxUI.c("BORDER"), 4, 4))
+		# rejilla sin caja propia (como la lista de Capas); al arrastrar encima,
+		# tinte de acento para ver dónde cae
+		g.add_theme_stylebox_override("panel", FxUI.flat(FxUI.c("ACCENT_SOFT") if hov else Color(0, 0, 0, 0), 7, FxUI.c("ACCENT") if hov else (FxUI.c("BORDER") if g.get_meta("empty", false) else Color(0, 0, 0, 0)), 2, 4))
 		g.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-		g.add_theme_stylebox_override("selected", FxUI.flat(FxUI.c("ACCENT_SOFT"), 6))
-		g.add_theme_stylebox_override("selected_focus", FxUI.flat(FxUI.c("ACCENT_SOFT"), 6))
-		g.add_theme_stylebox_override("hovered", FxUI.flat(FxUI.c("BUTTON_HOVER"), 6))
-		g.add_theme_color_override("font_color", FxUI.c("PANEL_TEXT"))
+		g.add_theme_stylebox_override("selected", FxUI.flat(FxUI.c("ACCENT_SOFT"), 7, FxUI.c("ACCENT")))
+		g.add_theme_stylebox_override("selected_focus", FxUI.flat(FxUI.c("ACCENT_SOFT"), 7, FxUI.c("ACCENT")))
+		g.add_theme_stylebox_override("hovered", FxUI.flat(FxUI.c("BUTTON_HOVER"), 7))
+		g.add_theme_stylebox_override("hovered_selected", FxUI.flat(FxUI.c("ACCENT_SOFT"), 7, FxUI.c("ACCENT")))
+		g.add_theme_stylebox_override("hovered_selected_focus", FxUI.flat(FxUI.c("ACCENT_SOFT"), 7, FxUI.c("ACCENT")))
+		g.add_theme_constant_override("h_separation", 6)
+		g.add_theme_constant_override("v_separation", 6)
+		g.add_theme_constant_override("icon_margin", 4)
+		g.add_theme_color_override("font_color", FxUI.c("TEXT_SECONDARY"))
+		g.add_theme_color_override("font_hovered_color", FxUI.c("PANEL_TEXT"))
 		g.add_theme_color_override("font_selected_color", FxUI.c("PANEL_TEXT"))
-		g.add_theme_color_override("font_disabled_color", FxUI.c("TEXT_SECONDARY"))
+		g.add_theme_color_override("font_hovered_selected_color", FxUI.c("PANEL_TEXT"))
+		g.add_theme_color_override("font_disabled_color", FxUI.c("TEXT_DISABLED"))
 		g.add_theme_font_size_override("font_size", 11)
 	_status.add_theme_color_override("font_color", FxUI.c("TEXT_SECONDARY"))
 	for m in [_cat_menu, _item_menu, _sub_menu, _move_cat_menu]:

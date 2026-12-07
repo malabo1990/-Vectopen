@@ -36,6 +36,7 @@ var _goto: LineEdit = null
 var _scroll: ScrollContainer = null
 var grid: Control = null
 var _drag_from := -1
+var _hover_i := -1                # página bajo el ratón (resaltado)
 var _drop_at := -1
 
 enum ViewMode { SIMPLE, SPREAD, GRID }
@@ -59,15 +60,11 @@ func _init() -> void:
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 6)
 	add_child(head)
-	var title := Label.new()
-	title.text = "PÁGINAS"
-	title.add_theme_font_size_override("font_size", 11)
-	title.set_meta("muted", true)
-	head.add_child(title)
+	# el título «PÁGINAS» lo pone la barra del panel (antes salía dos veces)
 	_count = Label.new()
 	_count.name = "Count"
 	_count.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_count.add_theme_font_size_override("font_size", 10)
+	_count.add_theme_font_size_override("font_size", 11)
 	_count.set_meta("muted", true)
 	head.add_child(_count)
 	_goto = LineEdit.new()
@@ -105,15 +102,14 @@ func _init() -> void:
 	for spec in [["ModeSimple", "▯", "Página simple: miniaturas en fila", ViewMode.SIMPLE],
 			["ModeSpread", "▯▯", "Pliegos enfrentados (libro): portada sola y luego 2‑3, 4‑5…", ViewMode.SPREAD],
 			["ModeGrid", "▦", "Rejilla: columnas que llenan el panel (redes sociales, carteles)", ViewMode.GRID]]:
-		var mb := Button.new()
+		var mb := ModeButton.new()
+		mb.kind = spec[3]
 		mb.name = spec[0]
-		mb.text = spec[1]
 		mb.tooltip_text = spec[2]
 		mb.toggle_mode = true
 		mb.button_group = group
 		mb.focus_mode = Control.FOCUS_NONE
 		mb.custom_minimum_size = Vector2(28, 24)
-		mb.add_theme_font_size_override("font_size", 12)
 		var m: int = spec[3]
 		mb.pressed.connect(func() -> void: set_view_mode(m))
 		bar.add_child(mb)
@@ -150,6 +146,10 @@ func _init() -> void:
 	grid.focus_mode = Control.FOCUS_CLICK
 	grid.draw.connect(_draw_grid)
 	grid.gui_input.connect(_on_grid_input)
+	grid.mouse_exited.connect(func() -> void:
+		if _hover_i >= 0:
+			_hover_i = -1
+			grid.queue_redraw())
 	grid.resized.connect(func() -> void:
 		if absf(grid.size.x - _laid_w) > 0.5:
 			_relayout())
@@ -174,6 +174,9 @@ func _ready() -> void:
 	_load_prefs()
 	restyle()
 	refresh()
+	var host := get_parent() as Control
+	if host:
+		host.resized.connect(_fit_height)
 
 func _process(_dt: float) -> void:
 	# sin pantalla (pruebas) no hay nada que ver: no generar miniaturas
@@ -321,7 +324,18 @@ func _box_w() -> float:
 
 func _cell_size() -> Vector2:
 	var bw := _box_w()
-	return Vector2(bw + CELL_PAD * 2.0, bw * 1.414 + LABEL_H + CELL_PAD * 2.0)
+	return Vector2(bw + CELL_PAD * 2.0, bw * _aspect + LABEL_H + CELL_PAD * 2.0)
+
+## Alto / ancho de la página más alta del documento (0,4 … 1,6): las celdas
+## se ajustan a las páginas reales en vez de suponer A4 vertical.
+var _aspect := 1.414
+func _update_aspect() -> void:
+	var a := 0.0
+	for ab in pages():
+		var sz: Vector2 = ab.artboard_size if "artboard_size" in ab else Vector2(794, 1123)
+		if sz.x > 0.0:
+			a = maxf(a, sz.y / sz.x)
+	_aspect = clampf(a, 0.4, 1.6) if a > 0.0 else 1.414
 
 func _cols() -> int:
 	if view_mode == ViewMode.GRID:
@@ -342,6 +356,7 @@ static func spreads(n: int) -> Array:
 
 func _build_rects() -> void:
 	_rects.clear()
+	_update_aspect()
 	var n := pages().size()
 	var cs := _cell_size()
 	var w := maxf(grid.size.x, 1.0)
@@ -383,7 +398,26 @@ func _relayout() -> void:
 	_build_rects()
 	_laid_w = grid.size.x
 	grid.custom_minimum_size = Vector2(0, _content_h + 4.0)
+	_fit_height()
 	grid.queue_redraw()
+
+## Pocas páginas: la zona de miniaturas mide lo que su contenido y lo de
+## debajo (retícula, maestras) sube; muchas: se reparte el alto como antes.
+## (Antes quedaba un hueco grande bajo dos miniaturas.)
+func _fit_height() -> void:
+	var host := get_parent() as Control
+	if _scroll == null or host == null or host.size.y <= 0.0:
+		return
+	var need := _content_h + 8.0
+	var fits := need + _scroll.position.y < host.size.y * 0.55
+	var flags := Control.SIZE_FILL if fits else Control.SIZE_EXPAND_FILL
+	var min_h := clampf(need, 90.0, 160.0) if fits else 160.0
+	if size_flags_vertical != flags:
+		size_flags_vertical = flags
+	if fits:
+		_scroll.custom_minimum_size.y = maxf(min_h, need)
+	elif _scroll.custom_minimum_size.y != 160.0:
+		_scroll.custom_minimum_size.y = 160.0
 
 func _index_at(p: Vector2) -> int:
 	if _rects.size() != pages().size():
@@ -472,7 +506,7 @@ func _draw_grid() -> void:
 	if ps.is_empty():
 		return
 	var font := get_theme_default_font()
-	var fs := 10
+	var fs := 11
 	var acc := FxUI.c("ACCENT")
 	var text := FxUI.c("PANEL_TEXT")
 	var muted := FxUI.c("TEXT_SECONDARY")
@@ -489,7 +523,9 @@ func _draw_grid() -> void:
 		@warning_ignore("shadowed_variable_base_class")
 		var tr := Rect2(cell.position + Vector2(CELL_PAD + (box_w - tsz.x) * 0.5, CELL_PAD + (box_h - tsz.y) * 0.5), tsz)
 		if selected.has(ab):
-			grid.draw_rect(cell.grow(-2), Color(acc.r, acc.g, acc.b, 0.16), true)
+			grid.draw_style_box(FxUI.flat(FxUI.c("ACCENT_SOFT"), 7), cell.grow(-2))
+		elif i == _hover_i:
+			grid.draw_style_box(FxUI.flat(FxUI.c("BUTTON_HOVER"), 7), cell.grow(-2))
 		var e: Dictionary = _cache.get(ab.get_instance_id(), {})
 		if e.has("tex"):
 			grid.draw_texture_rect(e["tex"], tr, false)
@@ -497,10 +533,10 @@ func _draw_grid() -> void:
 			# aún generándose: gris claro (no parece una página en blanco)
 			grid.draw_rect(tr, Color(0.86, 0.87, 0.9), true)
 		grid.draw_rect(tr, acc if ab == a else FxUI.c("BORDER"), false, 2.0 if ab == a else 1.0)
-		var label := "%d  %s" % [i + 1, ab.name]
-		var ly := cell.position.y + cell.size.y - CELL_PAD - 4.0
+		var label := "%d · %s" % [i + 1, ab.name]
+		var ly := cell.position.y + cell.size.y - CELL_PAD - 3.0
 		grid.draw_string(font, Vector2(cell.position.x + CELL_PAD, ly), label, HORIZONTAL_ALIGNMENT_CENTER,
-			cell.size.x - CELL_PAD * 2.0, fs, text if ab == a else muted)
+			cell.size.x - CELL_PAD * 2.0, fs, acc if ab == a else (text if selected.has(ab) or i == _hover_i else muted))
 	if _drop_at >= 0:
 		var r := _cell_rect(mini(_drop_at, ps.size() - 1))
 		var x := r.position.x if _drop_at < ps.size() else r.end.x
@@ -542,6 +578,11 @@ func _on_grid_input(ev: InputEvent) -> void:
 			_drop_at = -1
 			grid.queue_redraw()
 		grid.accept_event()
+	elif ev is InputEventMouseMotion and _drag_from < 0:
+		var h := _index_at(ev.position)
+		if h != _hover_i:
+			_hover_i = h
+			grid.queue_redraw()
 	elif ev is InputEventMouseMotion and _drag_from >= 0 and (ev.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
 		var start := _cell_rect(_drag_from).get_center()
 		if _drop_at >= 0 or ev.position.distance_to(start) > 14.0:
@@ -747,12 +788,11 @@ func restyle() -> void:
 	for l in find_children("*", "Label", true, false):
 		l.add_theme_color_override("font_color", FxUI.c("TEXT_SECONDARY") if l.has_meta("muted") else FxUI.c("PANEL_TEXT"))
 	for b in find_children("*", "Button", true, false):
-		b.add_theme_stylebox_override("normal", FxUI.flat(FxUI.c("INPUT_BG"), 4, FxUI.c("INPUT_BORDER"), 6, 0))
-		b.add_theme_stylebox_override("hover", FxUI.flat(FxUI.c("BUTTON_HOVER"), 4, FxUI.c("BORDER_STRONG"), 6, 0))
-		b.add_theme_stylebox_override("pressed", FxUI.flat(FxUI.c("BUTTON_PRESSED"), 4, FxUI.c("ACCENT"), 6, 0))
-		b.add_theme_color_override("font_color", FxUI.c("PANEL_TEXT"))
+		# mismos botones «chip» que la barra de Capas
+		FxUI.style_chip(b, Vector2(28, 26))
 		if b.has_meta("icon_path"):
-			b.icon = ProUIStyle.icon(String(b.get_meta("icon_path")), FxUI.c("ICON_PRIMARY"), 14)
+			# blanco: el color lo pone icon_*_color de cada estado (style_chip)
+			b.icon = ProUIStyle.icon(String(b.get_meta("icon_path")), Color.WHITE, 14)
 			b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	if _goto:
 		ProUIStyle.style_line_edit(_goto)
@@ -761,3 +801,24 @@ func restyle() -> void:
 		ProUIStyle.style_slider(zs)
 	if grid:
 		grid.queue_redraw()
+
+
+## Botón de modo de vista con su dibujo (página, pliego, rejilla) en vez de
+## los caracteres ▯ ▯▯ ▦ (cada fuente los pinta distinto). Color según el
+## estado, como los iconos de los chips.
+class ModeButton extends Button:
+	var kind := 0
+	func _draw() -> void:
+		var col: Color = FxUI.c("ACCENT") if button_pressed else (FxUI.c("PANEL_TEXT") if is_hovered() else FxUI.c("ICON_PRIMARY"))
+		var c := size * 0.5
+		var w := 1.4
+		match kind:
+			0:
+				draw_rect(Rect2(c - Vector2(4.5, 6.5), Vector2(9, 13)), col, false, w)
+			1:
+				draw_rect(Rect2(c - Vector2(8.5, 5.5), Vector2(8, 11)), col, false, w)
+				draw_rect(Rect2(c - Vector2(0.5, 5.5), Vector2(8, 11)), col, false, w)
+			_:
+				for yy in 2:
+					for xx in 3:
+						draw_rect(Rect2(c + Vector2(-8.0 + xx * 6.0, -5.5 + yy * 6.0), Vector2(4.5, 4.5)), col, false, w)

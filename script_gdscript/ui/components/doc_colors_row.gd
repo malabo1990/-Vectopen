@@ -19,13 +19,17 @@ var _picker_popup: PopupPanel
 var _picker: ColorPicker
 
 var _head: Label
+var _add: Button
+const FxUI = preload("res://script_gdscript/ui/panels/effects/fx_ui.gd")
 
 func _on_theme_changed(_m = null) -> void:
 	_paint_head()
 
 func _paint_head() -> void:
 	if is_instance_valid(_head):
-		_head.add_theme_color_override("font_color", ProUIStyle.col("TEXT_SECONDARY"))
+		FxUI.style_section_title(_head)
+	if is_instance_valid(_add):
+		FxUI.style_chip(_add, Vector2(24, 22))
 
 func _init() -> void:
 	name = "DocColorsRow"
@@ -43,7 +47,20 @@ func _init() -> void:
 		tm.theme_changed.connect(_on_theme_changed)
 	head.tooltip_text = tr("Colores globales: al cambiar uno cambian todos los objetos que lo usan. Clic = relleno, Mayús + clic = trazo, clic derecho = editar")
 	head.mouse_filter = Control.MOUSE_FILTER_PASS
-	add_child(head)
+	head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# título y «+» en la misma fila, como «Componentes» (antes el «+» iba
+	# suelto detrás de las muestras)
+	var head_row := HBoxContainer.new()
+	head_row.name = "HeadRow"
+	add_child(head_row)
+	head_row.add_child(head)
+	_add = Button.new()
+	_add.name = "AddDocColor"
+	_add.text = "+"
+	_add.tooltip_text = tr("Nuevo color global con el relleno del objeto seleccionado")
+	_add.pressed.connect(add_from_selection)
+	head_row.add_child(_add)
+	_paint_head()
 	_row = HFlowContainer.new()
 	_row.add_theme_constant_override("h_separation", 4)
 	_row.add_theme_constant_override("v_separation", 4)
@@ -84,14 +101,7 @@ func refresh() -> void:
 		var id := String(e["id"])
 		b.gui_input.connect(func(ev: InputEvent) -> void: _on_swatch_input(ev, id))
 		_row.add_child(b)
-	var add := Button.new()
-	add.name = "AddDocColor"
-	add.text = "+"
-	add.focus_mode = Control.FOCUS_NONE
-	add.custom_minimum_size = Vector2(22, 22)
-	add.tooltip_text = tr("Nuevo color global con el relleno del objeto seleccionado")
-	add.pressed.connect(add_from_selection)
-	_row.add_child(add)
+	_row.visible = not GC.all().is_empty()
 
 func _on_swatch_input(ev: InputEvent, id: String) -> void:
 	if not (ev is InputEventMouseButton and ev.pressed):

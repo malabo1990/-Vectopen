@@ -584,6 +584,29 @@ func _apply_theme_resource() -> void:
 		return
 	ui_theme = theme
 	get_tree().root.theme = theme
+	# Los paneles que cuelgan de un CanvasLayer (Capas, Páginas, Recursos,
+	# inspector, barras…) NO heredan el tema de la ventana: lo que no fijaban
+	# a mano (color del texto / icono con el ratón encima, botón activado con
+	# el ratón encima…) salía del tema por defecto de Godot, que es OSCURO:
+	# texto e icono blancos sobre el gris claro del tema blanco. Se vuelca el
+	# tema de Vectopen también sobre el de por defecto.
+	# Solo los COLORES y el fondo de «activado + ratón encima» (con los
+	# márgenes del de Godot): copiar el tema entero cambiaba márgenes y
+	# tamaños de paneles que se apoyan en el de por defecto.
+	var base := ThemeDB.get_default_theme()
+	if base:
+		for t in theme.get_color_type_list():
+			for c in theme.get_color_list(t):
+				base.set_color(c, t, theme.get_color(c, t))
+		for t in ["Button", "OptionButton", "CheckBox", "CheckButton", "MenuButton"]:
+			var src := theme.get_stylebox("hover_pressed", t if theme.has_stylebox("hover_pressed", t) else "Button")
+			if src and base.has_stylebox("pressed", t):
+				var sb := src.duplicate() as StyleBox
+				var ref := base.get_stylebox("pressed", t)
+				for side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
+					sb.set_content_margin(side, ref.get_content_margin(side))
+				base.set_stylebox("hover_pressed", t, sb)
+		get_tree().root.propagate_notification(Control.NOTIFICATION_THEME_CHANGED)
 	_apply_tooltip_fallback(theme)
 	for n in get_tree().get_nodes_in_group(UI_THEME_GROUP):
 		if n is Control and is_instance_valid(n):
@@ -630,7 +653,10 @@ func _build_theme() -> Theme:
 	theme.set_stylebox("pressed", "Button", _flat(get_color(Slot.BUTTON_PRESSED), 6, border))
 	theme.set_stylebox("focus", "Button", _flat(Color(0, 0, 0, 0), 6, accent))
 	theme.set_stylebox("disabled", "Button", _flat(get_color(Slot.BUTTON_BG), 6, border))
-	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+	# activado (toggle) con el ratón encima: antes caía en el de Godot (gris
+	# oscuro con texto blanco) también en el tema claro
+	theme.set_stylebox("hover_pressed", "Button", _flat(_hover(get_color(Slot.BUTTON_PRESSED)), 6, border))
+	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
 		theme.set_color(c, "Button", text_primary)
 	theme.set_color("font_disabled_color", "Button", text_disabled)
 	var icon_primary := get_color(Slot.ICON_PRIMARY)
@@ -638,6 +664,7 @@ func _build_theme() -> Theme:
 	theme.set_color("icon_normal_color", "Button", icon_primary)
 	theme.set_color("icon_hover_color", "Button", text_primary)
 	theme.set_color("icon_pressed_color", "Button", accent)
+	theme.set_color("icon_hover_pressed_color", "Button", accent)
 	theme.set_color("icon_focus_color", "Button", icon_primary)
 	theme.set_color("icon_disabled_color", "Button", icon_muted)
 	theme.set_font_size("font_size", "Button", 13)
@@ -716,8 +743,10 @@ func _build_theme() -> Theme:
 	theme.set_stylebox("pressed", "OptionButton", _pad(_flat(get_color(Slot.BUTTON_PRESSED), 4, accent)))
 	theme.set_stylebox("focus", "OptionButton", _pad(_flat(Color(0, 0, 0, 0), 4, accent)))
 	theme.set_stylebox("disabled", "OptionButton", _pad(_flat(get_color(Slot.INPUT_BG), 4, border)))
-	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+	theme.set_stylebox("hover_pressed", "OptionButton", _pad(_flat(get_color(Slot.INPUT_HOVER), 4, accent)))
+	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
 		theme.set_color(c, "OptionButton", text_primary)
+	theme.set_color("icon_hover_color", "OptionButton", text_primary)
 	theme.set_color("font_disabled_color", "OptionButton", text_disabled)
 	theme.set_color("icon_normal_color", "OptionButton", text_secondary)
 
@@ -774,6 +803,13 @@ func _build_theme() -> Theme:
 		theme.set_icon("checked", "CheckBox", toggle_on)
 		theme.set_icon("unchecked", "CheckBox", toggle_off)
 
+	# Las clases hijas de Button que el tema de Godot define aparte (su texto
+	# es blanco): con los colores de Button para que no salgan blancas al
+	# pasar el ratón en el tema claro (ver _apply_theme_resource).
+	for t in ["CheckBox", "CheckButton", "MenuButton", "LinkButton", "ColorPickerButton"]:
+		for c in theme.get_color_list("Button"):
+			if not theme.has_color(c, t):
+				theme.set_color(c, t, theme.get_color(c, "Button"))
 	return theme
 
 func _load_sized(path: String, width: int, height: int) -> Texture2D:

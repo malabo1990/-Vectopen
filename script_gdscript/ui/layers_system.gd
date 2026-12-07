@@ -309,6 +309,7 @@ func _on_language_changed(_locale: String) -> void:
 		_tab_capas_btn.text = tr("Layers")
 	if is_instance_valid(_tab_paginas_btn):
 		_tab_paginas_btn.text = tr("Pages")
+	_update_panel_title()
 	var barra := find_child("ButtonsBar", true, false)
 	if barra:
 		for b in barra.get_children():
@@ -649,6 +650,7 @@ func _build_paginas_panel_content() -> void:
 func _switch_left_tab(tab: String) -> void:
 	_active_left_tab = tab
 	LayersSettings.save_value("last_tab", tab)
+	_update_panel_title()
 	var is_capas: bool = (tab == "capas")
 	if is_instance_valid(_fusion_row): _fusion_row.visible = is_capas
 	var buscador = find_child("SearchLayers", true, false) as Control
@@ -666,6 +668,13 @@ func _switch_left_tab(tab: String) -> void:
 		if tab == "recursos":
 			_recursos_panel.refresh()
 	_style_tabs_fusion()
+
+## El título del panel sigue a la pestaña (antes decía «CAPAS» también en
+## Páginas y Recursos).
+func _update_panel_title() -> void:
+	var title := find_child("Title", true, false) as Label
+	if title:
+		title.text = tr({"paginas": "PÁGINAS", "recursos": "RECURSOS"}.get(_active_left_tab, "LAYERS"))
 
 func _on_left_blend_mode_selected(index: int) -> void:
 	if not is_instance_valid(_opt_blend_mode): return
