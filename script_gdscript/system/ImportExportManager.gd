@@ -858,7 +858,10 @@ func _vectorize_sprite(sp: Sprite2D, preset: String) -> Node2D:
 	opts["path_precision"] = 3
 	var src: String = VecPanel._tmp_path("conv_in.png")
 	var out: String = VecPanel._tmp_path("conv_out.svg")
-	sp.texture.get_image().save_png(src)
+	var img: Image = VecPanel.source_image(sp)
+	if img == null:
+		return null
+	img.save_png(src)
 	var j = ClassDB.instantiate("VectorizerJob")
 	j.start_vectorize(ProjectSettings.globalize_path(src), ProjectSettings.globalize_path(out), opts,
 		false, false, ProjectSettings.globalize_path("user://"))
@@ -866,7 +869,11 @@ func _vectorize_sprite(sp: Sprite2D, preset: String) -> Node2D:
 		await get_tree().process_frame
 	var svg := FileAccess.get_file_as_string(out)
 	VecPanel._cleanup([src, out])
-	return VecPanel.build_group(sp, svg) if svg != "" else null
+	if j.get_error() != "" or svg == "":
+		load("res://script_gdscript/system/bug_report.gd").capture_feature("Vectorizar (convertir archivo)", "nativo",
+			j.get_error() if j.get_error() != "" else "sin resultado", {"imagen": "%d×%d" % [img.get_width(), img.get_height()], "preajuste": preset})
+		return null
+	return VecPanel.build_group(sp, svg)
 
 ## Objetos que solo se ven al rasterizar (shaders, filtros, efectos): para
 ## avisar al exportar en SVG/PDF/EPS.

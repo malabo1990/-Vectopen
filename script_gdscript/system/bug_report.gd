@@ -23,6 +23,76 @@ const KINDS := {"bug": "Error / fallo", "suggestion": "Sugerencia", "question": 
 static var errors: Array = []        # [{time, text, where, trace}]
 static var _mutex := Mutex.new()
 
+## FALLOS DE FUNCIONES (vectorizar, quitar fondo, mejorar ×4…): qué función,
+## en qué paso, el error y con qué ajustes. Se guardan también en disco
+## (sobreviven a cerrar la app) y van al informe con «Contactar / informar de
+## un error», para saber qué falla en Windows / Mac / Linux de cada usuario.
+const FEATURE_FILE := "user://bug_reports/fallos_funciones.json"
+const MAX_FEATURE_ERRORS := 20
+static var feature_errors: Array = []   # [{time, feature, step, error, ctx}]
+static var _feature_loaded := false
+
+static func capture_feature(feature: String, step: String, error: String, ctx: Dictionary = {}) -> void:
+	_load_features()
+	var clean := {}
+	for k in ctx:
+		clean[String(k)] = scrub(str(ctx[k]))
+	var e := {"time": Time.get_datetime_string_from_system(false, true), "feature": feature,
+		"step": step, "error": scrub(error), "ctx": clean}
+	_mutex.lock()
+	feature_errors.append(e)
+	while feature_errors.size() > MAX_FEATURE_ERRORS:
+		feature_errors.pop_front()
+	var copy := feature_errors.duplicate(true)
+	_mutex.unlock()
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(DIR))
+	var f := FileAccess.open(FEATURE_FILE, FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify(copy, " "))
+		f.close()
+	capture("%s · %s: %s" % [feature, step, e["error"]], feature, "")
+
+static func recent_feature_errors(n: int = 10) -> Array:
+	_load_features()
+	_mutex.lock()
+	var out := feature_errors.slice(maxi(0, feature_errors.size() - n))
+	_mutex.unlock()
+	return out
+
+static func clear_feature_errors() -> void:
+	_mutex.lock()
+	feature_errors.clear()
+	_mutex.unlock()
+	_feature_loaded = true
+	if FileAccess.file_exists(FEATURE_FILE):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(FEATURE_FILE))
+
+static func _load_features() -> void:
+	if _feature_loaded:
+		return
+	_feature_loaded = true
+	if not FileAccess.file_exists(FEATURE_FILE):
+		return
+	var data = JSON.parse_string(FileAccess.get_file_as_string(FEATURE_FILE))
+	if data is Array:
+		_mutex.lock()
+		feature_errors = (data as Array) + feature_errors
+		_mutex.unlock()
+
+## Quita datos personales de un texto: las rutas con el nombre de usuario
+## (C:\Users\Ana\…, /home/ana/…, /Users/ana/…) pasan a «~» / «user://».
+static func scrub(text: String) -> String:
+	var t := text
+	var ud := ProjectSettings.globalize_path("user://").trim_suffix("/")
+	if ud != "":
+		t = t.replace(ud, "user:/").replace(ud.replace("/", "\\"), "user:/")
+	for v in ["HOME", "USERPROFILE"]:
+		var h := OS.get_environment(v).trim_suffix("/").trim_suffix("\\")
+		if h.length() > 3:
+			t = t.replace(h, "~").replace(h.replace("\\", "/"), "~")
+	var re := RegEx.create_from_string("(?i)([A-Z]:[\\\\/]Users[\\\\/]|/home/|/Users/)[^\\\\/\\s\"']+")
+	return re.sub(t, "$1…", true)
+
 ## Registra un error (puede llegar desde cualquier hilo).
 static func capture(text: String, where: String, trace: String) -> void:
 	_mutex.lock()
@@ -58,7 +128,8 @@ static func _log_tail(lines: int = 60) -> String:
 ## Sin ellas Vectopen funciona con su versión GDScript, más lenta.
 static func native_status() -> String:
 	var parts: Array = []
-	for pair in [["texto", "VectorRichText"], ["importadores", "VectopenIO"], ["vectorizador", "ImageVectorizer"]]:
+	for pair in [["texto", "VectorRichText"], ["importadores", "VectopenIO"], ["vectorizador", "ImageVectorizer"],
+			["vectorizar en 2.º plano", "VectorizerJob"], ["quitar fondo IA", "BackgroundRemover"], ["mejorar ×4 IA", "ImageUpscaler"]]:
 		parts.append("%s %s" % [pair[0], "sí" if ClassDB.class_exists(pair[1]) else "no"])
 	return ", ".join(parts)
 
@@ -74,6 +145,7 @@ static func build(kind: String, message: String, email: String = "", with_tech: 
 	t += "- Sistema: %s %s · %s\n" % [OS.get_name(), OS.get_version(), Engine.get_architecture_name()]
 	t += "- Interfaz: %s · renderizador: %s\n" % [_ui_mode(), RenderingServer.get_current_rendering_method()]
 	t += "- Vídeo: %s\n" % RenderingServer.get_video_adapter_name()
+	t += "- Equipo: %s\n" % machine_info()
 	t += "- Librerías nativas: %s\n" % native_status()
 	var errs := recent_errors(10)
 	if not errs.is_empty():
@@ -83,10 +155,29 @@ static func build(kind: String, message: String, email: String = "", with_tech: 
 			if String(e["trace"]) != "":
 				t += "    " + String(e["trace"]).replace("\n", "\n    ") + "\n"
 		t += "```\n"
+	var ferrs := recent_feature_errors(10)
+	if not ferrs.is_empty():
+		t += "\n### Fallos de funciones (vectorizar, IA…)\n\n```\n"
+		for e in ferrs:
+			t += "[%s] %s · paso «%s»\n    %s\n" % [e.get("time", ""), e.get("feature", ""), e.get("step", ""), e.get("error", "")]
+			var ctx: Dictionary = e.get("ctx", {})
+			if not ctx.is_empty():
+				var kv: Array = []
+				for k in ctx:
+					kv.append("%s=%s" % [k, ctx[k]])
+				t += "    ajustes: " + ", ".join(kv) + "\n"
+		t += "```\n"
 	var tail := _log_tail()
 	if tail != "":
 		t += "\n<details><summary>Registro (últimas líneas)</summary>\n\n```\n%s\n```\n</details>\n" % tail
 	return t
+
+## Procesador, núcleos y memoria (sin nada personal).
+static func machine_info() -> String:
+	var mi := OS.get_memory_info()
+	var gb := func(b) -> String: return "%.1f GB" % (float(b) / 1073741824.0) if int(b) > 0 else "?"
+	return "%s · %d núcleos · RAM %s (libre %s) · %s" % [OS.get_processor_name(), OS.get_processor_count(),
+		gb.call(mi.get("physical", 0)), gb.call(mi.get("available", 0)), OS.get_locale()]
 
 ## Guarda el informe en user://bug_reports/<fecha>.md; devuelve la ruta.
 static func save_local(report: String) -> String:

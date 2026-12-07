@@ -1513,9 +1513,10 @@ func vectorize(sprite: Sprite2D, preset: String = "Ilustración", hide_original:
 	opts["path_precision"] = 3
 	var src := VecPanel._tmp_path("api_in.png")
 	var out := VecPanel._tmp_path("api_out.svg")
-	var img := sprite.texture.get_image()
-	if img.is_compressed():
-		img.decompress()
+	var img: Image = VecPanel.source_image(sprite)
+	if img == null:
+		error("vectorize: no se pudo leer la imagen")
+		return null
 	img.save_png(src)
 	var j = ClassDB.instantiate("VectorizerJob")
 	j.start_vectorize(ProjectSettings.globalize_path(src), ProjectSettings.globalize_path(out), opts,
@@ -1527,6 +1528,8 @@ func vectorize(sprite: Sprite2D, preset: String = "Ilustración", hide_original:
 	VecPanel._cleanup([src, out])
 	if err != "" or text == "":
 		error("vectorize: " + (err if err != "" else "sin resultado"))
+		load("res://script_gdscript/system/bug_report.gd").capture_feature("Vectorizar (script)", "nativo" if err != "" else "resultado",
+			err if err != "" else "sin resultado", {"imagen": "%d×%d" % [img.get_width(), img.get_height()], "preajuste": preset})
 		return null
 	var g := VecPanel.build_group(sprite, text, 1.0, drop_white_bg, String(opts.get("mode", "spline")) == "spline")
 	if g == null:

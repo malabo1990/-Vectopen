@@ -14,6 +14,7 @@
 extends VBoxContainer
 
 const FxUI = preload("res://script_gdscript/ui/panels/effects/fx_ui.gd")
+const BugReport = preload("res://script_gdscript/system/bug_report.gd")
 const PANEL_NAME := "VectorizePanel"
 
 const PRESETS := {
@@ -39,6 +40,8 @@ var _chk_hide: CheckBox = null
 var _btn_go: Button = null
 var _btn_bg: Button = null
 var _btn_up: Button = null
+var _btn_report: Button = null
+var _last_failure: Dictionary = {}
 var _labels: Array[Label] = []
 var _busy := false
 var _task_result: Dictionary = {}
@@ -132,6 +135,10 @@ func _init() -> void:
 	_btn_up = _button(tools, "Mejorar ×4 (IA)", "Aumenta la resolución ×4 de la imagen seleccionada")
 	_btn_up.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_btn_up.pressed.connect(func() -> void: process_image("up"))
+	# solo visible tras un fallo: abre «Contactar» con el error ya puesto
+	_btn_report = _button(self, "Enviar este fallo…", "Abre el informe de error con este fallo y los datos del equipo (lo revisas tú antes de enviarlo)")
+	_btn_report.visible = false
+	_btn_report.pressed.connect(open_report)
 	_apply_preset(PRESETS.keys()[0])
 
 func _ready() -> void:
@@ -212,12 +219,10 @@ func vectorize_selection() -> Node2D:
 	if sp == null or _busy:
 		return null
 	var src := _tmp_path("in.png")
-	var img := sp.texture.get_image()
+	var img := source_image(sp)
 	if img == null:
-		_set_status("No se pudo leer la imagen.", true)
+		_fail("Vectorizar", "[leer imagen] no se pudo leer la imagen", {"textura": str(sp.texture.get_class())})
 		return null
-	if img.is_compressed():
-		img.decompress()
 	img.save_png(src)
 	var job := {"src": src, "bg": _chk_bg.button_pressed, "up": _chk_up.button_pressed,
 		"opts": options(), "svg": _tmp_path("out.svg")}
@@ -225,7 +230,8 @@ func vectorize_selection() -> Node2D:
 	var res: Dictionary = await _run_job(job)
 	_set_busy(false, "")
 	if String(res.get("error", "")) != "":
-		_set_status("Error: " + String(res["error"]), true)
+		_fail("Vectorizar", String(res["error"]), _ctx(img, job))
+		_cleanup([src, String(res["svg"])])   # sin temporales sueltos en user://
 		return null
 	var svg := FileAccess.get_file_as_string(String(res["svg"]))
 	_cleanup([src, String(res["svg"]), String(res.get("mid", ""))])
@@ -234,7 +240,9 @@ func vectorize_selection() -> Node2D:
 	var group := build_group(sp, svg, 0.25 if bool(job["up"]) else 1.0, _chk_white == null or _chk_white.button_pressed,
 		String(job["opts"].get("mode", "spline")) == "spline")
 	if group == null:
-		_set_status("La imagen no produjo trazados (¿vacía o transparente?).", true)
+		var c := _ctx(img, job)
+		c["svg_bytes"] = svg.length()
+		_fail("Vectorizar", "[importar] la imagen no produjo trazados (¿vacía o transparente?)", c, false)
 		return null
 	_commit_group(sp, group, _chk_hide.button_pressed)
 	if last_nodes_before > last_nodes_after:
@@ -256,6 +264,30 @@ func _run_job(job: Dictionary) -> Dictionary:
 	while not j.is_done():
 		await get_tree().process_frame
 	return {"svg": job["svg"], "error": j.get_error()}
+
+## La imagen TAL COMO SE VE en el lienzo: solo la región recortada (si la
+## hay) y volteada como el Sprite2D. Antes se vectorizaba la textura entera
+## sin voltear y el resultado no coincidía con lo que se veía.
+static func source_image(sp: Sprite2D) -> Image:
+	if sp == null or sp.texture == null:
+		return null
+	var img := sp.texture.get_image()
+	if img == null or img.is_empty():
+		return null
+	if img.is_compressed():
+		img.decompress()
+	if sp.region_enabled:
+		var r := Rect2i(sp.region_rect).intersection(Rect2i(Vector2i.ZERO, img.get_size()))
+		if r.size.x < 1 or r.size.y < 1:
+			return null
+		img = img.get_region(r)
+	else:
+		img = img.duplicate() as Image   # no tocar la imagen de la textura
+	if sp.flip_h:
+		img.flip_x()
+	if sp.flip_v:
+		img.flip_y()
+	return img
 
 ## Crea el grupo de trazados sobre `sp`. `px_scale` = unidades de imagen por
 ## píxel del SVG (0.25 si se vectorizó la versión ×4).
@@ -287,7 +319,10 @@ static func build_group(sp: Sprite2D, svg: String, px_scale: float = 1.0, drop_w
 		if "stroke_width" in p:
 			p.set("stroke_width", 0.0)
 	if drop_white_bg:
-		_drop_white_background(group, paths, tex_size * px_scale)
+		# tamaño de la imagen en unidades del SVG (con ×4 el SVG mide 4 veces
+		# más: antes se dividía en vez de multiplicar y, con «Mejorar ×4»,
+		# también se borraban zonas blancas INTERIORES grandes)
+		_drop_white_background(group, paths, tex_size / maxf(px_scale, 0.0001))
 	if reduce_nodes:
 		_reduce_nodes(group, REDUCE_TOL_PX / maxf(px_scale, 0.0001))
 	return group
@@ -372,9 +407,10 @@ func process_image(kind: String) -> void:
 	if sp == null or _busy:
 		return
 	var src := _tmp_path("in.png")
-	var img := sp.texture.get_image()
-	if img.is_compressed():
-		img.decompress()
+	var img := source_image(sp)
+	if img == null:
+		_fail("Quitar fondo" if kind == "bg" else "Mejorar ×4", "[leer imagen] no se pudo leer la imagen", {"textura": str(sp.texture.get_class())})
+		return
 	img.save_png(src)
 	var out := _tmp_path("res.png")
 	_set_busy(true, "Quitando el fondo…" if kind == "bg" else "Mejorando ×4…")
@@ -388,11 +424,14 @@ func process_image(kind: String) -> void:
 	_task_result = {"error": j.get_error()}
 	_set_busy(false, "")
 	if String(_task_result.get("error", "")) != "":
-		_set_status("Error: " + String(_task_result["error"]), true)
+		_fail("Quitar fondo" if kind == "bg" else "Mejorar ×4", String(_task_result["error"]), _ctx(img, {}))
 		_cleanup([src, out])
 		return
 	var new_img := Image.load_from_file(ProjectSettings.globalize_path(out))
 	_cleanup([src, out])
+	if new_img == null and is_instance_valid(sp):
+		_fail("Quitar fondo" if kind == "bg" else "Mejorar ×4", "[resultado] no se pudo abrir la imagen resultante", _ctx(img, {}))
+		return
 	if new_img == null or not is_instance_valid(sp):
 		return
 	var old_tex := sp.texture
@@ -431,8 +470,49 @@ static func _cleanup(paths: Array) -> void:
 		if FileAccess.file_exists(abs_path):
 			DirAccess.remove_absolute(abs_path)
 
+## Un fallo: se enseña, se apunta en la lista de fallos del informe de error
+## (con los ajustes y el tamaño de la imagen) y aparece «Enviar este fallo…».
+func _fail(feature: String, error: String, ctx: Dictionary, technical: bool = true) -> void:
+	var step := ""
+	var msg := error
+	var m := RegEx.create_from_string("^\\[([^\\]]+)\\]\\s*").search(error)
+	if m:
+		step = m.get_string(1)
+		msg = error.substr(m.get_end())
+	if step == "":
+		step = "nativo"
+	BugReport.capture_feature(feature, step, msg, ctx)
+	_last_failure = {"feature": feature, "step": step, "error": BugReport.scrub(msg)}
+	_set_status(("Error (%s): %s" % [step, msg]) if technical else msg, true)
+	if _btn_report:
+		_btn_report.visible = true
+
+## Ajustes con los que falló (nada personal: tamaño, opciones, pasos).
+func _ctx(img: Image, job: Dictionary) -> Dictionary:
+	var c := {}
+	if img:
+		c["imagen"] = "%d×%d %s" % [img.get_width(), img.get_height(), "con alfa" if img.detect_alpha() != Image.ALPHA_NONE else "opaca"]
+	if not job.is_empty():
+		c["preajuste"] = _opt_preset.get_item_text(_opt_preset.selected) if _opt_preset else "?"
+		c["quitar_fondo"] = job.get("bg", false)
+		c["mejorar_x4"] = job.get("up", false)
+		c["opciones"] = JSON.stringify(job.get("opts", {}))
+	return c
+
+## Abre «Contactar con el técnico» con el último fallo ya escrito.
+func open_report() -> Window:
+	var CD = load("res://script_gdscript/ui/contact_dialog.gd")
+	var w: Window = CD.open(get_tree(), "bug")
+	if w and not _last_failure.is_empty():
+		w.prefill("[Vectorizador] %s falla en %s" % [_last_failure["feature"], OS.get_name()],
+			"Al usar «%s» sale este error (paso «%s»):\n%s\n\n(Los ajustes y los datos del equipo van abajo, en «Fallos de funciones».)" % [
+				_last_failure["feature"], _last_failure["step"], _last_failure["error"]])
+	return w
+
 func _set_busy(on: bool, msg: String) -> void:
 	_busy = on
+	if on and _btn_report:
+		_btn_report.visible = false
 	for b in [_btn_go, _btn_bg, _btn_up]:
 		b.disabled = on
 	if on:

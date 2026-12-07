@@ -1,5 +1,13 @@
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+
+/// Sufijo ÚNICO para archivos temporales: antes solo el id del proceso, y dos
+/// trabajos a la vez (panel + script, dos imágenes) se pisaban los archivos.
+fn unique_tag() -> String {
+    static N: AtomicU64 = AtomicU64::new(0);
+    format!("{}_{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed))
+}
 
 use godot::classes::RefCounted;
 use godot::prelude::*;
@@ -143,18 +151,18 @@ impl VectorizerJob {
             let mut temps: Vec<String> = Vec::new();
             let result = (|| {
                 if remove_bg {
-                    let t = format!("{}/vtj_nobg_{}.png", tmp, std::process::id());
-                    remove_background_impl(&cur, &t)?;
+                    let t = format!("{}/vtj_nobg_{}.png", tmp, unique_tag());
+                    remove_background_impl(&cur, &t).map_err(|e| format!("[quitar fondo] {}", e))?;
                     temps.push(t.clone());
                     cur = t;
                 }
                 if upscale {
-                    let t = format!("{}/vtj_x4_{}.png", tmp, std::process::id());
-                    upscale_impl(&cur, &t)?;
+                    let t = format!("{}/vtj_x4_{}.png", tmp, unique_tag());
+                    upscale_impl(&cur, &t).map_err(|e| format!("[mejorar x4] {}", e))?;
                     temps.push(t.clone());
                     cur = t;
                 }
-                vectorize_impl(&cur, &output, config)
+                vectorize_impl(&cur, &output, config).map_err(|e| format!("[vectorizar] {}", e))
             })();
             for t in temps {
                 let _ = std::fs::remove_file(t);
@@ -202,7 +210,14 @@ impl VectorizerJob {
         self.state = state.clone();
         std::thread::spawn(move || {
             let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
-                .unwrap_or_else(|_| Err("fallo interno del trabajo nativo".to_string()));
+                .unwrap_or_else(|p| {
+                    // el texto real del pánico (ONNX Runtime, imagen enorme…)
+                    // para el informe de fallos; antes solo «fallo interno»
+                    let msg = p.downcast_ref::<String>().cloned()
+                        .or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string()))
+                        .unwrap_or_else(|| "sin detalle".to_string());
+                    Err(format!("fallo interno del trabajo nativo: {}", msg))
+                });
             if let Ok(mut s) = state.lock() {
                 *s = Some(r);
             }
@@ -370,8 +385,17 @@ fn upscale_impl(input_path: &str, output_path: &str) -> Result<(), String> {
     // ("real_esrgan_general_x4v3.data"): ONNX Runtime no resuelve
     // external_data desde commit_from_memory, así que hay que escribir
     // ambos archivos juntos a disco antes de abrir la sesión.
-    let tmp_dir = std::env::temp_dir().join(format!("vectopen_esrgan_{}", std::process::id()));
+    let tmp_dir = std::env::temp_dir().join(format!("vectopen_esrgan_{}", unique_tag()));
     std::fs::create_dir_all(&tmp_dir).map_err(|e| e.to_string())?;
+    // se borra al salir, también si algo falla a medias (antes quedaban los
+    // modelos copiados en la carpeta temporal)
+    struct RmDir(std::path::PathBuf);
+    impl Drop for RmDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let _guard = RmDir(tmp_dir.clone());
     let onnx_path = tmp_dir.join("real_esrgan_general_x4v3.onnx");
     let data_path = tmp_dir.join("real_esrgan_general_x4v3.data");
     std::fs::write(&onnx_path, ESRGAN_ONNX).map_err(|e| e.to_string())?;
@@ -382,7 +406,22 @@ fn upscale_impl(input_path: &str, output_path: &str) -> Result<(), String> {
         .commit_from_file(&onnx_path)
         .map_err(|e| e.to_string())?;
 
-    let original = image::open(input_path).map_err(|e| e.to_string())?.to_rgb8();
+    let decoded = image::open(input_path).map_err(|e| e.to_string())?;
+    // TRANSPARENCIA: el modelo solo ve RGB. Si la imagen tiene alfa (p. ej.
+    // tras «Quitar fondo»), el alfa se escala aparte y se vuelve a poner;
+    // antes salía opaco y el fondo quitado volvía a aparecer al vectorizar.
+    let alpha_x4: Option<GrayImage> = if decoded.color().has_alpha() {
+        let rgba = decoded.to_rgba8();
+        if rgba.pixels().any(|p| p.0[3] < 255) {
+            let a = GrayImage::from_fn(rgba.width(), rgba.height(), |x, y| Luma([rgba.get_pixel(x, y).0[3]]));
+            Some(image::imageops::resize(&a, rgba.width() * SCALE, rgba.height() * SCALE, FilterType::CatmullRom))
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    let original = decoded.to_rgb8();
     let (orig_w, orig_h) = (original.width(), original.height());
 
     let tiles_x = orig_w.div_ceil(TILE_IN);
@@ -431,10 +470,11 @@ fn upscale_impl(input_path: &str, output_path: &str) -> Result<(), String> {
         }
     }
 
-    let _ = std::fs::remove_file(&onnx_path);
-    let _ = std::fs::remove_file(&data_path);
-    let _ = std::fs::remove_dir(&tmp_dir);
-
+    if let Some(a) = alpha_x4 {
+        for (x, y, px) in out.enumerate_pixels_mut() {
+            px.0[3] = a.get_pixel(x, y).0[0];
+        }
+    }
     out.save(output_path).map_err(|e| e.to_string())
 }
 

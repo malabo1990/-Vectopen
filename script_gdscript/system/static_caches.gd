@@ -38,7 +38,7 @@ const CACHES := {
 	"res://script_gdscript/shapes/auto_layout.gd": ["recorder"],
 	"res://script_gdscript/shapes/vector_light.gd#2": ["_poly_cache"],
 	"res://script_gdscript/ui/components/stroke_width_field.gd": ["_all"],
-	"res://script_gdscript/system/bug_report.gd": ["errors"],
+	"res://script_gdscript/system/bug_report.gd": ["errors", "feature_errors"],
 	"res://script_gdscript/ui/panel_polygon.gd": ["shared"],
 	"res://script_gdscript/ui/components/inspector_fx_sections.gd": ["_pinned"],
 	"res://script_gdscript/ui/panels/effects/fx_icons.gd": ["_cache"],

@@ -150,6 +150,13 @@ func set_kind(dlg_kind: String) -> void:
 			_kind.select(i)
 	_refresh()
 
+## Rellena el título y el texto (p. ej. desde «Enviar este fallo» del
+## vectorizador); el usuario puede cambiarlos antes de enviar.
+func prefill(title_text: String, message: String) -> void:
+	_title.text = title_text
+	_text.text = message
+	_refresh()
+
 func kind() -> String:
 	return String(_kind.get_item_metadata(_kind.selected)) if _kind.selected >= 0 else "bug"
 
