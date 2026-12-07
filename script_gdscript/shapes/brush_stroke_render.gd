@@ -400,7 +400,7 @@ func _geom_key() -> int:
 	return hash([line.points, line.width, wk, line.begin_cap_mode, line.end_cap_mode,
 		String(line.get_meta("brush_style", "")), float(line.get_meta("nib_angle", NIB_ANGLE_DEG)),
 		hash(line.get_meta("brush_obj", {})), line.has_meta("brush_texture"), hash(line.get_meta("brush_geo", {})),
-		shape_fx_key(line)])
+		shape_fx_key(line), line.get_meta("stroke_bias", PackedVector2Array())])
 
 ## Malla que se dibuja ({points, indices}, en local del trazo) si ya está
 ## calculada para la forma ACTUAL; si no, vacío (no se fuerza: con miles de
@@ -424,7 +424,8 @@ func _cheap_sig() -> Array:
 	if n == 0:
 		return [0]
 	@warning_ignore("integer_division")
-	return [n, pts[0], pts[n / 2], pts[n - 1], line.width, line.get_meta("brush_style", ""), shape_fx_key(line)]
+	return [n, pts[0], pts[n / 2], pts[n - 1], line.width, line.get_meta("brush_style", ""), shape_fx_key(line),
+		line.width_curve.get_instance_id() if line.width_curve else 0, hash(line.get_meta("stroke_bias", PackedVector2Array()))]
 
 var _bounds_key := 0
 var _bounds := Rect2()
@@ -719,6 +720,12 @@ static func centerline(l: Line2D, axis: PackedVector2Array = PackedVector2Array(
 			flow.append(clampf(f, 0.0, 1.0))
 			f = 0.3 + 0.7 * f
 		half[i] = maxf(l.width * 0.5 * f, l.width * 0.01)
+	# ancho asimétrico (herramienta de ancho con Alt)
+	if l.has_meta("stroke_bias"):
+		var SPb = load("res://script_gdscript/shapes/stroke_profile.gd")
+		var bias: PackedVector2Array = SPb.normalize_bias(l.get_meta("stroke_bias"))
+		if not SPb.is_symmetric(bias):
+			pts = SPb.apply_bias(pts, half, bias, false)
 	return [pts, half, cum, flow]
 
 ## EFECTO GEOMÉTRICO del eje (VGSE fase 5): ondulado, zigzag o rugoso; mueve

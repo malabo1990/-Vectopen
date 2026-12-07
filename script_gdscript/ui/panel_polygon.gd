@@ -772,7 +772,7 @@ func _commit_live() -> void:
 	_refresh_status()
 
 # ── sincronización con la selección ──────────────────────────────────────────
-func _on_inspector_changed(_props: Dictionary = {}) -> void:
+func _ic_apply(_props: Dictionary = {}) -> void:
 	if _syncing or not is_inside_tree() or not _live_before.is_empty():
 		return
 	var ic := get_node_or_null("/root/InspectorCore")
@@ -1061,3 +1061,36 @@ func _tint(b: Button, c: Color) -> void:
 	if ic:
 		ic.color = c
 		ic.queue_redraw()
+
+# ── Actualización perezosa (rendimiento al arrastrar) ───────────────────────
+# Oculto: no se actualiza (queda pendiente y se pone al día al mostrarse).
+# Visible: como mucho una vez por fotograma (un ratón rápido manda varios
+# movimientos por fotograma; antes cada uno recalculaba todo el panel).
+var _ic_pending := false
+var _ic_dirty := false
+var _ic_props: Dictionary = {}
+
+func _on_inspector_changed(props: Dictionary = {}) -> void:
+	_ic_props = props
+	if not is_visible_in_tree():
+		_ic_dirty = true
+		if not visibility_changed.is_connected(_ic_on_visible):
+			visibility_changed.connect(_ic_on_visible)
+		return
+	if _ic_pending:
+		return
+	_ic_pending = true
+	_ic_flush.call_deferred()
+
+func _ic_flush() -> void:
+	_ic_pending = false
+	if is_instance_valid(self) and is_inside_tree():
+		_ic_dirty = false
+		_ic_apply(_ic_props)
+
+func _ic_on_visible() -> void:
+	if _ic_dirty and is_visible_in_tree():
+		var ic := get_node_or_null("/root/InspectorCore")
+		if ic and ic.has_method("current_props"):
+			_ic_props = ic.current_props()
+		_on_inspector_changed(_ic_props)

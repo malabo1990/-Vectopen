@@ -91,12 +91,21 @@ func _place() -> void:
 		return
 	var vp := get_viewport_rect().size
 	var r := _anchor.get_global_rect()
+	var anchor_y := r.position.y
+	var side := _side_of(_anchor)
+	if side:
+		r = side.get_global_rect()
+	reset_size()
 	var s := get_combined_minimum_size()
 	var x := r.position.x - s.x - 10.0
 	if x < 8.0:
 		x = r.end.x + 10.0
-	var y := clampf(r.position.y, 8.0, maxf(8.0, vp.y - s.y - 8.0))
+	var y := clampf(anchor_y, 8.0, maxf(8.0, vp.y - s.y - 8.0))
 	global_position = Vector2(clampf(x, 8.0, maxf(8.0, vp.x - s.x - 8.0)), y)
+	# tamaño justo al contenido (el anterior ya se borró: antes quedaba alto,
+	# hasta el fondo de la pantalla) y a 10 px de las reglas y del lateral
+	size = s
+	global_position = AdaptiveUIManager.fit_floating(self, Rect2(global_position, s)).position
 
 # ── construcción ────────────────────────────────────────────────────────────
 func _build() -> void:
@@ -551,3 +560,14 @@ func _input(event: InputEvent) -> void:
 		if pop and pop.visible and pop.get_global_rect().has_point(mp):
 			return
 		visible = false
+
+
+## El lateral (ProStudio / inspector) que contiene al ancla: el popover se
+## coloca respecto a su borde, no al de un panel interior.
+func _side_of(c: Node) -> Control:
+	var n := c
+	while n:
+		if n.name in ["ProStudio", "DockedInspector"] and n is Control:
+			return n
+		n = n.get_parent()
+	return null

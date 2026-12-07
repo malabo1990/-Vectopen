@@ -348,7 +348,8 @@ func test_render_de_calidad_oculta_el_line2d_y_expone_degradado() -> void:
 	r.set_gradient_points(Vector2(0.2, 0.3), Vector2(0.8, 0.7))
 	assert_vector(r.get_gradient_p1_norm()).is_equal_approx(Vector2(0.8, 0.7), Vector2(0.001, 0.001))
 	# InspectorCore lo ve como degradado (ColorCore ya no apaga el modo G)
-	var paint = InspectorCore._read_fill_paint(l)
+	# el degradado del cuerpo del pincel es su TRAZO (el relleno es su relleno propio)
+	var paint = InspectorCore._read_stroke_paint(l)
 	assert_str(String(paint["type"])).is_equal("linear")
 
 func test_degradado_del_pincel_se_guarda_y_carga() -> void:

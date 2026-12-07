@@ -119,6 +119,7 @@ func _on_main_ready() -> void:
 		var aui := _main.get_node_or_null("AdaptiveUIManager")
 		if aui and aui.has_method("apply_ui_mode"):
 			aui.apply_ui_mode(mode)
+
 	if _pending.is_empty():
 		_finish()
 	else:
@@ -244,6 +245,7 @@ func _add(p: Dictionary) -> Control:
 	_place(parent, node, _ORDER.get(p["parent"], []))
 	_pending.erase(p)
 	panel_added.emit(node)
+	perf("  añadido %s" % p["name"])
 	return node
 
 ## Coloca `node` justo detrás del hermano anterior que ya exista en `order`.

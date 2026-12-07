@@ -134,7 +134,8 @@ func _run() -> void:
 		var chip := full.find_child(key, true, false) as Control if full else null
 		check("el panel trae «%s»" % key, chip != null and chip.is_visible_in_tree())
 	var prow := full.find_child("RowProfile", true, false) as Control if full else null
-	check("un rectángulo no ofrece «Perfil» (no tiene perfil de grosor)", prow != null and not prow.is_visible_in_tree())
+	# desde la herramienta de ancho, las figuras cerradas TIENEN perfil de grosor
+	check("un rectángulo ofrece «Perfil» (grosor variable en su contorno)", prow != null and prow.is_visible_in_tree())
 	var hm = root.get_node("HistoryManager")
 	if joins.size() == 1:
 		var row = joins[0]

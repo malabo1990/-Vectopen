@@ -114,7 +114,9 @@ func _place_palette(pal: Control) -> void:
 		x = me.end.x + gap                        # si no cabe, a la derecha
 	x = clampf(x, safe.position.x, maxf(safe.position.x, safe.end.x - sz.x))
 	var y := clampf(me.position.y, safe.position.y, maxf(safe.position.y, safe.end.y - sz.y))
-	pal.global_position = Vector2(x, y) - off
+	# Modern / Pro: a 10 px de las reglas y del lateral (antes a 3 px del lateral)
+	var fitted := AdaptiveUIManager.fit_floating(self, Rect2(Vector2(x, y), sz)).position
+	pal.global_position = fitted - off
 
 func _on_picker_moved() -> void:
 	var pal := get_node_or_null("palleteColor") as Control

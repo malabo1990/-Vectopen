@@ -658,6 +658,9 @@ func float_tab(gid: String, title: String, at: Vector2i = Vector2i(-1, -1), wsiz
 	page.set_meta("pro_floating", true)
 	page.reparent(margin, false)
 	page.visible = true
+	# el contenido se ajusta al ancho de la ventana: textos largos saltan de
+	# línea (antes «Selecciona un objeto…» se salía por la derecha)
+	_wrap_long_labels(page)
 	_float_wins[title] = {"win": win, "gid": gid}
 	# Si era la activa, se activa otra que siga acoplada.
 	var cur := _tab_a if gid == "a" else _tab_b
@@ -1082,6 +1085,7 @@ func _build_transform_page() -> void:
 	_spin_w = _field("W", "", 1.0, 99999.0, 1.0)
 	_spin_w.value = 100.0
 	_spin_w.value_changed.connect(_on_w_changed)
+	_bind_live.call_deferred()
 	row_wh.add_child(_spin_w)
 	_spin_h = _field("H", "", 1.0, 99999.0, 1.0)
 	_spin_h.value = 100.0
@@ -1734,6 +1738,20 @@ func _apply_extent(prop: String, val: float) -> void:
 	var ic := get_node_or_null("/root/InspectorCore")
 	if ic == null:
 		return
+	if _live_snap.has(prop):
+		# arrastrando: proporción de la foto inicial, escritura en vivo
+		var nw := val if prop == "width" else -1.0
+		var nh := val if prop == "height" else -1.0
+		if _is_aspect_locked and _live_ratio > 0.0:
+			if prop == "width":
+				nh = val * _live_ratio
+			else:
+				nw = val / _live_ratio
+		var vals := {}
+		if nw > 0.0: vals["width"] = maxf(0.0001, nw)
+		if nh > 0.0: vals["height"] = maxf(0.0001, nh)
+		_live_set(vals)
+		return
 	if not _is_aspect_locked or not ic.has_method("apply_multi"):
 		ic.apply(prop, val)
 		return
@@ -1845,7 +1863,8 @@ func _position_presets_window() -> void:
 		x = global_position.x + size.x + 8.0
 	x = clampf(x, safe.position.x, maxf(safe.position.x, safe.end.x - win.x))
 	var y := clampf(global_position.y, safe.position.y, maxf(safe.position.y, safe.end.y - win.y))
-	_config_window.global_position = Vector2(x, y)
+	# a 10 px de las reglas y del estudio (antes tapaba la regla horizontal)
+	_config_window.global_position = AdaptiveUIManager.fit_floating(self, Rect2(Vector2(x, y), win)).position
 
 ## Adapta visualmente PageSection al estilo plano Pro sin tocar el componente compartido con Modern.
 func _style_pro_page_section(page: PageSection) -> void:
@@ -1979,6 +1998,9 @@ func _on_reflow_threading_pressed() -> void:
 		ParagraphThreading.reflow_chain(head)
 
 func _apply_inspector_prop(prop: String, val: Variant) -> void:
+	if _live_snap.has(prop):
+		_live_set({prop: val})
+		return
 	var ic := get_node_or_null("/root/InspectorCore")
 	if ic and ic.has_method("apply"):
 		ic.apply(prop, val)
@@ -1989,7 +2011,7 @@ func _prop(props: Dictionary, key: String) -> Variant:
 		return props[key]["value"]
 	return null
 
-func _on_inspector_changed(props: Dictionary) -> void:
+func _ic_apply(props: Dictionary) -> void:
 	if not is_instance_valid(_spin_x):
 		return
 	_gate_pages(props)
@@ -2154,3 +2176,133 @@ func _input(event: InputEvent) -> void:
 			if is_instance_valid(c) and ProUIStyle.hit_deep(c, mp):
 				return
 		_color_popover.visible = false
+
+
+## Etiquetas largas sin salto de línea: lo activan, para que quepan en una
+## ventana flotante estrecha.
+static func _wrap_long_labels(page: Control) -> void:
+	for l in page.find_children("*", "Label", true, false):
+		var lb := l as Label
+		if lb.autowrap_mode == TextServer.AUTOWRAP_OFF and not lb.clip_text and lb.get_minimum_size().x > 180.0 \
+				and not (lb.get_parent() is HBoxContainer or lb.get_parent() is GridContainer):
+			lb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			lb.custom_minimum_size.x = 0
+
+# ── Actualización perezosa (rendimiento al arrastrar) ───────────────────────
+# Oculto: no se actualiza (queda pendiente y se pone al día al mostrarse).
+# Visible: como mucho una vez por fotograma (un ratón rápido manda varios
+# movimientos por fotograma; antes cada uno recalculaba todo el panel).
+var _ic_pending := false
+var _ic_dirty := false
+var _ic_props: Dictionary = {}
+
+func _on_inspector_changed(props: Dictionary = {}) -> void:
+	_ic_props = props
+	if not is_visible_in_tree():
+		_ic_dirty = true
+		if not visibility_changed.is_connected(_ic_on_visible):
+			visibility_changed.connect(_ic_on_visible)
+		return
+	if _ic_pending:
+		return
+	_ic_pending = true
+	_ic_flush.call_deferred()
+
+func _ic_flush() -> void:
+	_ic_pending = false
+	if is_instance_valid(self) and is_inside_tree():
+		_ic_dirty = false
+		_ic_apply(_ic_props)
+
+func _ic_on_visible() -> void:
+	if _ic_dirty and is_visible_in_tree():
+		var ic := get_node_or_null("/root/InspectorCore")
+		if ic and ic.has_method("current_props"):
+			_ic_props = ic.current_props()
+		_on_inspector_changed(_ic_props)
+
+
+# ── Arrastre EN VIVO de los campos de Transformar (rendimiento) ─────────────
+# Antes cada movimiento hacía apply completo (escritura + deshacer + aviso
+# pesado de estilo, ~3-8 ms). Ahora, como en el lienzo: foto al empezar,
+# UNA escritura por fotograma con el último valor y aviso ligero; al soltar,
+# un solo paso de deshacer.
+var _live_snap := {}          # prop -> {figura: valor de antes}
+var _live_pending := {}       # prop -> último valor pedido
+var _live_queued := false
+var _live_ratio := 0.0        # alto / ancho de la foto (candado de proporción)
+
+func _bind_live() -> void:
+	var specs := [[_spin_x, ["pos_x"], "Mover"], [_spin_y, ["pos_y"], "Mover"],
+		[_spin_w, ["width", "height"], "Escalar"], [_spin_h, ["width", "height"], "Escalar"],
+		[_spin_rot, ["rotation"], "Rotar"]]
+	for sp in specs:
+		var nf = sp[0]
+		if not (nf is NumericField) or nf.drag_started.is_connected(_live_begin):
+			continue
+		var props: Array = sp[1]
+		var label: String = sp[2]
+		nf.drag_started.connect(_live_begin.bind(props))
+		nf.drag_ended.connect(_live_end.bind(label))
+
+func _live_begin(props: Array) -> void:
+	var ic := get_node_or_null("/root/InspectorCore")
+	if ic == null or not ic.has_method("commit_live_multi"):
+		return
+	_live_snap.clear()
+	_live_pending.clear()
+	_live_ratio = 0.0
+	var sel: Array = ic.selection()
+	if sel.is_empty():
+		return
+	for p in props:
+		var d := {}
+		for sh in sel:
+			d[sh] = ic._read(sh, p)
+		_live_snap[p] = d
+	if _live_snap.has("width") and _live_snap.has("height"):
+		var w0 = _live_snap["width"].get(sel[0])
+		var h0 = _live_snap["height"].get(sel[0])
+		if (w0 is float or w0 is int) and (h0 is float or h0 is int) and float(w0) > 0.0:
+			_live_ratio = float(h0) / float(w0)
+		if ic.has_method("snapshot_live_geom"):
+			ic.snapshot_live_geom(sel)
+
+func _live_set(vals: Dictionary) -> void:
+	for k in vals:
+		_live_pending[k] = vals[k]
+	if not _live_queued:
+		_live_queued = true
+		_live_flush.call_deferred()
+
+func _live_flush() -> void:
+	_live_queued = false
+	if _live_pending.is_empty():
+		return
+	var ic := get_node_or_null("/root/InspectorCore")
+	if ic == null:
+		_live_pending.clear()
+		return
+	for p in _live_pending:
+		for sh in ic.selection():
+			ic._write(sh, p, _live_pending[p])
+	# el campo compañero (H/W con candado) se pone a mano; los demás paneles
+	# se sincronizan al soltar (aviso completo del paso de deshacer)
+	_sync_guard = true
+	if _live_pending.has("width") and is_instance_valid(_spin_w):
+		_spin_w.set_value_silent(float(_live_pending["width"]))
+	if _live_pending.has("height") and is_instance_valid(_spin_h):
+		_spin_h.set_value_silent(float(_live_pending["height"]))
+	_sync_guard = false
+	_live_pending.clear()
+	ic.post_write_live(false)
+
+func _live_end(label: String) -> void:
+	if _live_snap.is_empty():
+		return
+	_live_flush()   # último valor antes del paso de deshacer
+	var ic := get_node_or_null("/root/InspectorCore")
+	var snap := _live_snap.duplicate()
+	_live_snap.clear()
+	if ic and ic.has_method("commit_live_multi"):
+		ic.commit_live_multi(snap, tr(label))

@@ -315,6 +315,10 @@ func switch_tool(tool_type: String) -> void:
 		"blend":
 			# Fusión (Blend): clic en A y en B
 			change_tool(_new_tool(load("res://script_gdscript/tools/BlendTool.gd")))
+		"width", "stroke_width":
+			# Herramienta de ancho (Mayús+W): ancho variable en cualquier
+			# punto del trazo de trazados, figuras y pinceles
+			change_tool(_new_tool(load("res://script_gdscript/tools/WidthTool.gd")))
 		"knife", "scissors", "vector_eraser":
 			# edición de trazados: Cuchillo, Tijeras, Borrador vectorial
 			var pm: String = {"knife": "knife", "scissors": "scissors", "vector_eraser": "eraser"}[tool_type.to_lower()]
@@ -609,7 +613,9 @@ func _handle_keyboard(event: InputEventKey) -> void:
 	# MoveTool process that frame of the gesture. "current_key_mode" is duck-
 	# typed (0 == NONE) instead of checking `is MoveTool`, to avoid coupling
 	# canvas.gd to one specific tool.
-	if not event.shift_pressed and not event.ctrl_pressed and not event.alt_pressed and not event.meta_pressed:
+	# (con Mayús solo las acciones de herramienta que la llevan, p. ej.
+	# Mayús+W = ancho: tool_for_event exige modificadores EXACTOS)
+	if not event.ctrl_pressed and not event.alt_pressed and not event.meta_pressed:
 		var in_modal_transform: bool = current_tool and "current_key_mode" in current_tool and current_tool.current_key_mode != 0
 		# Las teclas salen de VectopenInput (panel de teclado): si el usuario
 		# cambia una, cambia de verdad.
@@ -844,6 +850,10 @@ func _get_tool_overlay() -> Node2D:
 func _on_tool_overlay_draw() -> void:
 	if is_instance_valid(current_tool) and current_tool.has_method("draw_preview"):
 		current_tool.draw_preview(_tool_overlay)
+	# gesto de grosor (Mayús+arrastrar sobre el trazo con la herramienta de
+	# nodos): sus puntos de ancho y el aviso junto al ratón
+	if _width_gesture != null and _width_gesture.has_method("draw_overlay"):
+		_width_gesture.draw_overlay(_tool_overlay)
 
 func _draw() -> void:
 	# El redibujado de herramientas se procesa en _tool_overlay (z_index=4096)

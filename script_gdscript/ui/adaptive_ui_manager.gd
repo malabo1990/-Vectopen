@@ -99,6 +99,7 @@ func _process(_delta: float) -> void:
 	_sync_smart_zoom_from_canvas()
 
 func _ready() -> void:
+	add_to_group("adaptive_ui_manager")
 	_resolve_nodes()
 	_store_defaults()
 	_connect_events()
@@ -1587,6 +1588,29 @@ func _docked_free_area() -> Rect2:
 				left = maxf(left, rvr.end.x)
 	return Rect2(Vector2(left, top), Vector2(maxf(120.0, right - left), maxf(100.0, bottom - top)))
 
+## Ventanitas que se colocan solas (Tamaño de página, Tonos del color…): en
+## Modern / Pro las mete en el hueco libre, a EDGE_GAP de las reglas, la barra
+## y el lateral (antes tapaban la regla o quedaban pegadas al lateral). `r` es
+## el rectángulo global que el panel quiere ocupar; devuelve el corregido.
+func fit_floating_rect(r: Rect2) -> Rect2:
+	var gui := get_node_or_null("/root/GlobalUI")
+	var mode: String = gui.get_ui_mode() if is_instance_valid(gui) else "smart"
+	if mode == "smart":
+		return r
+	var free := _docked_free_area().grow(-EDGE_GAP)
+	var pos := r.position
+	pos.x = clampf(pos.x, free.position.x, maxf(free.position.x, free.end.x - r.size.x))
+	pos.y = clampf(pos.y, free.position.y, maxf(free.position.y, free.end.y - r.size.y))
+	return Rect2(pos, r.size)
+
+## Atajo para los paneles: corrige la posición global de `panel_rect` sin
+## conocer al gestor (si no existe, no cambia nada).
+static func fit_floating(node: Node, r: Rect2) -> Rect2:
+	if node == null or not node.is_inside_tree():
+		return r
+	var m := node.get_tree().get_first_node_in_group("adaptive_ui_manager")
+	return m.fit_floating_rect(r) if m != null else r
+
 func _place_floating(p: Control) -> void:
 	var gui := get_node_or_null("/root/GlobalUI")
 	var mode: String = gui.get_ui_mode() if is_instance_valid(gui) else "smart"
@@ -1622,6 +1646,34 @@ func _place_floating(p: Control) -> void:
 	p.offset_left = p.offset_right - w
 	p.offset_top = free.position.y + EDGE_GAP
 	p.offset_bottom = p.offset_top + h
+	# Ajuste final con la geometría REAL en pantalla: el padre del panel no
+	# siempre mide lo mismo que la ventana (quedaba a 9 px del lateral)
+	_snap_floating_gap.call_deferred(p)
+
+func _snap_floating_gap(p: Control) -> void:
+	await get_tree().process_frame   # tamaño y posición finales ya calculados
+	if not is_instance_valid(p) or not p.is_visible_in_tree() or _ui_mode() == "smart":
+		return
+	var free := _docked_free_area().grow(-EDGE_GAP)
+	var r := p.get_global_rect()
+	var dx := 0.0
+	var dy := 0.0
+	if r.end.x > free.end.x:
+		dx = free.end.x - r.end.x
+	elif r.position.x < free.position.x:
+		dx = free.position.x - r.position.x
+	# en vertical solo se sube / baja dentro del hueco (nunca fuera de él)
+	if r.position.y < free.position.y:
+		dy = free.position.y - r.position.y
+	elif r.end.y > free.end.y:
+		dy = maxf(free.end.y - r.end.y, free.position.y - r.position.y)
+	dy = clampf(dy, -absf(r.size.y), absf(r.size.y)) if r.size.y < free.size.y + 1.0 else 0.0
+	if absf(dx) > 0.25:
+		p.offset_left += dx
+		p.offset_right += dx
+	if absf(dy) > 0.25:
+		p.offset_top += dy
+		p.offset_bottom += dy
 
 func _restore_floating(p: Control) -> void:
 	if not p.has_meta("smart_layout"):

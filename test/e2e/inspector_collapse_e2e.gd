@@ -62,7 +62,7 @@ func _run() -> void:
 	await K.frames(3)
 	await click(hd)
 	K.check("clic en «Diseño» lo pliega (X oculto)", not x_field.is_visible_in_tree())
-	K.check("…con la flecha ▸", bool(hd.get_node("CollapseArrow").get_meta("collapsed", false)))
+	K.check("…con la flecha ▸", bool(hd.get_meta("collapsed", false)))
 	di.find_children("*", "ScrollContainer", true, false)[0].ensure_control_visible(hf)
 	await K.frames(3)
 	await click(hf)

@@ -191,4 +191,4 @@ func _toggle_presets() -> void:
 			x = r.end.x + 8.0
 		x = clampf(x, 28.0, maxf(28.0, vp.size.x - sz.x - 8.0))
 		var y := clampf(r.position.y, 28.0, maxf(28.0, vp.size.y - sz.y - 8.0))
-		_presets.global_position = Vector2(x, y)
+		_presets.global_position = AdaptiveUIManager.fit_floating(self, Rect2(Vector2(x, y), sz)).position

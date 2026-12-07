@@ -18,6 +18,7 @@ const DEFAULTS: Dictionary = {
 	"tool_paragraph": [{"key": KEY_P}],
 	"tool_artboard": [{"key": KEY_A}],
 	"tool_hand": [{"key": KEY_W}],
+	"tool_width": [{"key": KEY_W, "shift": true}],   # herramienta de ancho (como Illustrator)
 	# --- Canvas / Vista ---
 	"canvas_zoom_in": [{"key": KEY_EQUAL, "ctrl": true}],
 	"canvas_zoom_out": [{"key": KEY_MINUS, "ctrl": true}],
@@ -106,6 +107,7 @@ const TOOL_ACTIONS := {
 	"tool_select": "select", "tool_rectangle": "rectangle", "tool_ellipse": "ellipse",
 	"tool_star": "star", "tool_bezier": "bezier", "tool_brush": "brush", "tool_text": "text",
 	"tool_paragraph": "paragraph", "tool_artboard": "artboard", "tool_hand": "hand",
+	"tool_width": "width",
 }
 
 ## Teclas de BORRAR en TODOS los contextos (lienzo, nodos, capas, páginas,

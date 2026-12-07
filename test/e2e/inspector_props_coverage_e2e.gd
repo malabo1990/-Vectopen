@@ -17,6 +17,7 @@ const EXCLUDED := {
 	"custom_shader": "lo pone la sección Shader al aplicar código",
 	"model_path": "se elige con un diálogo de archivo",
 	"blend_mode": "se elige en el panel Capas (desplegable de fusión; blend_modes_e2e)",
+	"stroke_bias": "ancho asimétrico: herramienta de ancho con Alt en el lienzo (width_tool_e2e)",
 	# Objetos con PANEL PROPIO y su prueba (esta prueba no los crea):
 	"shadow_softness": "3D: suavidad de la sombra en el panel 3D (model3d_light_e2e)",
 	"path_text_align": "texto en trazado: su propio panel (text_on_path_e2e)",

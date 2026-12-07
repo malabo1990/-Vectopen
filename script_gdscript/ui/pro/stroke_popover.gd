@@ -112,6 +112,10 @@ func _place() -> void:
 		return
 	var vp := get_viewport_rect().size
 	var r := _anchor.get_global_rect()
+	var side := _side_of(_anchor)
+	if side:
+		r = side.get_global_rect()
+	reset_size()
 	var s := get_combined_minimum_size()
 	var x := r.position.x - s.x - 10.0
 	if x < 8.0:
@@ -119,6 +123,10 @@ func _place() -> void:
 	var y0: float = _from.get_global_rect().position.y - 12.0 if is_instance_valid(_from) else r.position.y
 	var y := clampf(y0, 8.0, maxf(8.0, vp.y - s.y - 8.0))
 	global_position = Vector2(clampf(x, 8.0, maxf(8.0, vp.x - s.x - 8.0)), y)
+	# tamaño justo al contenido (el anterior ya se borró: antes quedaba alto,
+	# hasta el fondo de la pantalla) y a 10 px de las reglas y del lateral
+	size = s
+	global_position = AdaptiveUIManager.fit_floating(self, Rect2(global_position, s)).position
 
 # ── valores de la selección ──────────────────────────────────────────────────
 func _ic() -> Node:
@@ -297,12 +305,71 @@ func _build() -> void:
 				var b := _item("profile", StrokeProfile.preset(k), false, tr(StrokeProfile.PRESET_LABELS[k]), "stroke_profile", Vector2(54, 30))
 				b.set_meta("preset", k)
 				grid.add_child(b)
+			# Perfiles propios (guardados por el usuario): clic = aplicar
+			# (perfil y ancho asimétrico), clic derecho = borrar
+			var mine: Array = StrokeProfile.custom_presets()
+			if not mine.is_empty():
+				_section(tr("Mis perfiles · clic derecho: borrar"))
+				var g2 := GridContainer.new()
+				g2.name = "CustomProfiles"
+				g2.columns = 4
+				g2.add_theme_constant_override("h_separation", 4)
+				g2.add_theme_constant_override("v_separation", 4)
+				_box.add_child(g2)
+				for cp in mine:
+					var cb := _item("profile", cp["profile"], false, String(cp["name"]), "stroke_profile", Vector2(54, 30))
+					cb.name = "Custom_" + String(cp["name"])
+					cb.set_meta("bias", cp["bias"])
+					cb.set_meta("custom", String(cp["name"]))
+					cb.gui_input.connect(func(ev: InputEvent) -> void:
+						if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_RIGHT:
+							StrokeProfile.delete_custom(String(cb.get_meta("custom")))
+							_rebuild_profile.call_deferred())
+					g2.add_child(cb)
+			var row_save := HBoxContainer.new()
+			row_save.add_theme_constant_override("separation", 4)
+			_box.add_child(row_save)
+			var save_b := Button.new()
+			save_b.name = "SaveProfile"
+			save_b.text = tr("Guardar el perfil actual")
+			save_b.tooltip_text = tr("Guarda el perfil y el ancho asimétrico de la selección como preajuste propio")
+			save_b.focus_mode = Control.FOCUS_NONE
+			save_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			save_b.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE)
+			save_b.set_meta("action", true)
+			save_b.pressed.connect(func() -> void:
+				var cur := StrokeProfile.normalize(_prop("stroke_profile", PackedVector2Array()))
+				if StrokeProfile.is_uniform(cur):
+					return
+				StrokeProfile.save_custom(cur, StrokeProfile.normalize_bias(_prop("stroke_bias", PackedVector2Array())))
+				_rebuild_profile.call_deferred())
+			row_save.add_child(save_b)
+			var tool_b := Button.new()
+			tool_b.name = "OpenWidthTool"
+			tool_b.text = tr("Editar en el lienzo")
+			tool_b.tooltip_text = tr("Herramienta de ancho (Mayús+W): arrastra en cualquier punto del trazo")
+			tool_b.focus_mode = Control.FOCUS_NONE
+			tool_b.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE)
+			tool_b.set_meta("action", true)
+			tool_b.pressed.connect(func() -> void:
+				var cv = get_tree().get_first_node_in_group("_vectopen_canvas")
+				if cv and cv.has_method("switch_tool"):
+					cv.switch_tool("width")
+				visible = false)
+			row_save.add_child(tool_b)
 			_section(tr("Personalizado · arrastra los nodos, clic añade, doble clic quita"))
 			_editor = ProfileEditor.new()
 			_editor.changed_live.connect(func(p: PackedVector2Array) -> void: _live("stroke_profile", p))
 			_editor.committed.connect(func(_p: PackedVector2Array) -> void: _commit_live("stroke_profile"))
 			_box.add_child(_editor)
 	_refresh_states()
+
+## Vuelve a montar el modo «perfil» (tras guardar / borrar un perfil propio).
+func _rebuild_profile() -> void:
+	if visible and mode == "profile":
+		_build()
+		_apply_theme()
+		reset_size()
 
 func _section(text: String) -> void:
 	var l := Label.new()
@@ -333,6 +400,15 @@ func _item(kind: String, value: Variant, at_start: bool, tip: String, prop: Stri
 func _on_item(b: Button) -> void:
 	var prop := String(b.get_meta("prop"))
 	var v: Variant = b.get_meta("value")
+	if prop == "stroke_profile" and b.has_meta("custom"):
+		# perfil propio: perfil + ancho asimétrico en un paso
+		var ic := _ic()
+		if ic and ic.has_method("apply_multi"):
+			ic.apply_multi({"stroke_profile": v, "stroke_bias": b.get_meta("bias", PackedVector2Array()), "stroke_style": 0}, "Trazo · perfil")
+			if is_instance_valid(_editor):
+				_editor.set_profile(v)
+			_refresh_states()
+		return
 	if prop == "stroke_profile":
 		_apply_profile(v)
 		return
@@ -501,3 +577,14 @@ func _input(event: InputEvent) -> void:
 		if is_instance_valid(_from) and _from.get_global_rect().has_point(mp):
 			return
 		visible = false
+
+
+## El lateral (ProStudio / inspector) que contiene al ancla: el popover se
+## coloca respecto a su borde, no al de un panel interior.
+func _side_of(c: Node) -> Control:
+	var n := c
+	while n:
+		if n.name in ["ProStudio", "DockedInspector"] and n is Control:
+			return n
+		n = n.get_parent()
+	return null

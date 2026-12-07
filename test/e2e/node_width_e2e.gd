@@ -102,9 +102,28 @@ func _run() -> void:
 	# sin nodos seleccionados, Mayús+arrastrar cambia el trazo entero (como antes)
 	api.undo()
 	await K.frames(2)
+	# Sin nodos seleccionados (pedido del usuario): sobre el TRAZO = grosor
+	# EXACTAMENTE en ese punto (herramienta de ancho); fuera del trazo pero
+	# dentro de la figura = grosor de todo el trazo, como siempre.
 	tool.selected_nodes.clear()
-	await drag(start, Vector2(100, 0))
-	K.check("sin nodos seleccionados: grosor de todo el trazo, sin perfil", SP.is_uniform(p.stroke_profile) and float(p.stroke_width) > 12.0,
+	root.get_node("HistoryManager").undo()
+	await K.frames(3)
+	var prof_before: PackedVector2Array = SP.normalize(p.stroke_profile)
+	await drag(start, Vector2(0, 40))
+	var here := false
+	var t_start: float = load("res://script_gdscript/tools/width_engine.gd").project(
+		load("res://script_gdscript/tools/width_engine.gd").axis(p)["pts"], Vector2(500, 330)).get("t", -1.0)
+	for q in SP.normalize(p.stroke_profile):
+		if absf(q.x - t_start) < 0.03:
+			here = true
+	K.check("sin nodos, sobre el trazo: grosor EXACTAMENTE en ese punto", here and SP.normalize(p.stroke_profile) != prof_before,
+		"%s · t=%.3f" % [p.stroke_profile, t_start])
+	root.get_node("HistoryManager").undo()
+	await K.frames(3)
+	var off: Vector2 = vp * p.to_global(Vector2(500, 380))   # dentro de la figura, fuera del trazo
+	var w_before := float(p.stroke_width)
+	await drag(off, Vector2(100, 0))
+	K.check("sin nodos, fuera del trazo: grosor de todo el trazo, sin perfil", SP.is_uniform(p.stroke_profile) and float(p.stroke_width) > w_before + 1.0,
 		"%s · %.1f" % [p.stroke_profile, p.stroke_width])
 	print("RESULT: %s" % ("OK" if K.fails == 0 else "%d FAIL" % K.fails))
 	quit(1 if K.fails else 0)

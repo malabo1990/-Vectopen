@@ -703,18 +703,19 @@ func _build_theme() -> Theme:
 
 	# --- Popups ---
 	theme.set_color("font_color", "PopupMenu", text_primary)
-	theme.set_color("font_hover_color", "PopupMenu", Color.WHITE)
+	# elemento resaltado: gris neutro (como el resto de Vectopen), no azul
+	theme.set_color("font_hover_color", "PopupMenu", text_primary)
 	theme.set_color("font_accelerator_color", "PopupMenu", text_secondary)
 	theme.set_color("font_disabled_color", "PopupMenu", text_disabled)
 	theme.set_color("font_separator_color", "PopupMenu", border)
-	theme.set_stylebox("hover", "PopupMenu", _flat(accent, 4, Color(0, 0, 0, 0)))
+	theme.set_stylebox("hover", "PopupMenu", _flat(get_color(Slot.BUTTON_HOVER), 4, Color(0, 0, 0, 0)))
 
-	# --- OptionButton ---
-	theme.set_stylebox("normal", "OptionButton", _flat(get_color(Slot.INPUT_BG), 4, border))
-	theme.set_stylebox("hover", "OptionButton", _flat(get_color(Slot.INPUT_HOVER), 4, border))
-	theme.set_stylebox("pressed", "OptionButton", _flat(get_color(Slot.BUTTON_PRESSED), 4, accent))
-	theme.set_stylebox("focus", "OptionButton", _flat(Color(0, 0, 0, 0), 4, accent))
-	theme.set_stylebox("disabled", "OptionButton", _flat(get_color(Slot.INPUT_BG), 4, border))
+	# --- OptionButton --- (margen interior: el texto no toca el borde)
+	theme.set_stylebox("normal", "OptionButton", _pad(_flat(get_color(Slot.INPUT_BG), 4, border)))
+	theme.set_stylebox("hover", "OptionButton", _pad(_flat(get_color(Slot.INPUT_HOVER), 4, border)))
+	theme.set_stylebox("pressed", "OptionButton", _pad(_flat(get_color(Slot.BUTTON_PRESSED), 4, accent)))
+	theme.set_stylebox("focus", "OptionButton", _pad(_flat(Color(0, 0, 0, 0), 4, accent)))
+	theme.set_stylebox("disabled", "OptionButton", _pad(_flat(get_color(Slot.INPUT_BG), 4, border)))
 	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		theme.set_color(c, "OptionButton", text_primary)
 	theme.set_color("font_disabled_color", "OptionButton", text_disabled)
@@ -821,6 +822,15 @@ func _flat(color: Color, radius: int, border_color: Color) -> StyleBoxFlat:
 	if border_color.a > 0:
 		sb.border_color = border_color
 		sb.set_border_width_all(1)
+	return sb
+
+## Margen interior de campos (desplegables): 8 px a la izquierda, 6 a la
+## derecha (la flecha ya trae su sitio), 2 arriba y abajo.
+func _pad(sb: StyleBoxFlat) -> StyleBoxFlat:
+	sb.content_margin_left = 8
+	sb.content_margin_right = 6
+	sb.content_margin_top = 2
+	sb.content_margin_bottom = 2
 	return sb
 
 func _hover(color: Color) -> Color:

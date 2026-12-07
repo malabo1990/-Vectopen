@@ -166,6 +166,7 @@ func _ready() -> void:
 	for p in props:
 		if SPECS.has(p):
 			_build_row(String(p))
+	_compact_corner_groups()
 	var ic := _ic()
 	if ic and ic.has_signal("changed"):
 		ic.changed.connect(_sync)
@@ -200,12 +201,12 @@ func _build_row(prop: String) -> void:
 	var spec: Array = SPECS[prop]
 	var row := HBoxContainer.new()
 	row.name = "Row_" + prop
-	row.add_theme_constant_override("separation", 10)   # aire entre etiqueta y campo
+	row.add_theme_constant_override("separation", 12)   # aire entre etiqueta y campo
 	add_child(row)
 	_rows[prop] = row
 	var lbl := Label.new()
 	lbl.text = tr(String(spec[0]))
-	lbl.custom_minimum_size.x = 92
+	lbl.custom_minimum_size.x = 100   # «Tipo de esquina» con aire antes del campo
 	lbl.clip_text = true   # una etiqueta larga no pisa su campo
 	lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	lbl.add_theme_font_size_override("font_size", 11)
@@ -239,7 +240,8 @@ func _build_row(prop: String) -> void:
 				if _live_before.has(prop):
 					for s in ic.selection():
 						ic._write(s, prop, val)
-					ic.post_write_live()
+					# arrastrando: sin sincronizar los demás paneles (al soltar sí)
+					ic.post_write_live(false)
 				else:
 					ic.apply(prop, val))
 			f.drag_ended.connect(func() -> void:
@@ -327,6 +329,62 @@ func _build_row(prop: String) -> void:
 				b.pressed.connect(func() -> void: StrokePopover.toggle(self, String(m[0]), b))
 				row.add_child(b)
 
+# ── Esquinas compactas ───────────────────────────────────────────────────────
+# Las 4 esquinas (radio) y sus 4 tipos: en vez de 8 filas largas, dos
+# rejillas 2×2 con la flecha de cada esquina (↖ ↗ / ↙ ↘) delante del campo y
+# un título pequeño encima. Cada celda sigue siendo la «fila» de su propiedad
+# (se muestra / oculta igual y conserva su nombre Row_…).
+const CORNER_GROUPS := [
+	["CornerRadii", "Radio por esquina", ["corner_tl", "corner_tr", "corner_bl", "corner_br"]],
+	["CornerStyles", "Tipo por esquina", ["corner_style_tl", "corner_style_tr", "corner_style_bl", "corner_style_br"]],
+]
+var _corner_blocks: Array = []   # [[bloque, [props]], …]
+
+func _compact_corner_groups() -> void:
+	for g in CORNER_GROUPS:
+		var ps: Array = g[2]
+		var ok := true
+		for p in ps:
+			ok = ok and _rows.has(p)
+		if not ok:
+			continue
+		var first: Control = _rows[ps[0]]
+		var block := VBoxContainer.new()
+		block.name = String(g[0])
+		block.add_theme_constant_override("separation", 4)
+		add_child(block)
+		move_child(block, first.get_index())
+		# título solo si el grupo comparte componente con otras filas (en
+		# Modern los tipos van en su propio plegable «Tipo por esquina»)
+		if props.size() > ps.size():
+			var title := Label.new()
+			title.text = tr(String(g[1]))
+			title.add_theme_font_size_override("font_size", 11)
+			block.add_child(title)
+			_labels.append(title)
+		var grid := GridContainer.new()
+		grid.columns = 2
+		grid.add_theme_constant_override("h_separation", 8)
+		grid.add_theme_constant_override("v_separation", 6)
+		block.add_child(grid)
+		for p in ps:
+			var row: HBoxContainer = _rows[p]
+			row.get_parent().remove_child(row)
+			grid.add_child(row)
+			row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			row.add_theme_constant_override("separation", 4)
+			var lbl := row.get_child(0) as Label
+			var full := tr(String(SPECS[p][0]))
+			lbl.text = full.right(1)          # solo la flecha de la esquina
+			lbl.tooltip_text = full
+			lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+			lbl.custom_minimum_size.x = 12
+			lbl.clip_text = false
+			var c := row.get_child(1) as Control
+			c.custom_minimum_size.x = 0
+			c.tooltip_text = full
+		_corner_blocks.append([block, ps])
+
 func _to_value(prop: String, v: float) -> Variant:
 	if prop in ["sides", "points_count", "columns"]:
 		return int(roundf(v))
@@ -343,7 +401,8 @@ func _sync(cur: Dictionary) -> void:
 		if prop == "corner_radius":
 			show = show and not cur.has("corner_tl")   # el rectángulo usa las 4 esquinas
 		elif prop == "stroke_details":
-			show = cur.has("stroke_cap_start") or cur.has("stroke_pointer_start")
+			# (las figuras cerradas no tienen remates, pero sí perfil de grosor)
+			show = cur.has("stroke_cap_start") or cur.has("stroke_pointer_start") or cur.has("stroke_profile")
 			# Cada botón solo si la selección tiene lo que edita: el perfil
 			# de grosor es de los trazados (no de rectángulos ni textos).
 			var row := _rows[prop] as Control
@@ -382,6 +441,11 @@ func _sync(cur: Dictionary) -> void:
 			for i in ob.item_count:
 				if str(ob.get_item_metadata(i)) == str(v):
 					ob.select(i)
+	for cb in _corner_blocks:
+		var shown := false
+		for p in cb[1]:
+			shown = shown or (_rows[p] as Control).visible
+		(cb[0] as Control).visible = shown
 	visible = any
 	_syncing = false
 

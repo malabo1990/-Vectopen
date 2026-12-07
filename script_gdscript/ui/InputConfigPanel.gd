@@ -30,7 +30,7 @@ const PANEL_SIZE := Vector2(820, 540)
 
 ## Categorías del panel (orden de lectura) → acciones de VectopenInput.DEFAULTS.
 const CATEGORIES := [
-	["Herramientas", ["tool_select", "tool_rectangle", "tool_ellipse", "tool_star", "tool_bezier", "tool_brush", "tool_text", "tool_paragraph", "tool_artboard", "tool_hand"]],
+	["Herramientas", ["tool_select", "tool_rectangle", "tool_ellipse", "tool_star", "tool_bezier", "tool_brush", "tool_text", "tool_paragraph", "tool_artboard", "tool_hand", "tool_width"]],
 	["Vista", ["canvas_zoom_in", "canvas_zoom_out", "canvas_reset_zoom"]],
 	["Archivo", ["save", "new_project", "preview_document", "print"]],
 	["Edición", ["undo", "redo", "copy", "paste", "cut", "select_all", "duplicate", "delete"]],
@@ -40,7 +40,7 @@ const CATEGORIES := [
 const NAMES := {
 	"tool_select": "Seleccionar / mover", "tool_rectangle": "Rectángulo", "tool_ellipse": "Elipse",
 	"tool_star": "Estrella", "tool_bezier": "Bézier", "tool_brush": "Pincel", "tool_text": "Texto artístico",
-	"tool_paragraph": "Texto de párrafo", "tool_artboard": "Mesa de trabajo", "tool_hand": "Mano (desplazar la vista)",
+	"tool_paragraph": "Texto de párrafo", "tool_artboard": "Mesa de trabajo", "tool_hand": "Mano (desplazar la vista)", "tool_width": "Ancho del trazo",
 	"canvas_zoom_in": "Acercar", "canvas_zoom_out": "Alejar", "canvas_reset_zoom": "Restablecer el zoom",
 	"save": "Guardar", "new_project": "Documento nuevo", "preview_document": "Vista previa de documento", "print": "Imprimir",
 	"undo": "Deshacer", "redo": "Rehacer", "copy": "Copiar", "paste": "Pegar", "cut": "Cortar",

@@ -123,6 +123,12 @@ func stroke_colors_for(points: PackedVector2Array) -> PackedColorArray:
 		stroke_profile = StrokeProfile.normalize(v)
 		queue_redraw()
 
+## ANCHO ASIMÉTRICO (herramienta de ancho con Alt): puntos (t, b).
+@export var stroke_bias: PackedVector2Array = PackedVector2Array():
+	set(v):
+		stroke_bias = StrokeProfile.normalize_bias(v)
+		queue_redraw()
+
 ## Escala de las puntas de flecha (1 = 100 %).
 @export var stroke_pointer_scale: float = 1.0:
 	set(v):
@@ -566,7 +572,7 @@ func _draw_stroke_mesh(pts: PackedVector2Array, is_closed: bool) -> void:
 	var sp := _style_and_profile()
 	var m := StrokeGeom.build(pts, is_closed, int(sp[0]), float(wc[0]),
 		stroke_cap_start, stroke_cap_end, sp[1], stroke_dash_len, stroke_dash_gap,
-		stroke_join, stroke_miter_limit, stroke_dash_offset, stroke_dash_pattern)
+		stroke_join, stroke_miter_limit, stroke_dash_offset, stroke_dash_pattern, stroke_bias)
 	if (m["indices"] as PackedInt32Array).is_empty():
 		return
 	if has_meta(&"stroke_pattern") and _Patterns.draw_stroke_mesh(self, m["indices"], m["points"]):

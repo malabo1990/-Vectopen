@@ -192,3 +192,105 @@ static func draw_thumbnail(ci: CanvasItem, r: Rect2, profile, col: Color) -> voi
 		ci.draw_polyline(top, col, 1.0, true)
 	else:
 		ci.draw_colored_polygon(poly, col)
+
+
+# ── ANCHO ASIMÉTRICO (sesgo) ─────────────────────────────────────────────────
+# Lista de puntos (t, b) con b en [-1, 1]: 0 = simétrico; +1 = todo el grosor
+# hacia la izquierda del sentido del trazo (lado de la normal), -1 = derecha.
+# El centro del trazo se desplaza b · medio grosor por la normal: un lado
+# queda con (1 + b) y el otro con (1 − b) veces el medio grosor.
+
+## Normaliza un sesgo: ordenado por t, t en [0,1], b en [-1,1].
+static func normalize_bias(bias) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	if bias is PackedVector2Array or bias is Array:
+		for p in bias:
+			if p is Vector2:
+				out.append(Vector2(clampf(p.x, 0.0, 1.0), clampf(p.y, -1.0, 1.0)))
+	var arr := Array(out)
+	arr.sort_custom(func(a, b): return a.x < b.x)
+	return PackedVector2Array(arr)
+
+static func is_symmetric(bias) -> bool:
+	for p in normalize_bias(bias):
+		if absf(p.y) > 0.001:
+			return false
+	return true
+
+## Sesgo en t (interpolación lineal; sin puntos = 0).
+static func sample_bias(bias: PackedVector2Array, t: float) -> float:
+	var n := bias.size()
+	if n == 0:
+		return 0.0
+	if t <= bias[0].x:
+		return bias[0].y
+	if t >= bias[n - 1].x:
+		return bias[n - 1].y
+	for i in range(1, n):
+		if t <= bias[i].x:
+			var a := bias[i - 1]
+			var b := bias[i]
+			var u := (t - a.x) / maxf(b.x - a.x, 0.000001)
+			return lerpf(a.y, b.y, u)
+	return bias[n - 1].y
+
+## Desplaza el eje por la normal según el sesgo (half = medio grosor por punto).
+static func apply_bias(pts: PackedVector2Array, half: PackedFloat32Array, bias: PackedVector2Array, closed: bool) -> PackedVector2Array:
+	var n := pts.size()
+	if n < 2 or bias.is_empty() or is_symmetric(bias):
+		return pts
+	var cum := PackedFloat32Array()
+	cum.resize(n)
+	for i in range(1, n):
+		cum[i] = cum[i - 1] + pts[i].distance_to(pts[i - 1])
+	var total := maxf(cum[n - 1], 0.0001)
+	var out := PackedVector2Array()
+	out.resize(n)
+	for i in n:
+		var a := pts[i - 1] if i > 0 else (pts[n - 2] if closed and n > 2 else pts[0])
+		var b := pts[i + 1] if i < n - 1 else (pts[1] if closed and n > 2 else pts[n - 1])
+		var tang := (b - a)
+		if tang.length_squared() < 1e-12:
+			tang = Vector2.RIGHT
+		tang = tang.normalized()
+		var nrm := Vector2(-tang.y, tang.x)
+		var h: float = half[i] if i < half.size() else 0.0
+		out[i] = pts[i] + nrm * h * sample_bias(bias, cum[i] / total)
+	return out
+
+
+# ── PERFILES PROPIOS (preajustes del usuario) ───────────────────────────────
+const CUSTOM_CFG := "user://stroke_profiles.cfg"
+
+## [{name, profile, bias}] en el orden en que se guardaron.
+static func custom_presets() -> Array:
+	var cfg := ConfigFile.new()
+	if cfg.load(CUSTOM_CFG) != OK:
+		return []
+	var out: Array = []
+	for name in cfg.get_section_keys("profiles") if cfg.has_section("profiles") else []:
+		var d = cfg.get_value("profiles", name, {})
+		if d is Dictionary:
+			out.append({"name": String(name), "profile": normalize(d.get("profile", PackedVector2Array())),
+				"bias": normalize_bias(d.get("bias", PackedVector2Array()))})
+	return out
+
+## Guarda un perfil propio; devuelve su nombre («Mi perfil N» si no se da).
+static func save_custom(profile: PackedVector2Array, bias: PackedVector2Array, name: String = "") -> String:
+	var cfg := ConfigFile.new()
+	cfg.load(CUSTOM_CFG)
+	if name == "":
+		var k := 1
+		while cfg.has_section_key("profiles", "%s %d" % [TranslationServer.translate("Mi perfil"), k]):
+			k += 1
+		name = "%s %d" % [TranslationServer.translate("Mi perfil"), k]
+	cfg.set_value("profiles", name, {"profile": normalize(profile), "bias": normalize_bias(bias)})
+	cfg.save(CUSTOM_CFG)
+	return name
+
+static func delete_custom(name: String) -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(CUSTOM_CFG) != OK or not cfg.has_section_key("profiles", name):
+		return
+	cfg.erase_section_key("profiles", name)
+	cfg.save(CUSTOM_CFG)

@@ -775,7 +775,7 @@ func _style_tabs_fusion() -> void:
 		sb_opt.set_corner_radius_all(4)
 		sb_opt.set_border_width_all(1)
 		sb_opt.border_color = border_col
-		sb_opt.content_margin_left = 6; sb_opt.content_margin_right = 6; sb_opt.content_margin_top = 2; sb_opt.content_margin_bottom = 2
+		sb_opt.content_margin_left = 8; sb_opt.content_margin_right = 6; sb_opt.content_margin_top = 2; sb_opt.content_margin_bottom = 2
 		_opt_blend_mode.add_theme_stylebox_override("normal", sb_opt)
 		_opt_blend_mode.add_theme_stylebox_override("hover", sb_opt)
 		_opt_blend_mode.add_theme_color_override("font_color", panel_text)

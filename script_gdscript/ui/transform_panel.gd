@@ -772,7 +772,7 @@ func _position_config_window() -> void:
 		x = panel_global.x + size.x + 8.0                 # o a la derecha
 	x = clampf(x, safe.position.x, maxf(safe.position.x, safe.end.x - win.x))
 	var y := clampf(panel_global.y - 10.0, safe.position.y, maxf(safe.position.y, safe.end.y - win.y))
-	_config_window.global_position = Vector2(x, y)
+	_config_window.global_position = AdaptiveUIManager.fit_floating(self, Rect2(Vector2(x, y), win)).position
 
 func _on_preset_size_applied(_w: float, _h: float, _name: String) -> void:
 	_refresh()
@@ -827,7 +827,33 @@ func _snap_prop(prop: String) -> void:
 	if ("width" in props_to_snap or "height" in props_to_snap) and ic.has_method("snapshot_live_geom"):
 		ic.snapshot_live_geom(ic.selection())
 
+## Arrastrando (hay foto inicial): como mucho UNA escritura por fotograma con
+## el último valor y el aviso ligero (post_write_live), igual que al arrastrar
+## en el lienzo. Sin arrastre (rueda, teclado): inmediato, como siempre.
+var _pv_pending: Array = []
+var _pv_queued := false
+
 func _preview(prop: String, v: float) -> void:
+	if _sync_guard or not _has_selection or prop == "":
+		return
+	if _drag_snap.is_empty():
+		_do_preview(prop, v, false)
+		return
+	_pv_pending = [prop, v]
+	if not _pv_queued:
+		_pv_queued = true
+		_flush_preview.call_deferred()
+
+func _flush_preview() -> void:
+	_pv_queued = false
+	if _pv_pending.is_empty():
+		return
+	var pv := _pv_pending
+	_pv_pending = []
+	if is_instance_valid(self) and not _drag_snap.is_empty():
+		_do_preview(String(pv[0]), float(pv[1]), true)
+
+func _do_preview(prop: String, v: float, live: bool) -> void:
 	if _sync_guard or not _has_selection or prop == "":
 		return
 	var ic := get_node_or_null("/root/InspectorCore")
@@ -871,11 +897,20 @@ func _preview(prop: String, v: float) -> void:
 			else:
 				ic._write(s, prop, v)
 
-	ic._post_write()
+	if live:
+		# sin sincronizar los demás paneles (~3-5 ms por fotograma): este campo
+		# ya muestra su valor y el compañero (H con candado) se puso arriba;
+		# al soltar, el paso de deshacer hace el aviso completo
+		ic.post_write_live(false)
+	else:
+		ic._post_write()
 
 func _commit_prop(prop: String) -> void:
 	if _sync_guard or prop == "" or _drag_snap.is_empty():
 		return
+	# el último valor del arrastre, antes de crear el paso de deshacer
+	if not _pv_pending.is_empty():
+		_flush_preview()
 	var ic := get_node_or_null("/root/InspectorCore")
 	if ic == null:
 		_drag_snap.clear()

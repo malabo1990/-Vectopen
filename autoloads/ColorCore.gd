@@ -178,7 +178,9 @@ func active_paint() -> Dictionary:
 ## objetivo pasa solo a Trazo.
 static func is_open_line(n: Node) -> bool:
 	if n is Line2D:
-		return false   # pincel/pluma Line2D: su color ES el cuerpo (relleno)
+		# pincel: su color es el del TRAZO; sin relleno propio se trabaja con
+		# el trazo (con relleno, el objetivo que elija el usuario)
+		return not n.has_meta("brush_fill")
 	if n is Path2D and "closed" in n:
 		return not bool(n.closed)
 	return false

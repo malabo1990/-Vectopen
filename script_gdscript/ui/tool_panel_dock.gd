@@ -60,12 +60,16 @@ const _FONT_TYPES := ["Label", "Button", "CheckBox", "CheckButton", "OptionButto
 static func normalize_fonts(panel: Control) -> void:
 	if not is_instance_valid(panel):
 		return
-	if panel.theme == null:
-		panel.theme = Theme.new()
-	panel.theme.default_font_size = BASE_FONT_SIZE
+	# RENDIMIENTO: el tema se prepara FUERA del panel y se asigna UNA vez.
+	# Cambiar uno ya asignado propiedad a propiedad avisaba a todos los
+	# nodos del panel en CADA cambio (~70 cambios × 257 nodos en el panel
+	# 3D = ~700 ms por panel, ~2,5 s al arrancar en Modern).
+	var th: Theme = panel.theme.duplicate() if panel.theme else Theme.new()
+	th.default_font_size = BASE_FONT_SIZE
 	for t in _FONT_TYPES:
-		panel.theme.set_font_size("font_size", t, BASE_FONT_SIZE)
-	apply_theme_colors(panel)
+		th.set_font_size("font_size", t, BASE_FONT_SIZE)
+	_fill_theme_colors(th)
+	panel.theme = th
 	# Al cambiar de tema (claro / oscuro / preset) se vuelven a pintar.
 	var tm := panel.get_node_or_null("/root/ThemeManager") if panel.is_inside_tree() else null
 	if tm == null and Engine.get_main_loop() is SceneTree:
@@ -85,7 +89,12 @@ static func normalize_fonts(panel: Control) -> void:
 static func apply_theme_colors(panel: Control) -> void:
 	if not is_instance_valid(panel) or panel.theme == null:
 		return
-	var th := panel.theme
+	# (mismo motivo: se rellena una copia y se asigna una sola vez)
+	var th: Theme = panel.theme.duplicate()
+	_fill_theme_colors(th)
+	panel.theme = th
+
+static func _fill_theme_colors(th: Theme) -> void:
 	var text := ProUIStyle.col("PANEL_TEXT")
 	var muted := ProUIStyle.col("TEXT_SECONDARY")
 	var disabled := ProUIStyle.col("TEXT_DISABLED")

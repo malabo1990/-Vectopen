@@ -104,6 +104,8 @@ func _build_ui() -> void:
 		{"name": "shapes", "label": "⬠", "tooltip": "Polygons and shapes", "icon": "res://icon/UI/hexagon-plus.svg"},
 		{"name": "bezier", "label": "∿", "tooltip": "Bézier Curve (D)", "icon": "res://icon/UI/design_nodoblack.svg"},
 		{"name": "brush", "label": "🖌", "tooltip": "Brush (B)", "icon": "res://icon/UI/draw.svg"},
+		# ancho variable en cualquier punto del trazo (trazados, figuras, pinceles)
+		{"name": "width", "label": "⟷", "tooltip": "Ancho del trazo (Mayús+W)", "icon": "res://icon/UI/stroke-width-tool.svg"},
 		{"name": "light", "label": "☀", "tooltip": "Luz (iluminación 2D)", "icon": "res://icon/UI/light-sun.svg"},
 		{"name": "mesh", "label": "▦", "tooltip": "Degradado de malla", "icon": "res://icon/UI/mesh-gradient.svg"},
 		{"name": "fx", "label": "✦", "tooltip": "Efectos en el lienzo (sombra, brillo, contorno, desenfoque)", "icon": "res://icon/UI/fx-director.svg"},

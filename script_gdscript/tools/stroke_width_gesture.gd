@@ -63,8 +63,109 @@ static func grect(n: Node2D, pad: float) -> Rect2:
 	var sw := float(n.get("stroke_width")) if "stroke_width" in n else 0.0
 	return r.grow(pad + sw * 0.5 * n.global_transform.get_scale().x)
 
+# ── GROSOR EN ESTE PUNTO (herramienta de nodos) ─────────────────────────────
+# Con la herramienta de nodos, el ratón SOBRE el trazo del trazado / figura
+# seleccionado muestra «Mayús + arrastrar: grosor aquí»; Mayús + arrastrar ahí
+# cambia el ancho EXACTAMENTE en ese punto (width_engine.gd; Alt = un lado).
+var _we = null
+var _we_active := false
+var _we_mouse := Vector2.INF
+
+func _node_tool() -> bool:
+	var t = canvas.current_tool
+	return t != null and t.get_script() != null and String(t.get_script().resource_path).get_file() == "NodeSelectionTool.gd"
+
+func _nodes_selected() -> bool:
+	var t = canvas.current_tool
+	return t != null and "selected_nodes" in t and not (t.selected_nodes as Array).is_empty()
+
+func _we_targets() -> Array:
+	var out: Array = []
+	var t = canvas.current_tool
+	var ep = t.get("edit_path") if t else null
+	if is_instance_valid(ep):
+		# nodos de un PINCEL: se edita con un trazado auxiliar; el ancho es
+		# del pincel
+		if ep.has_meta("proxy_for"):
+			var ln = load("res://script_gdscript/tools/brush_node_proxy.gd").line_of(ep)
+			if is_instance_valid(ln):
+				ep = ln
+		out.append(ep)
+	var ic := _ic()
+	if ic:
+		for s in ic.selection():
+			if not out.has(s):
+				out.append(s)
+	return out
+
+func _engine():
+	if _we == null:
+		_we = load("res://script_gdscript/tools/width_engine.gd").new(canvas)
+	return _we
+
+func _overlay_redraw() -> void:
+	var ov = canvas.get("_tool_overlay")
+	if is_instance_valid(ov):
+		ov.queue_redraw()
+
+## Dibujo del lienzo (capa de herramientas): puntos de ancho y aviso.
+func draw_overlay(c: CanvasItem) -> void:
+	if _we != null and (_we_active or not _we.hover.is_empty()) and _node_tool():
+		_we.draw(c, _we_mouse)
+
+func _we_handle(event: InputEvent) -> int:
+	# 1 = consumido, 0 = no es nuestro
+	if not _node_tool():
+		if _we != null and not _we.hover.is_empty():
+			_we.hover = {}
+			_we.hint = ""
+			_overlay_redraw()
+		return 0
+	var gm: Vector2 = canvas.get_canvas_transform().affine_inverse() * (event as InputEventMouse).position
+	_we_mouse = gm
+	if event is InputEventMouseMotion:
+		if _we_active:
+			_engine().update(gm)
+			_overlay_redraw()
+			return 1
+		if (event as InputEventMouseMotion).button_mask == 0:
+			var eng = _engine()
+			var on: bool = eng.update_hover(gm, _we_targets(), true)
+			if not on:
+				eng.hint = ""
+			elif _nodes_selected():
+				eng.hint = TranslationServer.translate("Mayús + arrastrar: grosor de los nodos seleccionados")
+			else:
+				eng.hint = TranslationServer.translate("Mayús + arrastrar: grosor aquí · Mayús+Alt: un lado")
+			_overlay_redraw()
+		return 0
+	var mb := event as InputEventMouseButton
+	if mb.button_index != MOUSE_BUTTON_LEFT:
+		return 0
+	if mb.pressed and mb.shift_pressed and not mb.ctrl_pressed and not _we_active:
+		var t = canvas.current_tool
+		if t != null and t.has_method("wants_shift_press") and t.wants_shift_press(gm):
+			return 0   # Mayús+clic sobre un nodo: selección múltiple
+		if _nodes_selected():
+			return 0   # con nodos seleccionados: grosor de ESOS nodos (modo de siempre)
+		if _engine().begin(gm, mb.alt_pressed, _we_targets(), true):
+			_we_active = true
+			Input.set_default_cursor_shape(Input.CURSOR_HSIZE)
+			_overlay_redraw()
+			return 1
+		return 0
+	if not mb.pressed and _we_active:
+		_we_active = false
+		_engine().end()
+		Input.set_default_cursor_shape(Input.CURSOR_ARROW)
+		_overlay_redraw()
+		return 1
+	return 0
+
 ## true = el evento es del gesto (el lienzo no lo pasa a la herramienta).
 func handle(event: InputEvent) -> bool:
+	if event is InputEventMouse and not active and _we_handle(event) == 1:
+		return true
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed and event.shift_pressed and not event.alt_pressed and not active:
 			if _try_begin_nodes(event):

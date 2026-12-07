@@ -4,6 +4,7 @@
 # ==========================================
 extends Node
 const StrokeProfile = preload("res://script_gdscript/shapes/stroke_profile.gd")
+const BrushFill = preload("res://script_gdscript/shapes/brush_fill.gd")
 const TextRuns = preload("res://script_gdscript/text/text_runs.gd")
 const TextCore = preload("res://script_gdscript/text/text_core.gd")
 
@@ -53,7 +54,7 @@ const PROPS := [
 	"corner_style_tl", "corner_style_tr", "corner_style_br", "corner_style_bl",
 	"stroke_cap_start", "stroke_cap_end", "stroke_style",
 	"stroke_pointer_start", "stroke_pointer_end", "stroke_align",
-	"stroke_profile", "stroke_pointer_scale",
+	"stroke_profile", "stroke_bias", "stroke_pointer_scale",
 	"stroke_dash_len", "stroke_dash_gap", "stroke_join", "stroke_miter_limit",
 	"stroke_dash_offset", "stroke_dash_pattern", "stroke_behind_fill",
 	"letter_proportions", "letter_wave", "letter_tracking_ramp",
@@ -329,7 +330,8 @@ func _read(shape, prop):
 			if _is_text(shape): return _text_label_color(shape, "font_color", Color.BLACK)
 			if "fill_color" in shape: return shape.fill_color
 			if shape is Polygon2D: return shape.color
-			if shape is Line2D: return shape.default_color
+			# pincel: su relleno PROPIO (el color del cuerpo es el del trazo)
+			if shape is Line2D: return BrushFill.color_of(shape)
 			return null
 		"stroke_color":
 			if _is_text(shape):
@@ -458,6 +460,10 @@ func _read(shape, prop):
 			if "stroke_pointer_end" in shape: return int(shape.stroke_pointer_end)
 			if shape.has_meta("stroke_pointer_end"): return int(shape.get_meta("stroke_pointer_end"))
 			return 0
+		"stroke_bias":
+			if "stroke_bias" in shape: return PackedVector2Array(shape.stroke_bias)
+			if shape is Line2D: return PackedVector2Array(shape.get_meta("stroke_bias", PackedVector2Array()))
+			return null
 		"stroke_profile":
 			if "stroke_profile" in shape: return PackedVector2Array(shape.stroke_profile)
 			if shape is Line2D and not shape.has_meta("stroke_profile"):
@@ -680,7 +686,10 @@ func _read(shape, prop):
 
 ## Devuelve el relleno como {type:"solid"|"linear"|"radial", ...}. null si la
 ## figura no tiene concepto de relleno.
-func _read_fill_paint(shape) -> Variant:
+func _read_fill_paint(shape, line_body: bool = false) -> Variant:
+	# pincel: «relleno» = su relleno propio; el cuerpo es el TRAZO
+	if shape is Line2D and not line_body:
+		return {"type": "solid", "color": BrushFill.color_of(shape)}
 	if shape is VectorShape and shape.has_gradient_fill():
 		var g: Gradient = shape.fill_gradient
 		var stops: Array = []
@@ -1597,11 +1606,9 @@ func _write_prop(shape, prop, value) -> void:
 				# Elegir un color plano quita el degradado.
 				if shape is VectorShape and shape.has_gradient_fill():
 					shape.clear_fill_gradient()
-				elif shape is Line2D and shape.gradient is Gradient:
-					shape.gradient = null
 				if "fill_color" in shape: shape.fill_color = value
 				elif shape is Polygon2D: shape.color = value
-				elif shape is Line2D: shape.default_color = value
+				elif shape is Line2D: BrushFill.set_fill(shape, value)
 		"stroke_color":
 			if _is_text(shape):
 				_write_text_color(shape, "font_outline_color", value)
@@ -1610,7 +1617,10 @@ func _write_prop(shape, prop, value) -> void:
 				if shape.has_method("clear_stroke_gradient") and shape.has_gradient_stroke():
 					shape.clear_stroke_gradient()
 				shape.stroke_color = value
-			elif shape is Line2D: shape.default_color = value
+			elif shape is Line2D:
+				if shape.gradient is Gradient:
+					shape.gradient = null
+				shape.default_color = value
 		"stroke_width":
 			if _is_text(shape):
 				_write_text_outline_size(shape, maxf(0.0, float(value)))
@@ -1711,6 +1721,18 @@ func _write_prop(shape, prop, value) -> void:
 			var ival := int(value)
 			if "stroke_pointer_end" in shape: shape.stroke_pointer_end = ival
 			shape.set_meta("stroke_pointer_end", ival)
+		"stroke_bias":
+			var bias := StrokeProfile.normalize_bias(value)
+			if "stroke_bias" in shape:
+				shape.stroke_bias = bias
+			elif shape is Line2D:
+				if StrokeProfile.is_symmetric(bias):
+					shape.remove_meta("stroke_bias")
+				else:
+					shape.set_meta("stroke_bias", bias)
+				var rr = shape.get_node_or_null("StrokeRender")
+				if rr:
+					rr.queue_redraw()
 		"stroke_profile":
 			var prof := StrokeProfile.normalize(value)
 			if "stroke_profile" in shape:
@@ -2082,10 +2104,19 @@ func _write_text_fill_grad(shape, value) -> void:
 		shape.set_meta("effects", fx)
 	_TextFxRef.sync(shape)
 
-func _write_fill_paint(shape, value) -> void:
+func _write_fill_paint(shape, value, line_body: bool = false) -> void:
 	if not (value is Dictionary):
 		return
 	var kind := String(value.get("type", "solid"))
+	if shape is Line2D and not line_body:
+		# relleno del pincel: color plano (un degradado usa su primer color)
+		var fc: Color = value.get("color", Color(0, 0, 0, 0))
+		if kind != "solid":
+			var st = value.get("stops", [])
+			if st is Array and not st.is_empty() and st[0] is Array and (st[0] as Array).size() >= 2 and st[0][1] is Color:
+				fc = st[0][1]
+		BrushFill.set_fill(shape, fc)
+		return
 	if _is_text(shape) and kind != "solid":
 		_write_text_fill_grad(shape, value)
 		return
@@ -2176,7 +2207,7 @@ func _write_fill_paint(shape, value) -> void:
 ## Pintura del trazo: color plano o degradado (lineal / radial).
 func _read_stroke_paint(shape) -> Variant:
 	if shape is Line2D:
-		return _read_fill_paint(shape)   # en una línea, el cuerpo ES el trazo
+		return _read_fill_paint(shape, true)   # en una línea, el cuerpo ES el trazo
 	if not ("stroke_color" in shape) or _is_text(shape):
 		return null
 	if shape.has_method("has_gradient_stroke") and shape.has_gradient_stroke():
@@ -2192,7 +2223,7 @@ func _write_stroke_paint(shape, value) -> void:
 	if not (value is Dictionary):
 		return
 	if shape is Line2D:
-		_write_fill_paint(shape, value)
+		_write_fill_paint(shape, value, true)
 		return
 	if not ("stroke_color" in shape) or _is_text(shape):
 		return
@@ -3032,7 +3063,18 @@ func _align_reference(mode_ref: String = "auto") -> Rect2:
 ## (120 × 36 + margen) para poder pincharlo; para alinear cuenta solo lo que
 ## se ve (el contenido del texto nativo), como Illustrator o Figma.
 func _visual_rect(s: Node) -> Rect2:
-	var r: Rect2 = _mt._global_rect(s)
+	# (la herramienta Mover da la geometría; si aún no existe o se borró, se
+	# busca de nuevo y, sin ella, la caja del propio objeto)
+	if not is_instance_valid(_mt):
+		_mt = _get_move_tool()
+	var r: Rect2
+	if is_instance_valid(_mt) and _mt.has_method("_global_rect"):
+		r = _mt._global_rect(s)
+	elif s is CanvasItem and s.has_method("get_global_transform"):
+		var lb: Vector2 = _bounds(s) if s is Node2D else Vector2.ZERO
+		r = Rect2((s as Node2D).global_position, lb) if s is Node2D else Rect2()
+	else:
+		r = Rect2()
 	if s is Node2D and String(s.get_meta("shape_type", "")) == "text_title":
 		var vrt = s.get_node_or_null("VectorRichText")
 		if vrt and vrt.has_method("get_content_size"):

@@ -38,6 +38,19 @@ class_name VectorShape
 		stroke_join = clampi(v, 0, 2)
 		queue_redraw()
 
+## PERFIL DE GROSOR del contorno (herramienta de ancho): puntos (t, w) a lo
+## largo del contorno (t = 0 en el primer vértice). Vacío = uniforme.
+@export var stroke_profile: PackedVector2Array = PackedVector2Array():
+	set(v):
+		stroke_profile = load("res://script_gdscript/shapes/stroke_profile.gd").normalize(v)
+		queue_redraw()
+
+## ANCHO ASIMÉTRICO: puntos (t, b), b en [-1, 1] (stroke_profile.gd).
+@export var stroke_bias: PackedVector2Array = PackedVector2Array():
+	set(v):
+		stroke_bias = load("res://script_gdscript/shapes/stroke_profile.gd").normalize_bias(v)
+		queue_redraw()
+
 ## Límite de inglete (como SVG/PDF): por encima, la esquina se bisela.
 @export var stroke_miter_limit: float = 4.0:
 	set(v):
@@ -1190,9 +1203,9 @@ func draw_stroke_ring(points: PackedVector2Array) -> void:
 
 ## Contorno cerrado estilizado con StrokeGeom (todos los estilos 1..14 + uniones, desfase y patrón).
 func _draw_patterned_ring(ring: PackedVector2Array, rend_w: float, rend_col: Color) -> void:
-	var m := StrokeGeomJ.build(ring, true, stroke_style, rend_w, 0, 0, PackedVector2Array(),
+	var m := StrokeGeomJ.build(ring, true, stroke_style, rend_w, 0, 0, stroke_profile,
 		maxf(stroke_dash_len, 2.0), maxf(stroke_dash_gap, 2.0), stroke_join, stroke_miter_limit,
-		stroke_dash_offset, stroke_dash_pattern)
+		stroke_dash_offset, stroke_dash_pattern, stroke_bias)
 	if (m["indices"] as PackedInt32Array).is_empty():
 		return
 	if has_meta(&"stroke_pattern") and _Patterns.draw_stroke_mesh(self, m["indices"], m["points"]):
@@ -1205,8 +1218,8 @@ func _draw_patterned_ring(ring: PackedVector2Array, rend_w: float, rend_col: Col
 ## Contorno cerrado sólido con la unión elegida (antes draw_polyline: sin
 ## uniones reales y con muesca en el primer vértice).
 func draw_joined_ring(ring: PackedVector2Array, rend_w: float, rend_col: Color) -> void:
-	var m := StrokeGeomJ.build(ring, true, 0, rend_w, 0, 0, PackedVector2Array(), 1.0, 1.0,
-		stroke_join, stroke_miter_limit)
+	var m := StrokeGeomJ.build(ring, true, 0, rend_w, 0, 0, stroke_profile, 1.0, 1.0,
+		stroke_join, stroke_miter_limit, 0.0, PackedFloat32Array(), stroke_bias)
 	if (m["indices"] as PackedInt32Array).is_empty():
 		return
 	if has_meta(&"stroke_pattern") and _Patterns.draw_stroke_mesh(self, m["indices"], m["points"]):

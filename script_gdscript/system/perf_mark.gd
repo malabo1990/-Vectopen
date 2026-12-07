@@ -19,3 +19,13 @@ static func mark(what: String) -> void:
 		if f:
 			f.seek_end()
 			f.store_line(line)
+
+
+## Marca DIFERIDA: se ejecuta cuando la cola de llamadas diferidas llega a
+## ella (lo encolado antes, en orden). Sirve para ver qué diferidos de los
+## _ready retrasan el primer fotograma. Sin VECTOPEN_PERF no hace nada.
+static func defer(what: String) -> void:
+	if OS.get_environment("VECTOPEN_PERF_FILE") == "" and not OS.has_environment("VECTOPEN_PERF"):
+		return
+	mark("(encolada) " + what)
+	(func() -> void: mark("(ejecutada) " + what)).call_deferred()

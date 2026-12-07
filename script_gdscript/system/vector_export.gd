@@ -268,9 +268,11 @@ static func _walk(n: Node, inv: Transform2D, opacity: float, out: Dictionary) ->
 	elif n is Sprite2D:
 		_sprite(n, xf, op, out)
 	elif n is Line2D and is_brush:
+		_brush_fill(n as Line2D, xf, op, out)
 		_brush(n as Line2D, xf, op, out)
 	elif n is Line2D:
 		var l := n as Line2D
+		_brush_fill(l, xf, op, out)
 		if l.points.size() >= 2:
 			out["items"].append(_item(_lines(xf, [l.points], false), null, l.default_color, l.width * _scale_of(xf), op, 1, false))
 	elif n is Polygon2D:
@@ -308,6 +310,15 @@ static func _tag_blend(n: Node, n0: int, out: Dictionary) -> void:
 ## Trazo de pincel con su forma REAL: contorno con presión y remates
 ## (relleno del color del trazo); pincel de figuras y texto en trazado, cada
 ## figura / letra con su color.
+## Relleno propio del trazo de pincel (brush_fill.gd), DETRÁS del trazo.
+static func _brush_fill(l: Line2D, xf: Transform2D, op: float, out: Dictionary) -> void:
+	var BF = load("res://script_gdscript/shapes/brush_fill.gd")
+	if not BF.has_fill(l):
+		return
+	var polys: Array = BF.fill_polys(l.points)
+	if not polys.is_empty():
+		out["items"].append(_item(_lines(xf, polys, true), BF.color_of(l), null, 0.0, op, 0, false))
+
 static func _brush(l: Line2D, xf: Transform2D, op: float, out: Dictionary) -> void:
 	if l.points.size() < 1:
 		return

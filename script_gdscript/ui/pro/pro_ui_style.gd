@@ -134,6 +134,12 @@ static func interactive() -> Color:
 static func style_toggle(b: Button, active: bool) -> void:
 	if not is_instance_valid(b):
 		return
+	# mismo estado y mismos colores del tema: nada que hacer (se llamaba en
+	# cada cambio del inspector, ~0,3 ms por botón, también al arrastrar)
+	var style_key := "%s|%s|%s|%s" % [active, interactive().to_html(), col("BUTTON_HOVER").to_html(), col("PANEL_BG").to_html()]
+	if b.get_meta("_pro_toggle_key", "") == style_key:
+		return
+	b.set_meta("_pro_toggle_key", style_key)
 	b.set_meta("pro_active", active)
 	# Activo como las pestañas de Capas (UI_DESIGN regla 5): gris elevado y
 	# borde fino del color interactivo (blanco en oscuro, azul fino en claro).
@@ -178,9 +184,9 @@ static func style_option(opt: OptionButton) -> void:
 	opt.focus_mode = Control.FOCUS_NONE
 	opt.custom_minimum_size.y = ROW_H
 	opt.add_theme_font_size_override("font_size", FONT_SIZE)
-	opt.add_theme_stylebox_override("normal", flat(col("INPUT_BG"), 3, col("INPUT_BORDER"), 6, 0))
-	opt.add_theme_stylebox_override("hover", flat(col("INPUT_HOVER"), 3, col("INPUT_BORDER"), 6, 0))
-	opt.add_theme_stylebox_override("pressed", flat(col("INPUT_HOVER"), 3, col("ACCENT"), 6, 0))
+	opt.add_theme_stylebox_override("normal", flat(col("INPUT_BG"), 3, col("INPUT_BORDER"), 8, 0))
+	opt.add_theme_stylebox_override("hover", flat(col("INPUT_HOVER"), 3, col("INPUT_BORDER"), 8, 0))
+	opt.add_theme_stylebox_override("pressed", flat(col("INPUT_HOVER"), 3, col("ACCENT"), 8, 0))
 	opt.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	for key in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		opt.add_theme_color_override(key, col("PANEL_TEXT"))
@@ -196,7 +202,7 @@ static func style_popup(pop: PopupMenu) -> void:
 	panel.shadow_size = 6
 	panel.shadow_offset = Vector2(0, 2)
 	pop.add_theme_stylebox_override("panel", panel)
-	pop.add_theme_stylebox_override("hover", flat(col("ACCENT"), 3))
+	pop.add_theme_stylebox_override("hover", flat(col("BUTTON_HOVER"), 3))   # gris neutro, no azul
 	var sep := StyleBoxLine.new()
 	sep.color = col("BORDER")
 	sep.thickness = 1
@@ -207,7 +213,7 @@ static func style_popup(pop: PopupMenu) -> void:
 	pop.add_theme_constant_override("item_start_padding", 8)
 	pop.add_theme_constant_override("item_end_padding", 10)
 	pop.add_theme_color_override("font_color", col("PANEL_TEXT"))
-	pop.add_theme_color_override("font_hover_color", Color.WHITE)
+	pop.add_theme_color_override("font_hover_color", col("PANEL_TEXT"))
 	pop.add_theme_color_override("font_accelerator_color", col("TEXT_MUTED"))
 	pop.add_theme_color_override("font_disabled_color", col("TEXT_DISABLED"))
 	pop.add_theme_color_override("font_separator_color", col("TEXT_MUTED"))

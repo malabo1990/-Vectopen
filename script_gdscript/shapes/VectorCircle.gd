@@ -191,12 +191,12 @@ func _draw() -> void:
 	if shape_mode == "arc":
 		if stroke_width > 0 and verts.size() >= 2:
 			var sp: Array = _get_rendered_stroke_params(stroke_width, stroke_color)
-			if stroke_style == 0 and not has_gradient_stroke():
+			if stroke_style == 0 and not has_gradient_stroke() and stroke_profile.is_empty() and stroke_bias.is_empty():
 				draw_polyline(verts, sp[1], sp[0], true)
 			else:
-				var m: Dictionary = StrokeGeomJ.build(verts, false, stroke_style, float(sp[0]), 0, 0, PackedVector2Array(),
+				var m: Dictionary = StrokeGeomJ.build(verts, false, stroke_style, float(sp[0]), 0, 0, stroke_profile,
 					maxf(stroke_dash_len, 2.0), maxf(stroke_dash_gap, 2.0), stroke_join, stroke_miter_limit,
-					stroke_dash_offset, stroke_dash_pattern)
+					stroke_dash_offset, stroke_dash_pattern, stroke_bias)
 				if not (m["indices"] as PackedInt32Array).is_empty():
 					var cols := PackedColorArray([sp[1]])
 					if has_gradient_stroke():

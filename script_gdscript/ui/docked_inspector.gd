@@ -698,6 +698,11 @@ func _setup_collapsibles() -> void:
 	var cfg := ConfigFile.new()
 	cfg.load(LS.CFG)
 	var saved = cfg.get_value("panel", COLLAPSE_KEY, {})
+	# lanzado por una prueba (-s res://test/…): todo desplegado, sin depender
+	# de lo que el usuario dejó plegado
+	for a in OS.get_cmdline_args():
+		if String(a).begins_with("res://test/"):
+			saved = {}
 	_collapsed = (saved as Dictionary).duplicate() if saved is Dictionary else {}
 	var pairs: Array = [[sec_canvas, "page"], [sec_tool, "tool"], [sec_align, "align"], [sec_appearance, "appearance"],
 		[sec_typography, "typography"], [sec_fill, "fill"], [sec_stroke, "stroke"], [sec_effects, "effects"], [sec_export, "export"]]
@@ -720,22 +725,18 @@ func _make_collapsible(sec: Control, head: Control, key: String) -> void:
 	if head == null or head.has_meta("_collapse_key"):
 		return
 	head.set_meta("_collapse_key", key)
-	# flecha dibujada (no es un Label: el título del módulo sigue siendo el
-	# primer Label de la cabecera, como esperan los demás)
-	var arrow := Control.new()
-	arrow.name = "CollapseArrow"
-	arrow.custom_minimum_size = Vector2(12, 12)
-	arrow.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	arrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	arrow.set_meta("collapsed", false)
-	arrow.draw.connect(func() -> void:
-		var c := arrow.size * 0.5
-		var pts := PackedVector2Array([c + Vector2(-2, -4), c + Vector2(3, 0), c + Vector2(-2, 4)]) \
-			if bool(arrow.get_meta("collapsed", false)) else \
-			PackedVector2Array([c + Vector2(-4, -2), c + Vector2(4, -2), c + Vector2(0, 3)])
-		arrow.draw_colored_polygon(pts, _C_MUTED))
-	head.add_child(arrow)
-	head.move_child(arrow, mini(1, head.get_child_count() - 1))   # tras el título: «Relleno ▾»
+	# flecha dibujada en el margen IZQUIERDO del título (como Figma): no es un
+	# nodo de la cabecera, así el título sigue siendo su primer hijo y la
+	# flecha no se va a la derecha junto a los botones
+	head.set_meta("collapsed", false)
+	head.draw.connect(func() -> void:
+		var cy := head.size.y * 0.5
+		var x := -9.0
+		var col := _C_MUTED
+		var pts := PackedVector2Array([Vector2(x - 2, cy - 4), Vector2(x + 2, cy), Vector2(x - 2, cy + 4)]) \
+			if bool(head.get_meta("collapsed", false)) else \
+			PackedVector2Array([Vector2(x - 4, cy - 2), Vector2(x + 4, cy - 2), Vector2(x, cy + 2)])
+		head.draw_colored_polygon(pts, col))
 	head.mouse_filter = Control.MOUSE_FILTER_STOP
 	head.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	head.tooltip_text = tr("Clic: plegar / desplegar")
@@ -786,10 +787,8 @@ func _collapse(sec: Control, head: Control) -> void:
 	_set_arrow(head, true)
 
 func _set_arrow(head: Control, collapsed: bool) -> void:
-	var a := head.get_node_or_null("CollapseArrow") as Control
-	if a:
-		a.set_meta("collapsed", collapsed)
-		a.queue_redraw()
+	head.set_meta("collapsed", collapsed)
+	head.queue_redraw()
 
 ## Tras cada cambio de selección: los módulos plegados siguen plegados (la
 ## sincronización vuelve a mostrar sus filas).
@@ -1991,7 +1990,7 @@ func _style_option_button(opt: OptionButton) -> void:
 	sbf.set_corner_radius_all(4)
 	sbf.set_border_width_all(1)
 	sbf.border_color = _C_BORDER_INPUT
-	sbf.content_margin_left = 6
+	sbf.content_margin_left = 8
 	sbf.content_margin_right = 6
 	sbf.content_margin_top = 2
 	sbf.content_margin_bottom = 2
@@ -2737,11 +2736,12 @@ func _open_color_popover(target: String, anchor: Control, force_open: bool = fal
 	_color_popover.reset_size()
 
 	var pop_w: float = _color_popover.size.x if _color_popover.size.x > 0 else 240.0
-	var pos_x: float = global_position.x - pop_w - 8.0
+	var pos_x: float = global_position.x - pop_w - 10.0   # a 10 px del inspector, como los demás
 	var pos_y: float = anchor.global_position.y - 20.0
 	var vp_rect := get_viewport_rect()
 	pos_y = clampf(pos_y, 40.0, maxf(40.0, vp_rect.size.y - _color_popover.size.y - 10.0))
 	_color_popover.global_position = Vector2(clampf(pos_x, 4.0, maxf(4.0, vp_rect.size.x - pop_w - 4.0)), pos_y)
+	_color_popover.global_position = AdaptiveUIManager.fit_floating(self, Rect2(_color_popover.global_position, _color_popover.size)).position
 	# Al pasar a degradado el selector crece: antes se salía por debajo de la
 	# pantalla (el «+» de la paleta y las muestras quedaban fuera).
 	if not _color_popover.resized.is_connected(_keep_color_popover_on_screen):
@@ -2755,6 +2755,7 @@ func _keep_color_popover_on_screen() -> void:
 	var p := _color_popover.global_position
 	p.y = clampf(p.y, 40.0, maxf(40.0, vp.y - _color_popover.size.y - 10.0))
 	p.x = clampf(p.x, 4.0, maxf(4.0, vp.x - _color_popover.size.x - 4.0))
+	p = AdaptiveUIManager.fit_floating(self, Rect2(p, _color_popover.size)).position
 	if p != _color_popover.global_position:
 		_color_popover.global_position = p
 

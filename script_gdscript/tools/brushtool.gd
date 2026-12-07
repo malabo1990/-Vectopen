@@ -344,11 +344,27 @@ func _sync_panels() -> void:
 	if is_inside_tree():
 		get_tree().call_group("brush_panel", "_sync_from_tool")
 
-func _on_color_picked(c: Color, _target: String) -> void:
+func _on_color_picked(c: Color, target: String) -> void:
+	# El color del pincel es su TRAZO. Un color de RELLENO solo se ignora
+	# cuando el relleno se usa de verdad («Trazos nuevos con relleno», o un
+	# trazo de pincel seleccionado al que se le pone relleno); si no, el
+	# color elegido es el del pincel (antes, con la muestra de relleno
+	# activa, el pincel no cambiaba y seguía dibujando en negro).
+	if target == "fill" and (fill_new or _brush_line_selected()):
+		return
 	if brush_color.is_equal_approx(Color(c, 1.0)):
 		return
 	brush_color = Color(c, 1.0)
 	save_pressure_settings()
+
+func _brush_line_selected() -> bool:
+	var sm := get_node_or_null("/root/SelectionManager")
+	if sm == null or not sm.has_method("get_selected"):
+		return false
+	for n in sm.get_selected():
+		if n is Line2D and is_instance_valid(n):
+			return true
+	return false
 
 func deactivate() -> void:
 	var cc := get_node_or_null("/root/ColorCore")
@@ -866,6 +882,13 @@ func _finalizar_trazo_actual() -> void:
 		# con el Line2D festoneado y los puntos crudos).
 		BrushStrokeRender.attach(current_line)
 		current_line.points = final_points
+		# «Trazos nuevos con relleno» (panel Pincel): el relleno propio con el
+		# color de relleno actual, en el mismo paso de deshacer que el dibujo
+		if fill_new:
+			var ccf := get_node_or_null("/root/ColorCore") if is_inside_tree() else null
+			var fcol: Color = ccf.fill_color if ccf else Color(1, 1, 1, 1)
+			if fcol.a > 0.001:
+				load("res://script_gdscript/shapes/brush_fill.gd").set_fill(current_line, fcol)
 
 		# Registrar en HistoryManager para soporte de Ctrl+Z
 		var line_node := current_line
@@ -1175,6 +1198,9 @@ func _track_pen(event: InputEventMouseMotion) -> void:
 
 ## Convertir cada trazo en RELLENO vectorial al soltar (panel Pincel).
 static var auto_fill := false
+## Cada trazo nuevo con relleno propio (color de relleno actual), sin
+## convertirlo en curva.
+static var fill_new := false
 
 func _to_fill_later(line: Node2D) -> void:
 	if not is_instance_valid(line) or line.get_parent() == null:
@@ -1201,6 +1227,7 @@ func save_pressure_settings() -> void:
 	cfg.set_value("brush", "style", brush_style)
 	cfg.set_value("brush", "grade", pencil_grade)
 	cfg.set_value("brush", "auto_fill", auto_fill)
+	cfg.set_value("brush", "fill_new", fill_new)
 	cfg.set_value("brush", "object", JSON.stringify(ObjectBrush.to_data(object_source)))
 	cfg.set_value("brush", "object_params", object_params)
 	cfg.save(PRESSURE_CFG)
@@ -1221,14 +1248,15 @@ func _load_pressure_settings() -> void:
 			apply_brush_style(st)
 		pencil_grade = String(cfg.get_value("brush", "grade", pencil_grade))
 		auto_fill = bool(cfg.get_value("brush", "auto_fill", false))
+		fill_new = bool(cfg.get_value("brush", "fill_new", false))
 		object_source = ObjectBrush.from_data(JSON.parse_string(String(cfg.get_value("brush", "object", "[]"))))
 		var op = cfg.get_value("brush", "object_params", {})
 		if op is Dictionary:
 			object_params.merge(op, true)
 		brush_width = clampf(float(cfg.get_value("brush", "width", brush_width)), MIN_BRUSH_WIDTH, MAX_BRUSH_WIDTH)
-		var bc = cfg.get_value("brush", "color", brush_color)
-		if bc is Color:
-			brush_color = bc
+		# El color NO se recupera del archivo: cada sesión empieza en NEGRO
+		# (pedido del usuario). Dentro de la sesión se mantiene el que elija
+		# (brush_color es estático y vuelve a negro al reiniciar la app).
 		_settings_dirty = false
 
 func _thin_points(points: PackedVector2Array, min_spacing: float) -> PackedVector2Array:

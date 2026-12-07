@@ -417,13 +417,33 @@ static func double_metrics(width: float) -> Vector2:
 static func build(pts: PackedVector2Array, closed: bool, style: int, width: float,
 		cap_start: int, cap_end: int, profile: PackedVector2Array,
 		dash: float, gap: float, join: int = JOIN_MITER, miter_limit: float = MITER_LIMIT,
-		dash_offset: float = 0.0, dash_pattern: PackedFloat32Array = PackedFloat32Array()) -> Dictionary:
+		dash_offset: float = 0.0, dash_pattern: PackedFloat32Array = PackedFloat32Array(),
+		bias: PackedVector2Array = PackedVector2Array()) -> Dictionary:
 	var m := {"points": PackedVector2Array(), "indices": PackedInt32Array()}
 	if pts.size() < 2 or width <= 0.0:
 		return m
 	pts = clean(pts, clean_tol(pts, width), closed)
 	if pts.size() < 2:
 		return m
+	# Ancho variable en figuras de pocos vértices (rectángulo: 4): el perfil
+	# solo se muestrea en los puntos del eje → se subdivide en tramos cortos
+	# (sin tocar las esquinas) para que el ancho cambie A LO LARGO del borde.
+	var varies := not StrokeProfile.is_uniform(profile) or (not bias.is_empty() and not StrokeProfile.is_symmetric(bias))
+	if varies:
+		pts = densify(pts, maxf(length(pts) / 256.0, width * 0.15))
+	# Ancho asimétrico (herramienta de ancho con Alt): el eje se desplaza
+	# hacia un lado según el sesgo; luego se construye simétrico sobre él.
+	if not bias.is_empty() and not StrokeProfile.is_symmetric(bias):
+		var hb := PackedFloat32Array()
+		hb.resize(pts.size())
+		if StrokeProfile.is_uniform(profile):
+			hb.fill(width * 0.5)
+		else:
+			var cb := _cumulative(pts)
+			var tb := maxf(cb[cb.size() - 1], 0.0001)
+			for i in pts.size():
+				hb[i] = width * 0.5 * StrokeProfile.sample(profile, cb[i] / tb)
+		pts = StrokeProfile.apply_bias(pts, hb, bias, closed)
 	if closed:
 		cap_start = 0
 		cap_end = 0
@@ -786,6 +806,21 @@ static func _cumulative(pts: PackedVector2Array) -> PackedFloat32Array:
 	for i in range(1, pts.size()):
 		cum[i] = cum[i - 1] + pts[i].distance_to(pts[i - 1])
 	return cum
+
+## Inserta puntos en los tramos más largos que `step` (los vértices se
+## conservan: las esquinas siguen siendo esquinas).
+static func densify(pts: PackedVector2Array, step: float) -> PackedVector2Array:
+	if pts.size() < 2 or step <= 0.0:
+		return pts
+	var out := PackedVector2Array([pts[0]])
+	for i in range(1, pts.size()):
+		var a := pts[i - 1]
+		var b := pts[i]
+		var segs := int(ceil(a.distance_to(b) / step))
+		for k in range(1, segs):
+			out.append(a.lerp(b, float(k) / segs))
+		out.append(b)
+	return out
 
 static func length(pts: PackedVector2Array) -> float:
 	var c := _cumulative(pts)

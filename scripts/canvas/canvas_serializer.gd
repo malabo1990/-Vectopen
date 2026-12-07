@@ -499,6 +499,8 @@ static func _serialize_element(node: Node2D) -> Dictionary:
 				if k == "stroke_profile":
 					if not StrokeProfile.is_uniform(v):
 						base[k] = _pv2_to_arr(v)
+					if "stroke_bias" in node and not StrokeProfile.is_symmetric(node.stroke_bias):
+						base["stroke_bias"] = _pv2_to_arr(node.stroke_bias)
 				elif _stroke_val(v) != _PATH_STROKE_DEFAULTS[k]:
 					base[k] = _stroke_val(v)
 		return base
@@ -524,6 +526,9 @@ static func _serialize_element(node: Node2D) -> Dictionary:
 		var bst := String(node.get_meta("brush_style", ""))
 		if bst != "" and bst != "pen":
 			base["brush_style"] = bst
+		# relleno propio del trazo (sin convertirlo en curva)
+		if node.has_meta("brush_fill") and node.get_meta("brush_fill") is Color:
+			base["brush_fill"] = _col(node.get_meta("brush_fill"))
 		if node.has_meta("pencil_grade"):
 			base["pencil_grade"] = String(node.get_meta("pencil_grade"))
 		if node.has_meta("brush_obj"):
@@ -552,6 +557,10 @@ static func _serialize_element(node: Node2D) -> Dictionary:
 			base["caps"] = [int(node.begin_cap_mode), int(node.end_cap_mode)]
 		if node.has_meta("stroke_profile") and not StrokeProfile.is_uniform(node.get_meta("stroke_profile")):
 			base["stroke_profile"] = _pv2_to_arr(StrokeProfile.normalize(node.get_meta("stroke_profile")))
+		if node.has_meta("stroke_bias") and not StrokeProfile.is_symmetric(node.get_meta("stroke_bias")):
+			base["stroke_bias"] = _pv2_to_arr(node.get_meta("stroke_bias"))
+		if node.has_meta("width_edited"):
+			base["width_edited"] = true
 		return base
 	if node is Polygon2D:
 		base["kind"] = "polygon2d"
@@ -656,6 +665,11 @@ static func _add_style(d: Dictionary, s: VectorShape) -> void:
 	for k in _SHAPE_STROKE_DEFAULTS:
 		if k in s and _stroke_val(s.get(k)) != _SHAPE_STROKE_DEFAULTS[k]:
 			d[k] = _stroke_val(s.get(k))
+	# herramienta de ancho: perfil de grosor y sesgo del contorno
+	if "stroke_profile" in s and not StrokeProfile.is_uniform(s.stroke_profile):
+		d["stroke_profile"] = _pv2_to_arr(s.stroke_profile)
+	if "stroke_bias" in s and not StrokeProfile.is_symmetric(s.stroke_bias):
+		d["stroke_bias"] = _pv2_to_arr(s.stroke_bias)
 	if s.has_gradient_fill():
 		d["fill_grad"] = _grad_to_dict(s.fill_gradient, int(s.fill_gradient_type), float(s.fill_gradient_angle), s.fill_gradient_p0, s.fill_gradient_p1)
 	if s.has_gradient_stroke():
@@ -1444,6 +1458,8 @@ static func _element_from(d: Dictionary) -> Node2D:
 					var v = _arr_to_pv2(d[k]) if k == "stroke_profile" else _stroke_load(k, d[k])
 					vp.set(k, v)
 					vp.set_meta(k, v)
+			if d.has("stroke_bias"):
+				vp.set("stroke_bias", _arr_to_pv2(d["stroke_bias"]))
 			if d.get("fill_pattern") is Dictionary:
 				var fpp: Dictionary = d["fill_pattern"]
 				_Patterns.apply(vp, String(fpp.get("id", "")), fpp)
@@ -1474,6 +1490,11 @@ static func _element_from(d: Dictionary) -> Node2D:
 				l.set_meta("brush_grad_b", Vector2(float(gb[0]), float(gb[1])))
 			if d.has("brush_style"):
 				l.set_meta("brush_style", String(d["brush_style"]))
+			if d.has("brush_fill"):
+				l.set_meta("brush_fill", _to_col(d["brush_fill"]))
+				(func() -> void:
+					if is_instance_valid(l):
+						load("res://script_gdscript/shapes/brush_fill.gd").apply(l)).call_deferred()
 			if d.has("pencil_grade"):
 				l.set_meta("pencil_grade", String(d["pencil_grade"]))
 			if d.has("brush_obj") and d["brush_obj"] is Dictionary:
@@ -1497,6 +1518,10 @@ static func _element_from(d: Dictionary) -> Node2D:
 				var lp := StrokeProfile.normalize(_arr_to_pv2(d["stroke_profile"]))
 				l.set_meta("stroke_profile", lp)
 				l.width_curve = StrokeProfile.to_curve(lp)
+			if d.has("stroke_bias"):
+				l.set_meta("stroke_bias", StrokeProfile.normalize_bias(_arr_to_pv2(d["stroke_bias"])))
+			if d.get("width_edited", false):
+				l.set_meta("width_edited", true)
 			if d.get("fx") is Array:
 				l.set_meta("effects", _dec_deep(d["fx"]))
 				load("res://script_gdscript/text/text_fx.gd").sync(l)
@@ -1756,6 +1781,9 @@ static func _read_style(s: VectorShape, d: Dictionary) -> void:
 	for k in _SHAPE_STROKE_DEFAULTS:
 		if d.has(k) and k in s:
 			s.set(k, _stroke_load(k, d[k]))
+	for k in ["stroke_profile", "stroke_bias"]:
+		if d.has(k) and k in s:
+			s.set(k, _arr_to_pv2(d[k]))
 	_read_stroke_grad(s, d)
 	if d.has("fill_grad") and d["fill_grad"] is Dictionary:
 		s.fill_gradient_type = int(d["fill_grad"].get("type", 0))

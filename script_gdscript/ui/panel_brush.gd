@@ -149,10 +149,17 @@ func _build_ui() -> void:
 		cfg.load(BrushTool.PRESSURE_CFG)
 		cfg.set_value("brush", "auto_fill", on)
 		cfg.save(BrushTool.PRESSURE_CFG))
-	sec_fill.add_child(chk_fill)
+	# casilla + «Convertir» en UNA fila (el panel no crece con el relleno propio)
+	var conv_row := HBoxContainer.new()
+	conv_row.name = "ConvertRow"
+	conv_row.add_theme_constant_override("separation", 6)
+	sec_fill.add_child(conv_row)
+	chk_fill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	chk_fill.text = tr("Al terminar, convertir en SVG")
+	conv_row.add_child(chk_fill)
 	var to_fill := Button.new()
 	to_fill.name = "ToFill"
-	to_fill.text = tr("Convertir trazos seleccionados en relleno")
+	to_fill.text = tr("Convertir")
 	to_fill.tooltip_text = tr("Los trazos de pincel seleccionados pasan a ser figuras rellenas (Ctrl+Mayús+O)")
 	to_fill.focus_mode = Control.FOCUS_NONE
 	to_fill.add_theme_font_size_override("font_size", 11)
@@ -169,7 +176,76 @@ func _build_ui() -> void:
 					out.append(shp)
 		if not out.is_empty():
 			sm.set_selection(out))
-	sec_fill.add_child(to_fill)
+	conv_row.add_child(to_fill)
+
+	# 0 c. RELLENO PROPIO (sin convertir en curva): el área del trazo se pinta
+	# detrás con el color de relleno; el trazo sigue siendo pincel
+	var fill_row := HBoxContainer.new()
+	fill_row.name = "BrushFillRow"
+	fill_row.add_theme_constant_override("separation", 6)
+	sec_fill.add_child(fill_row)
+	var chk_new := CheckBox.new()
+	chk_new.name = "FillNew"
+	chk_new.text = tr("Trazos nuevos con relleno")
+	chk_new.tooltip_text = tr("Cada trazo nuevo rellena su área con el color de relleno actual, sin convertirlo en curva")
+	chk_new.focus_mode = Control.FOCUS_NONE
+	chk_new.add_theme_font_size_override("font_size", 11)
+	chk_new.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	chk_new.button_pressed = BrushTool.fill_new
+	chk_new.toggled.connect(func(on: bool) -> void:
+		BrushTool.fill_new = on
+		var cfg := ConfigFile.new()
+		cfg.load(BrushTool.PRESSURE_CFG)
+		cfg.set_value("brush", "fill_new", on)
+		cfg.save(BrushTool.PRESSURE_CFG))
+	fill_row.add_child(chk_new)
+	# muestra del color de relleno: clic = el selector pasa a editar el relleno
+	var sw := Button.new()
+	sw.name = "FillSwatch"
+	sw.custom_minimum_size = Vector2(26, 20)
+	sw.focus_mode = Control.FOCUS_NONE
+	sw.tooltip_text = tr("Color de relleno (clic: editarlo en el selector)")
+	var paint_sw := func() -> void:
+		var ccx := get_node_or_null("/root/ColorCore")
+		var c: Color = ccx.fill_color if ccx else Color.TRANSPARENT
+		var tmx = get_node_or_null("/root/ThemeManager")
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = c if c.a > 0.01 else Color.TRANSPARENT
+		sb.set_corner_radius_all(4)
+		sb.set_border_width_all(1)
+		sb.border_color = tmx.get_color(tmx.Slot.BORDER) if tmx else Color.GRAY
+		for k in ["normal", "hover", "pressed"]:
+			sw.add_theme_stylebox_override(k, sb)
+		sw.text = "∅" if c.a <= 0.01 else ""
+	paint_sw.call()
+	var ccs := get_node_or_null("/root/ColorCore")
+	if ccs and ccs.has_signal("changed"):
+		# desconectar al salir (el panel se reconstruye: la función quedaba
+		# apuntando a un panel borrado)
+		var on_cc := func(_f, _s, _t) -> void:
+			if is_instance_valid(sw):
+				paint_sw.call()
+		ccs.changed.connect(on_cc)
+		sw.tree_exiting.connect(func() -> void:
+			if ccs.changed.is_connected(on_cc):
+				ccs.changed.disconnect(on_cc))
+	sw.pressed.connect(func() -> void:
+		var ccx := get_node_or_null("/root/ColorCore")
+		if ccx:
+			ccx.set_target("fill"))
+	fill_row.add_child(sw)
+	var no_fill := Button.new()
+	no_fill.name = "RemoveFill"
+	no_fill.icon = ProUIStyle.icon("res://icon/UI/close.svg", ProUIStyle.col("TEXT_SECONDARY"), 12)
+	no_fill.custom_minimum_size = Vector2(22, 20)
+	no_fill.tooltip_text = tr("Quitar el relleno de los trazos seleccionados")
+	no_fill.focus_mode = Control.FOCUS_NONE
+	no_fill.add_theme_font_size_override("font_size", 11)
+	no_fill.pressed.connect(func() -> void:
+		var ic := get_node_or_null("/root/InspectorCore")
+		if ic:
+			ic.apply("fill_color", Color.TRANSPARENT))
+	fill_row.add_child(no_fill)   # una sola fila: el panel no crece
 
 	# 1. Estilo (dos columnas: nombre + muestra real del trazo) y dureza
 	var sec_style := _section(root_vbox, "Estilo")
