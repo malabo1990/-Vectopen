@@ -46,12 +46,11 @@ W="$WORK/Vectopen-$VERSION-windows-x64"
 mkdir -p "$W"
 cp build/windows/Vectopen.exe build/windows/*.dll "${LEGAL[@]}" "$W"/
 cat > "$W/LEEME.txt" <<EOF
-Vectopen $VERSION (versión BETA) — Windows 10/11 de 64 bits
+Vectopen $VERSION — Windows 10/11 de 64 bits
 
-Abre Vectopen.exe (deja vectopen_text.dll en la misma carpeta).
+Abre Vectopen.exe (deja las .dll en la misma carpeta).
 Windows puede avisar "Windows protegió su PC" porque el programa no está
 firmado todavía: "Más información" → "Ejecutar de todas formas".
-En esta alfa la pestaña Vectorizar no está disponible en Windows.
 EOF
 (cd "$WORK" && zip -qr9 "$OLDPWD/$DIST/Vectopen-$VERSION-windows-x64.zip" "$(basename "$W")")
 echo "  ✓ Windows zip"
@@ -82,13 +81,12 @@ cp "${LEGAL[@]}" "$M/dmg/"
 zip -qj "$DIST/Vectopen-$VERSION-macos-universal.zip" "${LEGAL[@]}"
 ln -s /Applications "$M/dmg/Aplicaciones"
 cat > "$M/dmg/LEEME.txt" <<EOF
-Vectopen $VERSION (versión BETA) — macOS 10.13+ en Intel, 11+ en Apple Silicon
+Vectopen $VERSION — macOS 10.13+ en Intel, 11+ en Apple Silicon
 
 Arrastra Vectopen a la carpeta Aplicaciones.
 La app aún no está notarizada por Apple: la primera vez, clic derecho sobre
 Vectopen → Abrir → Abrir. (O en Terminal:
   xattr -dr com.apple.quarantine /Applications/Vectopen.app )
-En esta alfa la pestaña Vectorizar no está disponible en macOS.
 EOF
 # Imagen híbrida ISO9660/HFS: macOS la monta como un .dmg normal.
 genisoimage -quiet -V "Vectopen $VERSION" -D -R -apple -no-pad \

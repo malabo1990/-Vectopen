@@ -305,3 +305,12 @@ After correcting the two previous cases (§6), the rest of the project's own cod
 
 ---
 *Documented by: Development Agent — September 2026*
+
+---
+
+## 10. Bug report with a per-feature error list (December 2026, 0.3.0)
+
+- **What is stored:** every app error (vectorize, remove background, upscale ×4, import, export, scripts/API, error notices, engine errors) goes to `user://bug_reports/fallos_funciones.json` with the **feature**, the **step**, the message and some context. Personal paths are anonymised.
+- **Unexpected exits:** if the previous session did not close cleanly, Vectopen warns on start and the notice opens the report with the last tool used.
+- **Sending:** "Report a bug" (or "Send this failure…" in Vectorize) opens a prefilled GitHub issue with the per-feature list and machine data (OS, CPU, cores, RAM, GPU, locale, native libraries). The user reviews it before sending. Email sending arrives in 0.3.1.
+- **Noise filtered:** the engine warning "Attempt to disconnect a nonexistent connection from 'root…'" without a project script is not counted (issue #11).

@@ -269,3 +269,44 @@ Modernización de la pestaña 1 de `tool_in_mouse.tscn`:
 - **Godot MCP Server**:
   - Servidor WebSocket activo en puerto 6515 / 6520 (`VectopenMCPServer.gd`).
   - Sincronización continua de recursos mediante `rescan_filesystem`.
+
+---
+
+## 13. Tema claro coherente, paneles laterales unificados y ventanitas de Smart (Diciembre 2026, 0.3.0)
+
+### 13.1 Causa raíz del «blanco al pasar el ratón»
+Los paneles que cuelgan de un `CanvasLayer` (Capas, Páginas, Recursos, inspector, barras) **no heredan** el tema asignado a la ventana raíz. Todo lo que no fijaban a mano (color de texto e icono con el ratón encima, estado «activado + ratón encima», fondos de botones sin estilo propio, casillas) salía del tema por defecto de Godot, que es oscuro: texto e iconos blancos sobre gris claro y botones gris oscuro.
+
+**Solución** (`ThemeManager._apply_theme_resource`): además de `root.theme`, se copian al tema por defecto de Godot:
+- todos los **colores** del tema de Vectopen;
+- los fondos de `Button`, `OptionButton` y `MenuButton` (normal, hover, pressed, hover_pressed, disabled, focus) **con los márgenes del de Godot**, para no cambiar el tamaño de ningún panel;
+- los iconos de `CheckBox` / `CheckButton` (interruptores).
+
+El tema define también `hover_pressed`, `font_hover_pressed_color` e `icon_hover_pressed_color`, y las clases hijas de Button (`CheckBox`, `CheckButton`, `MenuButton`, `LinkButton`, `ColorPickerButton`) heredan los colores de Button.
+
+### 13.2 Reglas de estilo compartidas (`fx_ui.gd`)
+- `FxUI.style_chip(b)`: botón «chip» de las barras laterales, igual que la barra de Capas: relleno suave sin borde, esquinas de 7 px; activado = tinte de acento con borde de acento; todos los estados con colores del tema.
+- `FxUI.style_section_title(l)`: títulos de sección en versalitas de 10 px y gris (COLORES DEL DOCUMENTO, COMPONENTES, RETÍCULA, PÁGINA MAESTRA).
+- Casillas = **interruptores** en toda la app (`ToolPanelStyle._switch_tex`: verde encendido, gris suave apagado). `ProUIStyle.style_check` y el tema usan la versión compacta de 26×16, que no hace más alta la fila.
+
+### 13.3 Pestañas Capas / Páginas / Recursos (`layers_system.gd`)
+- Las tres iguales, con **todos** los estados: gris claro; casi blanco con el ratón encima; la activa blanca con borde de acento; texto siempre oscuro (claro en el tema oscuro).
+- El título del panel sigue a la pestaña (CAPAS / PÁGINAS / RECURSOS).
+
+### 13.4 Páginas (`pages_panel.gd`)
+- Modos Simple / Pliegos / Rejilla con iconos dibujados (`ModeButton`), no caracteres ▯ ▦.
+- Celdas con la forma real de las páginas (sin el hueco bajo la miniatura); resaltado al pasar el ratón; con pocas páginas la zona de miniaturas mide lo que su contenido.
+- La barra cabe en el lateral de Modern (240 px).
+
+### 13.5 Recursos (`assets_panel.gd`, `doc_colors_row.gd`, `components_section.gd`)
+- Títulos de sección iguales, con el «+» en la misma fila; miniaturas en tarjetas sin caja propia y el nombre en una línea con «…»; textos de ayuda en gris.
+
+### 13.6 Inspector de Modern (`docked_inspector.gd`)
+- La flecha de los módulos plegables es un chevron fino a la **derecha**, a 10 px del marco (› plegado, ⌄ abierto); los botones de la cabecera quedan a su izquierda.
+
+### 13.7 Ventanitas de Smart
+- **Tamaño de página o elemento** (`transform_panel.gd`): se coloca junto a la tarjeta flotante entera, en el lado con más sitio (antes, junto al bloque «Diseño», que es más estrecho, y tapaba el inspector). «Girar 90°» con el texto junto al dibujo; la lupa del buscador sin cortar.
+- **Tonos del color** (`ColorPaletteTool.gd`): a la medida de su contenido y con el código de cada tono debajo de la muestra.
+
+### 13.8 Pruebas
+`ui_hover_contrast_e2e` (contraste de todos los botones con el ratón encima, en 3 modos × 2 temas: 153 casos → 0), `ui_tabs_hover_e2e` (pestañas, interruptores y botones de Páginas con el ratón de verdad), `smart_popups_e2e`, `inspector_chevron_e2e`.

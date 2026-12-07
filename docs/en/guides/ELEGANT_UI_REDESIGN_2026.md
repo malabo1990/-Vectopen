@@ -262,3 +262,40 @@ Modernization of Tab 1 in `tool_in_mouse.tscn`:
 - **Godot MCP Server**:
   - Live WebSocket server on port 6515 / 6520 (`VectopenMCPServer.gd`).
   - Seamless filesystem resync via `rescan_filesystem`.
+
+---
+
+## 13. Consistent light theme, unified side panels and Smart popups (December 2026, 0.3.0)
+
+### 13.1 Root cause of "white on hover"
+Panels living under a `CanvasLayer` (Layers, Pages, Assets, inspector, bars) **do not inherit** the theme set on the root window. Anything they did not set by hand (hover text/icon colour, "pressed + hover" state, backgrounds of unstyled buttons, checkboxes) came from Godot's default theme, which is dark: white text and icons on light grey, dark grey buttons.
+
+**Fix** (`ThemeManager._apply_theme_resource`): besides `root.theme`, Vectopen copies into Godot's default theme:
+- every theme **colour**;
+- `Button`, `OptionButton` and `MenuButton` backgrounds (normal, hover, pressed, hover_pressed, disabled, focus) **keeping Godot's content margins**, so no panel changes size;
+- `CheckBox` / `CheckButton` icons (switches).
+
+The theme also defines `hover_pressed`, `font_hover_pressed_color` and `icon_hover_pressed_color`; Button subclasses inherit Button's colours.
+
+### 13.2 Shared style rules (`fx_ui.gd`)
+- `FxUI.style_chip(b)`: side-bar "chip" button, same as the Layers bar.
+- `FxUI.style_section_title(l)`: 10 px grey small-caps section titles.
+- Checkboxes are **switches** app-wide (`ToolPanelStyle._switch_tex`); compact 26×16 variant for text rows.
+
+### 13.3 Layers / Pages / Assets tabs
+All three identical with every state defined (light grey; near-white on hover; active white with accent border; text always dark). The panel title follows the tab.
+
+### 13.4 Pages
+Drawn icons for Single / Spreads / Grid; cells follow the real page shape; hover highlight; thumbnail area fits its content; toolbar fits Modern's 240 px side panel.
+
+### 13.5 Assets
+Uniform section titles with "+" on the same row; card thumbnails with one-line names; grey help text.
+
+### 13.6 Modern inspector
+Collapsible module arrow is now a thin chevron on the **right**, 10 px from the frame; header buttons sit to its left.
+
+### 13.7 Smart popups
+"Page or element size" opens next to the whole floating card (it used to cover the inspector). "Color shades" fits its content with each code under its swatch.
+
+### 13.8 Tests
+`ui_hover_contrast_e2e` (153 low-contrast cases → 0), `ui_tabs_hover_e2e`, `smart_popups_e2e`, `inspector_chevron_e2e`.

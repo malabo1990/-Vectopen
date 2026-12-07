@@ -314,3 +314,13 @@ Tras corregir los dos casos anteriores (§6), se auditó el resto del código pr
 
 ---
 *Documentado por: Agente de Desarrollo — Septiembre 2026*
+
+---
+
+## 10. Informe de error con la lista de fallos de cada función (Diciembre 2026, 0.3.0)
+
+- **Qué se guarda:** cada error de la app (vectorizar, quitar fondo, mejorar ×4, importar, exportar, scripts/API, avisos de error y errores del motor) se apunta en `user://bug_reports/fallos_funciones.json` con la **función**, el **paso** (`[quitar fondo]`, `[mejorar x4]`, `[vectorizar]`…), el mensaje y un pequeño contexto. Las rutas personales se anonimizan (`~`, `user://`, `C:\Users\…`).
+- **Cierres inesperados:** al abrir, si la sesión anterior no se cerró bien (`sesion_abierta.json`), se avisa y el aviso abre el informe con la última herramienta usada.
+- **Enviar:** el botón «Informar de un error» (o «Enviar este fallo…» en Vectorizar) abre un *issue* de GitHub rellenado con la lista de fallos por función y los datos del equipo (sistema, CPU, núcleos, RAM, GPU, idioma, librerías nativas). El usuario lo revisa antes de enviarlo. El envío por correo llegará en la 0.3.1.
+- **Ruido filtrado:** el aviso del motor «Attempt to disconnect a nonexistent connection from 'root…'» sin script propio no se cuenta como error (issue #11).
+- Pruebas: `test/core/BugReportFeatures_test.gd`, `test/core/ErrorNoise_test.gd`, `test/core/VectorizerFixes_test.gd`, `bug_report_e2e`.
