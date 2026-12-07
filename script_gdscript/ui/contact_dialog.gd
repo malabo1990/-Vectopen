@@ -69,7 +69,7 @@ func _init() -> void:
 	m.add_child(v)
 	var intro := Label.new()
 	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	intro.text = tr("Cuéntanos qué ha pasado o qué echas en falta. Nada se envía solo: se abre un aviso (issue) en GitHub para que lo revises y lo envíes tú.")
+	intro.text = tr("Cuéntanos qué ha pasado o qué echas en falta. Nada se envía solo: se abre un aviso (issue) en GitHub o un correo, para que lo revises y lo envíes tú. Sin cuenta de GitHub, usa «Enviar por correo».")
 	v.add_child(intro)
 	var g := GridContainer.new()
 	g.columns = 2
@@ -128,6 +128,7 @@ func _init() -> void:
 	row.add_theme_constant_override("separation", 8)
 	v.add_child(row)
 	_btn(row, "Save", tr("Guardar informe"), save_report)
+	_btn(row, "Mail", tr("Enviar por correo"), send_mail)
 	_btn(row, "Send", tr("Abrir en GitHub"), send)
 	_btn(row, "Cancel", tr("Cancelar"), queue_free)
 	_refresh()
@@ -170,6 +171,16 @@ func _refresh() -> void:
 func save_report() -> void:
 	last_saved = BugReport.save_local(report())
 	_status.text = tr("Informe guardado en %s") % ProjectSettings.globalize_path(last_saved)
+
+## Sin cuenta de GitHub: abre el programa de correo con el informe ya
+## escrito; llega como aviso a GitHub sin mostrar el correo del remitente.
+func send_mail() -> void:
+	var r := report()
+	last_saved = BugReport.save_local(r)
+	last_url = BugReport.mail_url(kind(), _title.text, r)
+	if not dry_run:
+		OS.shell_open(last_url)
+	_status.text = tr("Se ha abierto tu programa de correo: revisa el mensaje y envíalo. Tu dirección de correo no se publica. Copia local: %s") % ProjectSettings.globalize_path(last_saved)
 
 func send() -> void:
 	var r := report()

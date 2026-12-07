@@ -18,6 +18,11 @@ const REPO := "malabo1990/-Vectopen"
 const DIR := "user://bug_reports"
 const MAX_ERRORS := 30
 const MAX_URL_BODY := 6000   # GitHub corta URLs muy largas
+## Vía SIN cuenta de GitHub: el informe va por correo a esta dirección y un
+## script de Gmail (ops/email-to-issue/Code.gs) lo convierte en issue,
+## quitando el correo del remitente (el repositorio es público).
+const REPORT_EMAIL := "malabo1990+vectopen@gmail.com"
+const MAX_MAIL_BODY := 1800  # algunos programas de correo cortan mailto: largos
 const KINDS := {"bug": "Error / fallo", "suggestion": "Sugerencia", "question": "Pregunta / otro"}
 
 static var errors: Array = []        # [{time, text, where, trace}]
@@ -189,6 +194,17 @@ static func save_local(report: String) -> String:
 		f.store_string(report)
 		f.close()
 	return p
+
+## mailto: con el informe (asunto = título). El cuerpo se recorta para que
+## lo abran todos los programas de correo; la marca <!-- vectopen-report -->
+## va al principio y nunca se recorta (el script de Gmail la exige).
+static func mail_url(kind: String, title: String, report: String) -> String:
+	var body := report
+	if body.length() > MAX_MAIL_BODY:
+		body = body.substr(0, MAX_MAIL_BODY) + "\n\n(informe recortado: si puedes, adjunta el archivo de user://bug_reports/)"
+	var t := title.strip_edges() if title.strip_edges() != "" else "[%s] Vectopen %s" % [KINDS.get(kind, "Informe"), app_version()]
+	# mailto usa %20 para los espacios (uri_encode ya lo hace)
+	return "mailto:%s?subject=%s&body=%s" % [REPORT_EMAIL, t.uri_encode(), body.uri_encode()]
 
 ## URL del issue pre-rellenado (el cuerpo se recorta si es muy largo; el
 ## informe entero queda en el archivo local).

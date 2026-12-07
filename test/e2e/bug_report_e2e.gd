@@ -47,6 +47,13 @@ func _run() -> void:
 	w._tech.button_pressed = true
 	w.send()
 	K.check("guarda una copia en user://bug_reports", w.last_saved.begins_with("user://bug_reports/") and FileAccess.file_exists(w.last_saved))
+	var gh_url: String = w.last_url
+	w.send_mail()
+	var mail: String = w.last_url
+	K.check("por correo: mailto con la marca (el script de Gmail la exige) y recortado",
+		mail.begins_with("mailto:" + BR.REPORT_EMAIL + "?subject=") and mail.uri_decode().contains("<!-- vectopen-report kind=suggestion")
+		and mail.uri_decode().contains("exportar en AVIF") and mail.length() < 12000, str(mail.length()))
+	w.last_url = gh_url
 	K.check("issue de GitHub pre-rellenado", w.last_url.begins_with("https://github.com/malabo1990/-Vectopen/issues/new?title=") and w.last_url.contains("labels=enhancement") and w.last_url.length() < 9000, w.last_url.substr(0, 120))
 	await K.shot("contacto")
 	w.queue_free()
