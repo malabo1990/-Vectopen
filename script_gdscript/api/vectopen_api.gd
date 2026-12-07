@@ -233,6 +233,7 @@ func warn(text: Variant) -> void:
 
 func error(text: Variant) -> void:
 	push_error(str(text))
+	load("res://script_gdscript/system/bug_report.gd").capture_feature("Scripts / API", String(str(text)).get_slice(":", 0), str(text), {}, false)
 	message.emit(str(text), "error")
 
 ## Espera `seconds` (usar con await dentro de run(): `await api.wait(0.2)`).

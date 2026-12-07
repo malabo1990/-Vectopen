@@ -48,15 +48,23 @@ func _ready() -> void:
 			ge.import_error.connect(_on_import_error)
 
 func _on_export_error(fmt = "", msg = "") -> void:
-	show_notice("error", ("No se pudo exportar %s: %s" % [str(fmt), str(msg)]) if str(msg) != "" else "No se pudo exportar %s." % str(fmt))
+	show_notice("error", ("No se pudo exportar %s: %s" % [str(fmt), str(msg)]) if str(msg) != "" else "No se pudo exportar %s." % str(fmt),
+		Callable(), "Exportar " + str(fmt).to_upper())
 
 func _on_import_error(fmt = "", msg = "") -> void:
-	show_notice("error", ("No se pudo importar %s: %s" % [str(fmt), str(msg)]) if str(msg) != "" else "No se pudo importar %s." % str(fmt))
+	show_notice("error", ("No se pudo importar %s: %s" % [str(fmt), str(msg)]) if str(msg) != "" else "No se pudo importar %s." % str(fmt),
+		Callable(), "Importar " + str(fmt).to_upper())
 
 ## Muestra un aviso. level: "info" | "success" | "warning" | "error".
 ## `action` (opcional): el clic en el aviso la ejecuta (p. ej. «Enviar a
 ## técnico» abre el diálogo de contacto) en vez de solo cerrarlo.
-func show_notice(level: String, message: String, action: Callable = Callable()) -> void:
+## Todo aviso de ERROR (de cualquier función) entra en la lista de fallos
+## del informe «Contactar / informar de un error». `feature` = qué función
+## (si no se da, «Aviso de error»).
+func show_notice(level: String, message: String, action: Callable = Callable(), feature: String = "") -> void:
+	if level == "error" and not message.begins_with(tr("Se ha producido un error interno")):
+		load("res://script_gdscript/system/bug_report.gd").capture_feature(
+			feature if feature != "" else "Aviso de error", "aviso al usuario", message, {}, false)
 	history.append([level, message])
 	if history.size() > 50:
 		history.pop_front()

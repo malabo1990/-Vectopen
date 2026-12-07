@@ -142,6 +142,8 @@ func switch_tool(tool_name: String, force: bool = false) -> bool:
 	
 	if success:
 		_current_tool_name = tool_name
+		# qué herramienta se usaba si la app se cierra de golpe (informe)
+		load("res://script_gdscript/system/bug_report.gd").set_session_tool(tool_name)
 		
 		# Actualizar DataRepository
 		if DataRepository:

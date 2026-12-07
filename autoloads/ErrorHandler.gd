@@ -42,6 +42,13 @@ const CATEGORY_NAMES := {
 	Category.GENERAL: "General"
 }
 
+## Nombre de la función para la lista de fallos del informe.
+const CATEGORY_ES := {
+	Category.TOOL: "Herramientas", Category.POOL: "Memoria (pool)", Category.CURSOR: "Cursor",
+	Category.FILE: "Archivos", Category.CONFIG: "Ajustes", Category.INPUT: "Entrada (ratón / tableta)",
+	Category.SCENE: "Escena", Category.NETWORK: "Red", Category.GENERAL: "General",
+}
+
 var _error_count: int = 0
 var _warning_count: int = 0
 
@@ -61,10 +68,12 @@ func report(category: int, message: String, severity: int = Severity.ERROR, code
 			_error_count += 1
 			push_error(prefix + " (code=%d) " % code + message)
 			error_reported.emit(cat_name, code, message, severity)
+			_BugReport.capture_feature(CATEGORY_ES.get(category, "General"), "código %d" % code, message, {}, false)
 		Severity.CRITICAL:
 			_error_count += 1
 			push_error(prefix + " [CRITICAL] (code=%d) " % code + message)
 			error_reported.emit(cat_name, code, message, severity)
+			_BugReport.capture_feature(CATEGORY_ES.get(category, "General"), "crítico, código %d" % code, message, {}, false)
 
 
 func report_tool(message: String, severity: int = Severity.ERROR, code: int = 0) -> void:
@@ -143,8 +152,25 @@ func _enter_tree() -> void:
 		_app_logger = _AppErrorLogger.new()
 		_app_logger.owner_node = self
 		OS.add_logger(_app_logger)
+	# cierres inesperados (no en pruebas: las que acaban por tiempo dejarían
+	# la marca y la siguiente avisaría)
+	if not _is_test_run():
+		var prev: Dictionary = _BugReport.session_begin()
+		if not prev.is_empty():
+			get_tree().create_timer(4.0).timeout.connect(func() -> void:
+				var un := get_node_or_null("/root/UserNotices")
+				if un and un.has_method("show_notice"):
+					un.show_notice("warning", tr("Vectopen se cerró de forma inesperada la última vez. Clic para enviar el informe al técnico."),
+						func() -> void: open_contact("bug")))
+
+static func _is_test_run() -> bool:
+	for a in OS.get_cmdline_args() + OS.get_cmdline_user_args():
+		if String(a).contains("res://test/") or String(a).contains("gdUnit4"):
+			return true
+	return false
 
 func _exit_tree() -> void:
+	_BugReport.session_end()
 	if _app_logger:
 		OS.remove_logger(_app_logger)
 		_app_logger = null

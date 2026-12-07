@@ -37,7 +37,9 @@ const MAX_FEATURE_ERRORS := 20
 static var feature_errors: Array = []   # [{time, feature, step, error, ctx}]
 static var _feature_loaded := false
 
-static func capture_feature(feature: String, step: String, error: String, ctx: Dictionary = {}) -> void:
+## `also_capture` = false si el error ya llegó por push_error (no duplicarlo
+## en «Errores recientes»).
+static func capture_feature(feature: String, step: String, error: String, ctx: Dictionary = {}, also_capture: bool = true) -> void:
 	_load_features()
 	var clean := {}
 	for k in ctx:
@@ -55,7 +57,8 @@ static func capture_feature(feature: String, step: String, error: String, ctx: D
 	if f:
 		f.store_string(JSON.stringify(copy, " "))
 		f.close()
-	capture("%s · %s: %s" % [feature, step, e["error"]], feature, "")
+	if also_capture:
+		capture("%s · %s: %s" % [feature, step, e["error"]], feature, "")
 
 static func recent_feature_errors(n: int = 10) -> Array:
 	_load_features()
@@ -101,10 +104,119 @@ static func scrub(text: String) -> String:
 ## Registra un error (puede llegar desde cualquier hilo).
 static func capture(text: String, where: String, trace: String) -> void:
 	_mutex.lock()
-	errors.append({"time": Time.get_datetime_string_from_system(false, true), "text": text, "where": where, "trace": trace})
+	errors.append({"time": Time.get_datetime_string_from_system(false, true), "text": scrub(text), "where": where,
+		"trace": scrub(trace), "feature": feature_from_where(where + "\n" + trace)})
 	while errors.size() > MAX_ERRORS:
 		errors.pop_front()
 	_mutex.unlock()
+	_session_touch()
+
+## QUÉ FUNCIÓN de Vectopen dio el error, según el archivo donde ocurrió (la
+## 1.ª línea de script de la traza): «Herramienta Pluma», «Panel Capas»,
+## «Importar / exportar»… Así cada informe dice qué parte falla.
+const FEATURE_FILES := {
+	"ImportExportManager": "Importar / exportar", "vector_export": "Importar / exportar",
+	"SvgImportService": "Importar SVG", "SvgPathParser": "Importar SVG", "pdf_": "PDF",
+	"ProjectManager": "Guardar / abrir proyecto", "DataRepository": "Guardar / abrir proyecto",
+	"canvas_serializer": "Guardar / abrir proyecto", "SessionManager": "Sesión / autoguardado",
+	"vectorize": "Vectorizar", "ClipboardImageService": "Pegar imagen",
+	"world_text_label": "Texto", "HistoryManager": "Deshacer / rehacer",
+	"InspectorCore": "Inspector", "SelectionManager": "Selección", "ArtboardManager": "Mesas de trabajo",
+	"extrude3d": "3D", "VectorModel3D": "3D", "mannequin": "Maniquí 3D", "vector_light": "Luces",
+	"light_shadow": "Luces", "mesh_fill": "Degradado de malla", "print_dialog": "Imprimir",
+	"Updater": "Actualizaciones", "VectopenMCPServer": "Integración IA (MCP)", "PerformanceManager": "Rendimiento",
+}
+const FEATURE_DIRS := [
+	["/tools/move/", "Herramienta Mover"], ["/tools/", "Herramienta"], ["/ui/panels/effects/", "Efectos"],
+	["/ui/panels/", "Panel"], ["/ui/pro/", "Interfaz Pro"], ["/ui/modern/", "Interfaz Modern"],
+	["/text/", "Texto"], ["/shapes/", "Figuras"], ["/api/", "Scripts / API"], ["/ui/", "Interfaz"],
+	["/autoloads/", ""], ["/scripts/canvas/", "Lienzo"],
+]
+
+static func feature_from_where(where: String) -> String:
+	var m := RegEx.create_from_string("res://[^\\s:()]+\\.gd").search(where)
+	if m == null:
+		return "Motor (Godot)"
+	var path := m.get_string()
+	var base := path.get_file().get_basename()
+	for k in FEATURE_FILES:
+		if base.begins_with(String(k)) or base == String(k):
+			return String(FEATURE_FILES[k])
+	for d in FEATURE_DIRS:
+		if path.contains(String(d[0])):
+			# herramientas, paneles y figuras: con el nombre; el resto, la zona
+			if not (String(d[1]) in ["Herramienta", "Panel", "Figuras", ""]):
+				return String(d[1])
+			var nice := base.trim_suffix("Tool").trim_suffix("_tool").trim_prefix("panel_").replace("_", " ")
+			return (String(d[1]) + " " + nice).strip_edges()
+	return base
+
+## Fallos por función (para ver de un vistazo qué parte falla más).
+static func feature_summary() -> Dictionary:
+	var n := {}
+	for e in recent_errors(MAX_ERRORS):
+		var f := String(e.get("feature", "?"))
+		n[f] = int(n.get(f, 0)) + 1
+	for e in recent_feature_errors(MAX_FEATURE_ERRORS):
+		var f := String(e.get("feature", "?"))
+		n[f] = int(n.get(f, 0)) + 1
+	return n
+
+# ── CIERRES INESPERADOS ─────────────────────────────────────────────────────
+## Al arrancar se deja una marca; al salir bien se borra. Si al arrancar sigue
+## ahí, la vez anterior Vectopen se cerró de golpe (cuelgue, fallo del motor,
+## corte): se apunta como fallo, con los últimos errores de esa sesión.
+const SESSION_FILE := "user://bug_reports/sesion_abierta.json"
+static var _session_on := false
+static var _session_last_write := 0
+
+## Devuelve la info de la sesión anterior si se cerró mal ({} si no).
+static func session_begin() -> Dictionary:
+	var prev := {}
+	if FileAccess.file_exists(SESSION_FILE):
+		var d = JSON.parse_string(FileAccess.get_file_as_string(SESSION_FILE))
+		prev = d if d is Dictionary else {"start": "?"}
+		var errs: Array = prev.get("errors", [])
+		var last: Array = []
+		for e in errs.slice(maxi(0, errs.size() - 5)):
+			last.append(String(e.get("feature", "")) + ": " + String(e.get("text", "")).substr(0, 140))
+		capture_feature("Cierre inesperado", "sesión anterior",
+			"Vectopen se cerró sin terminar bien (sesión del %s, versión %s)" % [prev.get("start", "?"), prev.get("version", "?")],
+			{"últimos_errores": " | ".join(last) if not last.is_empty() else "ninguno", "herramienta": prev.get("tool", "?")}, false)
+	_session_on = true
+	_session_started_at = Time.get_datetime_string_from_system(false, true)
+	_session_write()
+	return prev
+
+static func session_end() -> void:
+	if not _session_on:
+		return
+	_session_on = false
+	if FileAccess.file_exists(SESSION_FILE):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SESSION_FILE))
+
+## Herramienta activa (se guarda en la marca: dice qué se hacía al cerrarse).
+static var session_tool := ""
+
+static func set_session_tool(tool_name: String) -> void:
+	session_tool = tool_name
+	if _session_on:
+		_session_write()
+
+static func _session_touch() -> void:
+	if _session_on and Time.get_ticks_msec() - _session_last_write > 2000:
+		_session_write()
+
+static func _session_write() -> void:
+	_session_last_write = Time.get_ticks_msec()
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(DIR))
+	var f := FileAccess.open(SESSION_FILE, FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify({"start": _session_started_at,
+			"version": app_version(), "os": OS.get_name(), "tool": session_tool, "errors": recent_errors(10)}))
+		f.close()
+
+static var _session_started_at := ""
 
 static func recent_errors(n: int = 10) -> Array:
 	_mutex.lock()
@@ -156,10 +268,16 @@ static func build(kind: String, message: String, email: String = "", with_tech: 
 	if not errs.is_empty():
 		t += "\n### Errores recientes\n\n```\n"
 		for e in errs:
-			t += "[%s] %s\n    en %s\n" % [e["time"], e["text"], e["where"]]
+			t += "[%s] [%s] %s\n    en %s\n" % [e["time"], e.get("feature", "?"), e["text"], e["where"]]
 			if String(e["trace"]) != "":
 				t += "    " + String(e["trace"]).replace("\n", "\n    ") + "\n"
 		t += "```\n"
+	var summ := feature_summary()
+	if not summ.is_empty():
+		var parts: Array = []
+		for f in summ:
+			parts.append("%s ×%d" % [f, summ[f]])
+		t += "\n**Fallos por función:** " + ", ".join(parts) + "\n"
 	var ferrs := recent_feature_errors(10)
 	if not ferrs.is_empty():
 		t += "\n### Fallos de funciones (vectorizar, IA…)\n\n```\n"
