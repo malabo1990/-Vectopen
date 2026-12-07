@@ -103,9 +103,9 @@ static var _sw := {}
 
 ## Interruptor dibujado con los colores del TEMA: encendido = verde de la
 ## app, apagado = gris suave (el PNG apagado era casi negro y pesaba mucho).
-static func _switch_tex(on: bool) -> Texture2D:
+static func _switch_tex(on: bool, out: Vector2i = Vector2i(30, 18)) -> Texture2D:
 	var track: Color = Color("2fb36a") if on else ProUIStyle.col("BORDER_STRONG")
-	var key := "%s|%s" % [on, track.to_html()]
+	var key := "%s|%s|%s" % [on, track.to_html(), out]
 	if _sw.has(key):
 		return _sw[key]
 	var s := 3   # supermuestreo para bordes suaves
@@ -124,7 +124,7 @@ static func _switch_tex(on: bool) -> Texture2D:
 				img.set_pixel(x, y, track)
 			if p.distance_to(kc) <= kr:
 				img.set_pixel(x, y, Color.WHITE)
-	img.resize(30, 18, Image.INTERPOLATE_LANCZOS)
+	img.resize(out.x, out.y, Image.INTERPOLATE_LANCZOS)
 	var tex := ImageTexture.create_from_image(img)
 	_sw[key] = tex
 	return tex

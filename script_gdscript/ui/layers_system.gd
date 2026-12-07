@@ -441,6 +441,15 @@ func _aplicar_tema_panel() -> void:
 		buscador.add_theme_font_size_override("font_size", 12)
 	_style_tabs_fusion()
 
+func _tab_sb(bg: Color, border: Color) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.set_corner_radius_all(6)
+	sb.set_border_width_all(1)
+	sb.border_color = border
+	sb.content_margin_left = 6; sb.content_margin_right = 6; sb.content_margin_top = 3; sb.content_margin_bottom = 3
+	return sb
+
 func _btn_sb(c: Color, border: Color) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = c
@@ -742,41 +751,26 @@ func _style_tabs_fusion() -> void:
 	var muted: Color = tm.get_color(S.TEXT_SECONDARY) if (tm and S) else Color(0.55, 0.55, 0.58, 1.0)
 	var border_col: Color = tm.get_color(S.BORDER) if (tm and S) else Color(0.24, 0.24, 0.26, 1.0)
 
-	if is_instance_valid(_tab_capas_btn):
-		var is_act: bool = (_active_left_tab == "capas")
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = surface_raised if is_act else button_bg
-		sb.set_corner_radius_all(5)
-		sb.border_width_left = 1; sb.border_width_top = 1; sb.border_width_right = 1; sb.border_width_bottom = 1
-		sb.border_color = accent if is_act else border_col
-		sb.content_margin_left = 6; sb.content_margin_right = 6; sb.content_margin_top = 2; sb.content_margin_bottom = 2
-		_tab_capas_btn.add_theme_stylebox_override("normal", sb)
-		_tab_capas_btn.add_theme_stylebox_override("hover", sb)
-		_tab_capas_btn.add_theme_color_override("font_color", panel_text if is_act else muted)
-
-	if is_instance_valid(_tab_paginas_btn):
-		var is_act: bool = (_active_left_tab == "paginas")
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = surface_raised if is_act else button_bg
-		sb.set_corner_radius_all(5)
-		sb.border_width_left = 1; sb.border_width_top = 1; sb.border_width_right = 1; sb.border_width_bottom = 1
-		sb.border_color = accent if is_act else border_col
-		sb.content_margin_left = 6; sb.content_margin_right = 6; sb.content_margin_top = 2; sb.content_margin_bottom = 2
-		_tab_paginas_btn.add_theme_stylebox_override("normal", sb)
-		_tab_paginas_btn.add_theme_stylebox_override("hover", sb)
-		_tab_paginas_btn.add_theme_color_override("font_color", panel_text if is_act else muted)
-
-	if is_instance_valid(_tab_recursos_btn):
-		var is_act: bool = (_active_left_tab == "recursos")
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = surface_raised if is_act else button_bg
-		sb.set_corner_radius_all(5)
-		sb.border_width_left = 1; sb.border_width_top = 1; sb.border_width_right = 1; sb.border_width_bottom = 1
-		sb.border_color = accent if is_act else border_col
-		sb.content_margin_left = 6; sb.content_margin_right = 6; sb.content_margin_top = 2; sb.content_margin_bottom = 2
-		_tab_recursos_btn.add_theme_stylebox_override("normal", sb)
-		_tab_recursos_btn.add_theme_stylebox_override("hover", sb)
-		_tab_recursos_btn.add_theme_color_override("font_color", panel_text if is_act else muted)
+	# Las tres pestañas, IGUALES y con TODOS los estados (antes al pulsar
+	# salía el gris oscuro de Godot y el texto no se leía): gris claro;
+	# con el ratón encima, casi blanco; la activa, blanca con borde de acento.
+	# El texto siempre oscuro (claro en el tema oscuro).
+	var hover_bg: Color = button_bg.lerp(surface_raised, 0.6) if not (tm and tm.is_dark()) else button_bg.lightened(0.08)
+	for pair in [[_tab_capas_btn, "capas"], [_tab_paginas_btn, "paginas"], [_tab_recursos_btn, "recursos"]]:
+		var tb: Button = pair[0]
+		if not is_instance_valid(tb):
+			continue
+		var is_act: bool = (_active_left_tab == pair[1])
+		var base_bg: Color = surface_raised if is_act else button_bg
+		var bcol: Color = accent if is_act else border_col
+		tb.focus_mode = Control.FOCUS_NONE
+		tb.add_theme_stylebox_override("normal", _tab_sb(base_bg, bcol))
+		tb.add_theme_stylebox_override("hover", _tab_sb(surface_raised if is_act else hover_bg, accent if is_act else border_col))
+		tb.add_theme_stylebox_override("pressed", _tab_sb(surface_raised, accent))
+		tb.add_theme_stylebox_override("hover_pressed", _tab_sb(surface_raised, accent))
+		tb.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+		for k in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
+			tb.add_theme_color_override(k, panel_text if (is_act or k != "font_color") else panel_text.lerp(muted, 0.35))
 
 	if is_instance_valid(_opt_blend_mode):
 		var sb_opt := StyleBoxFlat.new()

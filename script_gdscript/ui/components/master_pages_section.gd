@@ -112,15 +112,18 @@ var _labels: Array = []
 ## Colores del tema (claro / oscuro), como la sección Retícula. Antes el
 ## título salía blanco sobre fondo claro (ilegible en el tema claro).
 func _restyle() -> void:
-	_title.add_theme_color_override("font_color", ProUIStyle.col("TEXT_SECONDARY"))
+	load("res://script_gdscript/ui/panels/effects/fx_ui.gd").style_section_title(_title)
 	for lb in _labels:
 		(lb as Label).add_theme_color_override("font_color", ProUIStyle.col("PANEL_TEXT"))
 	for ob in [opt_use, opt_even, opt_odd]:
 		ProUIStyle.style_option(ob)   # como el resto de desplegables (antes gris oscuro y grande)
 		ob.add_theme_font_size_override("font_size", 11)
 	for cb in [chk_master, chk_all, chk_parity]:
-		for k in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
-			(cb as CheckBox).add_theme_color_override(k, ProUIStyle.col("PANEL_TEXT"))
+		ProUIStyle.style_check(cb)
+		cb.add_theme_font_size_override("font_size", 11)
+	# botón como los demás de los paneles (antes gris oscuro de Godot)
+	load("res://script_gdscript/ui/panels/effects/fx_ui.gd").style_add_button(btn_spreads)
+	btn_spreads.custom_minimum_size.y = 28
 
 func _active() -> Node:
 	var cv = get_tree().get_first_node_in_group("_vectopen_canvas") if is_inside_tree() else null

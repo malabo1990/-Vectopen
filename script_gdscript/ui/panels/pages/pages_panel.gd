@@ -92,11 +92,11 @@ func _init() -> void:
 		b.set_meta("icon_path", spec[4])
 		b.tooltip_text = spec[2]
 		b.focus_mode = Control.FOCUS_NONE
-		b.custom_minimum_size = Vector2(28, 24)
+		b.custom_minimum_size = Vector2(26, 26)
 		b.pressed.connect(spec[3])
 		bar.add_child(b)
 	var sep := Control.new()
-	sep.custom_minimum_size = Vector2(6, 0)
+	sep.custom_minimum_size = Vector2(2, 0)
 	bar.add_child(sep)
 	var group := ButtonGroup.new()
 	for spec in [["ModeSimple", "▯", "Página simple: miniaturas en fila", ViewMode.SIMPLE],
@@ -109,7 +109,7 @@ func _init() -> void:
 		mb.toggle_mode = true
 		mb.button_group = group
 		mb.focus_mode = Control.FOCUS_NONE
-		mb.custom_minimum_size = Vector2(28, 24)
+		mb.custom_minimum_size = Vector2(26, 26)
 		var m: int = spec[3]
 		mb.pressed.connect(func() -> void: set_view_mode(m))
 		bar.add_child(mb)
@@ -124,7 +124,11 @@ func _init() -> void:
 	zoom.step = 4
 	zoom.value = thumb_w
 	zoom.tooltip_text = "Tamaño de las miniaturas"
-	zoom.custom_minimum_size = Vector2(80, 0)
+	# la barra entera cabe en el lateral de Modern (240 px): antes medía 286 y
+	# sacaba el panel por la izquierda
+	zoom.custom_minimum_size = Vector2(48, 0)
+	zoom.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	zoom.size_flags_stretch_ratio = 0.6
 	zoom.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	zoom.value_changed.connect(_on_zoom)
 	bar.add_child(zoom)
@@ -789,7 +793,7 @@ func restyle() -> void:
 		l.add_theme_color_override("font_color", FxUI.c("TEXT_SECONDARY") if l.has_meta("muted") else FxUI.c("PANEL_TEXT"))
 	for b in find_children("*", "Button", true, false):
 		# mismos botones «chip» que la barra de Capas
-		FxUI.style_chip(b, Vector2(28, 26))
+		FxUI.style_chip(b, Vector2(26, 26))
 		if b.has_meta("icon_path"):
 			# blanco: el color lo pone icon_*_color de cada estado (style_chip)
 			b.icon = ProUIStyle.icon(String(b.get_meta("icon_path")), Color.WHITE, 14)

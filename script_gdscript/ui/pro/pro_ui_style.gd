@@ -277,8 +277,12 @@ static func style_check(cb: CheckBox) -> void:
 	for key in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
 		cb.add_theme_color_override(key, col("PANEL_TEXT"))
 	cb.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-	cb.add_theme_icon_override("checked", _check_texture(true))
-	cb.add_theme_icon_override("unchecked", _check_texture(false))
+	# interruptor (toggle) como en toda la app, no la casilla cuadrada
+	var TPS = load("res://script_gdscript/ui/components/tool_panel_style.gd")
+	# 26×16: no hace más alta la fila que la casilla de antes
+	cb.add_theme_icon_override("checked", TPS._switch_tex(true, Vector2i(26, 16)))
+	cb.add_theme_icon_override("unchecked", TPS._switch_tex(false, Vector2i(26, 16)))
+	cb.add_theme_constant_override("h_separation", 8)
 
 static func _check_texture(on: bool) -> Texture2D:
 	var box_bg := col("ACCENT") if on else col("INPUT_BG")

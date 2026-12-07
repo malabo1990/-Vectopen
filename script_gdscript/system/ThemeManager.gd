@@ -598,14 +598,26 @@ func _apply_theme_resource() -> void:
 		for t in theme.get_color_type_list():
 			for c in theme.get_color_list(t):
 				base.set_color(c, t, theme.get_color(c, t))
-		for t in ["Button", "OptionButton", "CheckBox", "CheckButton", "MenuButton"]:
-			var src := theme.get_stylebox("hover_pressed", t if theme.has_stylebox("hover_pressed", t) else "Button")
-			if src and base.has_stylebox("pressed", t):
-				var sb := src.duplicate() as StyleBox
-				var ref := base.get_stylebox("pressed", t)
+		# Fondos de los botones (normal, ratón encima, pulsado…): antes los
+		# que no tenían estilo propio salían con el gris OSCURO de Godot en el
+		# tema claro («Organizar en pliegos», pestañas al pulsar). Con los
+		# márgenes del de Godot para no cambiar tamaños.
+		for t in ["Button", "OptionButton", "MenuButton"]:
+			for st in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
+				var src_t: String = t if theme.has_stylebox(st, t) else "Button"
+				if not theme.has_stylebox(st, src_t) or not base.has_stylebox(st if base.has_stylebox(st, t) else "normal", t):
+					continue
+				var sb := theme.get_stylebox(st, src_t).duplicate() as StyleBox
+				var ref := base.get_stylebox(st if base.has_stylebox(st, t) else "normal", t)
 				for side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
 					sb.set_content_margin(side, ref.get_content_margin(side))
-				base.set_stylebox("hover_pressed", t, sb)
+				base.set_stylebox(st, t, sb)
+		# casillas = interruptores (toggle) en TODA la app, también en los
+		# paneles que no heredan el tema
+		for t in ["CheckBox", "CheckButton"]:
+			for ic in ["checked", "unchecked"]:
+				if theme.has_icon(ic, t):
+					base.set_icon(ic, t, theme.get_icon(ic, t))
 		get_tree().root.propagate_notification(Control.NOTIFICATION_THEME_CHANGED)
 	_apply_tooltip_fallback(theme)
 	for n in get_tree().get_nodes_in_group(UI_THEME_GROUP):
@@ -795,13 +807,17 @@ func _build_theme() -> Theme:
 		theme.set_font("font", "TooltipLabel", tip_font)
 
 	# --- CheckButton / CheckBox: toggle elegante ---
-	var toggle_on := _load_sized("res://assets/icons/toggle_on.png", 34, 20)
-	var toggle_off := _load_sized("res://assets/icons/toggle_off.png", 34, 20)
+	# el MISMO interruptor que los paneles de herramientas (colores del tema;
+	# el PNG apagado era casi negro)
+	var TPS = load("res://script_gdscript/ui/components/tool_panel_style.gd")
+	var toggle_on: Texture2D = TPS._switch_tex(true)
+	var toggle_off: Texture2D = TPS._switch_tex(false)
 	if toggle_on and toggle_off:
 		theme.set_icon("checked", "CheckButton", toggle_on)
 		theme.set_icon("unchecked", "CheckButton", toggle_off)
-		theme.set_icon("checked", "CheckBox", toggle_on)
-		theme.set_icon("unchecked", "CheckBox", toggle_off)
+		# casilla con texto: el interruptor compacto (no hace la fila más alta)
+		theme.set_icon("checked", "CheckBox", TPS._switch_tex(true, Vector2i(26, 16)))
+		theme.set_icon("unchecked", "CheckBox", TPS._switch_tex(false, Vector2i(26, 16)))
 
 	# Las clases hijas de Button que el tema de Godot define aparte (su texto
 	# es blanco): con los colores de Button para que no salgan blancas al

@@ -68,11 +68,11 @@ func _row(text: String, suffix: String, mn: float, mx: float, step: float, nm: S
 	return f
 
 func _restyle() -> void:
-	_title.add_theme_color_override("font_color", ProUIStyle.col("TEXT_SECONDARY"))
+	load("res://script_gdscript/ui/panels/effects/fx_ui.gd").style_section_title(_title)
 	for l in _labels:
 		l.add_theme_color_override("font_color", ProUIStyle.col("PANEL_TEXT"))
-	for k in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
-		chk_all.add_theme_color_override(k, ProUIStyle.col("PANEL_TEXT"))
+	ProUIStyle.style_check(chk_all)   # interruptor, como en toda la app
+	chk_all.add_theme_font_size_override("font_size", 11)
 
 func _active() -> Node:
 	var cv = get_tree().get_first_node_in_group("_vectopen_canvas") if is_inside_tree() else null
