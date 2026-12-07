@@ -744,7 +744,24 @@ func _on_release(gm: Vector2) -> bool:
 ## cancelamos cualquier gesto en curso. Barato (una llamada nativa por evento).
 var _heal_strikes := 0
 
+var _handle_strikes := 0
+
 func _heal_stuck_gesture() -> void:
+	# Tiradores del texto en trazado y de tablas: si la SUELTA la comió un
+	# panel (se soltó encima de él), el arrastre se quedaba a medias, sin paso
+	# de deshacer. Tras 3 fotogramas sin botón se cierra como una suelta normal.
+	if (_tph.drag != "" or not _tbh.drag.is_empty()) and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		_handle_strikes += 1
+		if _handle_strikes >= 3:
+			_handle_strikes = 0
+			if _tph.drag != "":
+				_tph.finish()
+			if not _tbh.drag.is_empty() and is_instance_valid(canvas):
+				_tbh.finish(canvas.get_global_mouse_position())
+			if is_instance_valid(canvas):
+				canvas.queue_redraw()
+	else:
+		_handle_strikes = 0
 	if is_middle_dragging_3d and not Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE):
 		end_middle_drag_3d()
 	if _is_dragging_3d and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
