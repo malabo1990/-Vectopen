@@ -43,60 +43,127 @@ static var fast_until := 0
 ## se vuelve a triangular nada (antes ~70 ms/fotograma con 30 figuras).
 var _cache := {}
 
+## Una capa de dibujo (canvas item hijo) por LUZ: al mover una luz solo se
+## repintan las sombras de ESA luz; las de las demás se quedan como están
+## (antes, con 2 luces, mover una redibujaba también todas las de la otra).
+var _sub := {}        # id de luz → RID del canvas item
+var _sub_sig := {}    # id de luz → firma de lo último pintado
+var _used_by := {}    # id de luz → claves de _cache que usa
+
+## La luz llama a esto con la lista nueva; repinta solo lo que cambió.
+func set_shadows(list: Array) -> void:
+	shadows = list
+	if not is_inside_tree():
+		return
+	var seen := {}
+	for s in list:
+		var lid := _lid(s)
+		seen[lid] = true
+		var sig := _entry_sig(s)
+		if _sub_sig.get(lid, null) != sig:
+			_paint(lid, s)
+	for lid in _sub.keys():
+		if not seen.has(lid):
+			_drop(lid)
+	_evict()
+
+## Calidad completa (al parar la luz) o forzado: repinta todas las capas.
 func _draw() -> void:
-	var ci := get_canvas_item()
-	var used := {}
+	var seen := {}
 	for s in shadows:
-		# varios polígonos (letras de un texto, piezas de un trazo) o uno solo
-		var polys: Array = s["polys"] if s.has("polys") else [s["poly"]]
-		var psig: int = int(s.get("psig", 0))
-		if psig == 0:
-			psig = hash(polys)
-		var off: Vector2 = s["off"]
-		var col: Color = s["color"]
-		var soft: float = float(s["soft"])
-		var fade: float = float(s.get("fade", 0.7))
-		var n := clampi(int(off.length() / 2.5), MIN_LAYERS, MAX_LAYERS)
-		# muchos polígonos (texto): menos copias y un solo anillo (rápido)
-		if polys.size() > 8:
-			n = clampi(int(off.length() / 1.5), MIN_LAYERS, MAX_LAYERS)   # letras finas: copias más juntas (sin rayas)
-		n = mini(n, budget)
-		var fast := Time.get_ticks_msec() < fast_until
-		if fast:
-			n = mini(n, 5)
-		var rings := 2 if (polys.size() > 8 or n > 24) else RINGS
-		if fast:
-			rings = 1
-		var levels: Array = []
-		for lv in BLUR_LEVELS:
-			# difuminado en una escala de pocos valores (×1,5): al mover una luz
-			# la geometría difuminada se REUTILIZA (antes cada fotograma era
-			# un valor nuevo → recalcular cientos de sombras)
-			var sft := _quant(soft * (0.25 + float(lv + 1) / BLUR_LEVELS))
-			var key := hash([psig, polys.size(), sft, rings])
-			used[key] = true
-			if not _cache.has(key):
-				_cache[key] = _merged(polys, sft, rings)
-			levels.append(_cache[key])
-		for i in range(n, 0, -1):
-			var t := float(i) / n
-			var a := col.a * (1.0 - fade * t) * 2.2 / n
-			if a <= 0.002:
-				continue
-			var lv := clampi(int(t * BLUR_LEVELS - 0.001), 0, BLUR_LEVELS - 1)
-			if s.has("src"):
-				var src: Vector2 = s["src"]
-				var f := 1.0 + (float(s["grow"]) - 1.0) * t
-				draw_set_transform_matrix(Transform2D(0.0, Vector2(f, f), 0.0, src * (1.0 - f)))
-			else:
-				draw_set_transform(off * t)
-			for m in levels[lv]:
-				RenderingServer.canvas_item_add_triangle_array(ci, m[1], m[0],
-					PackedColorArray([Color(col, clampf(a * float(m[2]), 0.0, 1.0))]))
-		draw_set_transform(Vector2.ZERO)
+		var lid := _lid(s)
+		seen[lid] = true
+		_paint(lid, s)
+	for lid in _sub.keys():
+		if not seen.has(lid):
+			_drop(lid)
+	_evict()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		for lid in _sub.keys():
+			RenderingServer.free_rid(_sub[lid])
+		_sub.clear()
+
+func _lid(s: Dictionary) -> int:
+	return int(s.get("lid", 0))
+
+func _entry_sig(s: Dictionary) -> int:
+	return hash([s.get("psig", 0), s["off"], s["color"], s["soft"], s.get("fade", 0.7), s.get("src", 0), s.get("grow", 0)])
+
+func _drop(lid: int) -> void:
+	RenderingServer.free_rid(_sub[lid])
+	_sub.erase(lid)
+	_sub_sig.erase(lid)
+	_used_by.erase(lid)
+
+func _evict() -> void:
+	var used := {}
+	for lid in _used_by:
+		for k in _used_by[lid]:
+			used[k] = true
 	for k in _cache.keys():
 		if not used.has(k):
 			_cache.erase(k)
+
+func _paint(lid: int, s: Dictionary) -> void:
+	var ci: RID = _sub.get(lid, RID())
+	if not ci.is_valid():
+		ci = RenderingServer.canvas_item_create()
+		RenderingServer.canvas_item_set_parent(ci, get_canvas_item())
+		RenderingServer.canvas_item_set_light_mask(ci, light_mask)
+		_sub[lid] = ci
+	RenderingServer.canvas_item_clear(ci)
+	_sub_sig[lid] = _entry_sig(s)
+	var used: Array = []
+	_used_by[lid] = used
+	# varios polígonos (letras de un texto, piezas de un trazo) o uno solo
+	var polys: Array = s["polys"] if s.has("polys") else [s["poly"]]
+	var psig: int = int(s.get("psig", 0))
+	if psig == 0:
+		psig = hash(polys)
+	var off: Vector2 = s["off"]
+	var col: Color = s["color"]
+	var soft: float = float(s["soft"])
+	var fade: float = float(s.get("fade", 0.7))
+	var n := clampi(int(off.length() / 2.5), MIN_LAYERS, MAX_LAYERS)
+	# muchos polígonos (texto): menos copias y un solo anillo (rápido)
+	if polys.size() > 8:
+		n = clampi(int(off.length() / 1.5), MIN_LAYERS, MAX_LAYERS)   # letras finas: copias más juntas (sin rayas)
+	n = mini(n, budget)
+	var fast := Time.get_ticks_msec() < fast_until
+	if fast:
+		n = mini(n, 5)
+	var rings := 2 if (polys.size() > 8 or n > 24) else RINGS
+	if fast:
+		rings = 1
+	var levels: Array = []
+	for lv in BLUR_LEVELS:
+		# difuminado en una escala de pocos valores (×1,5): al mover una luz
+		# la geometría difuminada se REUTILIZA (antes cada fotograma era
+		# un valor nuevo → recalcular cientos de sombras)
+		var sft := _quant(soft * (0.25 + float(lv + 1) / BLUR_LEVELS))
+		var key := hash([psig, polys.size(), sft, rings])
+		used.append(key)
+		if not _cache.has(key):
+			_cache[key] = _merged(polys, sft, rings)
+		levels.append(_cache[key])
+	for i in range(n, 0, -1):
+		var t := float(i) / n
+		var a := col.a * (1.0 - fade * t) * 2.2 / n
+		if a <= 0.002:
+			continue
+		var lv := clampi(int(t * BLUR_LEVELS - 0.001), 0, BLUR_LEVELS - 1)
+		if s.has("src"):
+			var src: Vector2 = s["src"]
+			var f := 1.0 + (float(s["grow"]) - 1.0) * t
+			RenderingServer.canvas_item_add_set_transform(ci, Transform2D(0.0, Vector2(f, f), 0.0, src * (1.0 - f)))
+		else:
+			RenderingServer.canvas_item_add_set_transform(ci, Transform2D(0.0, off * t))
+		for m in levels[lv]:
+			RenderingServer.canvas_item_add_triangle_array(ci, m[1], m[0],
+				PackedColorArray([Color(col, clampf(a * float(m[2]), 0.0, 1.0))]))
+	RenderingServer.canvas_item_add_set_transform(ci, Transform2D.IDENTITY)
 
 ## Malla combinada de todos los polígonos, una por anillo de difuminado:
 ## [[puntos, índices, fracción de alfa], …].

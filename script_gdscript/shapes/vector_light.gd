@@ -219,12 +219,28 @@ func _process(_d: float) -> void:
 		if ss != _shapes_sig:
 			_shapes_sig = ss
 			changed = true
+	if changed and _light_moving() and Engine.get_process_frames() - _last_refresh_frame < 2:
+		# arrastrando la luz: sombras a 30 Hz (la vista sigue a 60 fps); el
+		# cambio queda pendiente y se aplica en el fotograma siguiente
+		_refresh_pending = true
+		changed = false
+	elif _refresh_pending and not changed:
+		changed = true
 	if changed:
+		_refresh_pending = false
+		_last_refresh_frame = Engine.get_process_frames()
 		refresh_occluders()
 		# relieves (bisel / 3D) que siguen a la luz de la escena
 		for sh in _shapes_under(page):
 			if sh.has_method("uses_scene_light") and sh.uses_scene_light():
 				sh._update_light_dirs()
+
+var _refresh_pending := false
+var _last_refresh_frame := -10
+
+## La luz se está moviendo / girando ahora mismo (calidad rápida activa).
+func _light_moving() -> bool:
+	return _hq_pending and Time.get_ticks_msec() < _ShadowNode.fast_until
 
 func _ready() -> void:
 	add_to_group(GROUP)
@@ -639,6 +655,7 @@ static func shadow_polys(n: Node2D) -> Array:
 			out = [pts2]
 	if _poly_cache.size() > 4000:
 		_poly_cache.clear()
+		_bb_cache.clear()
 	_poly_cache[n.get_instance_id()] = [sig, out]
 	return out
 
@@ -673,6 +690,8 @@ static func _band(pts: PackedVector2Array, h: float) -> Array:
 ## Sombras EXTERIORES de las figuras de la página (todas las luces con
 ## sombra): un nodo interno «_LightShadow» detrás de cada figura.
 const _ShadowNode = preload("res://script_gdscript/shapes/light_shadow_node.gd")
+## Rect de la silueta por figura: [polígonos (misma instancia), Rect2].
+static var _bb_cache := {}
 
 func refresh_occluders() -> void:
 	if not is_inside_tree():
@@ -708,10 +727,18 @@ func refresh_occluders() -> void:
 		var sxf: Transform2D = (s as Node2D).global_transform
 		var inv := sxf.affine_inverse()
 		var scale_k := maxf(sxf.get_scale().x, 0.0001)
-		var bb := Rect2((polys[0] as PackedVector2Array)[0], Vector2.ZERO)
-		for pl in polys:
-			for q in pl:
-				bb = bb.expand(q)
+		# centro de la silueta: solo se recalcula si cambió la silueta (antes se
+		# recorrían todos sus puntos en cada fotograma al mover una luz)
+		var bbc: Array = _bb_cache.get(s.get_instance_id(), [])
+		var bb: Rect2
+		if bbc.size() == 2 and is_same(bbc[0], polys):
+			bb = bbc[1]
+		else:
+			bb = Rect2((polys[0] as PackedVector2Array)[0], Vector2.ZERO)
+			for pl in polys:
+				for q in pl:
+					bb = bb.expand(q)
+			_bb_cache[s.get_instance_id()] = [polys, bb]
 		var gcenter: Vector2 = sxf * bb.get_center()
 		for l in lights:
 			if bool(l.get("lamp_group_only")) and l.has_method("light_group"):
@@ -726,7 +753,7 @@ func refresh_occluders() -> void:
 			var off: Vector2 = inv.basis_xform(info["offset"])
 			# cuanto más se separa la sombra, más difusa (penumbra)
 			var spread: float = (info["offset"] as Vector2).length() * 0.35
-			var entry := {"polys": polys, "psig": int(_poly_cache.get(s.get_instance_id(), [0])[0]), "off": off, "color": info["color"],
+			var entry := {"lid": l.get_instance_id(), "polys": polys, "psig": int(_poly_cache.get(s.get_instance_id(), [0])[0]), "off": off, "color": info["color"],
 				"soft": float(l.lamp_shadow_soft) * (8.0 + spread) * float(info["soft_k"]) / scale_k,
 				"fade": float(l.lamp_shadow_fade)}
 			if info.has("src"):
@@ -741,8 +768,8 @@ func refresh_occluders() -> void:
 		var ssig := hash(parts)
 		if int(sh.get_meta("_ssig", 0)) != ssig:
 			sh.set_meta("_ssig", ssig)
-			sh.shadows = list
-			sh.queue_redraw()
+			# solo se repintan las capas de las luces cuya sombra cambió
+			sh.set_shadows(list)
 	# Calidad según la cantidad: con muchas figuras con sombra, menos copias
 	# por sombra (la vista sigue fluida).
 	_ShadowNode.budget = clampi(int(6000.0 / maxf(float(shadowed), 1.0)), 6, 48)
