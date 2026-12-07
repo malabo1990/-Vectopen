@@ -13,6 +13,8 @@
 extends Window
 
 const BugReport = preload("res://script_gdscript/system/bug_report.gd")
+## Botón «Enviar por correo»: listo, pero se activa en la 0.3.1.
+const MAIL_ENABLED := false
 
 var _kind: OptionButton
 var _email: LineEdit
@@ -69,7 +71,7 @@ func _init() -> void:
 	m.add_child(v)
 	var intro := Label.new()
 	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	intro.text = tr("Cuéntanos qué ha pasado o qué echas en falta. Nada se envía solo: se abre un aviso (issue) en GitHub o un correo, para que lo revises y lo envíes tú. Sin cuenta de GitHub, usa «Enviar por correo».")
+	intro.text = tr("Cuéntanos qué ha pasado o qué echas en falta. Nada se envía solo: se abre un aviso (issue) en GitHub para que lo revises y lo envíes tú.")
 	v.add_child(intro)
 	var g := GridContainer.new()
 	g.columns = 2
@@ -129,6 +131,8 @@ func _init() -> void:
 	v.add_child(row)
 	_btn(row, "Save", tr("Guardar informe"), save_report)
 	_btn(row, "Mail", tr("Enviar por correo"), send_mail)
+	# «Enviar por correo» llega en la 0.3.1 (con el script de Gmail instalado)
+	row.get_node("Mail").visible = MAIL_ENABLED
 	_btn(row, "Send", tr("Abrir en GitHub"), send)
 	_btn(row, "Cancel", tr("Cancelar"), queue_free)
 	_refresh()

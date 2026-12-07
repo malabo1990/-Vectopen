@@ -399,7 +399,7 @@ func run_current() -> Dictionary:
 		for e in errs:
 			_log("[color=#%s][url=%d]Línea %d[/url]: %s[/color]" % [_err_col().to_html(false), int(e["line"]), int(e["line"]), _escape(String(e["msg"]))])
 		if not errs.is_empty():
-			_set_status("Error en la línea %d — no se ha cambiado nada" % int(errs[0]["line"]), false)
+			_set_status(TranslationServer.translate("Error en la línea %d — no se ha cambiado nada") % int(errs[0]["line"]), false)
 			_goto_line(int(errs[0]["line"]))
 	_running = false
 	_btn_run.disabled = false

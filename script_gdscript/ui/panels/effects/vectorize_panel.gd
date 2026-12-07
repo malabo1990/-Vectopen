@@ -98,15 +98,16 @@ func _init() -> void:
 	grid.add_child(_label("Preajuste"))
 	_opt_preset = OptionButton.new()
 	for k in PRESETS:
-		_opt_preset.add_item(k)
+		_opt_preset.add_item(tr(k))
+		_opt_preset.set_item_metadata(_opt_preset.item_count - 1, k)
 	_opt_preset.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_opt_preset.item_selected.connect(func(i: int) -> void: _apply_preset(_opt_preset.get_item_text(i)))
+	_opt_preset.item_selected.connect(func(i: int) -> void: _apply_preset(String(_opt_preset.get_item_metadata(i))))
 	grid.add_child(_opt_preset)
 	grid.add_child(_label("Trazados"))
 	_opt_mode = OptionButton.new()
-	_opt_mode.add_item("Curvas Bézier")
-	_opt_mode.add_item("Polígonos")
-	_opt_mode.add_item("Píxeles")
+	_opt_mode.add_item(tr("Curvas Bézier"))
+	_opt_mode.add_item(tr("Polígonos"))
+	_opt_mode.add_item(tr("Píxeles"))
 	_opt_mode.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.add_child(_opt_mode)
 	grid.add_child(_label("Detalle"))
@@ -200,7 +201,7 @@ func _apply_preset(name: String) -> void:
 
 ## Opciones de vtracer (ImageVectorizer.vectorize_ex) según la interfaz.
 func options() -> Dictionary:
-	var preset: Dictionary = PRESETS.get(_opt_preset.get_item_text(_opt_preset.selected), {})
+	var preset: Dictionary = PRESETS.get(String(_opt_preset.get_item_metadata(_opt_preset.selected)), {})
 	return {
 		"color_mode": "binary" if _chk_bw.button_pressed else "color",
 		"mode": ["spline", "polygon", "pixel"][_opt_mode.selected],
@@ -242,13 +243,13 @@ func vectorize_selection() -> Node2D:
 	if group == null:
 		var c := _ctx(img, job)
 		c["svg_bytes"] = svg.length()
-		_fail("Vectorizar", "[importar] la imagen no produjo trazados (¿vacía o transparente?)", c, false)
+		_fail("Vectorizar", "[importar] La imagen no produjo trazados (¿vacía o transparente?).", c, false)
 		return null
 	_commit_group(sp, group, _chk_hide.button_pressed)
 	if last_nodes_before > last_nodes_after:
 		_set_status(tr("✓ %d trazados Bézier · nodos %d → %d") % [group.get_child_count(), last_nodes_before, last_nodes_after], false)
 	else:
-		_set_status("✓ %d trazados Bézier creados" % group.get_child_count(), false)
+		_set_status(TranslationServer.translate("✓ %d trazados Bézier creados") % group.get_child_count(), false)
 	return group
 
 ## Paso nativo en SEGUNDO PLANO: VectorizerJob lanza un hilo de Rust
@@ -483,7 +484,7 @@ func _fail(feature: String, error: String, ctx: Dictionary, technical: bool = tr
 		step = "nativo"
 	BugReport.capture_feature(feature, step, msg, ctx)
 	_last_failure = {"feature": feature, "step": step, "error": BugReport.scrub(msg)}
-	_set_status(("Error (%s): %s" % [step, msg]) if technical else msg, true)
+	_set_status((tr("Error (%s): %s") % [step, msg]) if technical else tr(msg), true)
 	if _btn_report:
 		_btn_report.visible = true
 
@@ -493,7 +494,7 @@ func _ctx(img: Image, job: Dictionary) -> Dictionary:
 	if img:
 		c["imagen"] = "%d×%d %s" % [img.get_width(), img.get_height(), "con alfa" if img.detect_alpha() != Image.ALPHA_NONE else "opaca"]
 	if not job.is_empty():
-		c["preajuste"] = _opt_preset.get_item_text(_opt_preset.selected) if _opt_preset else "?"
+		c["preajuste"] = String(_opt_preset.get_item_metadata(_opt_preset.selected)) if _opt_preset else "?"
 		c["quitar_fondo"] = job.get("bg", false)
 		c["mejorar_x4"] = job.get("up", false)
 		c["opciones"] = JSON.stringify(job.get("opts", {}))
@@ -519,12 +520,12 @@ func _set_busy(on: bool, msg: String) -> void:
 		_set_status(msg, false)
 
 func _set_status(text: String, error: bool) -> void:
-	_status.text = text
+	_status.text = tr(text)
 	_status.add_theme_color_override("font_color", FxUI.c("NEGATIVE") if error else FxUI.c("TEXT_SECONDARY"))
 
 func _label(text: String, title: bool = false) -> Label:
 	var l := Label.new()
-	l.text = text
+	l.text = tr(text)   # el panel no traduce solo (auto_translate apagado por los números)
 	l.add_theme_font_size_override("font_size", 11)
 	l.set_meta("title", title)
 	_labels.append(l)
@@ -539,7 +540,7 @@ func _slider(parent: Control, lo: float, hi: float, v: float, tip: String) -> HS
 	s.max_value = hi
 	s.step = 1
 	s.value = v
-	s.tooltip_text = tip
+	s.tooltip_text = tr(tip)
 	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(s)
@@ -552,8 +553,8 @@ func _slider(parent: Control, lo: float, hi: float, v: float, tip: String) -> HS
 
 func _check(parent: Control, text: String, tip: String) -> CheckBox:
 	var c := CheckBox.new()
-	c.text = text
-	c.tooltip_text = tip
+	c.text = tr(text)
+	c.tooltip_text = tr(tip)
 	c.focus_mode = Control.FOCUS_NONE
 	c.add_theme_font_size_override("font_size", 11)
 	parent.add_child(c)
@@ -561,8 +562,8 @@ func _check(parent: Control, text: String, tip: String) -> CheckBox:
 
 func _button(parent: Control, text: String, tip: String) -> Button:
 	var b := Button.new()
-	b.text = text
-	b.tooltip_text = tip
+	b.text = tr(text)
+	b.tooltip_text = tr(tip)
 	b.focus_mode = Control.FOCUS_NONE
 	b.custom_minimum_size = Vector2(0, 26)
 	b.add_theme_font_size_override("font_size", 11)

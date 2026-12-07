@@ -372,7 +372,7 @@ func set_format_for_all(fmt: String) -> void:
 	for r in list:
 		r.set_format(fmt)
 	show_format_settings(fmt)
-	_set_status("%s para %d fila%s" % [fmt, list.size(), "" if list.size() == 1 else "s"], true)
+	_set_status(TranslationServer.translate("%s para %d fila%s") % [fmt, list.size(), "" if list.size() == 1 else "s"], true)
 
 func _update_count() -> void:
 	var all := rows()
@@ -505,9 +505,9 @@ func export_pages_pdf() -> String:
 	var err: Error = await iem.export_pdf_pages(boards, path)
 	if err == OK:
 		_last_written = PackedStringArray([path])
-		_set_status("✓ %d páginas en «%s»" % [boards.size(), path.get_file()], true)
+		_set_status(TranslationServer.translate("✓ %d páginas en «%s»") % [boards.size(), path.get_file()], true)
 		return path
-	_set_status("No se pudo exportar el PDF (%s)" % error_string(err), false)
+	_set_status(TranslationServer.translate("No se pudo exportar el PDF (%s)") % error_string(err), false)
 	return ""
 
 ## Biblioteca: VOP reutilizables (soltar una fila en «Recientes»).
@@ -585,7 +585,7 @@ func _on_status_link(meta: Variant) -> void:
 			for p in _last_written:
 				if FileAccess.file_exists(p):
 					DirAccess.remove_absolute(p)
-			_set_status("Exportación deshecha (%d archivo(s) borrado(s))" % _last_written.size(), true)
+			_set_status(TranslationServer.translate("Exportación deshecha (%d archivo(s) borrado(s))") % _last_written.size(), true)
 			_last_written = PackedStringArray()
 			var ffl := get_tree().get_first_node_in_group("vectopen_file_flow") if get_tree() else null
 			if ffl and ffl.has_method("refresh_view"):

@@ -349,7 +349,7 @@ func _place_linked(api, it: Dictionary, at: Vector2) -> bool:
 		var pos: Vector2 = at if at != Vector2.INF else (ab.artboard_size * 0.5 if ab and "artboard_size" in ab else Vector2.ZERO)
 		var n = api.place_symbol(sid, pos)
 		if n:
-			_status.text = "✓ Copia vinculada de «%s»" % it["name"]
+			_status.text = TranslationServer.translate("✓ Copia vinculada de «%s»") % it["name"]
 		return n != null
 	var res: Dictionary = Lib.place(it, api.artboard(), at)
 	if not res.get("ok", false) or not (res.get("node") is Node2D):

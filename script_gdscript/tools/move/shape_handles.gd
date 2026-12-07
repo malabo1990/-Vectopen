@@ -329,7 +329,7 @@ func update(gm: Vector2) -> bool:
 			var nl := snappedf(clampf(log(0.5) / log(d_norm), 0.2, 10.0), 0.05)
 			if absf(nl - ci.lame_exp) >= 0.04:
 				ci.lame_exp = nl
-				_hud_text = "Superelipse Lamé: %.2f" % nl
+				_hud_text = TranslationServer.translate("Superelipse Lamé: %.2f") % nl
 				changed = true
 		elif drag == "ring_hole":
 			var norm_r := snappedf(clampf(Vector2(loc.x / maxf(half.x, 1.0), loc.y / maxf(half.y, 1.0)).length(), 0.05, 0.94), 0.01)
