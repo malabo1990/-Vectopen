@@ -622,7 +622,9 @@ static func shadow_polys(n: Node2D) -> Array:
 		sig = hash([vp.curve.get_baked_points() if vp.curve else PackedVector2Array(), vp.closed, vp.stroke_width, vp.fill_color.a])
 	elif _is_text(n):
 		var lb: Node = n.get_node_or_null("DisplayLabel")
-		sig = hash([lb.get("text"), lb.get("base_font_size"), (lb as Control).size, (lb as Control).position, n.get_meta("runs", [])]) if lb else 0
+		if lb and lb.has_method("_get_triangle_polys"):
+			lb._get_triangle_polys()   # rehornea si se invalidaron (barato si no)
+		sig = hash([lb.get("text"), lb.get("base_font_size"), (lb as Control).size, (lb as Control).position, n.get_meta("runs", []), lb.get("glyph_version")]) if lb else 0
 	else:
 		sig = _geom_sig(n)
 	var c = _poly_cache.get(n.get_instance_id())

@@ -1087,6 +1087,10 @@ func _get_outline() -> Node2D:
 ## Polígonos de las letras en coordenadas de ESTE label (tamaño real), para
 ## la sombra de la iluminación 2D. Se calculan una vez y quedan en caché
 ## hasta que cambia el texto.
+## Sube cada vez que se rehacen los glifos horneados (firma de la sombra de
+## luces: el texto puede cambiar un fotograma antes que sus glifos).
+var glyph_version := 0
+
 func shadow_polygons() -> Array:
 	_get_outline()
 	if not _polys_baked:
@@ -1144,6 +1148,7 @@ func _bake_glyph_data() -> void:
 			_cached_polys.append({"poly": poly, "run": run_idx})
 	_cached_underlines = _build_underlines(outline)
 	_polys_baked = true
+	glyph_version += 1
 	_sync_visibility()
 
 ## Agrupa glifos consecutivos (mismo run + misma línea) en segmentos de

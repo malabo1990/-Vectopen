@@ -24,6 +24,41 @@ func lum_at(p: Vector2) -> float:
 			acc += (c.r + c.g + c.b) / 3.0
 	return acc / 9.0
 
+## Punto (coordenadas del artboard) DENTRO de la sombra corrida y FUERA de
+## las letras: antes era un punto fijo que, según la fuente, caía encima de
+## una letra (la sombra va detrás y no se veía).
+func shadow_probe(n: Node2D) -> Vector2:
+	var BL = load("res://script_gdscript/shapes/vector_light.gd")
+	var polys: Array = BL.shadow_polys(n)
+	var sh = n.get_node_or_null("_LightShadow")
+	if polys.is_empty() or sh == null or sh.shadows.is_empty():
+		return Vector2(-1, -1)
+	var off: Vector2 = sh.shadows[0]["off"]
+	for k in [0.35, 0.5, 0.25, 0.7]:
+		for pl in polys:
+			var pts: PackedVector2Array = pl
+			var idx := Geometry2D.triangulate_polygon(pts)
+			for i in range(0, idx.size() - 2, 3):
+				var c: Vector2 = (pts[idx[i]] + pts[idx[i + 1]] + pts[idx[i + 2]]) / 3.0 + off * k
+				var free := true
+				for other in polys:
+					# fuera de cualquier letra (y abajo, a más de 3 px de sus bordes)
+					if Geometry2D.is_point_in_polygon(c, other):
+						free = false
+						break
+				if free:
+					var near := false
+					for other in polys:
+						for j in (other as PackedVector2Array).size():
+							if (other[j] as Vector2).distance_to(c) < 3.0:
+								near = true
+								break
+						if near:
+							break
+					if not near:
+						return ab.to_local(n.to_global(c))
+	return Vector2(-1, -1)
+
 func settle() -> void:
 	await K.frames(5)
 	await RenderingServer.frame_post_draw
@@ -70,7 +105,7 @@ func _run() -> void:
 		K.check("«%s» tiene su sombra" % n.name, n.get_node_or_null("_LightShadow") != null and BL.shadow_polys(n).size() > 0, str(BL.shadow_polys(n).size()))
 	# a la derecha (y un poco abajo, donde cae la sombra corrida) se oscurece
 	var probes := {
-		"texto": Vector2(60 + 300, 100),     # dentro de la sombra de las últimas letras
+		"texto": shadow_probe(t),            # dentro de la sombra, fuera de las letras
 		"pincel": Vector2(838, 178),
 		"Bézier abierto": Vector2(775, 324),
 		"Bézier cerrado": Vector2(680, 560),
