@@ -748,18 +748,24 @@ func _make_collapsible(sec: Control, head: Control, key: String) -> void:
 	if head == null or head.has_meta("_collapse_key"):
 		return
 	head.set_meta("_collapse_key", key)
-	# flecha dibujada en el margen IZQUIERDO del título (como Figma): no es un
-	# nodo de la cabecera, así el título sigue siendo su primer hijo y la
-	# flecha no se va a la derecha junto a los botones
+	# Chevron fino a la DERECHA, a 10 px del marco del panel (antes un
+	# triángulo a la izquierda pegado al marco). Se reserva su hueco al final
+	# de la cabecera: los botones («+», ojo) quedan a su izquierda.
 	head.set_meta("collapsed", false)
+	if head is BoxContainer and head.get_node_or_null("ChevronSlot") == null:
+		var slot := Control.new()
+		slot.name = "ChevronSlot"
+		slot.custom_minimum_size = Vector2(CHEVRON_SLOT, 0)
+		slot.mouse_filter = Control.MOUSE_FILTER_PASS
+		head.add_child(slot)
 	head.draw.connect(func() -> void:
 		var cy := head.size.y * 0.5
-		var x := -9.0
+		var x := _chevron_x(head)
 		var col := _C_MUTED
-		var pts := PackedVector2Array([Vector2(x - 2, cy - 4), Vector2(x + 2, cy), Vector2(x - 2, cy + 4)]) \
+		var pts := PackedVector2Array([Vector2(x - 2, cy - 4.5), Vector2(x + 2.5, cy), Vector2(x - 2, cy + 4.5)]) \
 			if bool(head.get_meta("collapsed", false)) else \
-			PackedVector2Array([Vector2(x - 4, cy - 2), Vector2(x + 4, cy - 2), Vector2(x, cy + 2)])
-		head.draw_colored_polygon(pts, col))
+			PackedVector2Array([Vector2(x - 4.5, cy - 2), Vector2(x, cy + 2.5), Vector2(x + 4.5, cy - 2)])
+		head.draw_polyline(pts, col, 1.5, true))
 	head.mouse_filter = Control.MOUSE_FILTER_STOP
 	head.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	head.tooltip_text = tr("Clic: plegar / desplegar")
@@ -775,6 +781,21 @@ func _make_collapsible(sec: Control, head: Control, key: String) -> void:
 			_toggle_collapsed(key)
 			head.accept_event())
 	_collapsible.append([sec, head, key])
+
+const CHEVRON_SLOT := 22.0
+const CHEVRON_MARGIN := 10.0   # del borde derecho del panel al chevron
+
+## X (local de la cabecera) del centro del chevron: a CHEVRON_MARGIN del
+## marco derecho del inspector, sin pasar del final de la cabecera.
+func _chevron_x(head: Control) -> float:
+	var frame_r := get_global_rect().end.x
+	var vs := find_children("*", "VScrollBar", true, false)
+	for v in vs:
+		if (v as Control).is_visible_in_tree() and (v as Control).get_global_rect().end.x >= frame_r - 2.0:
+			frame_r = (v as Control).get_global_rect().position.x
+	var gx := frame_r - CHEVRON_MARGIN - 4.5
+	var lx := (head.get_global_transform().affine_inverse() * Vector2(gx, 0)).x
+	return clampf(lx, head.size.x - CHEVRON_SLOT + 4.5, head.size.x + CHEVRON_MARGIN)
 
 func _toggle_collapsed(key: String) -> void:
 	if bool(_collapsed.get(key, false)):
