@@ -777,6 +777,44 @@ func _input(event: InputEvent) -> void:
 	if is_instance_valid(_modern_context_menu) and _modern_context_menu.visible:
 		_modern_context_menu.visible = false
 
+	# ACCESO RÁPIDO (2026-12-13): clic derecho = tarjeta con las acciones de
+	# lo que hay bajo el ratón; Alt + clic derecho = este panel de siempre.
+	if not event.alt_pressed and _open_quick_access():
+		get_viewport().set_input_as_handled()
+		return
+	_toggle_smart_panel()
+
+# ── Acceso rápido (Smart) ───────────────────────────────────────────────────
+const _QuickAccess = preload("res://script_gdscript/ui/quick_access/quick_access.gd")
+const _QuickCard = preload("res://script_gdscript/ui/quick_access/quick_access_card.gd")
+var _quick_card: Control
+
+## Abre la tarjeta si se puede: herramienta de mover sin una transformación
+## por teclado (G/R/S) a medias ni un arrastre. Con otras herramientas (pluma,
+## Bézier… que usan el clic derecho para terminar) sigue lo de siempre.
+func _open_quick_access() -> bool:
+	var mt = ContextMenuActions.move_tool(self)
+	if mt == null:
+		return false
+	if int(mt.get("current_key_mode")) != 0 or bool(mt.get("is_dragging_shape")) or bool(mt.get("is_marquee")):
+		return false
+	var canvas := get_tree().get_first_node_in_group("_vectopen_canvas") as Node2D
+	if canvas == null:
+		return false
+	if target_node and target_node.visible:
+		target_node.visible = false
+	if is_instance_valid(_quick_card):
+		_quick_card.close()
+	var ctx := _QuickAccess.resolve(canvas, canvas.get_global_mouse_position())
+	_quick_card = _QuickCard.new()
+	var host: Node = get_parent() if get_parent() else self
+	host.add_child(_quick_card)
+	_quick_card.on_more = func() -> void: _toggle_smart_panel()
+	_quick_card.open(ctx, get_viewport().get_mouse_position())
+	return true
+
+## El panel flotante de siempre (Alt + clic derecho, o «Más opciones»).
+func _toggle_smart_panel() -> void:
 	if not target_node:
 		return
 	if target_node.visible:

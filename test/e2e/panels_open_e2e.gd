@@ -157,7 +157,25 @@ func _run() -> void:
 	await button(spot, true, MOUSE_BUTTON_RIGHT)
 	await button(spot, false, MOUSE_BUTTON_RIGHT)
 	await frames(5)
-	check("clic derecho abre el menú contextual", menu.visible, "sobre UI=%s" % gui.is_mouse_over_ui)
+	# Smart (2026-12-13): clic derecho = ACCESO RÁPIDO; Alt + clic derecho =
+	# el panel de siempre.
+	var qcard := main.find_child("QuickAccessCard", true, false) as Control
+	check("clic derecho abre el acceso rápido", qcard != null and qcard.visible and not menu.visible, "sobre UI=%s" % gui.is_mouse_over_ui)
+	if qcard:
+		qcard.close()
+	await frames(2)
+	var alt_ev := InputEventMouseButton.new()
+	alt_ev.position = spot
+	alt_ev.global_position = spot
+	alt_ev.button_index = MOUSE_BUTTON_RIGHT
+	alt_ev.pressed = true
+	alt_ev.alt_pressed = true
+	alt_ev.button_mask = MOUSE_BUTTON_MASK_RIGHT
+	_send(alt_ev)
+	await process_frame
+	await button(spot, false, MOUSE_BUTTON_RIGHT)
+	await frames(5)
+	check("Alt + clic derecho abre el menú contextual de siempre", menu.visible, "sobre UI=%s" % gui.is_mouse_over_ui)
 	menu.visible = false
 
 	# 4. Diálogo de ajustes por evento global (menú / atajo).
