@@ -103,6 +103,26 @@ var _adapt_timer: Timer = null
 const _STAGE_COOLDOWN_MS: int = 10000
 var _last_stage_change_ms: int = 0
 
+# ── Modo ligero (equipos antiguos) ───────────────────────────────────
+## Preferencia del usuario: "auto" (según el equipo), "light" o "normal".
+## Se guarda en user://performance.cfg.
+const PREFS_PATH := "user://performance.cfg"
+var quality_choice: String = "auto"
+## true en equipos flojos (o si el usuario lo pide): 30 FPS, sin suavizado
+## de bordes, sombras de luz con menos copias y, MIENTRAS arrastras o haces
+## zoom, los filtros se quitan (vuelven al soltar).
+var light_mode: bool = false
+## Interacción en curso (arrastre / rueda / gesto) en modo ligero.
+var interacting: bool = false
+var _interact_until := 0
+const INTERACT_RELEASE_MS: int = 250
+## GPU por software o muy antigua (detectada al arrancar).
+var software_gpu: bool = false
+var old_gpu: bool = false
+
+signal light_mode_changed(enabled: bool)
+signal interaction_changed(active: bool)
+
 # Señales
 signal quality_changed(preset: String)
 signal device_classified(device_class: int, device_type: int)
@@ -111,7 +131,9 @@ signal performance_degraded(reason: String, value: float)
 func _ready() -> void:
 	_boot_time_ms = Time.get_ticks_msec()
 	_detect_everything()
+	_load_prefs()
 	_classify_device()
+	_update_light_mode()
 	_apply_hardware_profile()
 	_setup_timers()
 	_apply_quality_settings()
@@ -188,6 +210,13 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventMouseMotion and event.button_mask != 0:
 		_drag_release_at = 0
 		_enter_drag_fast()
+	if light_mode:
+		var busy: bool = (event is InputEventMouseMotion and event.button_mask != 0) \
+			or (event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_LEFT, MOUSE_BUTTON_WHEEL_RIGHT]) \
+			or event is InputEventPanGesture or event is InputEventMagnifyGesture \
+			or (event is InputEventScreenDrag)
+		if busy:
+			begin_interaction()
 
 ## Además del input, ciertas señales del editor cuentan como actividad
 ## (crear/mover/borrar figuras, cambiar de herramienta, deshacer…): así una
@@ -204,6 +233,10 @@ func mark_activity(_a: Variant = null, _b: Variant = null, _c: Variant = null) -
 func _process(_delta: float) -> void:
 	if _drag_fast and _drag_release_at > 0 and Time.get_ticks_msec() >= _drag_release_at:
 		_exit_drag_fast()
+	if interacting and Time.get_ticks_msec() >= _interact_until \
+			and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) \
+			and not Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE):
+		_set_interacting(false)
 	if not idle_render_enabled or _is_idle:
 		return
 	var now := Time.get_ticks_msec()
@@ -234,7 +267,11 @@ func _detect_everything() -> void:
 	_detect_device_type()
 
 func _detect_renderer() -> void:
-	var method = ProjectSettings.get_setting("rendering/renderer/rendering_method", "forward_plus")
+	# El método REAL en uso (si Vulkan falla, Godot pasa solo a OpenGL y la
+	# opción del proyecto ya no dice la verdad).
+	var method = RenderingServer.get_current_rendering_method()
+	if String(method) == "":
+		method = ProjectSettings.get_setting("rendering/renderer/rendering_method", "forward_plus")
 	match method:
 		"forward_plus":
 			renderer_api = RendererAPI.VULKAN_FORWARD_PLUS
@@ -268,6 +305,31 @@ func driver_info() -> String:
 
 func _detect_gpu() -> void:
 	gpu_name = RenderingServer.get_video_adapter_name()
+	software_gpu = is_software_gpu(gpu_name)
+	old_gpu = is_old_gpu(gpu_name)
+
+## Gráficos por software (sin tarjeta o sin controlador): lentísimos.
+static func is_software_gpu(n: String) -> bool:
+	var g := n.to_lower()
+	for k in ["llvmpipe", "softpipe", "lavapipe", "swiftshader", "software rasterizer", "microsoft basic render", "gdi generic"]:
+		if k in g:
+			return true
+	return false
+
+## Gráficas integradas o dedicadas antiguas (anteriores a ~2016).
+static func is_old_gpu(n: String) -> bool:
+	# Solo las de poca potencia de relleno: Intel HD de 2.ª a 5.ª generación
+	# (2011-2015) o sin número (Atom/Celeron), GMA, Radeon HD 4000-6000 y R5
+	# de APU, GeForce 8/9 y GT 610-740, móviles muy viejos. Una Intel HD 520
+	# o posterior va bien y NO entra.
+	var g := n.to_lower()
+	var re := RegEx.create_from_string("hd graphics( [2-5][0-9]{3}\\b|\\s*$|\\s*\\(| family)")
+	if re.search(g) != null:
+		return true
+	for k in ["gma", "radeon hd 4", "radeon hd 5", "radeon hd 6", "radeon r5", "geforce 8", "geforce 9", "gt 6", "gt 7", "mali-4", "adreno (tm) 3", "(snb", "(ivb", "(hsw", "(byt", "(bdw gt1", "pineview", "ironlake"]:
+		if k in g:
+			return true
+	return false
 
 func _detect_cpu_and_ram() -> void:
 	cpu_count = OS.get_processor_count()
@@ -342,6 +404,10 @@ func _classify_device() -> void:
 		score -= 0.5
 
 	score = clamp(score, 0, 4)
+	if old_gpu:
+		score = minf(score, 1.0)
+	if software_gpu:
+		score = 0.0
 	var dc = roundi(score)
 	if dc <= 0:
 		device_class = DeviceClass.POTATO
@@ -392,6 +458,8 @@ func _apply_hardware_profile() -> void:
 	if is_mobile:
 		target_fps = min(target_fps, 60)
 		resolution_scale = min(resolution_scale, 0.85)
+	if light_mode:
+		target_fps = mini(target_fps, 30)
 
 	Engine.max_fps = target_fps
 	print("Profile: %s | FPS=%d | Scale=%.2f | Shadows=%d | Particles=%d" % [
@@ -543,7 +611,7 @@ func _apply_quality_settings() -> void:
 	# CARO (fill-rate) y con arte vectorial plano el salto de 2X->4X->8X es casi
 	# imperceptible. Para un editor 2D con miles de figuras, 2X es el punto
 	# dulce; 4X/8X solo hundían el pan en GPUs modestas sin ganancia visible.
-	if _msaa_ok:
+	if _msaa_ok and not light_mode:
 		match quality_preset:
 			"potato", "low":
 				RenderingServer.viewport_set_msaa_2d(vr, RenderingServer.VIEWPORT_MSAA_DISABLED)
@@ -574,6 +642,64 @@ func _apply_quality_settings() -> void:
 
 	if is_mobile and renderer_api == RendererAPI.VULKAN_MOBILE and _msaa_ok:
 		RenderingServer.viewport_set_msaa_2d(vr, RenderingServer.VIEWPORT_MSAA_DISABLED)
+	if light_mode:
+		RenderingServer.viewport_set_msaa_2d(vr, RenderingServer.VIEWPORT_MSAA_DISABLED)
+		RenderingServer.viewport_set_screen_space_aa(vr, RenderingServer.VIEWPORT_SCREEN_SPACE_AA_DISABLED)
+
+# ── Modo ligero ──────────────────────────────────────────────────────
+func _load_prefs() -> void:
+	var cf := ConfigFile.new()
+	if cf.load(PREFS_PATH) == OK:
+		quality_choice = String(cf.get_value("perf", "quality", "auto"))
+	if OS.has_environment("VECTOPEN_QUALITY"):
+		quality_choice = OS.get_environment("VECTOPEN_QUALITY")
+	if not quality_choice in ["auto", "light", "normal"]:
+		quality_choice = "auto"
+
+## ¿El equipo es flojo según la detección automática?
+func is_low_end() -> bool:
+	return device_class <= DeviceClass.LOW
+
+func _update_light_mode() -> void:
+	var on := quality_choice == "light" or (quality_choice == "auto" and is_low_end())
+	if on == light_mode:
+		return
+	light_mode = on
+	if not on:
+		_set_interacting(false)
+	light_mode_changed.emit(on)
+
+## "auto", "light" o "normal" (Preferencias). Se guarda y se aplica al momento.
+func set_quality_choice(choice: String) -> void:
+	if not choice in ["auto", "light", "normal"]:
+		return
+	quality_choice = choice
+	var cf := ConfigFile.new()
+	cf.load(PREFS_PATH)
+	cf.set_value("perf", "quality", choice)
+	cf.save(PREFS_PATH)
+	_update_light_mode()
+	_apply_hardware_profile()
+	_apply_quality_settings()
+	quality_changed.emit(quality_preset)
+
+## Avisa de que empieza una interacción (arrastre, zoom…): en modo ligero
+## los filtros se quitan hasta INTERACT_RELEASE_MS después de la última.
+func begin_interaction() -> void:
+	if not light_mode:
+		return
+	_interact_until = Time.get_ticks_msec() + INTERACT_RELEASE_MS
+	_set_interacting(true)
+
+func _set_interacting(on: bool) -> void:
+	if on == interacting:
+		return
+	interacting = on
+	_FilterFx().suspended = on
+	interaction_changed.emit(on)
+
+static func _FilterFx():
+	return load("res://script_gdscript/shapes/filter_fx.gd")
 
 func set_quality(preset: String) -> void:
 	quality_preset = preset

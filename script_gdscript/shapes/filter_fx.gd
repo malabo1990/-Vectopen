@@ -70,6 +70,10 @@ var _glass_xf := Transform2D()
 var _polys_ref = null
 var _stack: Dictionary = {}       # FilterStack.pack() de los filtros nuevos
 var _rect_dirty := true
+## Modo ligero (PerformanceManager): mientras se arrastra o hace zoom, los
+## filtros se quitan y el objeto se ve tal cual; al soltar vuelven.
+static var suspended := false
+var _susp := false
 
 # ── SHADER DEL USUARIO (pestaña Shader) ──────────────────────────────────────
 # Capa opcional por encima de los filtros: host → [shader del usuario] →
@@ -204,10 +208,13 @@ func refresh(force: bool) -> void:
 		return
 	var raw = shape.get_meta("filters") if shape.has_meta("filters") else null
 	var craw = shape.get_meta("custom_shader") if shape.has_meta("custom_shader") else null
+	if suspended != _susp:
+		_susp = suspended
+		force = true
 	if force or not is_same(raw, _fx_ref) or not is_same(craw, _cs_ref):
 		_fx_ref = raw
 		_cs_ref = craw
-		var list := enabled_filters(shape)
+		var list := [] if _susp else enabled_filters(shape)
 		var sig := var_to_str(list) + "|" + var_to_str(get_custom(shape))
 		if force or sig != _sig:
 			_sig = sig
@@ -335,7 +342,7 @@ func _layout() -> void:
 		RenderingServer.canvas_item_set_material(_group, _mat.get_rid())
 		_margin = -1.0
 	# Shader del usuario: grupo propio entre el host y los filtros.
-	var need_custom := not get_custom(shape).is_empty()
+	var need_custom := not _susp and not get_custom(shape).is_empty()
 	if need_custom and not _cgroup.is_valid():
 		_cgroup = RenderingServer.canvas_item_create()
 		RenderingServer.canvas_item_set_parent(_cgroup, _host)

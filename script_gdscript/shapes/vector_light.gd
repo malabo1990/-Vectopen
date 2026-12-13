@@ -774,7 +774,12 @@ func refresh_occluders() -> void:
 			sh.set_shadows(list)
 	# Calidad según la cantidad: con muchas figuras con sombra, menos copias
 	# por sombra (la vista sigue fluida).
-	_ShadowNode.budget = clampi(int(6000.0 / maxf(float(shadowed), 1.0)), 6, 48)
+	var cap := 48
+	# Modo ligero (equipos antiguos): la mitad de copias por sombra.
+	var pm := get_node_or_null("/root/PerformanceManager")
+	if pm and bool(pm.get("light_mode")):
+		cap = 20
+	_ShadowNode.budget = clampi(int(6000.0 / maxf(float(shadowed), 1.0)), 6, cap)
 
 ## Cuánto alumbra la luz `l` el punto global `gp` (0 = nada, 1 = de lleno).
 ## Puntual: cae con la distancia hasta el alcance. Foco: además, solo dentro

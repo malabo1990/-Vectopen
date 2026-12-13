@@ -517,9 +517,17 @@ func _draw() -> void:
 	var h := artboard_size.y
 	var inv: float = _zoom_comp(_get_zoom_scale())
 
-	# Sombra
+	# Sombra. Con papel opaco solo se ve el anillo de fuera: pintar 4 tiras
+	# en vez de 4 rectángulos del tamaño de la mesa ahorra 4 capas de píxeles
+	# a pantalla completa (en gráficos flojos o por software, ~15 ms cada una).
+	var paper := Rect2(Vector2.ZERO, artboard_size)
 	for i in range(4, 0, -1):
-		draw_rect(Rect2(Vector2(0, i * 0.5), artboard_size).grow(i * 0.3 * inv), Color(0, 0, 0, 0.01 * (5 - i)), true)
+		var o := Rect2(Vector2(0, i * 0.5), artboard_size).grow(i * 0.3 * inv)
+		var col := Color(0, 0, 0, 0.01 * (5 - i))
+		if fill_color.a < 0.999:
+			draw_rect(o, col, true)
+			continue
+		_draw_ring(o, paper, col)
 
 	# Papel Base
 	draw_rect(Rect2(Vector2.ZERO, artboard_size), fill_color, true)
@@ -539,6 +547,24 @@ func _draw() -> void:
 		draw_rect(Rect2(Vector2.ZERO, artboard_size), COLOR_BORDER_NORMAL, false, lw)
 
 	_draw_dimension_pill(w, h, inv)
+
+## Pinta la parte de `o` que queda fuera de `p` (hasta 4 tiras sin solaparse).
+func _draw_ring(o: Rect2, p: Rect2, col: Color) -> void:
+	var top := p.position.y - o.position.y
+	if top > 0.0:
+		draw_rect(Rect2(o.position, Vector2(o.size.x, top)), col, true)
+	var bot := o.end.y - p.end.y
+	if bot > 0.0:
+		draw_rect(Rect2(Vector2(o.position.x, p.end.y), Vector2(o.size.x, bot)), col, true)
+	var y0 := maxf(o.position.y, p.position.y)
+	var y1 := minf(o.end.y, p.end.y)
+	if y1 > y0:
+		var left := p.position.x - o.position.x
+		if left > 0.0:
+			draw_rect(Rect2(Vector2(o.position.x, y0), Vector2(left, y1 - y0)), col, true)
+		var right := o.end.x - p.end.x
+		if right > 0.0:
+			draw_rect(Rect2(Vector2(p.end.x, y0), Vector2(right, y1 - y0)), col, true)
 
 func _draw_corner_guides(w: float, h: float, inv: float) -> void:
 	var gl := 14.0 * inv

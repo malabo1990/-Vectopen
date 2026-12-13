@@ -26,6 +26,8 @@ var _smart_drag_check: CheckButton
 var _mode_btns: Dictionary = {}
 var _size_btns: Array = []
 var _max_check: CheckButton
+var _perf_btns: Dictionary = {}
+const PERF := [["auto", "Automático"], ["light", "Ligero"], ["normal", "Normal"]]
 
 func _ready() -> void:
 	for c in get_children():
@@ -299,7 +301,38 @@ func _build() -> void:
 		ProjectSettings.set_setting("display/window/size/mode", 2 if on else 0)
 		_save_config())
 	rx.add_child(_max_check)
+	_build_performance()
 	_restyle()
+
+## Rendimiento: modo ligero para ordenadores antiguos.
+func _build_performance() -> void:
+	var pm := get_node_or_null("/root/PerformanceManager")
+	if pm == null or not pm.has_method("set_quality_choice"):
+		return
+	add_child(HSeparator.new())
+	_section("Rendimiento")
+	var tip := "Ligero: para ordenadores antiguos. 30 imágenes por segundo, sin suavizado de bordes, sombras de luz más simples y, mientras arrastras o haces zoom, los filtros se quitan y vuelven al soltar. Lo que exportas no cambia."
+	var rp := _row()
+	for m in PERF:
+		var key: String = m[0]
+		var b := _button(String(m[1]), tip)
+		b.name = "Perf_" + key
+		b.toggle_mode = true
+		b.pressed.connect(func() -> void:
+			pm.set_quality_choice(key)
+			_restyle())
+		rp.add_child(b)
+		_perf_btns[key] = b
+	var info := Label.new()
+	info.name = "PerfInfo"
+	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info.add_theme_font_size_override("font_size", 11)
+	add_child(info)
+
+func _perf_info_text(pm: Node) -> String:
+	var auto_is := tr("ligero") if pm.is_low_end() else tr("normal")
+	var now := tr("Ahora: modo ligero.") if pm.light_mode else tr("Ahora: modo normal.")
+	return tr("Automático elige %s en este equipo (%s).") % [auto_is, String(pm.gpu_name)] + " " + now
 
 func _fill_scale_list() -> void:
 	if _scale_opt == null:
@@ -385,6 +418,14 @@ func _restyle() -> void:
 		_smart_drag_check.set_pressed_no_signal(is_instance_valid(gui) and gui.has_method("is_smart_layers_draggable") and gui.is_smart_layers_draggable())
 	for i in _size_btns.size():
 		_style_choice(_size_btns[i], i == _size_idx, boxes, text_col, text_sec)
+	var pm := get_node_or_null("/root/PerformanceManager")
+	if pm and not _perf_btns.is_empty():
+		for k in _perf_btns:
+			_style_choice(_perf_btns[k], k == String(pm.quality_choice), boxes, text_col, text_sec)
+		var info := find_child("PerfInfo", false, false) as Label
+		if info:
+			info.text = _perf_info_text(pm)
+			info.add_theme_color_override("font_color", text_sec)
 	for n in ["UIScaleMinus", "UIScalePlus", "UIScaleAuto", "IconScaleMinus", "IconScalePlus", "IconScaleAuto", "CursorScaleMinus", "CursorScalePlus", "CursorScaleReset"]:
 		var b := find_child(n, true, false) as Button
 		if b:
