@@ -169,6 +169,9 @@ func refresh(force: bool) -> void:
 		# rehornea a la nueva resolución al parar. Volver a en vivo durante el
 		# zoom costaba ~0,3 ms por texto y frame.
 		_bake_at = Time.get_ticks_msec() + BAKE_DELAY_MS
+	elif zoom_changed and _baked.is_empty() and _bake_at == 0:
+		# en vivo por zoom alto: al alejarse se vuelve a hornear
+		_bake_at = Time.get_ticks_msec() + BAKE_DELAY_MS
 	elif zoom_changed and _bake_at > 0:
 		# sigue el zoom: el rehorneado espera a que pare (hornear lee la
 		# imagen de la GPU y frena el fotograma; con 100 textos, en mitad
@@ -409,6 +412,9 @@ func _update_centers() -> void:
 
 # ── horneado a textura ───────────────────────────────────────────────────────
 const BAKE_DELAY_MS := 300
+## Resolución máxima del horneado (px de textura por unidad del texto); con
+## más zoom se dibuja en vivo.
+const BAKE_MAX_SC := 4.0
 var _bake_at := 0
 var _baking := false
 var _baked_zoom := 0.0
@@ -469,7 +475,14 @@ func _bake() -> void:
 	var old: Array = _baked.duplicate()
 	_baked.clear()
 	var z := maxf(0.05, shape.get_global_transform_with_canvas().get_scale().x)
-	var sc := clampf(z * 1.25, 1.0, 4.0)     # px de textura por unidad del texto
+	if z * 1.25 > BAKE_MAX_SC:
+		# MUY cerca: la textura (máx. 4 px por unidad) se veía a escalones
+		# ampliada ×5-×20; en vivo se pinta a la resolución de la pantalla
+		# (y con tanto zoom hay pocos textos a la vista)
+		_unbake()
+		_baking = false
+		return
+	var sc := clampf(z * 1.25, 1.0, BAKE_MAX_SC)     # px de textura por unidad del texto
 	var jobs: Array = []
 	for g in groups:
 		var rect := _group_rect(g, dl)

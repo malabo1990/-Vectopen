@@ -515,19 +515,15 @@ func _robust_step(job: Dictionary, budget_us: int) -> void:
 						nxt.append_array(Geometry2D.clip_polygons(f, hole_ccw))
 				fill = nxt
 			for poly in _fill_polys(fill, float(job["min_hole"])):
-				var pp: PackedVector2Array = poly
-				if pp.size() < 3:
-					continue
-				(job["tris"] as Array).append({"poly": pp, "run": run})
-				var tri := Geometry2D.triangulate_polygon(pp)
-				if tri.is_empty():
-					continue
-				var off := mp.size()
-				mp.append_array(pp)
-				for _k in pp.size():
-					mr.append(run)
-				for ti in tri:
-					mi.append(ti + off)
+				for pp in _triangulable(poly):
+					(job["tris"] as Array).append({"poly": pp, "run": run})
+					var tri := Geometry2D.triangulate_polygon(pp)
+					var off := mp.size()
+					mp.append_array(pp)
+					for _k in pp.size():
+						mr.append(run)
+					for ti in tri:
+						mi.append(ti + off)
 			for o in outs:
 				for p in o:
 					if bfirst:
@@ -566,13 +562,73 @@ static func _fill_polys(fill: Array, min_hole_area: float = 0.0) -> Array:
 	var hb: Array = holes.map(func(h): return PathFx._bounds([h]))
 	var res: Array = []
 	for o in outs:
-		var poly: PackedVector2Array = o
 		var ob := PathFx._bounds([o])
+		var mine: Array = []
 		for i in holes.size():
 			if ob.encloses(hb[i]) and Geometry2D.is_point_in_polygon((holes[i] as PackedVector2Array)[0], o):
-				poly = TextFx._bridge(poly, holes[i])
-		res.append(poly)
+				mine.append(holes[i])
+		if mine.is_empty():
+			res.append(o)
+		else:
+			res.append_array(_cut_holes(o, mine))
 	return res
+
+## Piezas que SÍ se triangulan. Un contorno deformado puede tener puntos
+## repetidos o tocarse a sí mismo y la triangulación devolvía vacío: la letra
+## (t, C…) desaparecía. Se limpia con un desplazamiento mínimo y, si aún
+## falla, se parte en trozos convexos.
+static func _triangulable(poly: PackedVector2Array) -> Array:
+	if poly.size() < 3:
+		return []
+	if not Geometry2D.triangulate_polygon(poly).is_empty():
+		return [poly]
+	var out: Array = []
+	for q in Geometry2D.offset_polygon(poly, 0.01):
+		var qq: PackedVector2Array = q
+		if qq.size() < 3 or Geometry2D.is_polygon_clockwise(qq):
+			continue
+		if not Geometry2D.triangulate_polygon(qq).is_empty():
+			out.append(qq)
+		else:
+			for c in Geometry2D.decompose_polygon_in_convex(qq):
+				if (c as PackedVector2Array).size() >= 3 and not Geometry2D.triangulate_polygon(c).is_empty():
+					out.append(c)
+	return out
+
+## Exterior con huecos → piezas SIN huecos (triangulables siempre). Antes se
+## unía cada hueco con un puente y, con el contorno deformado (Fruncir,
+## Zigzag…), la triangulación fallaba y la letra ENTERA desaparecía (o, a, e).
+## Se corta en franjas verticales por el centro de cada hueco: ningún hueco
+## queda dentro de una franja, así que restarlo solo recorta el borde.
+static func _cut_holes(o: PackedVector2Array, holes: Array) -> Array:
+	var ob := PathFx._bounds([o]).grow(1.0)
+	var xs: Array = [ob.position.x]
+	for h in holes:
+		xs.append(PathFx._bounds([h]).get_center().x)
+	xs.append(ob.end.x)
+	xs.sort()
+	var hole_ccw: Array = holes.map(func(h): return _orient(h, false))
+	var out: Array = []
+	for i in xs.size() - 1:
+		var x0: float = xs[i]
+		var x1: float = xs[i + 1]
+		if x1 - x0 < 0.001:
+			continue
+		var slab := PackedVector2Array([Vector2(x0, ob.position.y), Vector2(x1, ob.position.y),
+			Vector2(x1, ob.end.y), Vector2(x0, ob.end.y)])
+		var parts: Array = []
+		for q in Geometry2D.intersect_polygons(o, slab):
+			if not Geometry2D.is_polygon_clockwise(q):
+				parts.append(q)
+		for h in hole_ccw:
+			var nxt: Array = []
+			for q in parts:
+				for r in Geometry2D.clip_polygons(q, h):
+					if not Geometry2D.is_polygon_clockwise(r):
+						nxt.append(r)
+			parts = nxt
+		out.append_array(parts)
+	return out
 
 ## Efectos propios del texto: con la caja del texto entero, salvo «Fruncir y
 ## engordar», que va LETRA A LETRA (con el centro de toda la frase las letras

@@ -84,6 +84,18 @@ func _apply_resize(gm: Vector2, mods: Dictionary = {}) -> void:
 			if not is_instance_valid(shape):
 				continue
 			var snap_s: Dictionary = transform_initial_states.get(shape, {})
+			# TEXTO: su «grosor» es el peso de la letra (100–900, cada ~25 px
+			# de arrastre un paso); con Shift+Alt, el contorno del texto.
+			if _is_text_shape(shape):
+				if alt:
+					var tw0: float = float(snap_s.get("stroke_width", float(shape.get_meta("stroke_width", 0.0))))
+					InspectorCore._write(shape, "stroke_width", maxf(0.0, tw0 + stroke_delta))
+				else:
+					var w0: int = int(snap_s.get("font_weight", int(shape.get_meta("font_weight", 400))))
+					var nw: int = clampi(w0 + int(round(raw_delta * dir_sign / 25.0)) * 100, 100, 900)
+					if nw != int(shape.get_meta("font_weight", 400)):
+						InspectorCore._write(shape, "font_weight", nw)
+				continue
 			var init_w: float = float(snap_s["stroke_width"]) if snap_s.has("stroke_width") else _get_shape_stroke_width(shape)
 			if not alt and shape.has_method("set_side_width"):
 				var sides: Vector4 = snap_s.get("stroke_sides", Vector4(-1, -1, -1, -1))
@@ -135,10 +147,38 @@ func _apply_resize(gm: Vector2, mods: Dictionary = {}) -> void:
 
 		if shape.has_meta("shape_type") and (shape.get_meta("shape_type") in ["text_paragraph", "text_title"]):
 			var orig_gpos: Vector2 = snap["gpos"]
+			# TÍTULO (texto artístico): CUALQUIER tirador escala las letras en
+			# proporción (lados incluidos: antes solo cambiaban el marco
+			# invisible y no se veía nada). La caja crece igual en los dos ejes.
+			if String(shape.get_meta("shape_type")) == "text_title" and selected_shapes.size() == 1:
+				var u: float = 1.0
+				if resize_handle in ["rc", "lc"]:
+					u = absf(sx)
+				elif resize_handle in ["tc", "bc"]:
+					u = absf(sy)
+				else:
+					u = maxf(absf(sx), absf(sy)) if shift else (absf(sx) + absf(sy)) * 0.5
+				u = maxf(u, 0.05)
+				var piv := pivot
+				if resize_handle in ["rc", "lc"] and not alt:
+					piv.y = transform_macro_rect.get_center().y
+				elif resize_handle in ["tc", "bc"] and not alt:
+					piv.x = transform_macro_rect.get_center().x
+				shape.global_position = piv + (orig_gpos - piv) * u
+				var fs0: int = int(snap.get("font_size", 16))
+				var nfs: int = clampi(int(round(float(fs0) * u)), 4, 400)
+				shape.set_meta("font_size", nfs)
+				TextCore.scale_runs(shape, snap.get("runs", []), float(nfs) / float(maxi(1, fs0)))
+				var fw := float(snap.get("vw", snap["w"])) * u
+				var fh := float(snap.get("vh", snap["h"])) * u
+				shape.set_meta("width", fw)
+				shape.set_meta("height", fh)
+				_update_text_node_sizes(shape, fw, fh, nfs)
+				continue
 			shape.global_position = pivot + (orig_gpos - pivot) * scale_vec
 			
-			var calculated_width: float = max(40.0, snap["w"] * abs(sx))
-			var calculated_height: float = max(20.0, snap["h"] * abs(sy))
+			var calculated_width: float = max(40.0, float(snap.get("vw", snap["w"])) * abs(sx))
+			var calculated_height: float = max(20.0, float(snap.get("vh", snap["h"])) * abs(sy))
 			
 			shape.set_meta("width", calculated_width)
 			shape.set_meta("height", calculated_height)

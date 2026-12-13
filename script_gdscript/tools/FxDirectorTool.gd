@@ -24,6 +24,9 @@ extends ToolBase
 const EffectsPanel = preload("res://script_gdscript/ui/panels/effects/effects.gd")
 const HIT_PX := 10.0
 const FxLight = preload("res://script_gdscript/shapes/fx_light.gd")
+const PathFx = preload("res://script_gdscript/shapes/path_fx.gd")
+const LayerFx = preload("res://script_gdscript/shapes/layer_fx.gd")
+const LineBounds = preload("res://script_gdscript/utils/line_bounds.gd")
 const FxIcons = preload("res://script_gdscript/ui/panels/effects/fx_icons.gd")
 const CHIPS := [["Drop Shadow", "Añadir sombra"], ["Inner Glow", "Añadir brillo interior"], ["Outline", "Añadir contorno"], ["Blur", "Añadir desenfoque"]]
 ## Efectos que se pueden añadir desde «+».
@@ -85,8 +88,43 @@ func _redraw() -> void:
 		if is_instance_valid(ov):
 			ov.queue_redraw()
 
+## TODO objeto del lienzo que tiene efectos: figuras, trazados, texto,
+## trazos de pincel, imágenes, grupos y modelos 3D (los mismos que el panel
+## Efectos). Antes solo figuras y trazados.
 static func _usable(n) -> bool:
-	return n is Node2D and "effects" in n and n.has_method("get_effect_points") and not n.has_method("rotate_orbit")
+	if not (n is Node2D) or not is_instance_valid(n):
+		return false
+	if String(n.name).begins_with("_") or n.has_meta(&"_vectopen_internal") or "artboard_size" in n:
+		return false
+	if "effects" in n and n.has_method("get_effect_points"):
+		return true
+	var st := String(n.get_meta("shape_type", ""))
+	if st.begins_with("text") or n is Line2D:
+		return true
+	if PathFx.is_group(n) or LayerFx.handles(n):   # grupos e imágenes
+		return true
+	return false
+
+## Efectos del objeto (propiedad o meta, como el inspector).
+static func _fx(n: Node) -> Array:
+	if "effects" in n and n.get("effects") is Array:
+		return n.get("effects")
+	return n.get_meta("effects", []) if n.has_meta("effects") else []
+
+## Escribe los efectos por la MISMA vía que el panel Efectos (cada tipo de
+## objeto se repinta a su manera: texto y pincel con TextFx, imágenes y
+## grupos con layer_fx…).
+static func _set_fx(n: Node, fxs: Array) -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var ic: Node = tree.root.get_node_or_null("InspectorCore") if tree else null
+	if ic and ic.has_method("_write"):
+		ic._write(n, "effects", fxs)
+	elif "effects" in n:
+		n.set("effects", fxs.duplicate(true))
+	else:
+		n.set_meta("effects", fxs.duplicate(true))
+	if n is CanvasItem:
+		(n as CanvasItem).queue_redraw()
 
 func _select(n: Node) -> void:
 	var sm = get_node_or_null("/root/SelectionManager")
@@ -112,19 +150,58 @@ func _pick(gm: Vector2) -> Node2D:
 		for i in range(cands.size() - 1, -1, -1):
 			var n = cands[i]
 			if _usable(n) and (n as CanvasItem).is_visible_in_tree():
-				var ring: PackedVector2Array = n.get_effect_points()
-				if ring.size() >= 3 and Geometry2D.is_point_in_polygon((n as Node2D).to_local(gm), ring):
+				var lp := (n as Node2D).to_local(gm)
+				var ring: PackedVector2Array = n.get_effect_points() if n.has_method("get_effect_points") else PackedVector2Array()
+				if ring.size() >= 3:
+					if Geometry2D.is_point_in_polygon(lp, ring):
+						return n
+				elif _bounds(n).has_point(lp):
 					return n
 	return null
 
 static func _bounds(n: Node2D) -> Rect2:
-	var pts: PackedVector2Array = n.get_effect_points()
+	var pts: PackedVector2Array = n.get_effect_points() if n.has_method("get_effect_points") else PackedVector2Array()
 	if pts.is_empty():
-		return Rect2(-20, -20, 40, 40)
+		var lb := _any_bounds(n, 0)
+		return lb if lb.size.length() > 0.5 else Rect2(-20, -20, 40, 40)
 	var bb := Rect2(pts[0], Vector2.ZERO)
 	for q in pts:
 		bb = bb.expand(q)
 	return bb
+
+## Caja local de cualquier objeto: pincel (sus puntos y grosor), texto (su
+## etiqueta), imagen (su textura) o grupo (la unión de sus piezas).
+static func _any_bounds(n: Node, depth: int) -> Rect2:
+	if n is Line2D:
+		return LineBounds.local_rect(n)
+	if n is Sprite2D:
+		return (n as Sprite2D).get_rect()
+	if n is Control:
+		return Rect2(Vector2.ZERO, (n as Control).size)
+	if n.has_method("get_effect_points"):
+		var pts: PackedVector2Array = n.get_effect_points()
+		if pts.size() >= 2:
+			var bb := Rect2(pts[0], Vector2.ZERO)
+			for q in pts:
+				bb = bb.expand(q)
+			return bb
+	var out := Rect2()
+	var any := false
+	if depth < 6:
+		for c in n.get_children():
+			if not (c is CanvasItem) or not (c as CanvasItem).visible:
+				continue
+			if String(c.name).begins_with("_") or c.has_meta(&"_vectopen_internal"):
+				continue
+			if c is Node2D or c is Control:
+				var r := _any_bounds(c, depth + 1)
+				if r.size.length() < 0.5:
+					continue
+				var xf: Transform2D = (c as Node2D).transform if c is Node2D else (c as Control).get_transform()
+				r = xf * r
+				out = r if not any else out.merge(r)
+				any = true
+	return out
 
 static func _canon(t: String) -> String:
 	return FxLight.canonical(t)
@@ -149,7 +226,7 @@ func _find_f(fxs: Array, t: String) -> int:
 ## Tiradores {nombre: [pos global, índice del efecto]} de la figura `n`.
 func handles(n: Node2D) -> Dictionary:
 	var out := {}
-	var fxs: Array = n.effects
+	var fxs: Array = _fx(n)
 	var bb := _bounds(n)
 	var c := bb.get_center()
 	var k := _k()
@@ -211,7 +288,7 @@ func handle_input(event: InputEvent) -> bool:
 	# Esc: cancelar el arrastre (vuelve como estaba, sin paso de deshacer)
 	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 		if _drag != "" and n:
-			n.effects = _before.duplicate(true)
+			_set_fx(n, _before.duplicate(true))
 			n.queue_redraw()
 			_drag = ""
 			_redraw()
@@ -248,7 +325,7 @@ func handle_input(event: InputEvent) -> bool:
 				if best != "":
 					_drag = best
 					_drag_fx = int(hs[best][1])
-					_before = (n.effects as Array).duplicate(true)
+					_before = _fx(n).duplicate(true)
 					return true
 			var p := _pick(gm)
 			if p and p != n:
@@ -266,7 +343,7 @@ func handle_input(event: InputEvent) -> bool:
 				_redraw()
 				return true
 			_drag = ""
-			var after: Array = (n.effects as Array).duplicate(true)
+			var after: Array = _fx(n).duplicate(true)
 			if after != _before:
 				_commit(n, _before, after, "Efecto en el lienzo")
 			_redraw()
@@ -308,13 +385,13 @@ func _chip_at(sp: Vector2) -> String:
 	return ""
 
 func _bar_action(n: Node2D, act: String, sp: Vector2) -> void:
-	var fxs: Array = n.effects
+	var fxs: Array = _fx(n)
 	if act == "menu":
 		_menu_open = not _menu_open
 	elif act.begins_with("add:"):
 		_menu_open = false
 		_add_effect(n, act.substr(4))
-		_focus = (n.effects as Array).size() - 1
+		_focus = _fx(n).size() - 1
 	elif act.begins_with("eye:") or act.begins_with("del:"):
 		var i := int(act.substr(4))
 		if i >= 0 and i < fxs.size():
@@ -343,12 +420,12 @@ func _bar_action(n: Node2D, act: String, sp: Vector2) -> void:
 			_focus = have
 		else:
 			_add_effect(n, act)
-			_focus = (n.effects as Array).size() - 1
+			_focus = _fx(n).size() - 1
 	_redraw()
 
 ## Arrastrar una fila a los lados: valor principal del efecto (Mayús = fino).
 func _scrub(n: Node2D, x: float, fine: bool) -> void:
-	var fxs: Array = (n.effects as Array).duplicate(true)
+	var fxs: Array = _fx(n).duplicate(true)
 	if _drag_fx < 0 or _drag_fx >= fxs.size():
 		return
 	var spec = MAIN.get(_canon(String(fxs[_drag_fx].get("type", ""))))
@@ -362,7 +439,7 @@ func _scrub(n: Node2D, x: float, fine: bool) -> void:
 	var v := clampf(_scrub_v0 + dx * float(spec[3]) * (0.25 if fine else 1.0), float(spec[1]), float(spec[2]))
 	v = snappedf(v, 0.01) if bool(spec[4]) else snappedf(v, 0.5)
 	fxs[_drag_fx][String(spec[0])] = v
-	n.effects = fxs
+	_set_fx(n, fxs)
 	n.queue_redraw()
 
 static func value_text(fx: Dictionary) -> String:
@@ -373,7 +450,7 @@ static func value_text(fx: Dictionary) -> String:
 	return ("%d%%" % int(roundf(v * 100.0))) if bool(spec[4]) else ("%s px" % str(snappedf(v, 0.5)))
 
 func _apply_drag(n: Node2D, gm: Vector2, shift := false) -> void:
-	var fxs: Array = (n.effects as Array).duplicate(true)
+	var fxs: Array = _fx(n).duplicate(true)
 	if _drag_fx < 0 or _drag_fx >= fxs.size():
 		return
 	var fx: Dictionary = fxs[_drag_fx]
@@ -413,11 +490,11 @@ func _apply_drag(n: Node2D, gm: Vector2, shift := false) -> void:
 				var ed := v.normalized()
 				fx["depth"] = roundf(clampf(v.length() - _half_extent(bb, ed) - 8.0 * _k() / _sx(n), 0.0, 500.0))
 	fxs[_drag_fx] = fx
-	n.effects = fxs
+	_set_fx(n, fxs)
 	n.queue_redraw()
 
 func _add_effect(n: Node2D, t: String) -> void:
-	var before: Array = (n.effects as Array).duplicate(true)
+	var before: Array = _fx(n).duplicate(true)
 	var after: Array = before.duplicate(true)
 	var fx: Dictionary = EffectsPanel.default_effect(t)
 	if t == "Drop Shadow":
@@ -430,18 +507,18 @@ func _add_effect(n: Node2D, t: String) -> void:
 	_redraw()
 
 func _commit(n: Node2D, before: Array, after: Array, label: String) -> void:
-	n.effects = after.duplicate(true)
+	_set_fx(n, after.duplicate(true))
 	n.queue_redraw()
 	var hm = get_node_or_null("/root/HistoryManager")
 	if hm:
 		hm.register_action(label)
 		hm.add_do(func() -> void:
 			if is_instance_valid(n):
-				n.effects = after.duplicate(true)
+				_set_fx(n, after.duplicate(true))
 				n.queue_redraw())
 		hm.add_undo(func() -> void:
 			if is_instance_valid(n):
-				n.effects = before.duplicate(true)
+				_set_fx(n, before.duplicate(true))
 				n.queue_redraw())
 		hm.commit()
 	var ge = get_node_or_null("/root/GlobalEvents")
@@ -483,7 +560,7 @@ func draw_preview(c: Node2D) -> void:
 	var hs := handles(n)
 	for h in hs:
 		var p: Vector2 = to_c.call(hs[h][0])
-		var fx: Dictionary = n.effects[int(hs[h][1])]
+		var fx: Dictionary = _fx(n)[int(hs[h][1])]
 		var col := ACCENT
 		var label := ""
 		var on: bool = _drag == h or _hover_handle == h
@@ -567,7 +644,7 @@ func _draw_bar(c: Node2D, n: Node2D, bb: Rect2, k: float, font: Font) -> void:
 		var sq: Vector2 = vp_xf * n.to_global(q)
 		left = minf(left, sq.x)
 		top = minf(top, sq.y)
-	var fxs: Array = n.effects
+	var fxs: Array = _fx(n)
 	var rows: Array = []   # [índice, fx]
 	for i in fxs.size():
 		if fxs[i] is Dictionary:

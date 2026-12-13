@@ -552,11 +552,14 @@ func draw_preview(c: Node2D) -> void:
 
 # ── Métodos para Escalado Inteligente (CMD + Arrastre) ────────────────────────
 
+var _scaling_base_runs: Array = []
+
 func _start_cmd_scaling(shape: Node2D, mouse_y: float) -> void:
 	is_cmd_scaling = true
 	scaling_shape = shape
 	scaling_start_mouse_y = mouse_y
 	scaling_start_font_size = shape.get_meta("font_size") if shape.has_meta("font_size") else 24
+	_scaling_base_runs = (shape.get_meta("runs", []) as Array).duplicate(true)
 	if not is_editing:   # editando, el undo de la edición ya cubre el tamaño
 		_edit_before = TextCore.capture_text_state(shape)
 	Input.set_default_cursor_shape(Input.CURSOR_VSIZE)
@@ -570,25 +573,39 @@ func _process_cmd_scaling(current_mouse_y: float) -> void:
 	var font_size_delta = int(delta_y * SCALING_SENSITIVITY)
 	var new_font_size = clamp(scaling_start_font_size + font_size_delta, MIN_FONT_SIZE, MAX_FONT_SIZE)
 	
+	if int(scaling_shape.get_meta("font_size", 0)) == int(new_font_size):
+		return
+	# TODO el texto a la vez: el que se ve (VectorRichText), la etiqueta de la
+	# que salen sombra/efectos/3D (DisplayLabel), el editor y el meta. Antes
+	# solo cambiaba la etiqueta: el texto visible seguía igual y la SOMBRA
+	# salía más grande o más pequeña que él. Los runs se escalan desde la
+	# foto inicial (conserva tamaños por letra y el formato).
+	scaling_shape.set_meta("font_size", int(new_font_size))
+	TextCore.scale_runs(scaling_shape, _scaling_base_runs, float(new_font_size) / float(maxi(1, int(scaling_start_font_size))))
+	var runs: Array = scaling_shape.get_meta("runs", [])
 	var display_label: Control = scaling_shape.get_node_or_null("DisplayLabel")
+	if display_label is WorldTextLabel:
+		display_label.world_font_size = int(new_font_size)
+		if not runs.is_empty():
+			display_label.set_rich_runs(runs)
+	elif display_label:
+		display_label.add_theme_font_size_override("font_size", int(new_font_size))
 	var title_edit: TextEdit = scaling_shape.get_node_or_null("TitleEdit")
-	
-	if display_label:
-		var font_changed: bool = display_label.world_font_size != new_font_size if display_label is WorldTextLabel else display_label.get_theme_font_size("font_size") != new_font_size
-		if font_changed:
-			if display_label is WorldTextLabel:
-				display_label.world_font_size = new_font_size
-			else:
-				display_label.add_theme_font_size_override("font_size", new_font_size)
-			if title_edit: title_edit.add_theme_font_size_override("font_size", new_font_size)
-			_update_shape_meta_size(scaling_shape)
+	if title_edit:
+		title_edit.add_theme_font_size_override("font_size", int(new_font_size))
+	var vrt = scaling_shape.get_node_or_null("VectorRichText")
+	if vrt:
+		if not runs.is_empty() and TextRuns.runs_len(runs) == String(scaling_shape.get_meta("text", "")).length():
+			TextCore.set_vrt_runs(vrt, runs)
+		else:
+			vrt.set_font_size(float(new_font_size))
+		vrt.queue_redraw()
+	_update_shape_meta_size(scaling_shape)
 
 func _confirm_cmd_scaling() -> void:
 	if is_instance_valid(scaling_shape):
 		var display_label: Control = scaling_shape.get_node_or_null("DisplayLabel")
 		if display_label:
-			var final_fs = display_label.world_font_size if display_label is WorldTextLabel else display_label.get_theme_font_size("font_size")
-			scaling_shape.set_meta("font_size", final_fs)
 			_update_shape_meta_size(scaling_shape)
 		if not is_editing:
 			TextCore.register_text_undo(scaling_shape, _edit_before, "Escalar texto")

@@ -698,6 +698,14 @@ static func rebuild(g: Node2D) -> void:
 		# Textos: cada paso es una COPIA del texto con posición, giro, escala,
 		# tamaño de letra y color interpolados (el texto de A hasta la mitad;
 		# después el de B).
+		if _is_text(A) and _is_text(Bn) and String(A.get_meta("text", "")) != String(Bn.get_meta("text", "")):
+			# Textos DISTINTOS: transformación real letra a letra (antes cada
+			# paso era una copia de A o de B y cambiaba de golpe a la mitad).
+			var parts_a := _text_parts(A)
+			var parts_b := _text_parts(Bn)
+			if not parts_a.is_empty() and not parts_b.is_empty():
+				_text_morph(g, A, Bn, parts_a, parts_b, n, si, segs, ca, cb, P, orient, ease_mode, spine, scum)
+				continue
 		if _is_text(A) and _is_text(Bn):
 			for i in n:
 				var lt2 := ease_t(float(i + 1) / float(n + 1), ease_mode)
@@ -1148,6 +1156,148 @@ static func _step_node(a: Node2D, b: Node2D, pts: PackedVector2Array, t: float, 
 	return s
 
 ## Paso de TEXTO entre A y B en `t` (copia por el serializador del proyecto).
+## Piezas de las letras de un texto, en coordenadas del grupo:
+## [{"outer": contorno, "holes": [agujeros…]}, …] en orden de lectura. Una
+## letra puede dar varias piezas (la «i»: palo y punto).
+static func _text_parts(n: Node2D) -> Array:
+	var lb = n.get_node_or_null("DisplayLabel")
+	if lb == null or not lb.has_method("glyph_shapes"):
+		return []
+	var xf: Transform2D = n.transform * (lb as Control).get_transform()
+	var out: Array = []
+	for glyph in lb.glyph_shapes():
+		var cs: Array = (glyph as Array).duplicate()
+		cs.sort_custom(func(p, q) -> bool: return absf(_area(p)) > absf(_area(q)))
+		var comps: Array = []
+		for c in cs:
+			var host = null
+			for comp in comps:
+				if Geometry2D.is_point_in_polygon((c as PackedVector2Array)[0], comp["outer"]):
+					host = comp
+					break
+			if host != null:
+				(host["holes"] as Array).append(c)
+			else:
+				comps.append({"outer": c, "holes": []})
+		comps.sort_custom(func(p, q) -> bool: return _centroid(p["outer"]).x < _centroid(q["outer"]).x)
+		for comp in comps:
+			var holes: Array = []
+			for h in comp["holes"]:
+				holes.append(xf * (h as PackedVector2Array))
+			out.append({"outer": xf * (comp["outer"] as PackedVector2Array), "holes": holes})
+	return out
+
+static func _text_color(n: Node) -> Color:
+	var ic: Node = _tree().root.get_node_or_null("InspectorCore") if _tree() else null
+	if ic and ic.has_method("_read"):
+		var c = ic._read(n, "fill_color")
+		if c is Color:
+			return c
+	return n.get_meta("text_color", Color.BLACK)
+
+## Pasos de la fusión entre dos textos distintos: cada paso es un grupo con
+## una forma por letra. Las letras se emparejan en orden; con sus agujeros
+## emparejados también (los que sobran se cierran / abren). Las letras que
+## sobran en un texto encogen hasta desaparecer (o crecen desde nada).
+static func _text_morph(g: Node2D, A: Node2D, Bn: Node2D, pa_parts: Array, pb_parts: Array, n: int, si: int, segs: int,
+		ca: Vector2, cb: Vector2, P: Dictionary, orient: bool, ease_mode: String, spine: PackedVector2Array, scum: PackedFloat32Array) -> void:
+	var col_a := _text_color(A)
+	var col_b := _text_color(Bn)
+	var m := mini(pa_parts.size(), pb_parts.size())
+	var pairs: Array = []
+	for k in maxi(pa_parts.size(), pb_parts.size()):
+		if k < m:
+			var qa: Dictionary = pa_parts[k]
+			var qb: Dictionary = pb_parts[k]
+			var cp := correspond(qa["outer"], qb["outer"], true)
+			var hp: Array = []
+			var ha: Array = qa["holes"]
+			var hb: Array = qb["holes"]
+			for h in maxi(ha.size(), hb.size()):
+				if h < ha.size() and h < hb.size():
+					hp.append(correspond(ha[h], hb[h], true) + [0])
+				elif h < ha.size():
+					hp.append([ha[h], ha[h], -1])
+				else:
+					hp.append([hb[h], hb[h], 1])
+			pairs.append({"a": cp[0], "b": cp[1], "holes": hp, "side": 0})
+		else:
+			var extra: Dictionary = pa_parts[k] if k < pa_parts.size() else pb_parts[k]
+			var side := -1 if k < pa_parts.size() else 1
+			pairs.append({"a": extra["outer"], "b": extra["outer"], "holes": (extra["holes"] as Array).map(func(h): return [h, h, side]), "side": side})
+	for i in n:
+		var lt := ease_t(float(i + 1) / float(n + 1), ease_mode)
+		var c_now := ca.lerp(cb, lt)
+		var step_xf := Transform2D.IDENTITY
+		if spine.size() >= 2:
+			var at: Array = _at(spine, scum, (float(si) + lt) / float(segs))
+			var xf := Transform2D(0.0, at[0])
+			if orient:
+				xf = Transform2D((at[1] as Vector2).angle(), at[0])
+			step_xf = xf * Transform2D(0.0, -c_now)
+		else:
+			step_xf = _shape_xf(lt, ca, cb, c_now, P, orient)
+		var grp := Node2D.new()
+		grp.name = "Paso %d-%d" % [si + 1, i + 1] if segs > 1 else "Paso %d" % (i + 1)
+		grp.set_meta("shape_type", "group")
+		grp.modulate.a = lerpf(A.modulate.a, Bn.modulate.a, lt)
+		var col := mix_col(col_a, col_b, lt)
+		for pr in pairs:
+			var side := int(pr["side"])
+			var pts: PackedVector2Array
+			var shrink := 1.0
+			var mv := Vector2.ZERO
+			if side == 0:
+				pts = _lerp_pts(pr["a"], pr["b"], lt)
+			else:
+				shrink = (1.0 - lt) if side < 0 else lt
+				if shrink < 0.03:
+					continue
+				var pc := _centroid(pr["a"])
+				mv = (c_now - ca) if side < 0 else (c_now - cb)
+				pts = Transform2D(0.0, Vector2(shrink, shrink), 0.0, pc + mv) * (Transform2D(0.0, -pc) * (pr["a"] as PackedVector2Array))
+			var subs: Array[Curve2D] = []
+			for hp in pr["holes"]:
+				var hpts: PackedVector2Array
+				var hs := int(hp[2])
+				if hs == 0:
+					hpts = _lerp_pts(hp[0], hp[1], lt)
+				else:
+					var k_h := (1.0 - lt) if hs < 0 else lt
+					if side != 0:
+						k_h = shrink
+					if k_h < 0.03:
+						continue
+					var hc := _centroid(hp[0])
+					var hmv := mv if side != 0 else ((c_now - ca) * 0.0)
+					var base: PackedVector2Array = hp[0]
+					if side != 0:
+						# agujero de una letra sobrante: encoge con ella
+						var pc2 := _centroid(pr["a"])
+						base = Transform2D(0.0, Vector2(shrink, shrink), 0.0, pc2 + mv) * (Transform2D(0.0, -pc2) * base)
+						hpts = base
+					else:
+						hpts = Transform2D(0.0, Vector2(k_h, k_h), 0.0, hc + hmv) * (Transform2D(0.0, -hc) * base)
+				var hcv := Curve2D.new()
+				for v in step_xf * hpts:
+					hcv.add_point(v)
+				subs.append(hcv)
+			var curve := Curve2D.new()
+			for v in _tidy(step_xf * pts, true):
+				curve.add_point(v)
+			var vp := VectorPath.new()
+			vp.curve = curve
+			vp.closed = true
+			if not subs.is_empty() and "subpaths" in vp:
+				vp.subpaths = subs
+			vp.fill_color = col
+			vp.stroke_width = 0.0
+			grp.add_child(vp)
+		_apply_fx(grp, A, Bn, lt)
+		_mark_step(grp, si * 1000 + i)
+		g.add_child(grp)
+		g.move_child(grp, Bn.get_index())
+
 static func _text_step(a: Node2D, b: Node2D, t: float) -> Node2D:
 	var CS = load("res://scripts/canvas/canvas_serializer.gd")
 	var src: Node2D = a if t < 0.5 else b

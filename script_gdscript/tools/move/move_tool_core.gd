@@ -11,6 +11,7 @@ extends ToolBase
 const _PathFxM = preload("res://script_gdscript/shapes/path_fx.gd")
 
 const _TextShapeM = preload("res://script_gdscript/text/text_shape_fx.gd")
+const _TextBox = preload("res://script_gdscript/text/text_box.gd")
 const TextCore = preload("res://script_gdscript/text/text_core.gd")
 const TextRuns = preload("res://script_gdscript/text/text_runs.gd")
 
@@ -314,6 +315,8 @@ func _snap_equal(a: Dictionary, b: Dictionary) -> bool:
 		return false
 	if a.has("stroke_sides") and b.has("stroke_sides") and not (a["stroke_sides"] as Vector4).is_equal_approx(b["stroke_sides"]):
 		return false
+	if a.get("font_weight", 0) != b.get("font_weight", 0):
+		return false
 	if a.has("scale") and b.has("scale") and not (a["scale"] as Vector2).is_equal_approx(b["scale"]):
 		return false
 	if not NodeState.equal(a.get("_ns", {}), b.get("_ns", {})):
@@ -395,8 +398,15 @@ func _restore_transform(shape: Node2D, snap: Dictionary) -> void:
 	# 9) estado no-geométrico (visibilidad / bloqueo / recorte / z-order)
 	if snap.has("_ns"):
 		NodeState.restore(shape, snap["_ns"])
-	# 10) grosor de trazo
-	if snap.has("stroke_width"):
+	# 10) grosor de trazo (texto: peso de letra y contorno por su vía)
+	if _is_text_shape(shape) and snap.has("font_weight"):
+		if int(shape.get_meta("font_weight", 400)) != int(snap["font_weight"]):
+			InspectorCore._write(shape, "font_weight", int(snap["font_weight"]))
+		if not is_equal_approx(float(shape.get_meta("stroke_width", 0.0)), float(snap.get("stroke_width", 0.0))):
+			InspectorCore._write(shape, "stroke_width", float(snap.get("stroke_width", 0.0)))
+		if not bool(snap.get("has_stroke_color", true)) and shape.has_meta("stroke_color"):
+			shape.remove_meta("stroke_color")
+	elif snap.has("stroke_width"):
 		_set_shape_stroke_width(shape, float(snap["stroke_width"]))
 	if snap.has("stroke_sides") and "stroke_sides" in shape:
 		shape.stroke_sides = snap["stroke_sides"]
@@ -848,10 +858,7 @@ func _node_contains_point(node: Node2D, gpos: Vector2) -> bool:
 		var tr_fx := _TextShapeM.global_rect(node)
 		if tr_fx.has_area():
 			return tr_fx.grow(_hit_tol()).has_point(gpos)
-		var w: float = node.get_meta("width") if node.has_meta("width") else 350.0
-		var h: float = node.get_meta("height") if node.has_meta("height") else 65.0
-		var lpt: Vector2 = node.to_local(gpos)
-		return Rect2(Vector2.ZERO, Vector2(w, h)).has_point(lpt)
+		return _TextBox.has_point(node, gpos, _hit_tol())
 	if "vertices" in node:
 		var verts: PackedVector2Array = node.get("vertices")
 		if verts.size() >= 3:
@@ -920,15 +927,7 @@ func _global_rect(node: Node2D) -> Rect2:
 		var tr_fx := _TextShapeM.global_rect(node)
 		if tr_fx.has_area():
 			return tr_fx
-		var w: float = float(node.get_meta("width", 350.0))
-		var h: float = float(node.get_meta("height", 65.0))
-		var vrt = node.get_node_or_null("VectorRichText")
-		if vrt:
-			var vs: Vector2 = vrt.get_size()
-			if vs.x > 0.0 and vs.y > 0.0:
-				w = maxf(w, vs.x)
-				h = maxf(h, vs.y)
-		return Rect2(node.global_position, Vector2(w, h))
+		return _TextBox.global_rect(node)
 
 	if node is Path2D:
 		var curve: Curve2D = (node as Path2D).curve
@@ -1163,6 +1162,10 @@ func _snapshot(shape: Node2D) -> Dictionary:
 	}
 	if "stroke_sides" in shape:
 		snap["stroke_sides"] = shape.stroke_sides
+	if _is_text_shape(shape):
+		snap["font_weight"] = int(shape.get_meta("font_weight", 400))
+		snap["has_stroke_color"] = shape.has_meta("stroke_color")
+		snap["stroke_width"] = float(shape.get_meta("stroke_width", 0.0))
 
 	# Captura en doble precisión para figuras VectorShape (Rectángulo/Círculo/
 	# Polígono). No sustituye la captura "gpos"/"grot" de arriba (se sigue
@@ -1177,6 +1180,10 @@ func _snapshot(shape: Node2D) -> Dictionary:
 	if shape.has_meta("shape_type") and (shape.get_meta("shape_type") in ["text_paragraph", "text_title"]):
 		snap["w"] = shape.get_meta("width") if shape.has_meta("width") else 350.0
 		snap["h"] = shape.get_meta("height") if shape.has_meta("height") else 65.0
+		# tamaño VISIBLE de la caja (el que se arrastra): puede ser mayor que el meta
+		var vis := _TextBox.frame_rect(shape).size
+		snap["vw"] = vis.x
+		snap["vh"] = vis.y
 		var cur_fs: int = 16
 		if shape.has_meta("font_size"):
 			cur_fs = int(shape.get_meta("font_size"))
@@ -1429,3 +1436,6 @@ func _update_bounding_box() -> void:
 	# Actualizar el bounding box
 	if "_sincronizar_dimensiones_en_canvas" in _bounding_box:
 		_bounding_box._sincronizar_dimensiones_en_canvas()
+
+func _is_text_shape(n: Node) -> bool:
+	return n is Node2D and String(n.get_meta("shape_type", "")).begins_with("text_")

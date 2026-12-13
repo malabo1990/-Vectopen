@@ -648,6 +648,9 @@ static func pieces_of(node: Node, root: Node2D, out: Array = [], order: Array = 
 	if is_text:
 		_add_text(node, root, out, order)
 		return out   # sus hijos son la etiqueta y el editor: ya están incluidos
+	if node is Line2D and not String(node.name).begins_with("_"):
+		_add_brush(node, root, out, order)
+		return out   # su hijo StrokeRender es solo el dibujo
 	if node is Node2D and node != root and (node is VectorShape or node is Path2D):
 		_add_shape(node, root, out, order)
 	elif node == root and (node is VectorShape or node is Path2D):
@@ -665,7 +668,10 @@ static func _add_text(n: Node2D, root: Node2D, out: Array, order: Array) -> void
 		return
 	var xf: Transform2D = root.global_transform.affine_inverse() * n.global_transform * (lb as Control).get_transform()
 	var rings: Array = []
-	for p in lb.shadow_polygons():
+	# Contornos reales (con los huecos de «o», «a», «d»… aparte); los de
+	# shadow_polygons() vienen triangulados y el 3D rellenaba los huecos.
+	var src: Array = lb.glyph_contours() if lb.has_method("glyph_contours") else lb.shadow_polygons()
+	for p in src:
 		var rr: PackedVector2Array = xf * (p as PackedVector2Array)
 		if rr.size() >= 3:
 			rings.append(rr)
@@ -674,6 +680,23 @@ static func _add_text(n: Node2D, root: Node2D, out: Array, order: Array) -> void
 	var col: Color = n.get_meta("text_color", Color.BLACK)
 	order[0] += 1
 	out.append({"rings": rings, "color": col, "z": float(order[0]), "node": n, "prop": ""})
+
+## TRAZO DE PINCEL → 3D: la banda del trazo (su grosor) con extremos y
+## uniones redondeados, del color del trazo.
+static func _add_brush(l: Line2D, root: Node2D, out: Array, order: Array) -> void:
+	if l.points.size() < 2:
+		return
+	var xf: Transform2D = root.global_transform.affine_inverse() * l.global_transform
+	var half := maxf(l.width, 1.0) * 0.5
+	var rings: Array = []
+	for o in Geometry2D.offset_polyline(l.points, half, Geometry2D.JOIN_ROUND, Geometry2D.END_ROUND):
+		var rr: PackedVector2Array = xf * o
+		if rr.size() >= 3:
+			rings.append(rr)
+	if rings.is_empty():
+		return
+	order[0] += 1
+	out.append({"rings": rings, "color": l.default_color, "z": float(order[0]), "node": l, "prop": "default_color"})
 
 static func _add_shape(n: Node2D, root: Node2D, out: Array, order: Array) -> void:
 	var xf: Transform2D = root.global_transform.affine_inverse() * n.global_transform

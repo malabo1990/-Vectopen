@@ -1386,20 +1386,7 @@ func _local_rect_cloned(node: Node2D) -> Rect2:
 		if tg and tg.has_method("bounds") and (tg.bounds() as Rect2).has_area():
 			return tg.bounds()
 	if node.has_meta("shape_type") and (node.get_meta("shape_type") in ["text_paragraph", "text_title"]):
-		var w: float = float(node.get_meta("width", 350.0))
-		var h: float = float(node.get_meta("height", 65.0))
-		var vrt = node.get_node_or_null("VectorRichText")
-		if vrt:
-			var vs: Vector2 = vrt.get_size()
-			if vs.x > 0.0 and vs.y > 0.0:
-				w = maxf(w, vs.x)
-				h = maxf(h, vs.y)
-		var dl: Control = node.get_node_or_null("DisplayLabel")
-		if dl and str(node.get_meta("shape_type")) == "text_title":
-			var ms: Vector2 = dl.get_world_minimum_size() if dl is WorldTextLabel else dl.get_combined_minimum_size()
-			w = maxf(w, ms.x)
-			h = maxf(h, ms.y)
-		return Rect2(Vector2.ZERO, Vector2(w, h))
+		return preload("res://script_gdscript/text/text_box.gd").local_rect(node)
 	if node is Path2D:
 		var curve: Curve2D = (node as Path2D).curve
 		if curve == null or curve.get_baked_points().size() == 0: return Rect2(Vector2(-10, -10), Vector2(20, 20))

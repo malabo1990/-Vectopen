@@ -82,30 +82,41 @@ static func build(contours: Array, caps: Array, fx: Dictionary, base: Color) -> 
 				depth_in += 1
 		if depth_in % 2 == 1:
 			ccw = not ccw
+		# normales EXTERIORES por tramo (en y-abajo: CCW de área positiva → derecha)
+		var en: Array = []
+		for i in n:
+			var edge := ring[(i + 1) % n] - ring[i]
+			if edge.length_squared() < 1e-6:
+				en.append(Vector2.ZERO)
+			else:
+				en.append(Vector2(edge.y, -edge.x).normalized() if ccw else Vector2(-edge.y, edge.x).normalized())
 		for i in n:
 			var a: Vector2 = ring[i]
 			var e: Vector2 = ring[(i + 1) % n]
-			var edge := e - a
-			if edge.length_squared() < 1e-6:
+			var nrm: Vector2 = en[i]
+			if nrm == Vector2.ZERO:
 				continue
-			# Normal EXTERIOR (en y-abajo: CCW de área positiva → derecha)
-			var nrm := Vector2(edge.y, -edge.x).normalized() if ccw else Vector2(-edge.y, edge.x).normalized()
 			if nrm.dot(dir) <= 0.0:
 				continue   # mira hacia atrás: la tapa la cubre
-			walls.append([(a + e) * 0.5, a, e, nrm])
+			# sombreado SUAVE en curvas (normal media con el tramo vecino):
+			# con un tono por tramo, al acercar la pared curva salía a franjas.
+			# En esquinas de verdad (> 35°) se mantiene el corte nítido.
+			walls.append([(a + e) * 0.5, a, e, nrm, _vnormal(en, i, n, nrm, -1), _vnormal(en, i, n, nrm, 1)])
 	walls.sort_custom(func(p, q): return p[0].dot(dir) > q[0].dot(dir))
 	for w in walls:
 		var a: Vector2 = w[1]
 		var e: Vector2 = w[2]
-		var nrm: Vector2 = w[3]
-		var lambert := clampf(nrm.dot(L) * 0.5 + 0.5, 0.0, 1.0)
-		var near := dark.lerp(lit, lambert)
-		near.a = base.a
-		var far := near.darkened(far_k)
-		far.a = base.a
+		var na := dark.lerp(lit, clampf((w[4] as Vector2).dot(L) * 0.5 + 0.5, 0.0, 1.0))
+		var ne := dark.lerp(lit, clampf((w[5] as Vector2).dot(L) * 0.5 + 0.5, 0.0, 1.0))
+		na.a = base.a
+		ne.a = base.a
+		var fa := na.darkened(far_k)
+		var fe := ne.darkened(far_k)
+		fa.a = base.a
+		fe.a = base.a
 		# dos triángulos: a, e, e+off / a, e+off, a+off
 		verts.append_array(PackedVector2Array([a, e, e + off, a, e + off, a + off]))
-		cols.append_array(PackedColorArray([near, near, far, near, far, far]))
+		cols.append_array(PackedColorArray([na, ne, fe, na, fe, fa]))
 	if verts.is_empty():
 		return null
 	var arr := []
@@ -115,3 +126,16 @@ static func build(contours: Array, caps: Array, fx: Dictionary, base: Color) -> 
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	return mesh
+
+## Normal en el extremo del tramo `i` (side -1: inicio, 1: final): media con
+## el tramo vecino si el giro es suave; si es una esquina, la del tramo.
+static func _vnormal(en: Array, i: int, n: int, own: Vector2, side: int) -> Vector2:
+	var j := (i + side + n) % n
+	var k := 0
+	while (en[j] as Vector2) == Vector2.ZERO and k < n:
+		j = (j + side + n) % n
+		k += 1
+	var o: Vector2 = en[j]
+	if o == Vector2.ZERO or own.dot(o) < cos(deg_to_rad(35.0)):
+		return own
+	return (own + o).normalized()

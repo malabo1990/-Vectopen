@@ -411,6 +411,14 @@ static func assign(node: CanvasItem, mat_id: String, doc_root: Node) -> bool:
 			register_material(doc_root, mat_id, mat_id)
 		else:
 			return false
+	# GRUPO: el material llega a cada pieza (cada una queda enlazada al mismo
+	# material del documento; editarlo cambia todas).
+	if _is_group(node):
+		var any := false
+		for c in _pieces(node):
+			any = assign(c, mat_id, doc_root) or any
+		node.set_meta(NODE_META, mat_id)
+		return any
 	var sm := build_shader_material(lib[mat_id] as Dictionary)
 	if sm == null:
 		return false
@@ -422,8 +430,24 @@ static func assign(node: CanvasItem, mat_id: String, doc_root: Node) -> bool:
 	node.set_meta(NODE_META, mat_id)
 	return true
 
+static func _is_group(n: Node) -> bool:
+	return n is Node2D and String(n.get_meta("shape_type", "")) == "group"
+
+static func _pieces(g: Node) -> Array:
+	var out: Array = []
+	for c in g.get_children():
+		if c is CanvasItem and not String(c.name).begins_with("_") and not c.has_meta(&"_vectopen_internal"):
+			out.append(c)
+	return out
+
 static func clear(node: CanvasItem) -> void:
 	if not is_instance_valid(node):
+		return
+	if _is_group(node):
+		for c in _pieces(node):
+			clear(c)
+		if node.has_meta(NODE_META):
+			node.remove_meta(NODE_META)
 		return
 	var target := _target_canvas_item(node)
 	if target.has_method("set_vector_material"):

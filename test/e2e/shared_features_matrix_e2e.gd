@@ -82,6 +82,36 @@ func _make(kind: String) -> Node2D:
 			K.api.add_path_effect(n, "Zig Zag")
 		"texto":
 			n = K.api.add_text(c - Vector2(150, 40), "Vecto", 96, Color(0.9, 0.1, 0.1))
+		"pincel":
+			var l := Line2D.new()
+			l.name = "Pincel"
+			var lp := PackedVector2Array()
+			for i in 60:
+				var f := float(i) / 59.0
+				lp.append(c + Vector2(-130 + 260 * f, 40 * sin(f * 6.0)))
+			l.points = lp
+			l.width = 24.0
+			l.default_color = Color(0.9, 0.1, 0.1)
+			l.joint_mode = Line2D.LINE_JOINT_ROUND
+			l.begin_cap_mode = Line2D.LINE_CAP_ROUND
+			l.end_cap_mode = Line2D.LINE_CAP_ROUND
+			n = K.api.add(l)
+		"grupo":
+			var a1: Node2D = K.api.add_rect(c - Vector2(60, 0), Vector2(110, 110), 8.0)
+			a1.fill_color = Color(0.9, 0.1, 0.1)
+			a1.stroke_width = 0.0
+			var a2: Node2D = K.api.add_star(c + Vector2(70, 0), 60.0, 5, 0.5)
+			a2.fill_color = Color(0.9, 0.1, 0.1)
+			a2.stroke_width = 0.0
+			n = K.api.group([a1, a2])
+		"imagen":
+			var img := Image.create(220, 160, false, Image.FORMAT_RGBA8)
+			img.fill(Color(0.9, 0.1, 0.1))
+			for y in 160:
+				for x in 220:
+					if (x / 20 + y / 20) % 2 == 0:
+						img.set_pixel(x, y, Color(0.95, 0.85, 0.2))
+			n = K.api.add_image(img, c)
 	return n
 
 func _style_solid(n: Node2D, kind: String) -> void:
@@ -190,8 +220,16 @@ func _row(kind: String) -> void:
 		print("MATRIX FAIL no se pudo crear ", kind)
 		fails += 1
 		return
-	r["sombra"] = await _shadow_check(n, kind) if kind != "texto" else "(texto: aparte)"
-	n.set("effects", [])
+	if kind in ["texto", "pincel", "grupo", "imagen"]:
+		# sombra por la vía común (efectos en meta): que se vea
+		var a0 := await _shot()
+		K.api.add_effect(n, "Drop Shadow", {"offset_x": OFF.x, "offset_y": OFF.y, "blur": 0.0, "color": Color(0, 0, 0, 1), "opacity": 100.0})
+		await K.frames(6)
+		r["sombra"] = "OK" if _diff(a0, await _shot()) > 30 else "MAL"
+		K.api.set_prop(n, "effects", [])
+	else:
+		r["sombra"] = await _shadow_check(n, kind)
+		n.set("effects", [])
 	await K.frames(3)
 	# 2) filtro
 	var a := await _shot()
@@ -212,6 +250,14 @@ func _row(kind: String) -> void:
 	r["material"] = "OK" if okm and _diff(a, b) > 5 else "MAL"
 	VMat.clear(n)
 	await K.frames(2)
+	# shader del usuario (pestaña Shader): plantilla «Nuevo shader»
+	a = await _shot()
+	var oks: bool = K.api.apply_shader(n, "Nuevo shader")
+	await K.frames(6)
+	b = await _shot()
+	r["shader"] = "OK" if oks and _diff(a, b) > 5 else "MAL"
+	K.api.remove_shader(n)
+	await K.frames(3)
 	# 4) fusión con una copia
 	var c2: Node2D = n.duplicate()
 	n.get_parent().add_child(c2)
@@ -225,7 +271,16 @@ func _row(kind: String) -> void:
 	elif is_instance_valid(c2):
 		c2.queue_free()
 	await K.frames(3)
-	# 5) efecto de trazado (Onda) y 6) 3D, sobre objetos nuevos
+	# 5) efecto de trazado (Onda) y 6) 3D, sobre objetos nuevos.
+	# Imagen: por diseño no admite efectos de forma ni extrusión (son píxeles).
+	if kind == "imagen":
+		r["ef. trazado"] = "no aplica"
+		r["3D"] = "no aplica"
+		if is_instance_valid(n):
+			n.queue_free()
+		await K.frames(3)
+		_print_row(kind, r)
+		return
 	var n2 := _make(kind)
 	await K.frames(2)
 	r["ef. trazado"] = "OK" if K.api.add_path_effect(n2, "Wave") else "MAL"
@@ -241,9 +296,12 @@ func _row(kind: String) -> void:
 	if is_instance_valid(n):
 		n.queue_free()
 	await K.frames(3)
+	_print_row(kind, r)
+
+func _print_row(kind: String, r: Dictionary) -> void:
 	rows.append(r)
 	var line := "MATRIX %-22s" % kind
-	for k in ["sombra", "filtro", "material", "fusión", "ef. trazado", "3D"]:
+	for k in ["sombra", "filtro", "material", "shader", "fusión", "ef. trazado", "3D"]:
 		var v := String(r.get(k, "-"))
 		line += " | %s: %s" % [k, v]
 		if v.begins_with("MAL"):
@@ -260,7 +318,7 @@ func _run() -> void:
 	K.canvas.camera.position = ab.global_position + Vector2(620, 420)
 	await K.frames(4)
 	var only := OS.get_environment("MATRIX_ONLY")
-	for kind in ["círculo", "superelipse", "anillo", "astroide con agujero", "arco", "sector", "onda", "rect. chaflán", "rect. inverso", "estrella", "polígono", "Bézier", "efecto de trazado", "texto"]:
+	for kind in ["círculo", "superelipse", "anillo", "astroide con agujero", "arco", "sector", "onda", "rect. chaflán", "rect. inverso", "estrella", "polígono", "Bézier", "efecto de trazado", "texto", "pincel", "grupo", "imagen"]:
 		if only != "" and kind != only:
 			continue
 		await _row(kind)

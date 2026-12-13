@@ -188,15 +188,33 @@ func kinds_test() -> void:
 	var gt: Node2D = api.make_blend(t1, t2, {"steps": 3})
 	await K.frames(6)
 	var st: Array = steps(gt)
-	K.check("texto: 3 pasos que son textos", st.size() == 3 and st.all(func(x) -> bool: return String(x.get_meta("shape_type", "")).begins_with("text")), str(st.size()))
+	# Textos DISTINTOS: transformación letra a letra (grupos de formas)
+	K.check("texto distinto: 3 pasos que transforman las letras", st.size() == 3 and st.all(func(x) -> bool: return String(x.get_meta("shape_type", "")) == "group" and x.get_child_count() >= 4), str(st.size()))
 	if st.size() == 3:
+		var bb := Rect2()
+		var first := true
+		var col := Color.BLACK
+		for c in st[1].get_children():
+			if c is VectorPath:
+				col = c.fill_color
+				for q in VectorPath.closed_points(c.curve):
+					bb = Rect2(q, Vector2.ZERO) if first else bb.expand(q)
+					first = false
+		K.check("texto distinto: color interpolado", col.r > 0.3 and col.b > 0.3, str(col))
+		K.check("texto distinto: posición y tamaño intermedios", bb.position.x > t1.position.x + 50 and bb.position.x < t2.position.x - 50 and bb.size.y > 20.0 and bb.size.y < 60.0, str(bb))
+	# Textos IGUALES: los pasos siguen siendo textos (nítidos, editables)
+	var t3 = api.add_text(Vector2(50, 650), "Igual", 20, Color(0.9, 0.1, 0.1))
+	var t4 = api.add_text(Vector2(700, 700), "Igual", 60, Color(0.1, 0.1, 0.9))
+	var gq: Node2D = api.make_blend(t3, t4, {"steps": 3})
+	await K.frames(6)
+	var sq: Array = steps(gq)
+	K.check("texto igual: 3 pasos que son textos", sq.size() == 3 and sq.all(func(x) -> bool: return String(x.get_meta("shape_type", "")).begins_with("text")), str(sq.size()))
+	if sq.size() == 3:
 		var ic = root.get_node("InspectorCore")
-		var fs: float = float(ic._read(st[1], "font_size"))
-		var col: Color = ic._read(st[1], "fill_color")
-		K.check("texto: tamaño de letra interpolado (20 → 60, mitad 40)", absf(fs - 40.0) < 1.0, str(fs))
-		K.check("texto: color interpolado", col.r > 0.3 and col.b > 0.3, str(col))
-		K.check("texto: posición interpolada", st[1].position.x > t1.position.x + 50 and st[1].position.x < t2.position.x - 50, str(st[1].position))
-		K.check("texto: primera mitad con el texto de A, después el de B", String(st[0].get_meta("text", "")) == "Hola" and String(st[2].get_meta("text", "")) == "Mundo")
+		var fs: float = float(ic._read(sq[1], "font_size"))
+		var colq: Color = ic._read(sq[1], "fill_color")
+		K.check("texto igual: tamaño de letra interpolado (20 → 60, mitad 40)", absf(fs - 40.0) < 1.0, str(fs))
+		K.check("texto igual: color interpolado", colq.r > 0.3 and colq.b > 0.3, str(colq))
 	await K.shot("fusion_de_todo")
 
 func _run() -> void:

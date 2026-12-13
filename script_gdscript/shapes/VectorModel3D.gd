@@ -1093,14 +1093,180 @@ func _desired_render_scale() -> float:
 	return minf(q, MAX_RENDER_PX / maxf(biggest, 1.0))
 
 func _process(dt: float) -> void:
+	_detail_tick()
 	_scale_check_t += dt
 	if _scale_check_t < 0.2:
 		return
 	_scale_check_t = 0.0
+	_detail_update()
 	var want := _desired_render_scale()
 	if not is_equal_approx(want, _render_scale):
 		_render_scale = want
 		_update_viewport_size()
+
+# ── DETALLE a zoom alto ──────────────────────────────────────────────────────
+## Con mucho zoom el visor entero no cabe en MAX_RENDER_PX (un texto 3D de
+## 800 px a ×20 pediría 16 000 px) y la imagen salía pixelada. Un SEGUNDO
+## visor que comparte la escena pinta SOLO la parte visible a los píxeles de
+## pantalla, encima. La imagen normal (sombras, exportar…) no cambia.
+var _detail_vp: SubViewport = null
+var _detail_cam: Camera3D = null
+var _detail_rect := Rect2()     # rect local que cubre la textura de detalle
+var _detail_sig := 0
+## El detalle ya tiene imagen (hasta entonces se ve la normal entera).
+var _detail_ready := false
+
+func _screen_px_per_unit() -> float:
+	var z := absf(get_global_transform_with_canvas().get_scale().x)
+	var vp := get_viewport()
+	if vp is Window:
+		z *= maxf((vp as Window).content_scale_factor, 0.01)
+	return z
+
+## Rect local visible (con margen) que necesita detalle, o vacío.
+func _detail_wanted() -> Rect2:
+	if not is_inside_tree() or not is_visible_in_tree() or is_3d_editing or not is_instance_valid(_viewport):
+		return Rect2()
+	if _has_blur_fx():
+		return Rect2()
+	var z := _screen_px_per_unit()
+	if _render_scale >= z * 0.85:
+		return Rect2()   # la imagen normal ya es nítida
+	var full := Rect2(-size * 0.5, size)
+	var inv := get_global_transform_with_canvas().affine_inverse()
+	var vr := get_viewport().get_visible_rect()
+	var pts := [inv * vr.position, inv * Vector2(vr.end.x, vr.position.y), inv * vr.end, inv * Vector2(vr.position.x, vr.end.y)]
+	var lr := Rect2(pts[0], Vector2.ZERO)
+	for q in pts:
+		lr = lr.expand(q)
+	lr = lr.grow_individual(lr.size.x * 0.1, lr.size.y * 0.1, lr.size.x * 0.1, lr.size.y * 0.1)
+	lr = lr.intersection(full)
+	if not lr.has_area():
+		return Rect2()
+	return lr
+
+func _detail_update() -> void:
+	var lr := _detail_wanted()
+	if not lr.has_area():
+		if is_instance_valid(_detail_vp):
+			_detail_vp.queue_free()
+			_detail_vp = null
+			_detail_cam = null
+			_detail_rect = Rect2()
+			queue_redraw()
+		return
+	var z := _screen_px_per_unit()
+	var px := lr.size * z
+	var m := maxf(px.x, px.y)
+	if m > MAX_RENDER_PX:
+		px *= MAX_RENDER_PX / m
+	var vsz := Vector2i(maxi(16, ceili(px.x)), maxi(16, ceili(px.y)))
+	if not is_instance_valid(_detail_vp):
+		_detail_vp = SubViewport.new()
+		_detail_vp.name = "Detail3D"
+		_detail_vp.transparent_bg = true
+		_detail_vp.own_world_3d = false
+		_detail_vp.world_3d = _viewport.find_world_3d()
+		_detail_vp.msaa_3d = Viewport.MSAA_4X
+		_detail_vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+		_detail_vp.use_debanding = true
+		_detail_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+		add_child(_detail_vp, false, INTERNAL_MODE_FRONT)
+		_detail_cam = Camera3D.new()
+		_detail_cam.current = true
+		_detail_vp.add_child(_detail_cam)
+		_detail_sig = 0
+	if _detail_vp.size != vsz or not lr.is_equal_approx(_detail_rect):
+		# zona nueva: hasta tener su imagen se ve la normal entera (la vieja
+		# del detalle saldría desplazada un fotograma)
+		_detail_arm()
+	if _detail_vp.size != vsz:
+		_detail_vp.size = vsz
+	_detail_rect = lr
+	_detail_sync_camera()
+	queue_redraw()
+
+## Cámara del detalle = la principal recortada a `_detail_rect` (encuadre
+## descentrado: frustum en perspectiva, desplazamiento en ortográfica).
+func _detail_sync_camera() -> void:
+	if not is_instance_valid(_detail_cam) or not is_instance_valid(_camera):
+		return
+	var u0 := (_detail_rect.position.x + size.x * 0.5) / maxf(size.x, 0.001)
+	var u1 := (_detail_rect.end.x + size.x * 0.5) / maxf(size.x, 0.001)
+	var v0 := (_detail_rect.position.y + size.y * 0.5) / maxf(size.y, 0.001)
+	var v1 := (_detail_rect.end.y + size.y * 0.5) / maxf(size.y, 0.001)
+	var cu := (u0 + u1) * 0.5
+	var cv := (v0 + v1) * 0.5
+	var asp := size.x / maxf(size.y, 0.001)
+	var c := _detail_cam
+	c.global_transform = _camera.global_transform
+	c.near = _camera.near
+	c.far = _camera.far
+	c.environment = _camera.environment
+	c.attributes = _camera.attributes
+	c.cull_mask = _camera.cull_mask
+	c.keep_aspect = Camera3D.KEEP_HEIGHT
+	if _camera.projection == Camera3D.PROJECTION_ORTHOGONAL:
+		var hs := _camera.size
+		c.projection = Camera3D.PROJECTION_ORTHOGONAL
+		c.size = hs * (v1 - v0)
+		c.h_offset = _camera.h_offset + (cu - 0.5) * hs * asp
+		c.v_offset = _camera.v_offset - (cv - 0.5) * hs
+	else:
+		var h := 2.0 * _camera.near * tan(deg_to_rad(_camera.fov) * 0.5)
+		c.projection = Camera3D.PROJECTION_FRUSTUM
+		c.size = h * (v1 - v0)
+		c.frustum_offset = Vector2((cu - 0.5) * h * asp, -(cv - 0.5) * h)
+		c.h_offset = _camera.h_offset
+		c.v_offset = _camera.v_offset
+
+## Imagen normal; con detalle activo, SOLO fuera de su zona (su borde
+## borroso asomaba bajo el borde nítido del detalle: escalones).
+func _draw_base(tex: Texture2D, rect: Rect2) -> void:
+	if not (_detail_active() and rect.encloses(_detail_rect)):
+		draw_texture_rect(tex, rect, false)
+		return
+	var ts := tex.get_size()
+	var k := ts / rect.size
+	var d := _detail_rect
+	var parts := [
+		Rect2(rect.position, Vector2(rect.size.x, d.position.y - rect.position.y)),
+		Rect2(Vector2(rect.position.x, d.end.y), Vector2(rect.size.x, rect.end.y - d.end.y)),
+		Rect2(Vector2(rect.position.x, d.position.y), Vector2(d.position.x - rect.position.x, d.size.y)),
+		Rect2(Vector2(d.end.x, d.position.y), Vector2(rect.end.x - d.end.x, d.size.y)),
+	]
+	for r in parts:
+		if r.size.x > 0.0 and r.size.y > 0.0:
+			draw_texture_rect_region(tex, r, Rect2((r.position - rect.position) * k, r.size * k))
+
+var _detail_arming := false
+
+func _detail_arm() -> void:
+	_detail_ready = false
+	if _detail_arming:
+		return
+	_detail_arming = true
+	# el detalle se rinde en este fotograma (UPDATE_ONCE desde _detail_tick)
+	await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
+	_detail_arming = false
+	if is_instance_valid(self) and is_instance_valid(_detail_vp):
+		_detail_ready = true
+		queue_redraw()
+
+func _detail_active() -> bool:
+	return not is_3d_editing and is_instance_valid(_detail_vp) and _detail_rect.has_area() and _detail_ready
+
+## Cada fotograma: si la imagen principal se está rehaciendo (girar, luces,
+## material…) o la cámara cambió, el detalle se rehace también.
+func _detail_tick() -> void:
+	if not is_instance_valid(_detail_vp):
+		return
+	_detail_sync_camera()
+	var sig := hash([_camera.global_transform, _detail_rect, _detail_vp.size, _camera.fov, _camera.size, _camera.projection])
+	if sig != _detail_sig or _viewport.render_target_update_mode == SubViewport.UPDATE_ALWAYS:
+		_detail_sig = sig
+		_detail_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 func _update_viewport_size() -> void:
 	if not is_instance_valid(_viewport):
@@ -1776,16 +1942,19 @@ func _draw() -> void:
 		if is_instance_valid(_viewport):
 			var tex: Texture2D = _viewport.get_texture()
 			if tex:
-				draw_texture_rect(tex, rect, false)
+				_draw_base(tex, rect)
 			elif _cached_render_texture:
-				draw_texture_rect(_cached_render_texture, rect, false)
+				_draw_base(_cached_render_texture, rect)
 		_start_live_ticks()
 	elif _cached_render_texture:
-		draw_texture_rect(_cached_render_texture, rect, false)
+		_draw_base(_cached_render_texture, rect)
 	elif is_instance_valid(_viewport):
 		var tex: Texture2D = _viewport.get_texture()
 		if tex:
-			draw_texture_rect(tex, rect, false)
+			_draw_base(tex, rect)
+	if not blurred and _detail_active():
+		# la parte visible, nítida (ver _detail_update)
+		draw_texture_rect(_detail_vp.get_texture(), _detail_rect, false)
 
 	if is_3d_editing:
 		# Indicador visual de modo 3D activo (borde punteado / cian y etiqueta de modo)

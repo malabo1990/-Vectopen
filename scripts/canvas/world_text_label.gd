@@ -1093,6 +1093,7 @@ var glyph_version := 0
 
 func shadow_polygons() -> Array:
 	_get_outline()
+	_check_native()
 	if not _polys_baked:
 		_bake_glyph_data()
 	var k := float(maxi(1, get_theme_font_size("font_size"))) / float(maxi(1, _outline_fs))
@@ -1103,19 +1104,161 @@ func shadow_polygons() -> Array:
 			out.append(Transform2D(0.0, Vector2(k, k), 0.0, Vector2.ZERO) * p)
 	return out
 
+## Contornos REALES de las letras (exteriores y huecos por separado, como
+## en la fuente) en coordenadas de este label. Para 3D y booleanas: los
+## polígonos de shadow_polygons() están triangulados con los huecos cosidos.
+func glyph_contours() -> Array:
+	_get_outline()
+	_check_native()
+	if not _polys_baked:
+		_bake_glyph_data()
+	var k := float(maxi(1, get_theme_font_size("font_size"))) / float(maxi(1, _outline_fs))
+	var xf := Transform2D(0.0, Vector2(k, k), 0.0, Vector2.ZERO)
+	var out: Array = []
+	for e in _cached_strokes:
+		for c in e["contours"]:
+			var p: PackedVector2Array = c
+			if p.size() >= 3:
+				out.append(xf * p)
+	return out
+
+## Igual que glyph_contours() pero agrupado POR LETRA: [[contornos…], …]
+## en orden de lectura (para la fusión entre dos textos distintos).
+func glyph_shapes() -> Array:
+	_get_outline()
+	_check_native()
+	if not _polys_baked:
+		_bake_glyph_data()
+	var k := float(maxi(1, get_theme_font_size("font_size"))) / float(maxi(1, _outline_fs))
+	var xf := Transform2D(0.0, Vector2(k, k), 0.0, Vector2.ZERO)
+	var out: Array = []
+	for e in _cached_strokes:
+		var g: Array = []
+		for c in e["contours"]:
+			if (c as PackedVector2Array).size() >= 3:
+				g.append(xf * (c as PackedVector2Array))
+		if not g.is_empty():
+			out.append(g)
+	return out
+
 func _get_stroke_polys() -> Array:
+	_check_native()
 	if not _polys_baked:
 		_bake_glyph_data()
 	return _cached_strokes
 
 func _get_triangle_polys() -> Array:
+	_check_native()
 	if not _polys_baked:
 		_bake_glyph_data()
 	return _cached_polys
 
 ## Hornea contornos para trazo, mallas trianguladas para relleno y subrayados
 ## en una única pasada sobre el árbol de glifos.
+## Geometría de las letras desde el TEXTO NATIVO hermano (VectorRichText),
+## que es lo que se VE. Esta etiqueta maqueta con otras métricas (la primera
+## línea ~0,5 × tamaño más abajo y otros cortes de línea en párrafos): la
+## sombra, el contorno, el 3D, los efectos de forma y los filtros salían
+## desplazados respecto al texto. Se guarda en el espacio del contorno
+## (÷ k), como la propia, para que todos los consumidores sigan igual.
+var _native_k := -1.0
+var _native_used := false
+
+func _native_vrt() -> Control:
+	var p := get_parent()
+	if p == null:
+		return null
+	var v := p.get_node_or_null("VectorRichText") as Control
+	if v and v.has_method("get_glyph_outlines"):
+		return v
+	return null
+
+func _current_k() -> float:
+	return float(maxi(1, get_theme_font_size("font_size"))) / float(maxi(1, _outline_fs))
+
+## Con geometría nativa: si cambió el zoom (k) o el texto nativo, rehornear.
+var _native_sig := 0
+
+func _native_signature(v: Control) -> int:
+	return hash([String(v.call("get_text")), v.call("get_font_size"), v.size, v.position, v.call("get_line_count"), get_parent().get_meta("runs", []) if get_parent() else []])
+
+func _check_native() -> void:
+	if not _polys_baked or not _native_used:
+		return
+	if not is_equal_approx(_current_k(), _native_k):
+		_polys_baked = false
+		return
+	var v := _native_vrt()
+	if v == null or _native_signature(v) != _native_sig:
+		_polys_baked = false
+
+## Contorno nativo (anclas + asas RELATIVAS de Bézier cúbicas) → polilínea
+## cerrada. Antes se usaban solo las anclas: las curvas salían a tramos
+## rectos (el contorno, las sombras y el 3D se veían facetados al acercar).
+static func _flatten_sub(sub: Dictionary, tol: float) -> PackedVector2Array:
+	var an: PackedVector2Array = PackedVector2Array(sub.get("anchors", []))
+	var ins: PackedVector2Array = PackedVector2Array(sub.get("ins", []))
+	var ots: PackedVector2Array = PackedVector2Array(sub.get("outs", []))
+	var n := an.size()
+	var out := PackedVector2Array()
+	if n < 2:
+		return out
+	var has_h := ins.size() == n and ots.size() == n
+	for i in n:
+		var p0 := an[i]
+		var p3 := an[(i + 1) % n]
+		out.append(p0)
+		if not has_h:
+			continue
+		var c1 := p0 + ots[i]
+		var c2 := p3 + ins[(i + 1) % n]
+		if ots[i].is_zero_approx() and ins[(i + 1) % n].is_zero_approx():
+			continue
+		# desviación máxima del polígono de control respecto a la cuerda
+		var dev := maxf(_seg_dist(c1, p0, p3), _seg_dist(c2, p0, p3))
+		var steps := clampi(ceili(sqrt(dev / tol)), 1, 48)
+		for k in range(1, steps):
+			var t := float(k) / float(steps)
+			var u := 1.0 - t
+			out.append(p0 * (u * u * u) + c1 * (3.0 * u * u * t) + c2 * (3.0 * u * t * t) + p3 * (t * t * t))
+	return out
+
+static func _seg_dist(p: Vector2, a: Vector2, b: Vector2) -> float:
+	return p.distance_to(Geometry2D.get_closest_point_to_segment(p, a, b))
+
+func _bake_native() -> bool:
+	var v := _native_vrt()
+	if v == null:
+		return false
+	var outs: Array = v.get_glyph_outlines()
+	if outs.is_empty():
+		return false
+	var k := _current_k()
+	# nativo → etiqueta → espacio del contorno
+	var xf: Transform2D = Transform2D(0.0, Vector2(1.0 / k, 1.0 / k), 0.0, Vector2.ZERO) * get_transform().affine_inverse() * v.get_transform()
+	var runs := _effective_runs()
+	# tolerancia de aplanado (unidades nativas ≈ px a zoom 1): fina para que
+	# a zoom 20 las curvas no se vean a tramos (0,03 → <1 px de pantalla)
+	var tol := maxf(0.004, float(v.call("get_font_size")) * 0.0004) if v.has_method("get_font_size") else 0.03
+	for o in outs:
+		var contours: Array[PackedVector2Array] = []
+		for sub in (o as Dictionary).get("subs", []):
+			var ring := _flatten_sub(sub as Dictionary, tol)
+			if ring.size() < 3:
+				continue
+			contours.append(xf * ring)
+		if contours.is_empty():
+			continue
+		var run_idx := _run_index_for_char(runs, int((o as Dictionary).get("char_index", 0)))
+		_cached_strokes.append({"contours": contours, "run": run_idx})
+		for poly in _triangulate_contours(contours):
+			_cached_polys.append({"poly": poly, "run": run_idx})
+	_native_k = k
+	_native_sig = _native_signature(v)
+	return true
+
 func _bake_glyph_data() -> void:
+	_check_native()
 	if _polys_baked:
 		return
 	var outline := _get_outline()
@@ -1123,6 +1266,13 @@ func _bake_glyph_data() -> void:
 		return
 	_cached_polys = []
 	_cached_strokes = []
+	_native_used = _bake_native()
+	if _native_used:
+		_cached_underlines = _build_underlines(outline)
+		_polys_baked = true
+		glyph_version += 1
+		_sync_visibility()
+		return
 	for glyph_node in outline.get_children():
 		if not (glyph_node is Node2D):
 			continue

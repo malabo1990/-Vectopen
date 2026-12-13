@@ -559,6 +559,17 @@ func _on_press(gm: Vector2) -> bool:
 	# Lo dispara boundingbox.gd al pulsar uno de sus handles reales, vía start_handle_transform().
 
 	var hit: Node2D = _shape_at(gm)
+	# Con algo YA seleccionado, todo su cuadro se puede arrastrar (también
+	# los huecos: entre las letras, dentro de una figura sin relleno, junto a
+	# un trazo), como en un editor profesional. Antes solo el trazo o la
+	# forma exactos cogían el objeto y había zonas del cuadro «muertas».
+	if hit == null and not selected_shapes.is_empty() and not Input.is_key_pressed(KEY_SHIFT):
+		var sel_box := _get_macro_rect()
+		if sel_box.has_area() and sel_box.grow(_hit_tol()).has_point(gm):
+			for s0 in selected_shapes:
+				if is_instance_valid(s0):
+					hit = s0
+					break
 	if hit:
 		# 13.2 Cmd/Ctrl + Clic: selección directa de objeto dentro de un grupo (deep select)
 		# Con «Selección directa» (Ajustes) es al revés: el clic atraviesa los
@@ -1029,11 +1040,22 @@ func _apply_body_stroke_drag(delta: Vector2) -> void:
 	# se llegaba a grosores finos (o se pasaba de golpe a 0).
 	var screen_px: float = (delta.x - delta.y) * _view_zoom()
 	var factor: float = pow(1.015, screen_px)
+	var ic0 := get_node_or_null("/root/InspectorCore")
 	for shape in selected_shapes:
 		if not is_instance_valid(shape):
 			continue
 		var snap_s: Dictionary = transform_initial_states.get(shape, {})
 		var init_w: float = float(snap_s["stroke_width"]) if snap_s.has("stroke_width") else _get_shape_stroke_width(shape)
+		# TEXTO: trazo (contorno) de las letras, por su vía (etiqueta, texto
+		# nativo y runs). Suele empezar en 0 → se suma (no se multiplica):
+		# ~1 px de trazo por cada 12 px de arrastre. Sin color de trazo
+		# propio, toma el de lectura (negro por defecto) para que se vea.
+		if _is_text_shape(shape) and ic0:
+			var tw := clampf(init_w + screen_px / 12.0, 0.0, 200.0)
+			if tw > 0.0 and not shape.has_meta("stroke_color"):
+				ic0._write(shape, "stroke_color", ic0._read(shape, "stroke_color"))
+			ic0._write(shape, "stroke_width", tw)
+			continue
 		_set_shape_stroke_width(shape, clampf(maxf(init_w, 0.005) * factor, 0.005, 1000.0))
 		if shape.has_method("clear_side_strokes"):
 			shape.clear_side_strokes()
