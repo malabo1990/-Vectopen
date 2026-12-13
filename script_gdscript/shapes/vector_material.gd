@@ -393,6 +393,12 @@ static func _target_canvas_item(node: CanvasItem) -> CanvasItem:
 		var sr := node.get_node_or_null("StrokeRender") as CanvasItem
 		if is_instance_valid(sr):
 			return sr
+	# Texto: lo dibuja su hijo (editor nativo o etiqueta), no el nodo padre
+	if String(node.get_meta("shape_type", "")).begins_with("text"):
+		for nm in ["VectorRichText", "DisplayLabel"]:
+			var ch := node.get_node_or_null(nm) as CanvasItem
+			if is_instance_valid(ch) and ch.visible and ch.self_modulate.a > 0.01:
+				return ch
 	return node
 
 ## Asigna un material compartido `mat_id` al nodo 2D `node` (formas, Bézier, pincel, texto).

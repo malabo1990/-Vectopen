@@ -142,6 +142,24 @@ func get_shape_size() -> Vector2:
 func get_effect_points() -> PackedVector2Array:
 	return _cached_vertices()
 
+## Efectos con la forma REAL: superelipse, onda, conicidad, anillo, arco,
+## sector o cuerda ya no son la elipse analítica.
+func fx_needs_polygon() -> bool:
+	return shape_mode != "whole" or has_parametric_deform() or has_shape_fx()
+
+func fx_contours(points: PackedVector2Array) -> Array:
+	if has_shape_fx():
+		return super.fx_contours(points)
+	if is_full_ring():
+		return _instance_ring_contours(size * 0.5)
+	if shape_mode == "arc":
+		# arco abierto: la silueta es su trazo
+		var w := maxf(stroke_width, 1.0) * 0.5
+		var polys := Geometry2D.offset_polyline(points, w, Geometry2D.JOIN_ROUND, Geometry2D.END_ROUND)
+		if not polys.is_empty():
+			return polys
+	return [points]
+
 func has_parametric_deform() -> bool:
 	return not is_equal_approx(lame_exp, 2.0) \
 		or (wave_freq > 0 and absf(wave_amp) > 0.01) \

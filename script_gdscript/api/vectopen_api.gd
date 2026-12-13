@@ -2843,8 +2843,9 @@ func to_3d(node: Node, params: Dictionary = {}) -> Node2D:
 	m.light_rotation = Vector3(-42.0, -35.0, 0.0)   # luz de arriba a la izquierda (la sombra cae abajo a la derecha)
 	m.fit_on_build = true
 	m.mode3d = String(params.get("mode", "extrude"))
-	m.set_extrude(pieces, depth, bevel, String(params.get("material", "glossy")))
+	# el giro ANTES de construir: el encuadre inicial lo tiene en cuenta
 	m.model_rotation = params.get("rotation", Vector3(-18.0, 26.0, 0.0))
+	m.set_extrude(pieces, depth, bevel, String(params.get("material", "glossy")))
 	# NO DESTRUCTIVO: el dibujo original se guarda DENTRO del modelo (oculto);
 	# «Editar forma» lo enseña y el 3D se rehace desde él.
 	var idx := n2.get_index()

@@ -974,6 +974,14 @@ func get_evaluated_geometry() -> Array[PackedVector2Array]:
 				out.append(c.get_baked_points())
 	return out
 
+## Contornos reales para los efectos: trazado cerrado con agujeros / islas.
+func fx_contours(points: PackedVector2Array) -> Array:
+	if closed:
+		var g: Array = get_evaluated_geometry()
+		if g.size() > 1:
+			return g
+	return [points]
+
 func get_effect_points() -> PackedVector2Array:
 	if not curve:
 		return PackedVector2Array()

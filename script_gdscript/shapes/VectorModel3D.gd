@@ -721,9 +721,30 @@ func _rebuild_extrude() -> void:
 		var fh := aabb.size.y * _model_base_scale
 		var asp := size.x / maxf(1.0, size.y)
 		camera_distance = maxf(fh, fw / asp) * 1.35 / (2.0 * tan(deg_to_rad(camera_fov) * 0.5)) + aabb.size.z * _model_base_scale * 0.5
+		# …y que GIRADO y en perspectiva tampoco se salga: con objetos anchos
+		# (texto, rótulos) el lado que se acerca a la cámara crecía y se
+		# cortaba por el borde del recuadro.
+		camera_distance = maxf(camera_distance, _fit_distance(aabb, holder.position, _model_base_scale))
+		_apply_camera_transform()
 	_apply_model_transform()
 	_apply_ground()
 	request_render_update()
+
+## Distancia de cámara para que las 8 esquinas de la caja del modelo (con su
+## giro actual y la órbita de la cámara) quepan en el recuadro, con margen.
+func _fit_distance(aabb: AABB, offset: Vector3, k: float) -> float:
+	var rot := Basis.from_euler(Vector3(deg_to_rad(model_rotation.x), deg_to_rad(model_rotation.y), deg_to_rad(model_rotation.z)))
+	var cam := Basis(Vector3.UP, deg_to_rad(view_yaw)) * Basis(Vector3.RIGHT, -deg_to_rad(view_pitch))
+	var tv := tan(deg_to_rad(camera_fov) * 0.5) * 0.9
+	var th := tv * size.x / maxf(1.0, size.y)
+	var d := 0.0
+	for i in 8:
+		var corner := aabb.position + Vector3(aabb.size.x if i & 1 else 0.0, aabb.size.y if i & 2 else 0.0, aabb.size.z if i & 4 else 0.0)
+		var p := rot * (offset + corner * k)
+		var pc := cam.inverse() * (p - view_target)
+		d = maxf(d, pc.z + absf(pc.x) / maxf(th, 0.001))
+		d = maxf(d, pc.z + absf(pc.y) / maxf(tv, 0.001))
+	return d
 
 ## Construye la figura básica (malla en px del lienzo, centrada).
 func _rebuild_primitive() -> void:

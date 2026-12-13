@@ -644,6 +644,10 @@ static func _triangulate(rings: Array) -> Dictionary:
 static func pieces_of(node: Node, root: Node2D, out: Array = [], order: Array = [0]) -> Array:
 	if not (node is CanvasItem) or not (node as CanvasItem).visible:
 		return out
+	var is_text := node is Node2D and String(node.get_meta("shape_type", "")).begins_with("text")
+	if is_text:
+		_add_text(node, root, out, order)
+		return out   # sus hijos son la etiqueta y el editor: ya están incluidos
 	if node is Node2D and node != root and (node is VectorShape or node is Path2D):
 		_add_shape(node, root, out, order)
 	elif node == root and (node is VectorShape or node is Path2D):
@@ -652,6 +656,24 @@ static func pieces_of(node: Node, root: Node2D, out: Array = [], order: Array = 
 		if c is Node2D and not String(c.name).begins_with("_") and not c.has_meta(&"_vectopen_internal"):
 			pieces_of(c, root, out, order)
 	return out
+
+## TEXTO → 3D: los contornos reales de las letras (los mismos que usan las
+## sombras de luz), con los huecos de «o», «a», «e»… resueltos por Clipper.
+static func _add_text(n: Node2D, root: Node2D, out: Array, order: Array) -> void:
+	var lb = n.get_node_or_null("DisplayLabel")
+	if lb == null or not lb.has_method("shadow_polygons"):
+		return
+	var xf: Transform2D = root.global_transform.affine_inverse() * n.global_transform * (lb as Control).get_transform()
+	var rings: Array = []
+	for p in lb.shadow_polygons():
+		var rr: PackedVector2Array = xf * (p as PackedVector2Array)
+		if rr.size() >= 3:
+			rings.append(rr)
+	if rings.is_empty():
+		return
+	var col: Color = n.get_meta("text_color", Color.BLACK)
+	order[0] += 1
+	out.append({"rings": rings, "color": col, "z": float(order[0]), "node": n, "prop": ""})
 
 static func _add_shape(n: Node2D, root: Node2D, out: Array, order: Array) -> void:
 	var xf: Transform2D = root.global_transform.affine_inverse() * n.global_transform

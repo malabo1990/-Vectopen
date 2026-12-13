@@ -17,6 +17,12 @@ uniform vec2 u_radii = vec2(50.0, 50.0);
 // Parámetros de polígono (hasta 64 vértices en espacio local centrado)
 uniform vec2 u_poly_points[64];
 uniform int u_poly_count = 0;
+uniform ivec2 u_poly_skip = ivec2(0);
+
+// Aristas «puente» (agujeros unidos al contorno): no cuentan en la distancia.
+bool fx_edge_skip(ivec2 m, int i) {
+	return i < 31 ? ((m.x >> i) & 1) != 0 : (i < 62 ? ((m.y >> (i - 31)) & 1) != 0 : false);
+}
 
 // Parámetros de Bisel 3D
 uniform float u_depth = 8.0;          // Profundidad / elevación (0 - 100)
@@ -64,7 +70,7 @@ float sd_polygon(vec2 p, int count) {
 		vec2 e = u_poly_points[j] - u_poly_points[i];
 		vec2 w = p - u_poly_points[i];
 		vec2 b = w - e * clamp(dot(w, e) / max(dot(e, e), 0.00001), 0.0, 1.0);
-		d = min(d, dot(b, b));
+		if (!fx_edge_skip(u_poly_skip, i)) d = min(d, dot(b, b));
 		bvec3 c = bvec3(p.y >= u_poly_points[i].y, p.y < u_poly_points[j].y, e.x * w.y > e.y * w.x);
 		if (all(c) || all(not(c))) s = -s;
 	}

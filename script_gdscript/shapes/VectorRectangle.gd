@@ -120,6 +120,14 @@ func get_effect_points() -> PackedVector2Array:
 func get_shape_type_code() -> int:
 	return 0
 
+## Esquinas inversas, chaflán, muesca, zigzag… no son el rectángulo
+## redondeado analítico: los efectos usan el contorno real.
+func fx_needs_polygon() -> bool:
+	for k in 4:
+		if corner_styles[k] != 0 and [_r_tl, _r_tr, _r_br, _r_bl][k] > 0.0:
+			return true
+	return false
+
 func get_shape_corner_radii() -> Vector4:
 	return Vector4(_r_tl, _r_tr, _r_br, _r_bl)
 

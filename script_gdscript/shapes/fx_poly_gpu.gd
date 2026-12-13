@@ -8,6 +8,7 @@
 # nada. `store` es un Dictionary del propio trazado con sus canvas items.
 # =============================================================================
 extends RefCounted
+const FxShapePack = preload("res://script_gdscript/shapes/fx_shape_pack.gd")
 
 const SHADOW := "res://shaders/vector_shadow_sdf.gdshader"
 const INNER := "res://shaders/vector_inner_shadow_sdf.gdshader"
@@ -77,32 +78,12 @@ static func _subsample(pts: PackedVector2Array, max_pts: int) -> PackedVector2Ar
 	return out
 
 ## Uniforms de polígono (fx_gauss). `pregrow` = offset aplicado en CPU.
-static func set_poly(mat: ShaderMaterial, points: PackedVector2Array, pregrow: float) -> void:
-	var src := points
-	mat.set_shader_parameter("u_poly_pregrow", 0.0)
-	var orig := _subsample(points, 64)
-	var oarr: Array[Vector2] = []
-	for q in orig:
-		oarr.append(q)
-	mat.set_shader_parameter("u_orig_points", oarr)
-	mat.set_shader_parameter("u_orig_count", orig.size())
-	if absf(pregrow) > 0.01:
-		var best := PackedVector2Array()
-		for g in Geometry2D.offset_polygon(points, pregrow, Geometry2D.JOIN_ROUND):
-			if g.size() > best.size():
-				best = g
-		if best.size() >= 3:
-			src = best
-			mat.set_shader_parameter("u_poly_pregrow", pregrow)
-	var pts := _subsample(src, 64)
-	var arr: Array[Vector2] = []
-	for p in pts:
-		arr.append(p)
-	var b := _bounds(pts)
-	mat.set_shader_parameter("u_shape_type", 2)
-	mat.set_shader_parameter("u_poly_count", pts.size())
-	mat.set_shader_parameter("u_poly_points", arr)
-	mat.set_shader_parameter("u_poly_bounds", Vector4(b.position.x, b.position.y, b.end.x, b.end.y))
+static func set_poly(mat: ShaderMaterial, points: PackedVector2Array, pregrow: float, node: Object = null) -> void:
+	# Misma silueta que dibuja el objeto (con agujeros si los tiene).
+	var contours: Array = [points]
+	if node != null and node.has_method("fx_contours"):
+		contours = node.fx_contours(points)
+	FxShapePack.apply(mat, contours, pregrow)
 
 ## `key`: "shadow" la 1.ª; "shadow1", "shadow2"… las siguientes (capa propia).
 static func drop_shadow(node: CanvasItem, store: Dictionary, points: PackedVector2Array, fx: Dictionary, key: String = "shadow") -> void:
@@ -116,7 +97,7 @@ static func drop_shadow(node: CanvasItem, store: Dictionary, points: PackedVecto
 	var blur := maxf(0.0, float(fx.get("blur", 6.0)))
 	var spread := float(fx.get("spread", 0.0))
 	var m := _mat(store, key, SHADOW)
-	set_poly(m, points, spread)
+	set_poly(m, points, spread, node)
 	m.set_shader_parameter("u_shadow_offset", off)
 	m.set_shader_parameter("u_blur", blur)
 	m.set_shader_parameter("u_spread", spread)
@@ -134,7 +115,7 @@ static func inner_shadow(node: CanvasItem, store: Dictionary, key: String, point
 		return
 	var spread := float(fx.get("spread", fx.get("choke", 0.0)))
 	var m := _mat(store, key, INNER)
-	set_poly(m, points, -spread)
+	set_poly(m, points, -spread, node)
 	m.set_shader_parameter("u_offset", Vector2(float(fx.get("offset_x", 2.0)), float(fx.get("offset_y", 2.0))))
 	m.set_shader_parameter("u_blur", maxf(0.0, float(fx.get("blur", 4.0))))
 	m.set_shader_parameter("u_spread", spread)
@@ -160,7 +141,7 @@ static func blur(node: CanvasItem, store: Dictionary, points: PackedVector2Array
 	var ci := _ci(node, store, "blur", 0)
 	RenderingServer.canvas_item_clear(ci)
 	var m := _mat(store, "blur", BLUR)
-	set_poly(m, points, 0.0)
+	set_poly(m, points, 0.0, node)
 	var bt: int = maxi(0, ["gaussian", "motion", "radial", "spin"].find(String(fx.get("blur_type", "gaussian"))))
 	var ang := deg_to_rad(float(fx.get("angle", 0.0)))
 	var box := _bounds(points)
@@ -192,7 +173,7 @@ static func light(node: CanvasItem, store: Dictionary, points: PackedVector2Arra
 		idx += 1
 		RenderingServer.canvas_item_clear(ci)
 		var m := _mat(store, key + pass_name, "res://shaders/vector_light_%s.gdshader" % pass_name)
-		set_poly(m, points, 0.0)
+		set_poly(m, points, 0.0, node)
 		FxLight.set_uniforms(m, node, fx)
 		RenderingServer.canvas_item_set_material(ci, m.get_rid())
 		RenderingServer.canvas_item_add_rect(ci, box, Color.WHITE)

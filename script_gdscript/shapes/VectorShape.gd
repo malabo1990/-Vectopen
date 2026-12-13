@@ -411,7 +411,21 @@ func get_shape_type_code() -> int:
 ## forma, SIEMPRE el polígono real (el rectángulo / círculo analítico es el
 ## contorno original: la sombra no seguía al Arco, la Onda o las copias).
 func fx_shape_code() -> int:
-	return 2 if has_shape_fx() else get_shape_type_code()
+	return 2 if has_shape_fx() or fx_needs_polygon() else get_shape_type_code()
+
+## ¿La forma real ya no es el rectángulo / elipse analíticos? (superelipse,
+## anillo, arco, onda, esquinas especiales…). Las subclases lo dicen.
+func fx_needs_polygon() -> bool:
+	return false
+
+## Contornos REALES para los efectos (exterior + agujeros). Por defecto el
+## contorno que dibuja la figura; anillos y trazados compuestos dan varios.
+func fx_contours(points: PackedVector2Array) -> Array:
+	if has_shape_fx():
+		var g: Array = get_evaluated_geometry()
+		if g.size() > 1:
+			return g
+	return [points]
 
 func get_shape_corner_radii() -> Vector4:
 	return Vector4.ZERO
@@ -540,6 +554,7 @@ const _FlatFill = preload("res://script_gdscript/shapes/flat_fill.gd")
 const _Patterns = preload("res://script_gdscript/shapes/patterns.gd")
 const _MeshFill = preload("res://script_gdscript/shapes/mesh_fill.gd")
 const _PathFx = preload("res://script_gdscript/shapes/path_fx.gd")
+const _FxShapePack = preload("res://script_gdscript/shapes/fx_shape_pack.gd")
 
 ## EFECTOS DE FORMA (path_fx.gd): si los hay, dibuja la forma resultante y
 ## devuelve true (el _draw de la figura termina ahí).
@@ -606,34 +621,7 @@ func set_fx_shape_uniforms(mat: ShaderMaterial, points: PackedVector2Array, preg
 	elif shape_code == 1:
 		mat.set_shader_parameter("u_radii", get_shape_size() * 0.5)
 	else:
-		var orig: PackedVector2Array = _subsample_points(points, 64)
-		var oarr: Array[Vector2] = []
-		for q in orig:
-			oarr.append(q)
-		mat.set_shader_parameter("u_orig_points", oarr)
-		mat.set_shader_parameter("u_orig_count", orig.size())
-		var src := points
-		if absf(pregrow) > 0.01:
-			var grown := Geometry2D.offset_polygon(points, pregrow, Geometry2D.JOIN_ROUND)
-			var best := PackedVector2Array()
-			for g in grown:
-				if g.size() > best.size():
-					best = g
-			if best.size() >= 3:
-				src = best
-				mat.set_shader_parameter("u_poly_pregrow", pregrow)
-		var pts: PackedVector2Array = _subsample_points(src, 64)
-		var count: int = mini(pts.size(), 64)
-		mat.set_shader_parameter("u_poly_count", count)
-		var arr: Array[Vector2] = []
-		var lo := pts[0] if count > 0 else Vector2.ZERO
-		var hi := lo
-		for i in range(count):
-			arr.append(pts[i])
-			lo = lo.min(pts[i])
-			hi = hi.max(pts[i])
-		mat.set_shader_parameter("u_poly_points", arr)
-		mat.set_shader_parameter("u_poly_bounds", Vector4(lo.x, lo.y, hi.x, hi.y))
+		_FxShapePack.apply(mat, fx_contours(points), pregrow)
 
 func _render_drop_shadow_gpu(points: PackedVector2Array, fx: Dictionary, ci: RID = RID(), mat_in: ShaderMaterial = null) -> void:
 	if not ci.is_valid():
@@ -1022,13 +1010,7 @@ func _render_3d_bevel_gpu(points: PackedVector2Array, fx: Dictionary) -> void:
 	elif shape_code == 1:
 		mat.set_shader_parameter("u_radii", get_shape_size() * 0.5)
 	else:
-		var pts: PackedVector2Array = _subsample_points(points, 64)
-		var count: int = mini(pts.size(), 64)
-		mat.set_shader_parameter("u_poly_count", count)
-		var arr: Array[Vector2] = []
-		for i in range(count):
-			arr.append(pts[i])
-		mat.set_shader_parameter("u_poly_points", arr)
+		_FxShapePack.apply(mat, fx_contours(points), 0.0)
 
 	mat.set_shader_parameter("u_depth", depth)
 	mat.set_shader_parameter("u_bevel", bevel_size)

@@ -23,6 +23,13 @@ uniform float u_poly_pregrow = 0.0;
 // Polígono ORIGINAL (sin crecer): recortes exactos de sombra / interior.
 uniform vec2 u_orig_points[64];
 uniform int u_orig_count = 0;
+uniform ivec2 u_poly_skip = ivec2(0);
+uniform ivec2 u_orig_skip = ivec2(0);
+
+// Aristas «puente» (agujeros unidos al contorno): no cuentan en la distancia.
+bool fx_edge_skip(ivec2 m, int i) {
+	return i < 31 ? ((m.x >> i) & 1) != 0 : (i < 62 ? ((m.y >> (i - 31)) & 1) != 0 : false);
+}
 
 float fx_erf(float x) {
 	// Abramowitz-Stegun 7.1.26 (error < 1.5e-7)
@@ -62,7 +69,7 @@ float fx_sd_poly(vec2 p) {
 		vec2 e = u_poly_points[j] - u_poly_points[i];
 		vec2 w = p - u_poly_points[i];
 		vec2 b = w - e * clamp(dot(w, e) / max(dot(e, e), 0.00001), 0.0, 1.0);
-		d = min(d, dot(b, b));
+		if (!fx_edge_skip(u_poly_skip, i)) d = min(d, dot(b, b));
 		bvec3 c = bvec3(p.y >= u_poly_points[i].y, p.y < u_poly_points[j].y, e.x * w.y > e.y * w.x);
 		if (all(c) || all(not(c))) s = -s;
 	}
@@ -100,7 +107,7 @@ float fx_sd_orig(vec2 p) {
 		vec2 e = u_orig_points[j] - u_orig_points[i];
 		vec2 w = p - u_orig_points[i];
 		vec2 b = w - e * clamp(dot(w, e) / max(dot(e, e), 0.00001), 0.0, 1.0);
-		d = min(d, dot(b, b));
+		if (!fx_edge_skip(u_orig_skip, i)) d = min(d, dot(b, b));
 		bvec3 c = bvec3(p.y >= u_orig_points[i].y, p.y < u_orig_points[j].y, e.x * w.y > e.y * w.x);
 		if (all(c) || all(not(c))) s = -s;
 	}
