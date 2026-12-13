@@ -56,7 +56,7 @@ function procesarInformes() {
       method: 'post',
       contentType: 'application/json',
       headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json' },
-      payload: JSON.stringify({ title: titulo.substring(0, 200), body: texto, labels: ['from-app', 'por-correo'] }),
+      payload: JSON.stringify({ title: titulo.substring(0, 200), body: texto, labels: ['from-app', 'por-correo'].concat(m[1] === 'tablet' ? ['tableta'] : []) }),
       muteHttpExceptions: true
     });
     if (res.getResponseCode() !== 201) {

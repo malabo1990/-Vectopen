@@ -18,12 +18,13 @@ const REPO := "malabo1990/-Vectopen"
 const DIR := "user://bug_reports"
 const MAX_ERRORS := 30
 const MAX_URL_BODY := 6000   # GitHub corta URLs muy largas
+const MAX_URL_ENCODED := 7000  # tope del cuerpo ya codificado en la URL
 ## Vía SIN cuenta de GitHub: el informe va por correo a esta dirección y un
 ## script de Gmail (ops/email-to-issue/Code.gs) lo convierte en issue,
 ## quitando el correo del remitente (el repositorio es público).
 const REPORT_EMAIL := "malabo1990+vectopen@gmail.com"
 const MAX_MAIL_BODY := 1800  # algunos programas de correo cortan mailto: largos
-const KINDS := {"bug": "Error / fallo", "suggestion": "Sugerencia", "question": "Pregunta / otro"}
+const KINDS := {"bug": "Error / fallo", "tablet": "Problema con la tableta", "suggestion": "Sugerencia", "question": "Pregunta / otro"}
 
 static var errors: Array = []        # [{time, text, where, trace}]
 static var _mutex := Mutex.new()
@@ -255,6 +256,11 @@ static func build(kind: String, message: String, email: String = "", with_tech: 
 	t += "## %s\n\n%s\n\n" % [KINDS.get(kind, "Informe"), message.strip_edges() if message.strip_edges() != "" else "_(sin descripción)_"]
 	if email.strip_edges() != "":
 		t += "**Contacto:** %s\n\n" % email.strip_edges()
+	# Tableta: sus datos van ANTES de lo demás (el correo recorta el final).
+	if kind == "tablet":
+		var tm = Engine.get_main_loop().root.get_node_or_null("TabletManager") if Engine.get_main_loop() is SceneTree else null
+		if tm and tm.has_method("report_info"):
+			t += tm.report_info() + "\n"
 	if not with_tech:
 		return t
 	t += "### Datos técnicos\n\n"
@@ -328,9 +334,14 @@ static func mail_url(kind: String, title: String, report: String) -> String:
 ## informe entero queda en el archivo local).
 static func issue_url(kind: String, title: String, report: String) -> String:
 	var body := report
-	if body.length() > MAX_URL_BODY:
-		body = body.substr(0, MAX_URL_BODY) + "\n\n_(informe recortado: el completo está en user://bug_reports/)_"
-	var labels: String = {"bug": "bug", "suggestion": "enhancement", "question": "question"}.get(kind, "")
+	# El límite real es el de la URL YA codificada (GitHub falla con más de
+	# ~8 KB; acentos y saltos de línea ocupan 3-6 caracteres codificados).
+	var cut := mini(body.length(), MAX_URL_BODY)
+	while cut > 200 and body.substr(0, cut).uri_encode().length() > MAX_URL_ENCODED:
+		cut = int(cut * 0.85)
+	if cut < body.length():
+		body = body.substr(0, cut) + "\n\n_(informe recortado: el completo está en user://bug_reports/)_"
+	var labels: String = {"bug": "bug", "tablet": "tableta", "suggestion": "enhancement", "question": "question"}.get(kind, "")
 	var t := title.strip_edges() if title.strip_edges() != "" else "[%s] %s" % [KINDS.get(kind, "Informe"), app_version()]
 	var url := "https://github.com/%s/issues/new?title=%s&body=%s" % [REPO, t.uri_encode(), body.uri_encode()]
 	if labels != "":

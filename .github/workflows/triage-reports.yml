@@ -25,7 +25,7 @@ jobs:
             const m = body.match(/<!-- vectopen-report kind=(\S+) version=(\S+) os=(\S+) -->/);
             if (!m) return;
             const [, kind, version, os] = m;
-            const typeLabel = {bug: "bug", suggestion: "enhancement", question: "question"}[kind] || "question";
+            const typeLabel = {bug: "bug", tablet: "tableta", suggestion: "enhancement", question: "question"}[kind] || "question";
             const labels = ["from-app", typeLabel, `os:${os.toLowerCase()}`, `v${version}`];
             for (const name of labels) {
               try {

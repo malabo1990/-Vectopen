@@ -70,6 +70,41 @@ var last_eraser := false
 var _last_pen_ms := -100000
 var _held_remap := {}         # botón original → botón al que se cambió
 
+## Estadísticas de ESTA sesión para el informe de problemas (nada personal:
+## solo cómo se comporta el lápiz).
+var stats := {
+	"samples": 0, "pressure_mid": 0, "pressure_full": 0, "pressure_max": 0.0,
+	"tilt": 0, "eraser": 0, "hover_pressure_max": 0.0, "touch_zero": 0,
+	"buttons": {}, "rate_max": 0, "raw_input": false,
+}
+var _rate_sec := -1
+var _rate_n := 0
+
+func _stat_sample(raw: float, m: InputEventMouseMotion) -> void:
+	stats["samples"] += 1
+	if raw > 0.0 and raw < 0.999:
+		stats["pressure_mid"] += 1
+	elif raw >= 0.999:
+		stats["pressure_full"] += 1
+	stats["pressure_max"] = maxf(stats["pressure_max"], raw)
+	if m.tilt != Vector2.ZERO:
+		stats["tilt"] += 1
+	if m.pen_inverted:
+		stats["eraser"] += 1
+	var touching := (m.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0
+	if not touching and raw > 0.0:
+		stats["hover_pressure_max"] = maxf(stats["hover_pressure_max"], raw)
+	if touching and raw <= 0.0:
+		stats["touch_zero"] += 1
+	var sec := Time.get_ticks_msec() / 1000
+	if sec != _rate_sec:
+		_rate_sec = sec
+		_rate_n = 0
+	_rate_n += 1
+	if _rate_n > int(stats["rate_max"]):
+		stats["rate_max"] = _rate_n
+		stats["raw_input"] = not Input.use_accumulated_input
+
 ## Diagnóstico con tableta real: VECTOPEN_TABLET_LOG=1 guarda cada evento
 ## del lápiz (tal como llega del sistema) en user://tablet_log.txt y abre
 ## Configuración ▸ Tableta gráfica al arrancar.
@@ -149,6 +184,7 @@ func _on_window_input(ev: InputEvent) -> void:
 		if is_pen:
 			_last_pen_ms = Time.get_ticks_msec()
 			pen_seen = true
+			_stat_sample(raw, m)
 		if is_pen or (raw >= 0.999 and _pen_recent()):
 			var mapped := raw
 			if raw > 0.0 and not is_identity():
@@ -187,6 +223,7 @@ func _on_window_input(ev: InputEvent) -> void:
 		if not _pen_recent():
 			return   # botón de un ratón de verdad: no se toca
 		pen_button.emit(idx, true)
+		stats["buttons"][idx] = int(stats["buttons"].get(idx, 0)) + 1
 		var act := String(button_actions.get(idx, "default"))
 		match act:
 			"pan":
@@ -272,19 +309,25 @@ func _detect_external() -> void:
 				if seen.has(key):
 					continue
 				seen[key] = true
-				out.append({"name": parts[1].strip_edges(), "brand": String(VENDORS.get(vid, "")), "vendor": vid})
+				var pi := parts[0].to_lower().find("pid_")
+				var pid := parts[0].to_lower().substr(pi + 4, 4) if pi >= 0 else ""
+				out.append({"name": parts[1].strip_edges(), "brand": String(VENDORS.get(vid, "")), "vendor": vid, "product": pid})
 	else:
 		OS.execute("ioreg", ["-p", "IOUSB", "-l", "-w", "0"], lines)
 		var dev_name := ""
+		var pid := ""
 		for blob in lines:
 			for ln in String(blob).split("\n"):
 				var t := ln.strip_edges()
 				if t.contains("+-o "):
 					dev_name = t.get_slice("+-o ", 1).get_slice("@", 0).strip_edges()
+					pid = ""
+				elif t.begins_with("\"idProduct\" = "):
+					pid = "%04x" % int(t.get_slice("= ", 1))
 				elif t.begins_with("\"idVendor\" = "):
 					var vid := "%04x" % int(t.get_slice("= ", 1))
 					if VENDORS.has(vid):
-						out.append({"name": dev_name, "brand": String(VENDORS[vid]), "vendor": vid})
+						out.append({"name": dev_name, "brand": String(VENDORS[vid]), "vendor": vid, "product": pid})
 	call_deferred("_detect_done", out)
 
 func _detect_done(out: Array) -> void:
@@ -301,6 +344,7 @@ func _detect_linux() -> Array:
 	if f == null:
 		return out
 	var vendor := ""
+	var product := ""
 	var dev_name := ""
 	var seen := {}
 	# /proc da tamaño 0: hay que leer línea a línea (get_as_text sale vacío)
@@ -311,6 +355,8 @@ func _detect_linux() -> Array:
 		if line.begins_with("I:"):
 			var i := line.find("Vendor=")
 			vendor = line.substr(i + 7, 4).to_lower() if i >= 0 else ""
+			var j := line.find("Product=")
+			product = line.substr(j + 8, 4).to_lower() if j >= 0 else ""
 			dev_name = ""
 		elif line.begins_with("N: Name="):
 			dev_name = line.substr(8).strip_edges().trim_prefix("\"").trim_suffix("\"")
@@ -324,7 +370,7 @@ func _detect_linux() -> Array:
 			if seen.has(base):
 				continue
 			seen[base] = true
-			out.append({"name": base, "brand": String(VENDORS.get(vendor, "")), "vendor": vendor})
+			out.append({"name": base, "brand": String(VENDORS.get(vendor, "")), "vendor": vendor, "product": product})
 	return out
 
 ## Marca en uso: la elegida o, en «Detectar sola», la detectada.
@@ -387,6 +433,76 @@ func pressure_help() -> String:
 		"Android":
 			return tr("En Android solo dan presión los lápices activos (no los capacitivos).")
 	return ""
+
+# ══════════════════════════════ INFORME ══════════════════════════════════════
+## Programas de tableta en marcha (best effort; en Flatpak no se ven los del
+## sistema). Ayuda a saber si hay un driver de la marca, OpenTabletDriver…
+const DRIVER_PROCS := ["otd-daemon", "OpenTabletDriver", "HuionTablet", "HuionTabletCore",
+	"PenTablet", "TabletDriverCore", "PentabletService", "WacomDesktopCenter",
+	"Wacom_Tablet", "WTabletServicePro", "WTabletServiceCon", "Wacom_TabletUser",
+	"xp-pen", "XPPen", "GaomonTablet", "UGEETablet", "VeikkTablet", "PenTabletDriver"]
+
+func running_tablet_software() -> Array:
+	var found: Array = []
+	var names := PackedStringArray()
+	match OS.get_name():
+		"Windows":
+			var out: Array = []
+			OS.execute("tasklist", ["/fo", "csv", "/nh"], out)
+			for blob in out:
+				for ln in String(blob).split("\n"):
+					names.append(ln.get_slice(",", 0).trim_prefix("\"").trim_suffix("\"").get_basename())
+		"macOS", "Linux":
+			var out: Array = []
+			OS.execute("ps", ["-axo", "comm"], out)
+			for blob in out:
+				for ln in String(blob).split("\n"):
+					names.append(ln.strip_edges().get_file())
+	for n in names:
+		for d in DRIVER_PROCS:
+			if n.to_lower().begins_with(String(d).to_lower()) and not (n in found):
+				found.append(n)
+	return found
+
+## Sección «Tableta gráfica» del informe de problemas (Markdown). Sin datos
+## personales: hardware, sistema, ajustes y cómo se ha comportado el lápiz.
+func report_info() -> String:
+	var t := "### Tableta gráfica\n\n"
+	t += "- Sistema: %s %s · pantalla: %s\n" % [OS.get_name(), OS.get_version(), DisplayServer.get_name()]
+	var drv := drivers()
+	t += "- API de tableta: %s (disponibles: %s)" % [current_driver(), ", ".join(drv) if not drv.is_empty() else "—"]
+	if OS.get_name() == "Windows":
+		t += " · Wintab32.dll: %s · elegido: %s" % ["sí" if wintab_available() else "no", win_driver if win_driver != "" else "automático"]
+	t += "\n"
+	if OS.get_name() == "Linux":
+		devices = _detect_linux()
+	if devices.is_empty():
+		t += "- Tabletas detectadas: ninguna\n"
+	else:
+		t += "- Tabletas detectadas:\n"
+		for d in devices:
+			t += "  - %s · marca %s · USB %s:%s\n" % [d.get("name", "?"), d.get("brand", "") if String(d.get("brand", "")) != "" else "?", d.get("vendor", "?"), d.get("product", "?")]
+	var sw := running_tablet_software()
+	t += "- Programas de tableta abiertos: %s\n" % (", ".join(sw) if not sw.is_empty() else "ninguno visto")
+	t += "- Marca elegida en Vectopen: %s\n" % BRAND_NAMES.get(brand, brand)
+	t += "- Ajustes: dureza %.2f · ignorar roces %d %% · máximo con %d %% · goma %s · botón A %s · botón B %s\n" % [
+		gamma, roundi(threshold * 100.0), roundi(full_at * 100.0), eraser_mode,
+		button_actions.get(MOUSE_BUTTON_RIGHT, "default"), button_actions.get(MOUSE_BUTTON_MIDDLE, "default")]
+	var st := stats
+	if int(st["samples"]) == 0:
+		t += "- Lápiz en esta sesión: **no ha llegado ningún evento de lápiz**\n"
+	else:
+		var bl: Array = []
+		for b in st["buttons"]:
+			bl.append("%d×%d" % [int(b), int(st["buttons"][b])])
+		t += "- Lápiz en esta sesión: %d muestras · presión intermedia %d · al 100 %% %d · máx %.2f · inclinación %d · goma %d\n" % [
+			st["samples"], st["pressure_mid"], st["pressure_full"], st["pressure_max"], st["tilt"], st["eraser"]]
+		t += "- Presión en el aire (sin tocar) máx %.2f · tocando con presión 0: %d · botones laterales (índice×veces): %s\n" % [
+			st["hover_pressure_max"], st["touch_zero"], ", ".join(bl) if not bl.is_empty() else "ninguno"]
+		t += "- Frecuencia máx: %d eventos/s (%s)\n" % [st["rate_max"], "sin agrupar" if st["raw_input"] else "agrupados por fotograma"]
+		if int(st["pressure_mid"]) == 0:
+			t += "- ⚠ La presión solo llega como 0 o 100 % (lápiz «binario»)\n"
+	return t
 
 # ══════════════════════════════ GUARDAR ══════════════════════════════════════
 func reset_defaults() -> void:

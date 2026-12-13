@@ -33,6 +33,10 @@ func button(pos: Vector2, idx: int, pressed: bool, mask: int) -> void:
 	Input.flush_buffered_events()
 	await K.frames(1)
 
+func BR_mail(dlg) -> String:
+	dlg.send_mail()
+	return String(dlg.last_url).uri_decode()
+
 func _run() -> void:
 	K = load("res://test/e2e/lib/campaign_kit.gd").new(self, "user://tablet_panel")
 	if not await K.boot("modern"):
@@ -183,6 +187,29 @@ func _run() -> void:
 		K.check("el lector en vivo muestra la presión", live.text.contains("%"))
 		await K.frames(3)
 		await K.shot("panel_tableta")
+	# 7b) Informe de problemas de tableta
+	if panel:
+		var rb: Button = panel.find_child("TabletReport", true, false)
+		K.check("botón «Informar de un problema con la tableta»", rb != null)
+		if rb:
+			rb.pressed.emit()
+			await K.frames(4)
+			var dlg: Window = null
+			for c in root.get_children():
+				if c is Window and c.has_method("report"):
+					dlg = c
+			K.check("se abre el contacto con el motivo «tableta»", dlg != null and dlg.kind() == "tablet")
+			if dlg:
+				dlg.dry_run = true
+				var rpt: String = dlg.report()
+				print("INFORME:\n", rpt.substr(0, rpt.find("### Datos técnicos")))
+				K.check("el informe lleva la sección de tableta antes que lo demás", rpt.find("### Tableta gráfica") > 0 and rpt.find("### Tableta gráfica") < rpt.find("### Datos técnicos"))
+				K.check("con modelo (USB), ajustes y comportamiento del lápiz", rpt.contains("USB 256c:006e") and rpt.contains("Ajustes: dureza") and rpt.contains("muestras"), "")
+				K.check("y sin datos personales del usuario", not rpt.contains(OS.get_environment("USER")) and not rpt.contains(OS.get_environment("HOME")))
+				dlg.send()
+				K.check("GitHub con etiqueta «tableta»", dlg.last_url.contains("labels=tableta"))
+				K.check("el correo conserva la sección de tableta", BR_mail(dlg).contains("Tableta gráfica"))
+				dlg.queue_free()
 	# 8) También en Configuración (todos los modos)
 	if panel:
 		panel.visible = false

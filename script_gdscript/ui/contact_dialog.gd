@@ -169,6 +169,8 @@ func report() -> String:
 	return BugReport.build(kind(), _text.text, _email.text, _tech.button_pressed)
 
 func _refresh() -> void:
+	if _text:
+		_text.placeholder_text = tr("Marca y modelo de la tableta y qué falla: presión, botones, goma, el cursor no sigue al lápiz…") if kind() == "tablet" else tr("¿Qué hacías cuando pasó? ¿Qué esperabas que ocurriera?")
 	if _preview:
 		_preview.text = report()
 

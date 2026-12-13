@@ -235,6 +235,18 @@ func _build() -> void:
 			_tm.set_driver(String(_driver_opt.get_item_metadata(i))))
 		_fit(dr, _driver_opt)
 
+	# Informe para mejorar el soporte de más modelos: abre el diálogo de
+	# contacto con los datos de la tableta (se revisan antes de enviar).
+	var rep := Button.new()
+	rep.name = "TabletReport"
+	rep.text = tr("Informar de un problema con la tableta…")
+	rep.tooltip_text = tr("Prepara un informe con la marca, el modelo, el sistema y cómo responde el lápiz. Lo ves entero antes de enviarlo; nada se envía solo.")
+	rep.focus_mode = Control.FOCUS_NONE
+	rep.pressed.connect(func() -> void:
+		var eh := get_node_or_null("/root/ErrorHandler")
+		if eh and eh.has_method("open_contact"):
+			eh.open_contact("tablet"))
+	_box.add_child(rep)
 	var reset := Button.new()
 	reset.name = "TabletReset"
 	reset.text = tr("Restablecer ajustes de tableta")
