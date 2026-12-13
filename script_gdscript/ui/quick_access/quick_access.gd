@@ -39,6 +39,12 @@ const LABELS := {
 	"qa_stroke_solid": "Sólido", "qa_stroke_dashed": "Discontinuo", "qa_stroke_dotted": "Punteado",
 	"qa_align_inside": "Interior", "qa_align_center": "Centrado", "qa_align_outside": "Exterior",
 	"qa_corner_reset": "Esquinas rectas",
+	"qa_node_sharp": "Esquina", "qa_node_smooth": "Suave", "qa_node_symmetric": "Simétrico",
+	"qa_node_retract": "Retraer", "qa_node_delete": "Borrar nodo", "qa_node_split": "Cortar aquí",
+	"qa_node_join": "Unir", "qa_seg_add": "Añadir nodo", "qa_seg_line": "Tramo recto",
+	"qa_seg_curve": "Tramo curvo", "qa_seg_split": "Cortar aquí", "qa_handle_retract": "Quitar tirador",
+	"qa_path_close": "Cerrar", "qa_path_open": "Abrir", "qa_nodes_all": "Todos los nodos",
+	"qa_tool_move": "Terminar",
 	"qa_select_all": "Seleccionar todo", "qa_fit": "Ver página", "qa_tool_rectangle": "Rectángulo",
 	"qa_tool_ellipse": "Elipse", "qa_tool_text": "Texto", "qa_tool_brush": "Pincel",
 	"qa_tool_pen": "Pluma",
@@ -49,12 +55,21 @@ const ICONS := {
 	"qa_tool_text": "res://icon/UI/text-square.svg", "qa_tool_brush": "res://icon/UI/draw.svg",
 	"qa_tool_pen": "res://icon/UI/pen.svg", "undo": "res://icon/UI/menu/back_2d.svg",
 	"boolean_union": "res://icon/UI/boolean_union.svg",
+	"qa_node_sharp": "res://icon/UI/nodes/node_cusp.svg", "qa_node_smooth": "res://icon/UI/nodes/node_smooth.svg",
+	"qa_node_symmetric": "res://icon/UI/nodes/node_symmetric.svg", "qa_node_retract": "res://icon/UI/nodes/node_retract.svg",
+	"qa_handle_retract": "res://icon/UI/nodes/node_retract.svg", "qa_node_delete": "res://icon/UI/nodes/node_delete.svg",
+	"qa_node_split": "res://icon/UI/nodes/node_split.svg", "qa_seg_split": "res://icon/UI/nodes/node_split.svg",
+	"qa_node_join": "res://icon/UI/nodes/node_join.svg", "qa_seg_line": "res://icon/UI/nodes/node_join_line.svg",
+	"qa_seg_curve": "res://icon/UI/stroke_curve.svg", "qa_seg_add": "res://icon/UI/pen.svg",
+	"qa_path_close": "res://icon/UI/nodes/node_close.svg", "qa_path_open": "res://icon/UI/nodes/node_split.svg",
+	"qa_nodes_all": "res://icon/UI/frame-select.svg",
 }
 ## Título de cada contexto.
 const TITLES := {
 	"page": "Página", "outside": "Lienzo", "shape": "Figura", "text": "Texto", "image": "Imagen",
 	"group": "Grupo", "blend": "Fusión 3D", "brush": "Trazo de pincel", "multi": "Varios objetos",
 	"stroke": "Trazo", "corner": "Esquina",
+	"node": "Nodo", "segment": "Tramo", "handle": "Tirador", "path": "Trazado",
 }
 ## Acciones «qa_» que son un valor de propiedad: [prop, valor].
 const PROP_ACTIONS := {
@@ -99,6 +114,132 @@ static func resolve(canvas: Node, gm: Vector2) -> Dictionary:
 	if ab:
 		return {"kind": "page", "target": ab, "count": 0, "name": String(ab.get("artboard_name") if "artboard_name" in ab else ab.name)}
 	return {"kind": "outside", "target": null, "count": 0, "name": ""}
+
+# ═════════════════════════ FASE 3: HERRAMIENTA DE NODOS ══════════════════════
+## Herramienta de nodos activa (o null).
+static func node_tool(host: Node) -> Object:
+	var canvas := host.get_tree().get_first_node_in_group("_vectopen_canvas")
+	var t = canvas.get_current_tool() if canvas and canvas.has_method("get_current_tool") else null
+	if t and t.has_method("get_class_name") and t.get_class_name() == "NodeSelectionTool":
+		return t
+	return null
+
+## Contexto con la herramienta de nodos: tirador, nodo, tramo o el trazado.
+## Selecciona el nodo tocado (como un clic). {} si no hay trazado en edición.
+static func resolve_nodes(nt: Object, gm: Vector2) -> Dictionary:
+	var p: Path2D = nt.edit_path
+	if not is_instance_valid(p) or not (p.curve is Curve2D):
+		var hit: Path2D = nt._find_path_at_global(gm)
+		if not is_instance_valid(hit):
+			return {}
+		nt.edit_path = hit
+		nt.selected_nodes.clear()
+		p = hit
+		var sm := (nt as Node).get_node_or_null("/root/SelectionManager")
+		if sm and sm.has_method("set_selection"):
+			sm.set_selection([nt._sel_target()])
+	var c: Curve2D = p.curve
+	var lm := p.to_local(gm)
+	var vp := (nt as Node).get_viewport()
+	var zoom: float = vp.get_canvas_transform().get_scale().x if vp else 1.0
+	var tol: float = float(nt.CLICK_TOLERANCE) / maxf(zoom * p.global_scale.x, 0.0001)
+	var base := {"target": p, "name": String(p.name), "count": 1}
+	for i in c.point_count:
+		var pos := c.get_point_position(i)
+		for h in ["in", "out"]:
+			var hv: Vector2 = c.get_point_in(i) if h == "in" else c.get_point_out(i)
+			if hv != Vector2.ZERO and (i in nt.selected_nodes) and lm.distance_to(pos + hv) <= tol:
+				return base.merged({"kind": "handle", "index": i, "handle": h})
+	for i in c.point_count:
+		if lm.distance_to(c.get_point_position(i)) <= tol:
+			if not (i in nt.selected_nodes):
+				nt.selected_nodes.assign([i])
+			nt.canvas.queue_redraw()
+			return base.merged({"kind": "node", "index": i, "count": nt.selected_nodes.size()})
+	var seg: Dictionary = nt._closest_segment_hit(c, nt._is_closed(), lm, tol)
+	if not seg.is_empty():
+		return base.merged({"kind": "segment", "index": int(seg["index"]), "t": float(seg["t"])})
+	return base.merged({"kind": "path"})
+
+static func _node_actions(ctx: Dictionary, nt: Object) -> Array:
+	var closed: bool = nt._is_closed()
+	var c: Curve2D = nt.edit_path.curve
+	match String(ctx["kind"]):
+		"node":
+			var ids := ["qa_node_sharp", "qa_node_smooth", "qa_node_symmetric", "qa_node_retract", "qa_node_delete"]
+			var i := int(ctx["index"])
+			if closed or (i > 0 and i < c.point_count - 1):
+				ids.append("qa_node_split")
+			if nt.join_kind() != "":
+				ids.append("qa_node_join")
+			return ids
+		"segment":
+			return ["qa_seg_add", "qa_seg_line", "qa_seg_curve", "qa_seg_split"]
+		"handle":
+			return ["qa_handle_retract", "qa_node_symmetric", "qa_node_smooth", "qa_node_sharp"]
+		"path":
+			return ["qa_path_open" if closed else "qa_path_close", "qa_nodes_all", "qa_tool_move"]
+	return []
+
+## Operaciones de nodos de la tarjeta (todas con un paso de deshacer).
+static func _run_node(id: String, ctx: Dictionary, nt: Object) -> void:
+	var c: Curve2D = nt.edit_path.curve
+	var i := int(ctx.get("index", -1))
+	match id:
+		"qa_node_sharp", "qa_node_smooth", "qa_node_symmetric", "qa_node_retract":
+			nt.set_selected_nodes_mode(id.trim_prefix("qa_node_"))
+		"qa_node_delete":
+			nt.delete_selected_nodes(true)
+		"qa_node_split":
+			nt.selected_nodes.assign([i])
+			nt.split_curve_at_selected()
+		"qa_node_join":
+			nt.join_selected("merge")
+		"qa_nodes_all":
+			var all: Array[int] = []
+			for k in c.point_count:
+				all.append(k)
+			nt.selected_nodes = all
+			nt.canvas.queue_redraw()
+		"qa_path_close", "qa_path_open":
+			nt.join_or_close_path()
+		"qa_seg_split":
+			nt.selected_nodes.clear()
+			nt.hovered_segment_idx = i
+			nt.hovered_segment_point = nt._bez(nt._seg_ctrl(c, i), float(ctx["t"]))
+			nt.split_curve_at_selected()
+		"qa_seg_add", "qa_seg_line", "qa_seg_curve", "qa_handle_retract":
+			nt._save_snapshot()
+			nt._tx_begin()
+			var j := (i + 1) % c.point_count
+			var act := ""
+			match id:
+				"qa_seg_add":
+					var k: int = nt._insert_node_at(c, i, float(ctx["t"]))
+					nt.selected_nodes.assign([k])
+					act = "Añadir nodo"
+				"qa_seg_line":
+					c.set_point_out(i, Vector2.ZERO)
+					c.set_point_in(j, Vector2.ZERO)
+					act = "Tramo recto"
+				"qa_seg_curve":
+					var d := c.get_point_position(j) - c.get_point_position(i)
+					var nrm := d.orthogonal() * 0.15
+					if c.get_point_out(i) == Vector2.ZERO:
+						c.set_point_out(i, d / 3.0 + nrm)
+					if c.get_point_in(j) == Vector2.ZERO:
+						c.set_point_in(j, -d / 3.0 + nrm)
+					act = "Tramo curvo"
+				"qa_handle_retract":
+					if String(ctx["handle"]) == "in":
+						c.set_point_in(i, Vector2.ZERO)
+					else:
+						c.set_point_out(i, Vector2.ZERO)
+					act = "Quitar tirador"
+			nt._tx_commit(act)
+			nt._sync()
+	if is_instance_valid(nt.canvas):
+		nt.canvas.queue_redraw()
 
 ## Parte de la figura bajo el ratón: {"kind": "corner", "corner": "tl"|…|""}
 ## si está junto a una esquina (figuras con radio de esquina), {"kind":
@@ -189,6 +330,9 @@ static func _artboard_at(canvas: Node, gm: Vector2) -> Node2D:
 ## pueden usar ahora mismo.
 static func actions_for(ctx: Dictionary, host: Node) -> Array:
 	var ids: Array = []
+	if String(ctx.get("kind", "")) in ["node", "segment", "handle", "path"]:
+		var nt := node_tool(host)
+		return _node_actions(ctx, nt) if nt and is_instance_valid(nt.edit_path) else []
 	match String(ctx.get("kind", "")):
 		"page":
 			ids = ["paste", "qa_select_all", "qa_tool_rectangle", "qa_tool_ellipse", "qa_tool_text", "qa_tool_brush", "qa_tool_pen", "qa_fit"]
@@ -259,6 +403,11 @@ static func run(id: String, ctx: Dictionary, host: Node) -> void:
 	if PROP_ACTIONS.has(id):
 		apply_value(String(PROP_ACTIONS[id][0]), PROP_ACTIONS[id][1], host)
 		return
+	if id.begins_with("qa_node_") or id.begins_with("qa_seg_") or id.begins_with("qa_handle_") or id.begins_with("qa_path_") or id == "qa_nodes_all":
+		var nt := node_tool(host)
+		if nt and is_instance_valid(nt.edit_path):
+			_run_node(id, ctx, nt)
+		return
 	match id:
 		"qa_select_all":
 			var mt = CMA.move_tool(host)
@@ -271,7 +420,7 @@ static func run(id: String, ctx: Dictionary, host: Node) -> void:
 				ab = mgr.get_active_artboard() if mgr else null
 			if canvas and is_instance_valid(ab) and canvas.has_method("frame_artboard"):
 				canvas.frame_artboard(ab)
-		"qa_tool_rectangle", "qa_tool_ellipse", "qa_tool_text", "qa_tool_brush", "qa_tool_pen":
+		"qa_tool_rectangle", "qa_tool_ellipse", "qa_tool_text", "qa_tool_brush", "qa_tool_pen", "qa_tool_move":
 			if canvas and canvas.has_method("switch_tool"):
 				canvas.switch_tool(id.trim_prefix("qa_tool_"))
 		_:

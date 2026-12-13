@@ -793,19 +793,29 @@ var _quick_card: Control
 ## por teclado (G/R/S) a medias ni un arrastre. Con otras herramientas (pluma,
 ## Bézier… que usan el clic derecho para terminar) sigue lo de siempre.
 func _open_quick_access() -> bool:
-	var mt = ContextMenuActions.move_tool(self)
-	if mt == null:
-		return false
-	if int(mt.get("current_key_mode")) != 0 or bool(mt.get("is_dragging_shape")) or bool(mt.get("is_marquee")):
-		return false
 	var canvas := get_tree().get_first_node_in_group("_vectopen_canvas") as Node2D
 	if canvas == null:
+		return false
+	var ctx := {}
+	var mt = ContextMenuActions.move_tool(self)
+	var nt = _QuickAccess.node_tool(self)
+	if mt:
+		if int(mt.get("current_key_mode")) != 0 or bool(mt.get("is_dragging_shape")) or bool(mt.get("is_marquee")):
+			return false
+		ctx = _QuickAccess.resolve(canvas, canvas.get_global_mouse_position())
+	elif nt:
+		# Herramienta de nodos: nodo, tramo, tirador o trazado (fase 3).
+		if int(nt.current_mode) != 0:
+			return false
+		ctx = _QuickAccess.resolve_nodes(nt, canvas.get_global_mouse_position())
+		if ctx.is_empty():
+			return false
+	else:
 		return false
 	if target_node and target_node.visible:
 		target_node.visible = false
 	if is_instance_valid(_quick_card):
 		_quick_card.close()
-	var ctx := _QuickAccess.resolve(canvas, canvas.get_global_mouse_position())
 	_quick_card = _QuickCard.new()
 	var host: Node = get_parent() if get_parent() else self
 	host.add_child(_quick_card)
