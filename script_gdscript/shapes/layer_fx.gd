@@ -1,6 +1,9 @@
 # =============================================================================
 # RUTA: res://script_gdscript/shapes/layer_fx.gd
-# SOMBRAS (proyectada) para IMÁGENES y GRUPOS.
+# SOMBRAS (proyectada) y CONTORNO para IMÁGENES y GRUPOS.
+# 2026-12-13: Contorno de grupo = la silueta de TODO el contenido engordada
+# (antes se guardaba y no se dibujaba: en la Fusión 3D solo se veía el
+# contorno del texto, nunca alrededor del volumen).
 # Antes el panel Efectos las guardaba en el meta "effects" pero nadie las
 # dibujaba: una imagen o un grupo con sombra no proyectaba nada sobre las
 # capas de debajo.
@@ -29,6 +32,7 @@ var _items: Array[RID] = []          # siluetas (hijos de los roots)
 var _mats: Array[ShaderMaterial] = []
 var _sil_mat: ShaderMaterial = null
 var _sig := ""
+static var _DIL_CACHE := {}   # silueta ampliada + triangulación por pieza y grosor
 var _geom_sig := 0
 var _zoom := -1.0
 
@@ -68,7 +72,7 @@ static func shadows_of(s: Node) -> Array:
 	if raw is Array:
 		for fx in FxLight.migrate_list(raw):
 			if fx is Dictionary and bool(fx.get("enabled", true)) \
-					and FxLight.canonical(String(fx.get("type", ""))) == "drop_shadow":
+					and FxLight.canonical(String(fx.get("type", ""))) in ["drop_shadow", "outline"]:
 				out.append(fx)
 	return out
 
@@ -106,7 +110,8 @@ func refresh(force: bool) -> void:
 	var parts: Array = []
 	_collect(shape, Transform2D.IDENTITY, parts, true)
 	var gsig := hash(parts.map(func(p: Array) -> String: return "%d|%s|%s" % [p[0], p[1], p[3]]))
-	if not force and sig == _sig and gsig == _geom_sig:
+	var zoom_jump := _zoom > 0.0 and absf(z / _zoom - 1.0) > 0.2 and sig.contains("utline")
+	if not force and sig == _sig and gsig == _geom_sig and not zoom_jump:
 		if not is_equal_approx(z, _zoom):
 			_zoom = z
 			_update_radius(fx)
@@ -134,12 +139,12 @@ func _collect(n: Node, xf: Transform2D, out: Array, is_root: bool) -> void:
 		out.append([0, xf, fpolys, "fx%d%s" % [fpolys.size(), _PathFxL.local_bounds(n)]])
 	elif n is VectorShape:
 		var polys: Array = (n as VectorShape).get_evaluated_geometry()
-		out.append([0, xf, polys, str(polys.size()) + str(polys[0].size() if polys.size() > 0 else 0) + str((n as VectorShape).get_local_bounding_box(polys[0]) if polys.size() > 0 and polys[0].size() > 2 else Rect2())])
+		out.append([0, xf, polys, str(polys.size()) + str(polys[0].size() if polys.size() > 0 else 0) + str((n as VectorShape).get_local_bounding_box(polys[0]) if polys.size() > 0 and polys[0].size() > 2 else Rect2()) + str(_half_stroke(n)), _half_stroke(n)])
 	elif n is Path2D and n.has_method("get_evaluated_geometry"):
 		# trazados (antes no entraban en la silueta de la sombra del grupo)
 		var ppolys: Array = n.get_evaluated_geometry()
 		if bool(n.get("closed")):
-			out.append([0, xf, ppolys, "p%d%s" % [ppolys.size(), str(ppolys[0].size()) if ppolys.size() > 0 else ""]])
+			out.append([0, xf, ppolys, "p%d%s%.2f" % [ppolys.size(), str(ppolys[0].size()) if ppolys.size() > 0 else "", _half_stroke(n)], _half_stroke(n)])
 		else:
 			for pl in ppolys:
 				out.append([2, xf, [pl, maxf(float(n.get("stroke_width")), 1.0)], "pl%d" % (pl as PackedVector2Array).size()])
@@ -160,11 +165,19 @@ func _collect(n: Node, xf: Transform2D, out: Array, is_root: bool) -> void:
 		return
 	elif n is Node2D and n.has_meta("shape_type") and String(n.get_meta("shape_type")).begins_with("text_"):
 		var dl = n.get_node_or_null("DisplayLabel")
-		if dl and dl.has_method("_get_triangle_polys"):
-			var tp: Array = (dl._get_triangle_polys() as Array).map(func(e): return e["poly"] if e is Dictionary else e)
-			var k := float(maxi(1, dl.get_theme_font_size("font_size"))) / float(maxi(1, int(dl.get("_outline_fs"))))
-			var txf: Transform2D = xf * dl.get_transform() * Transform2D(0.0, Vector2(k, k), 0.0, Vector2.ZERO)
-			out.append([0, txf, tp, "%d%s" % [tp.size(), String(n.get_meta("text", ""))]])
+		if dl and dl.has_method("glyph_shapes"):
+			# contornos REALES de las letras (con sus agujeros), en unidades
+			# del label: el contorno de grupo se amplía con esquinas redondas
+			var txf: Transform2D = xf * dl.get_transform()
+			# trazo de las letras: centrado, la mitad sale fuera
+			var sx := 0.0
+			if dl.has_method("has_stroke") and dl.has_stroke() and dl.stroke_color().a > 0.01:
+				# el trazo va en unidades del TEXTO; el label puede estar
+				# escalado (letra a 8 px × 11,25): pasar a unidades del label
+				sx = dl.stroke_width() * 0.5 / maxf(absf(dl.get_transform().get_scale().x), 0.0001)
+			# las letras se piden al dibujar (y se cachean): el label va como dato
+			out.append([3, txf, dl, "g%s|%d|%s|%s|%.3f" % [String(n.get_meta("text", "")), dl.get_theme_font_size("font_size"),
+				dl.size, String(n.get_meta("font_family", "")), sx], sx])
 		return   # sus hijos son del propio texto, no capas
 	if n.get_script() == get_script():
 		return
@@ -185,30 +198,47 @@ func _rebuild(fx: Array, parts: Array) -> void:
 		RenderingServer.canvas_item_set_parent(root, parent_ci)
 		RenderingServer.canvas_item_set_draw_behind_parent(root, true)
 		RenderingServer.canvas_item_set_draw_index(root, -1 - (fx.size() - i))
-		var blur := maxf(0.0, float(e.get("blur", 6.0)))
-		var spread := maxf(0.0, float(e.get("spread", 0.0)))
-		var margin := (blur * 1.6 + spread + 4.0) * maxf(1.0, _zoom)
-		RenderingServer.canvas_item_set_canvas_group_mode(root, RenderingServer.CANVAS_GROUP_MODE_TRANSPARENT, margin, true, margin, true)
-		var off := Vector2(float(e.get("offset_x", 4.0)), float(e.get("offset_y", 4.0)))
+		var is_ol := FxLight.canonical(String(e.get("type", ""))) == "outline"
+		var blur := 0.0 if is_ol else maxf(0.0, float(e.get("blur", 6.0)))
+		var spread := maxf(0.0, float(e.get("width", 2.0))) if is_ol else maxf(0.0, float(e.get("spread", 0.0)))
+		var ex := 0.0
+		for pp in parts:
+			if (pp as Array).size() > 4:
+				ex = maxf(ex, float(pp[4]))
+		var margin := (blur * 1.6 + spread + ex + 4.0) * maxf(1.0, _zoom)
+		var off := Vector2.ZERO if is_ol else Vector2(float(e.get("offset_x", 4.0)), float(e.get("offset_y", 4.0)))
 		RenderingServer.canvas_item_set_transform(root, Transform2D(0.0, off))
 		if i >= _mats.size():
 			var m := ShaderMaterial.new()
 			m.shader = load(BLUR_SHADER)
 			_mats.append(m)
-		var mat := _mats[i]
-		mat.set_shader_parameter("u_use_tint", true)
-		mat.set_shader_parameter("u_type", 0)
-		mat.set_shader_parameter("u_tint", _col(e.get("color"), Color(0, 0, 0, 0.4)))
-		RenderingServer.canvas_item_set_material(root, mat.get_rid())
+		var ink := Color.WHITE
+		if is_ol:
+			# CONTORNO: color sólido dibujado tal cual, sin sombreado que lea
+			# la pantalla (anidado en un grupo con FILTRO teñía todo el fondo).
+			# Semitransparente: capa sin sombreado para que los solapes no
+			# oscurezcan.
+			var oc := _col(e.get("color"), Color(0, 0, 0, 1))
+			ink = Color(oc.r, oc.g, oc.b, 1.0)
+			if oc.a < 0.999:
+				RenderingServer.canvas_item_set_canvas_group_mode(root, RenderingServer.CANVAS_GROUP_MODE_TRANSPARENT, margin, true, margin, false)
+				RenderingServer.canvas_item_set_modulate(root, Color(1, 1, 1, oc.a))
+		else:
+			RenderingServer.canvas_item_set_canvas_group_mode(root, RenderingServer.CANVAS_GROUP_MODE_TRANSPARENT, margin, true, margin, true)
+			var mat := _mats[i]
+			mat.set_shader_parameter("u_use_tint", true)
+			mat.set_shader_parameter("u_type", 0)
+			mat.set_shader_parameter("u_tint", _col(e.get("color"), Color(0, 0, 0, 0.4)))
+			RenderingServer.canvas_item_set_material(root, mat.get_rid())
 		_roots.append(root)
 		# extensión (spread): silueta engordada con un trazo del grosor pedido
 		for p in parts:
 			var it := RenderingServer.canvas_item_create()
 			RenderingServer.canvas_item_set_parent(it, root)
 			RenderingServer.canvas_item_set_transform(it, p[1])
-			_draw_part(it, p, spread)
+			_draw_part(it, p, spread, ink)
 			_items.append(it)
-		if box.has_area():
+		if box.has_area() and not is_ol:
 			# área mínima del grupo: que el desenfoque no se recorte en el borde
 			var pad := RenderingServer.canvas_item_create()
 			RenderingServer.canvas_item_set_parent(pad, root)
@@ -216,7 +246,42 @@ func _rebuild(fx: Array, parts: Array) -> void:
 			_items.append(pad)
 	_update_radius(fx)
 
-func _draw_part(it: RID, p: Array, spread: float) -> void:
+func _draw_part(it: RID, p: Array, spread: float, ink := Color.WHITE) -> void:
+	# la extensión va en unidades de la pieza (sus pasos pueden estar escalados)
+	var psc := maxf((p[1] as Transform2D).get_scale().x, 0.0001)
+	var grow := spread / psc + (float(p[4]) if p.size() > 4 else 0.0)
+	if int(p[0]) == 3 or (int(p[0]) == 0 and grow > 0.001):
+		# silueta ampliada de verdad (esquinas redondas, agujeros encogidos):
+		# antes, líneas gruesas por triángulo = picos y manchas. Cacheada:
+		# los 24 pasos de una Fusión 3D tienen las MISMAS letras (calcularla
+		# 24 veces por fotograma al arrastrar costaba ~115 ms).
+		if grow > 0.001:   # grosor en pasos del 2 %: los pasos escalados comparten caché
+			grow = exp(round(log(grow) * 50.0) / 50.0)
+		var key := "%d|%s|%.4f" % [int(p[0]), p[3], grow]
+		var mesh: Array = _DIL_CACHE.get(key, [])
+		if not _DIL_CACHE.has(key):
+			var glyphs: Array = (p[2] as Node).glyph_shapes() if int(p[0]) == 3 else [p[2]]
+			for gl in glyphs:
+				for poly_v in _dilate(gl, grow):
+					var poly: PackedVector2Array = poly_v
+					var tri := Geometry2D.triangulate_polygon(poly)
+					if tri.is_empty():
+						var fixp: Array = Geometry2D.offset_polygon(poly, 0.01)
+						if not fixp.is_empty():
+							poly = fixp[0]
+						tri = Geometry2D.triangulate_polygon(poly)
+					if not tri.is_empty():
+						var ring2: PackedVector2Array = poly.duplicate()
+						ring2.append(poly[0])
+						mesh.append([poly, tri, ring2])
+			if _DIL_CACHE.size() > 256:
+				_DIL_CACHE.clear()
+			_DIL_CACHE[key] = mesh
+		var aa := 1.0 / (psc * maxf(_zoom, 0.0001))   # borde suavizado ~1 px de pantalla
+		for m in mesh:
+			RenderingServer.canvas_item_add_triangle_array(it, m[1], m[0], PackedColorArray([ink]))
+			RenderingServer.canvas_item_add_polyline(it, m[2], PackedColorArray([ink]), aa, true)
+		return
 	match int(p[0]):
 		0:
 			for poly in p[2]:
@@ -243,7 +308,8 @@ func _draw_part(it: RID, p: Array, spread: float) -> void:
 
 func _update_radius(fx: Array) -> void:
 	for i in mini(fx.size(), _mats.size()):
-		_mats[i].set_shader_parameter("u_radius", maxf(0.0, float(fx[i].get("blur", 6.0))) * _zoom)
+		var ol := FxLight.canonical(String(fx[i].get("type", ""))) == "outline"
+		_mats[i].set_shader_parameter("u_radius", 0.0 if ol else maxf(0.0, float(fx[i].get("blur", 6.0))) * _zoom)
 
 ## Caja de todas las piezas en espacio de `shape`.
 func _bounds(parts: Array) -> Rect2:
@@ -262,12 +328,71 @@ func _bounds(parts: Array) -> Rect2:
 			2:
 				for q in p[2][0]:
 					pts.append(xf * q)
+			3:
+				var lr := Rect2(Vector2.ZERO, (p[2] as Control).size)
+				for q in [lr.position, lr.end, Vector2(lr.end.x, lr.position.y), Vector2(lr.position.x, lr.end.y)]:
+					pts.append(xf * q)
 	if pts.is_empty():
 		return Rect2()
 	var box := Rect2(pts[0], Vector2.ZERO)
 	for q in pts:
 		box = box.expand(q)
 	return box
+
+## Contornos de UNA pieza (exteriores + agujeros, en cualquier orden y
+## sentido) ampliados `r`: exteriores crecen (esquinas redondas), agujeros
+## encogen, y se devuelven polígonos SIN agujeros listos para triangular.
+static func _dilate(contours: Array, r: float) -> Array:
+	var outers: Array = []
+	var holes: Array = []
+	for i in contours.size():
+		var c: PackedVector2Array = contours[i]
+		if c.size() < 3:
+			continue
+		var inside := false
+		for j in contours.size():
+			if j != i and (contours[j] as PackedVector2Array).size() >= 3 \
+					and absf(_area(contours[j])) > absf(_area(c)) \
+					and Geometry2D.is_point_in_polygon(c[0], contours[j]):
+				inside = not inside   # agujero dentro de agujero = isla
+		if inside:
+			holes.append(c)
+		else:
+			outers.append(c)
+	var grown: Array = []
+	for o in outers:
+		grown.append_array(Geometry2D.offset_polygon(o, r, Geometry2D.JOIN_ROUND) if r > 0.001 else [o])
+	var shrunk: Array = []
+	for h in holes:
+		shrunk.append_array(Geometry2D.offset_polygon(h, -r, Geometry2D.JOIN_ROUND) if r > 0.001 else [h])
+	var out: Array = []
+	for g in grown:
+		if Geometry2D.is_polygon_clockwise(g) != Geometry2D.is_polygon_clockwise(grown[0]) and grown.size() > 1:
+			continue   # agujero que devuelve el propio offset
+		var mine: Array = []
+		for h in shrunk:
+			if (h as PackedVector2Array).size() >= 3 and Geometry2D.is_point_in_polygon(h[0], g):
+				mine.append(h)
+		if mine.is_empty():
+			out.append(g)
+		else:
+			out.append_array(_TextShapeL._cut_holes(g, mine))
+	return out
+
+static func _area(p: PackedVector2Array) -> float:
+	var a := 0.0
+	for i in p.size():
+		a += p[i].cross(p[(i + 1) % p.size()])
+	return a * 0.5
+
+## Mitad del trazo visible de una figura / trazado (sale fuera del borde).
+static func _half_stroke(n: Node) -> float:
+	if not ("stroke_width" in n):
+		return 0.0
+	var c = n.get("stroke_color")
+	if c is Color and (c as Color).a <= 0.01:
+		return 0.0
+	return maxf(0.0, float(n.get("stroke_width"))) * 0.5
 
 static func _col(v, def: Color) -> Color:
 	if v is Color:

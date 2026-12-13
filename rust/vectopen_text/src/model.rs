@@ -284,6 +284,10 @@ pub struct TextDocument {
     pub text: String,
     pub runs: Vec<TextRun>,
     pub para_style: ParagraphStyle,
+    /// Estilo del último texto borrado ENTERO (seleccionar todo y escribir,
+    /// o Retroceso hasta vaciar): lo que se escriba después lo conserva.
+    /// Antes salía con el estilo por defecto (negro, pequeño).
+    pub empty_style: Option<TextStyle>,
 }
 
 impl Default for TextDocument {
@@ -304,6 +308,7 @@ impl TextDocument {
             text: initial_text.to_string(),
             runs,
             para_style: ParagraphStyle::default(),
+            empty_style: None,
         }
     }
 
@@ -329,7 +334,7 @@ impl TextDocument {
         let base_style = if let Some(first) = self.runs.first() {
             first.style.clone()
         } else {
-            TextStyle::default()
+            self.empty_style.clone().unwrap_or_default()
         };
         self.text = new_text.to_string();
         self.runs = if new_len > 0 {
@@ -363,7 +368,7 @@ impl TextDocument {
         if self.runs.is_empty() {
             self.runs.push(TextRun {
                 length: insert_len,
-                style: TextStyle::default(),
+                style: self.empty_style.clone().unwrap_or_default(),
             });
             return;
         }
@@ -405,6 +410,7 @@ impl TextDocument {
         let mut pos = 0;
         let mut new_runs = Vec::new();
 
+        let first_style = self.runs.first().map(|r| r.style.clone());
         for r in self.runs.drain(..) {
             let r_start = pos;
             let r_end = pos + r.length;
@@ -436,6 +442,9 @@ impl TextDocument {
             }
         }
 
+        if new_runs.is_empty() && first_style.is_some() {
+            self.empty_style = first_style;
+        }
         self.runs = new_runs;
         self.merge_runs();
         deleted

@@ -35,6 +35,8 @@ var _end_op: NF
 var _front_top: CheckButton
 var _use_end_col: CheckButton
 var _end_col: ColorPickerButton
+var _side_col: ColorPickerButton
+var _use_side_col: CheckButton
 var _shadow_card: VBoxContainer
 var _shadow_on: CheckButton
 var _shadow_col: ColorPickerButton
@@ -234,6 +236,7 @@ func _build() -> void:
 	_rows["blend_front_on_top"] = [fl, _front_top]
 	var ecl := Label.new()
 	ecl.text = tr("Color final 3D")
+	ecl.tooltip_text = tr("Color del fondo del volumen: el lateral se funde hacia él")
 	ecl.add_theme_font_size_override("font_size", 11)
 	grid.add_child(ecl)
 	_labels.append(ecl)
@@ -253,6 +256,34 @@ func _build() -> void:
 	ec_row.add_child(_end_col)
 	grid.add_child(ec_row)
 	_rows["blend_end_color"] = [ecl, ec_row]
+	# COLOR DEL VOLUMEN (2026-12-13): color propio del lateral de la
+	# extrusión (antes el lateral salía siempre del color de la cara).
+	var scl := Label.new()
+	scl.text = tr("Color del volumen")
+	scl.tooltip_text = tr("Color del lateral de la extrusión (si no, el de la cara)")
+	scl.add_theme_font_size_override("font_size", 11)
+	grid.add_child(scl)
+	_labels.append(scl)
+	var sc_row := HBoxContainer.new()
+	sc_row.add_theme_constant_override("separation", 4)
+	_use_side_col = CheckButton.new()
+	_use_side_col.name = "Blend_use_side_color"
+	_use_side_col.focus_mode = Control.FOCUS_NONE
+	_use_side_col.toggled.connect(func(on: bool) -> void: _commit("blend_use_side_color", on))
+	sc_row.add_child(_use_side_col)
+	_side_col = ColorPickerButton.new()
+	_side_col.name = "Blend_side_color"
+	_side_col.custom_minimum_size = Vector2(44, 22)
+	_side_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_side_col.focus_mode = Control.FOCUS_NONE
+	_side_col.color_changed.connect(func(c: Color) -> void:
+		if not _use_side_col.button_pressed:
+			_use_side_col.set_pressed_no_signal(true)
+			_commit("blend_use_side_color", true)   # elegir color = activarlo
+		_commit("blend_side_color", c))
+	sc_row.add_child(_side_col)
+	grid.add_child(sc_row)
+	_rows["blend_side_color"] = [scl, sc_row]
 	# Sombra proyectada del 3D falso (2026-12-11)
 	_shadow_card = _card(vb, tr("SOMBRA"))
 	var sgrid := GridContainer.new()
@@ -471,6 +502,10 @@ func sync() -> void:
 	var ec_v = BlendScript.read_prop(g, "blend_end_color")
 	if ec_v is Color:
 		_end_col.color = ec_v
+	_use_side_col.set_pressed_no_signal(bool(BlendScript.read_prop(g, "blend_use_side_color")))
+	var sd_v = BlendScript.read_prop(g, "blend_side_color")
+	if sd_v is Color:
+		_side_col.color = sd_v
 	_shadow_on.set_pressed_no_signal(bool(BlendScript.read_prop(g, "blend_shadow")))
 	var sc_v = BlendScript.read_prop(g, "blend_shadow_color")
 	if sc_v is Color:
@@ -485,7 +520,7 @@ func sync() -> void:
 		for n2 in _rows[sk2]:
 			(n2 as Control).modulate.a = 1.0 if sh_on else 0.45
 	_shadow_col.disabled = not sh_on
-	for sk in ["blend_offset_x", "blend_offset_y", "blend_end_scale", "blend_end_rotation", "blend_end_opacity", "blend_front_on_top", "blend_end_color"]:
+	for sk in ["blend_offset_x", "blend_offset_y", "blend_end_scale", "blend_end_rotation", "blend_end_opacity", "blend_front_on_top", "blend_end_color", "blend_side_color"]:
 		for n in _rows[sk]:
 			(n as Control).visible = is_single
 	for n in _rows["blend_mid_scale"]:

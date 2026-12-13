@@ -571,7 +571,7 @@ static func _at(p: PackedVector2Array, cum: PackedFloat32Array, f: float) -> Arr
 static func keys(g: Node2D) -> Array:
 	var out: Array = []
 	for c in g.get_children():
-		if c is Node2D and c.has_meta(END_META):
+		if c is Node2D and c.has_meta(END_META) and not c.has_meta(STEP_META):
 			out.append(c)
 	out.sort_custom(func(x, y) -> bool: return int(x.get_meta(END_META)) < int(y.get_meta(END_META)))
 	return out
@@ -641,6 +641,13 @@ static func rebuild(g: Node2D) -> void:
 				# al arrastrar la barra de pasos.
 				g.set_meta(&"_shadow_reuse", c)
 				continue
+			if c.has_meta(&"_txt_step"):
+				# Pasos de TEXTO del 3D falso: se quedan y se recolocan (crear
+				# 24 textos nuevos en cada movimiento del ratón congelaba).
+				var pool: Array = g.get_meta(&"_txt_pool", [])
+				pool.append(c)
+				g.set_meta(&"_txt_pool", pool)
+				continue
 			g.remove_child(c)
 			c.queue_free()
 	# Cadena A → B → C …: intermedios entre cada par consecutivo de claves; la
@@ -656,9 +663,11 @@ static func rebuild(g: Node2D) -> void:
 			sp_s = outline(S)
 			sc_s = _cum(sp_s, false)
 		_rebuild_single(g, K[0], P, sp_s, sc_s)
+		_drop_text_pool(g)
 		_drop_unused_shadow(g)
 		g.set_meta("_blend_sig", signature(g))
 		return
+	_drop_text_pool(g)
 	_drop_unused_shadow(g)
 	if K.size() < 2:
 		return
@@ -940,6 +949,38 @@ static func _rebuild_single(g: Node2D, A: Node2D, P: Dictionary, spine: PackedVe
 	var base_fill := _get_col(A, "fill_color")
 	var base_stroke := _get_col(A, "stroke_color")
 	var base_sw := float(A.get("stroke_width")) if "stroke_width" in A else 0.0
+	# COLOR DEL VOLUMEN (lateral de la extrusión): si está activo, los pasos
+	# usan ese color en vez del de la cara (y van hacia el color final si
+	# también está activo). Relleno y trazo, para un lateral sólido.
+	var use_side := bool(P.get("use_side_color", false))
+	var side_col := Color.WHITE
+	if use_side:
+		var sd_raw = P.get("side_color", "#b91c1c")
+		side_col = sd_raw if sd_raw is Color else Color.from_string(String(sd_raw), Color(0.73, 0.11, 0.11, 1.0))
+		base_fill = Color(side_col.r, side_col.g, side_col.b, base_fill.a)
+		if base_stroke.a > 0.01:
+			base_stroke = Color(side_col.r, side_col.g, side_col.b, base_stroke.a)
+	# Texto: plantilla serializada UNA vez (sin efectos ni filtros) y pasos
+	# reutilizados si el texto no cambió desde la última vez.
+	var txt_tpl := {}
+	var txt_pool: Array = []
+	var txt_fill = null
+	var txt_stroke = null
+	if is_txt:
+		txt_tpl = _text_step_template(A)
+		var tsig := hash(var_to_str(txt_tpl))
+		if int(g.get_meta(&"_txt_sig", 0)) == tsig:
+			txt_pool = g.get_meta(&"_txt_pool", [])
+			g.remove_meta(&"_txt_pool")
+		g.set_meta(&"_txt_sig", tsig)
+		var ic0: Node = _tree().root.get_node_or_null("InspectorCore") if _tree() else null
+		if ic0 and ic0.has_method("_read"):
+			txt_fill = ic0._read(A, "fill_color")
+			txt_stroke = ic0._read(A, "stroke_color")
+		if use_side:
+			txt_fill = side_col
+			if txt_stroke is Color and (txt_stroke as Color).a > 0.01:
+				txt_stroke = Color(side_col.r, side_col.g, side_col.b, (txt_stroke as Color).a)
 
 	# Si front_on_top es true, pintamos del paso más lejano (t=1) al más cercano
 	# debajo de A, así el texto/figura original queda nítido encima del volumen 3D.
@@ -951,7 +992,9 @@ static func _rebuild_single(g: Node2D, A: Node2D, P: Dictionary, spine: PackedVe
 		for i in range(1, n + 1):
 			indices.append(i)
 
-	var insert_at := A.get_index() if front_top else (A.get_index() + 1)
+	# Pasos reutilizados: casi siempre ya están en su orden; reordenar 24
+	# nodos en cada movimiento del ratón costaba ~4 ms. Se comprueba al final.
+	var placed: Array = []
 	for step_ord in indices.size():
 		var idx: int = indices[step_ord]
 		var lt := ease_t(float(idx) / float(n), ease_mode)
@@ -970,7 +1013,7 @@ static func _rebuild_single(g: Node2D, A: Node2D, P: Dictionary, spine: PackedVe
 
 		var node: Node2D = null
 		if is_txt:
-			node = _text_single_step(A, step_xf, lt, use_col, end_col, end_op)
+			node = _text_single_step(A, step_xf, lt, use_col, end_col, end_op, txt_tpl, txt_pool, txt_fill, txt_stroke)
 		elif is_ln:
 			var la := A as Line2D
 			var ln := Line2D.new()
@@ -979,7 +1022,8 @@ static func _rebuild_single(g: Node2D, A: Node2D, P: Dictionary, spine: PackedVe
 				lpts.append(step_xf * (A.transform * v))
 			ln.points = lpts
 			ln.width = la.width * sc
-			ln.default_color = mix_col(la.default_color, end_col, lt) if use_col else la.default_color
+			var l0: Color = Color(side_col.r, side_col.g, side_col.b, la.default_color.a) if use_side else la.default_color
+			ln.default_color = mix_col(l0, end_col, lt) if use_col else l0
 			ln.width_curve = la.width_curve
 			ln.joint_mode = la.joint_mode
 			ln.begin_cap_mode = la.begin_cap_mode
@@ -1016,15 +1060,35 @@ static func _rebuild_single(g: Node2D, A: Node2D, P: Dictionary, spine: PackedVe
 
 		if node == null:
 			continue
-		node.name = "Paso %d" % idx
+		var nm := "Paso %d" % idx
+		if String(node.name) != nm:   # renombrar comprueba los hermanos: caro
+			node.name = nm
 		_mark_step(node, idx - 1)
-		g.add_child(node)
-		if front_top:
-			g.move_child(node, A.get_index())
-		else:
-			g.move_child(node, mini(insert_at + step_ord, g.get_child_count() - 1))
+		if node.get_parent() != g:
+			g.add_child(node)
+		placed.append(node)
 		if node is Line2D and node.has_meta("brush_style"):
 			load("res://script_gdscript/shapes/brush_stroke_render.gd").attach(node)
+	# Orden final: pasos del más lejano al más cercano y la cara ENCIMA
+	# (front_on_top) o la cara debajo y luego los pasos. Solo se reordena si
+	# hace falta. (Ojo: move_child(n, índice_de_A) con n ANTES de A lo deja
+	# DETRÁS de A: así la cara acababa tapada por el volumen.)
+	if not placed.is_empty():
+		var first := A.get_index() - placed.size() if front_top else A.get_index() + 1
+		var ordered := true
+		for i in placed.size():
+			if (placed[i] as Node).get_index() != first + i:
+				ordered = false
+				break
+		if not ordered:
+			if not front_top:
+				g.move_child(A, -1)
+			for pn in placed:
+				g.move_child(pn, -1)
+			if front_top:
+				g.move_child(A, -1)
+	if not txt_pool.is_empty():
+		g.set_meta(&"_txt_pool", txt_pool)   # sobrantes (menos pasos): fuera
 	if bool(P.get("shadow", false)) and ra.size() >= 3 and not is_ln:
 		_add_single_shadow(g, ra, n, P, ca, cb, end_sc, end_rot, ease_mode, orient, spine, scum)
 
@@ -1106,28 +1170,82 @@ static func _add_single_shadow(g: Node2D, ra: PackedVector2Array, n: int, P: Dic
 	g.add_child(vp)
 	g.move_child(vp, 0)
 
-static func _text_single_step(a: Node2D, step_xf: Transform2D, t: float, use_col: bool, end_col: Color, end_op: float) -> Node2D:
+## Claves visuales que NO pasan a los pasos del volumen: los efectos y
+## filtros son de la CARA delantera (como el 3D de Illustrator). Copiarlos a
+## 24 pasos multiplicaba el coste por 24 (10 efectos + 5 filtros = 360 capas:
+## congelaba la app al arrastrar un indicador).
+const STEP_DROP_KEYS := ["fx", "filters", "layer_fx", "custom_shader", "material", "fx_meta", "children"]
+
+static func _text_step_template(a: Node2D) -> Dictionary:
 	var CS = load("res://scripts/canvas/canvas_serializer.gd")
 	var d: Dictionary = CS._serialize_element(a)
-	var holder := Node2D.new()
-	CS.instantiate_elements(holder, [d])
-	if holder.get_child_count() == 0:
+	for k in STEP_DROP_KEYS:
+		d.erase(k)
+	for k in ["pos", "rot", "scale", "name", STEP_META, END_META, SPINE_META]:
+		d.erase(k)   # una copia NO es clave de la fusión (keys() la tomaba por la cara)
+	return d
+
+static func _drop_text_pool(g: Node2D) -> void:
+	if not g.has_meta(&"_txt_pool"):
+		return
+	for c in g.get_meta(&"_txt_pool"):
+		if is_instance_valid(c):
+			if (c as Node).get_parent():
+				(c as Node).get_parent().remove_child(c)
+			(c as Node).queue_free()
+	g.remove_meta(&"_txt_pool")
+
+static func _text_single_step(a: Node2D, step_xf: Transform2D, t: float, use_col: bool, end_col: Color, end_op: float,
+		tpl: Dictionary = {}, pool: Array = [], fill0 = null, stroke0 = null) -> Node2D:
+	var n: Node2D = null
+	var reused := false
+	while not pool.is_empty() and n == null:
+		var cand = pool.pop_front()   # mismo orden que el bucle: cada paso conserva su nombre
+		if is_instance_valid(cand):
+			n = cand
+			reused = true
+	if n == null:
+		var CS = load("res://scripts/canvas/canvas_serializer.gd")
+		var d: Dictionary = tpl.duplicate(true) if not tpl.is_empty() else _text_step_template(a)
+		d["pos"] = [0.0, 0.0]
+		d["rot"] = 0.0
+		d["scale"] = [1.0, 1.0]
+		d["name"] = String(a.name)
+		var holder := Node2D.new()
+		CS.instantiate_elements(holder, [d])
+		if holder.get_child_count() == 0:
+			holder.free()
+			return null
+		n = holder.get_child(0)
+		holder.remove_child(n)
 		holder.free()
-		return null
-	var n: Node2D = holder.get_child(0)
-	holder.remove_child(n)
-	holder.free()
+		for mk in [END_META, SPINE_META]:
+			if n.has_meta(mk):
+				n.remove_meta(mk)
+		n.set_meta(&"_txt_step", true)
 	var xf := step_xf * a.transform
 	n.position = xf.origin
 	n.rotation = xf.get_rotation()
 	n.scale = xf.get_scale()
 	n.modulate.a = lerpf(a.modulate.a, a.modulate.a * end_op, t)
-	if use_col:
-		var ic: Node = _tree().root.get_node_or_null("InspectorCore") if _tree() else null
-		if ic and ic.has_method("_read") and ic.has_method("_write_prop"):
-			var ca = ic._read(a, "fill_color")
-			if ca is Color:
-				ic._write_prop(n, "fill_color", mix_col(ca, end_col, t))
+	var ic: Node = _tree().root.get_node_or_null("InspectorCore") if _tree() else null
+	if ic and ic.has_method("_read") and ic.has_method("_write_prop"):
+		var ca = fill0 if fill0 != null else ic._read(a, "fill_color")
+		var cs = stroke0 if stroke0 != null else ic._read(a, "stroke_color")
+		# el lateral se oscurece hacia el color final: relleno Y trazo (como
+		# en las figuras; antes el trazo del texto quedaba sin sombrear)
+		# lo último escrito se guarda en el paso: leer por el inspector 48
+		# veces por movimiento costaba ~5 ms
+		if ca is Color:
+			var want_f: Color = mix_col(ca, end_col, t) if use_col else ca
+			if not reused or n.get_meta(&"_b3d_f", null) != want_f:
+				ic._write_prop(n, "fill_color", want_f)
+				n.set_meta(&"_b3d_f", want_f)
+		if cs is Color and (cs as Color).a > 0.01:
+			var want_s: Color = mix_col(cs, end_col, t) if use_col else cs
+			if not reused or n.get_meta(&"_b3d_s", null) != want_s:
+				ic._write_prop(n, "stroke_color", want_s)
+				n.set_meta(&"_b3d_s", want_s)
 	return n
 
 ## Un paso (trazado o polígono con degradado) entre las piezas `a` y `b`.
@@ -1600,6 +1718,7 @@ const PROPS := ["blend_steps", "blend_step_mode", "blend_spacing", "blend_orient
 	"blend_ease", "blend_bend", "blend_mid_scale", "blend_color_space",
 	"blend_offset_x", "blend_offset_y", "blend_end_scale", "blend_end_rotation",
 	"blend_end_opacity", "blend_front_on_top", "blend_use_end_color", "blend_end_color",
+	"blend_use_side_color", "blend_side_color",
 	"blend_shadow", "blend_shadow_color", "blend_shadow_opacity", "blend_shadow_x", "blend_shadow_y", "blend_shadow_blur"]
 
 static func handles(prop: String) -> bool:
@@ -1629,6 +1748,10 @@ static func read_prop(n: Node, prop: String) -> Variant:
 		"blend_end_color":
 			var ec = p.get("end_color", "#1e293b")
 			return ec if ec is Color else Color.from_string(String(ec), Color(0.12, 0.16, 0.23, 1.0))
+		"blend_use_side_color": return bool(p.get("use_side_color", false))
+		"blend_side_color":
+			var sdc = p.get("side_color", "#b91c1c")
+			return sdc if sdc is Color else Color.from_string(String(sdc), Color(0.73, 0.11, 0.11, 1.0))
 		"blend_shadow": return bool(p.get("shadow", false))
 		"blend_shadow_color":
 			var sc = p.get("shadow_color", "#0f172a")
@@ -1661,6 +1784,8 @@ static func write_prop(n: Node, prop: String, value: Variant) -> void:
 		"blend_front_on_top": p["front_on_top"] = bool(value)
 		"blend_use_end_color": p["use_end_color"] = bool(value)
 		"blend_end_color": p["end_color"] = (value as Color).to_html(true) if value is Color else String(value)
+		"blend_use_side_color": p["use_side_color"] = bool(value)
+		"blend_side_color": p["side_color"] = (value as Color).to_html(true) if value is Color else String(value)
 		"blend_shadow": p["shadow"] = bool(value)
 		"blend_shadow_color": p["shadow_color"] = (value as Color).to_html(false) if value is Color else String(value)
 		"blend_shadow_opacity": p["shadow_opacity"] = clampf(float(value) / 100.0, 0.0, 1.0)
@@ -1681,6 +1806,18 @@ static func on_history_step() -> void:
 		(func() -> void:
 			_scheduled = false
 			sync_now()).call_deferred()
+
+## Al escribir en un texto que es clave de una fusión (la cara del 3D
+## falso): rehacerla EN VIVO, agrupando las teclas (espera `delay`). Antes el
+## volumen seguía con el texto viejo hasta salir de la edición.
+static var _soon_pending := false
+static func sync_soon(n: Node, delay := 0.15) -> void:
+	if _soon_pending or _tree() == null or blend_of(n) == null:
+		return
+	_soon_pending = true
+	_tree().create_timer(delay).timeout.connect(func() -> void:
+		_soon_pending = false
+		sync_now())
 
 static func sync_now() -> int:
 	if _tree() == null:
@@ -1708,3 +1845,13 @@ static func adopt(g: Node) -> void:
 		for c in g.get_children():
 			if c.has_meta(STEP_META):
 				c.set_meta(&"_vectopen_internal", true)
+		# Los pasos son internos y el guardado los omite (no llenan Capas):
+		# al reabrir hay que rehacerlos. Antes la fusión volvía SIN pasos
+		# (9 figuras → 3) y «Expandir» no daba nada.
+		(func() -> void:
+			if not is_instance_valid(g) or not g.is_inside_tree():
+				return
+			for c in g.get_children():
+				if c.has_meta(STEP_META) and not c.has_meta(&"_blend_shadow"):
+					return
+			rebuild(g)).call_deferred()

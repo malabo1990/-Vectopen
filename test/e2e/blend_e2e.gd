@@ -250,7 +250,7 @@ func _run() -> void:
 	K.check("5 pasos intermedios", steps(g).size() == 5, str(steps(g).size()))
 	await RenderingServer.frame_post_draw
 	var img := root.get_texture().get_image()
-	var mid_p: Vector2 = K.canvas.get_viewport().get_canvas_transform() * (ab.global_position + Vector2(500, 300))
+	var mid_p: Vector2 = K.canvas.get_viewport().get_canvas_transform() * (ab.global_position + Vector2(470, 335))   # al lado de los tiradores del centro
 	var c: Color = img.get_pixelv(Vector2i(mid_p))
 	K.check("en el centro, un color intermedio (morado)", c.r > 0.3 and c.b > 0.3 and c.g < 0.4, str(c))   # morado (mezcla perceptual)
 	await K.shot("fusion")

@@ -453,6 +453,12 @@ func _group_rect(g: CanvasGroup, dl) -> Rect2:
 		radius = float(e.get("size", e.get("radius", 20.0))) + float(e.get("soften", 0.0))
 	elif canonical(String(e.get("type", ""))) == "outline":
 		radius = float(e.get("width", 2.0))
+	if canonical(String(e.get("type", ""))) in ["outline", "drop_shadow"]:
+		# rodean también el trazo de la letra (_stroke_extra)
+		var mx := 0.0
+		for v in _stroke_extra(dl, 1.0).values():
+			mx = maxf(mx, float(v))
+		radius += mx
 	var bt := String(e.get("blur_type", "gaussian"))
 	if bt == "radial":
 		return r.grow(r.size.length() * 0.5 * radius / 50.0 + 6.0)
@@ -471,17 +477,17 @@ func _bake() -> void:
 	var groups: Array = _group_list().duplicate()
 	if groups.is_empty():
 		return
+	if maxf(0.05, shape.get_global_transform_with_canvas().get_scale().x) * 1.25 > BAKE_MAX_SC:
+		# MUY cerca: la textura (máx. 4 px por unidad) se veía a escalones
+		# ampliada ×5-×20; en vivo se pinta a la resolución de la pantalla
+		# (y con tanto zoom hay pocos textos a la vista). ANTES de vaciar
+		# _baked: si no, _unbake no reponía los grupos ni quitaba la textura.
+		_unbake()
+		return
 	_baking = true
 	var old: Array = _baked.duplicate()
 	_baked.clear()
 	var z := maxf(0.05, shape.get_global_transform_with_canvas().get_scale().x)
-	if z * 1.25 > BAKE_MAX_SC:
-		# MUY cerca: la textura (máx. 4 px por unidad) se veía a escalones
-		# ampliada ×5-×20; en vivo se pinta a la resolución de la pantalla
-		# (y con tanto zoom hay pocos textos a la vista)
-		_unbake()
-		_baking = false
-		return
 	var sc := clampf(z * 1.25, 1.0, BAKE_MAX_SC)     # px de textura por unidad del texto
 	var jobs: Array = []
 	for g in groups:
@@ -629,8 +635,14 @@ func _draw_kind(d: Node2D) -> void:
 		"glyphs_offset":   # sombra: glifos desplazados (+ extensión)
 			var off := Vector2(float(e.get("offset_x", 4.0)), float(e.get("offset_y", 4.0)))
 			d.draw_set_transform_matrix(Transform2D(0.0, off) * xf)
-			for p in polys:
-				d.draw_colored_polygon(p["poly"], Color.WHITE)
+			var sx := _stroke_extra(dl, k)
+			if sx.is_empty():
+				for p in polys:
+					d.draw_colored_polygon(p["poly"], Color.WHITE)
+			else:
+				# la sombra es de la letra CON su trazo
+				for poly in _outline_polys(d, polys, 0.0, sx):
+					d.draw_colored_polygon(poly, Color.WHITE)
 			var spread := float(e.get("spread", 0.0))
 			if spread > 0.05:
 				_stroke_all(d, dl, Color.WHITE, spread * 2.0 / k)
@@ -639,7 +651,10 @@ func _draw_kind(d: Node2D) -> void:
 			if canonical(String(e.get("type", ""))) == "outline":
 				# Contorno: glifos DILATADOS `width` (offset geométrico exacto,
 				# esquinas redondeadas) — sin anillos ni festones.
-				for poly in _outline_polys(d, polys, maxf(0.5, float(e.get("width", 2.0))) / k):
+				# …alrededor de lo que SE VE: con trazo de letra, desde su borde
+				# exterior (como el Trazo de capa de Photoshop). Antes nacía del
+				# borde de la letra y el trazo lo tapaba.
+				for poly in _outline_polys(d, polys, maxf(0.5, float(e.get("width", 2.0))) / k, _stroke_extra(dl, k)):
 					d.draw_colored_polygon(poly, Color.WHITE)
 			else:
 				for p in polys:
@@ -712,13 +727,36 @@ func _draw_kind(d: Node2D) -> void:
 ## el offset de TODAS las letras cada vez.
 var _ol_cache: Dictionary = {"w": -1.0, "src": null, "out": []}
 
-func _outline_polys(_d: Node2D, polys: Array, w: float) -> Array:
-	if is_equal_approx(float(_ol_cache["w"]), w) and is_same(_ol_cache["src"], polys):
+## Medio trazo de letra por run (unidades de los glifos): {run: extra}.
+## Vacío si el texto no tiene trazo visible.
+func _stroke_extra(dl, k: float) -> Dictionary:
+	if not dl.has_method("_effective_runs") or not dl.has_method("stroke_width"):
+		return {}
+	var out := {}
+	var runs: Array = dl._effective_runs()
+	var def_w: float = dl.stroke_width()
+	var def_c: Color = dl.stroke_color() if dl.has_method("stroke_color") else Color.BLACK
+	for i in maxi(1, runs.size()):
+		var r: Dictionary = runs[i] if i < runs.size() and runs[i] is Dictionary else {}
+		var w := float(r.get("stroke_width", def_w))
+		var c: Color = r.get("stroke_color", def_c) if r.get("stroke_color", def_c) is Color else def_c
+		if w > 0.001 and c.a > 0.001:
+			out[i] = w * 0.5 / maxf(k, 0.000001)
+	return out
+
+func _outline_polys(_d: Node2D, polys: Array, w: float, extra: Dictionary = {}) -> Array:
+	var ck := w + float(hash(extra)) * 1e-12 if not extra.is_empty() else w
+	if is_equal_approx(float(_ol_cache["w"]), ck) and is_same(_ol_cache["src"], polys) and _ol_cache.get("x", {}) == extra:
 		return _ol_cache["out"]
 	var out: Array = []
+	var w0 := w
 	for p in polys:
 		var src := PackedVector2Array(p["poly"])
 		if src.size() < 3:
+			continue
+		w = w0 + float(extra.get(int(p.get("run", 0)), 0.0))
+		if w <= 0.001:
+			out.append(src)
 			continue
 		# Caché POR LETRA independiente de su posición: al escribir solo se
 		# calcula el contorno de las letras nuevas (antes +6 ms por cambio).
@@ -734,7 +772,7 @@ func _outline_polys(_d: Node2D, polys: Array, w: float) -> Array:
 		var back := Transform2D(0.0, origin)
 		for poly in res:
 			out.append(back * PackedVector2Array(poly))
-	_ol_cache = {"w": w, "src": polys, "out": out}
+	_ol_cache = {"w": ck, "src": polys, "out": out, "x": extra}
 	return out
 
 static func _largest(polys: Array) -> PackedVector2Array:

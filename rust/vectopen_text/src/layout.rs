@@ -874,13 +874,31 @@ impl LayoutEngine {
                                     } else {
                                         oversampling
                                     };
-                                    if vector {
+                                    // El TRAZO va siempre en vectorial: el contorno
+                                    // rasterizado de la fuente salía con otro grosor
+                                    // (≈0,28 × ancho hacia fuera) que el vectorial de
+                                    // zoom alto, y al acercar el trazo «engordaba» y
+                                    // tapaba los efectos. Así mide lo mismo a todo zoom:
+                                    // centrado en el borde, la mitad hacia fuera (como
+                                    // el trazo de formas y pinceles).
+                                    if pass == 0 && !vector {
+                                        if st.stroke_width > 0.001 && st.stroke_color.a > 0.001 {
+                                            // Letra entera, SIN recorte a la pantalla y sin
+                                            // marcar modo vectorial: con recorte, mover el
+                                            // texto (fusión 3D con 24 copias) obligaba a
+                                            // redibujar cada copia en cada fotograma.
+                                            let mut sc = st.stroke_color;
+                                            sc.a *= st.opacity;
+                                            draw_glyph(&ts, fr, index, font_size, st.stroke_width,
+                                                screen_px, gp, sc, canvas_rid, None);
+                                        }
+                                    } else if vector {
                                         used_vector = true;
                                         if pass == 0 {
                                             if st.stroke_width > 0.001 && st.stroke_color.a > 0.001 {
                                                 let mut sc = st.stroke_color;
                                                 sc.a *= st.opacity;
-                                                draw_glyph(&ts, fr, index, font_size, st.stroke_width.round(),
+                                                draw_glyph(&ts, fr, index, font_size, st.stroke_width,
                                                     screen_px, gp, sc, canvas_rid, cull);
                                             }
                                         } else {

@@ -10,6 +10,8 @@ class_name MoveTool
 extends "res://script_gdscript/tools/move/move_tool_draw.gd"
 const _SelectPrefs = preload("res://script_gdscript/tools/move/select_prefs.gd")
 const _TableEditRef = preload("res://script_gdscript/shapes/table.gd")
+const _BlendEditRef = preload("res://script_gdscript/shapes/blend.gd")
+const _TextBoxEditRef = preload("res://script_gdscript/text/text_box.gd")
 const _CadSolverLive = preload("res://script_gdscript/cad/parametric_solver.gd")
 const _TextInShapeLive = preload("res://script_gdscript/text/text_in_shape.gd")
 const _TextOnPathLive = preload("res://script_gdscript/text/text_on_path.gd")
@@ -366,6 +368,27 @@ func _on_double_click(gm: Vector2) -> bool:
 			letra = h2
 		if letra is Path2D:
 			hit = letra
+	# FUSIÓN (3D falso o de varios objetos): doble clic en la cara O en el
+	# volumen = editar el TEXTO de la clave (la que está bajo el cursor; si no,
+	# la cara). Antes entraba al grupo y seleccionaba el hijo sin editar: había
+	# que adivinar más clics. Al terminar, la fusión, su contorno y sus
+	# filtros se rehacen solos (historial → Blend.sync_now).
+	var forced_text: Node2D = null
+	var bl: Node2D = hit if _BlendEditRef.is_blend(hit) else _BlendEditRef.blend_of(hit)
+	if is_instance_valid(bl):
+		var ks: Array = _BlendEditRef.keys(bl)
+		var pick: Node2D = null
+		for kn in ks:
+			if _BlendEditRef._is_text(kn) and _TextBoxEditRef.global_rect(kn).has_point(gm):
+				pick = kn
+		if pick == null:
+			for kn in ks:
+				if _BlendEditRef._is_text(kn):
+					pick = kn
+					break
+		if pick != null:
+			hit = pick
+			forced_text = pick
 	# TABLA: doble clic = escribir en la celda bajo el cursor (también vacía)
 	var tbl = _TableEditRef.table_of(hit)
 	if tbl != null:
@@ -397,7 +420,7 @@ func _on_double_click(gm: Vector2) -> bool:
 			var para_tool = canvas._new_tool(script_para)
 			canvas.change_tool(para_tool)
 			para_tool.target_artboard = frame
-			para_tool._check_and_trigger_edit_at(frame.to_local(gm))
+			para_tool._check_and_trigger_edit_at(frame.to_local(gm), forced_text)
 			return true
 			
 		# 2. BLINDAJE PARA TÍTULOS DE TEXTO
@@ -417,7 +440,7 @@ func _on_double_click(gm: Vector2) -> bool:
 			title_tool.target_artboard = frame
 
 			if title_tool.has_method("_check_and_trigger_edit_at"):
-				title_tool._check_and_trigger_edit_at(frame.to_local(gm))
+				title_tool._check_and_trigger_edit_at(frame.to_local(gm), forced_text)
 			return true
 			
 	# 3. BLINDAJE PARA EDICIÓN DE NODOS COLES (VECTORES Y CURVAS BEZIER)

@@ -78,6 +78,9 @@ const PROPS := [
 	"table_align", "table_header_bg", "table_header_fg", "table_cell_bg", "table_zebra_bg",
 	"table_text_color", "table_border_color",
 	"blend_steps", "blend_step_mode", "blend_spacing", "blend_orient", "blend_rot_scale", "blend_ease", "blend_bend", "blend_mid_scale", "blend_color_space",
+	# 3D falso (fusión de 1 objeto): sin estar aquí, el panel Fusión no
+	# aplicaba desplazamiento, escala/giro final, colores ni sombra (2026-12-13)
+	"blend_offset_x", "blend_offset_y", "blend_end_scale", "blend_end_rotation", "blend_end_opacity", "blend_front_on_top", "blend_use_end_color", "blend_end_color", "blend_use_side_color", "blend_side_color", "blend_shadow", "blend_shadow_color", "blend_shadow_opacity", "blend_shadow_x", "blend_shadow_y", "blend_shadow_blur",
 	"lamp_type", "lamp_color", "lamp_energy", "lamp_radius", "lamp_angle", "lamp_falloff", "lamp_mode", "lamp_shadows",
 	"lamp_cone", "lamp_shadow_color", "lamp_shadow_soft", "lamp_shadow_length", "lamp_shadow_fade", "lamp_height", "lamp_page_only", "lamp_group_only", "lamp_length", "lamp_pattern", "lamp_gobo_path", "lamp_targets_only", "lamp_targets", "casts_shadow", "group_shadow_joint",
 	"layout_mode", "layout_gap", "layout_row_gap", "layout_padding",

@@ -302,6 +302,7 @@ func _on_vrt_text_changed(new_text: String) -> void:
 	if vrt == null:
 		return
 	current_editing_shape.set_meta("text", new_text)
+	load("res://script_gdscript/shapes/blend.gd").sync_soon(current_editing_shape)   # Fusión 3D en vivo
 	current_editing_shape.set_meta("runs", vrt.get_runs_meta())
 	var display_label: Control = current_editing_shape.get_node_or_null("DisplayLabel")
 	if display_label:

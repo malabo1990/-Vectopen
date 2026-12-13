@@ -71,6 +71,13 @@ static func _safe_set_runs_meta(vrt, raw_runs) -> void:
 func _switch_to_move_tool(shape: Node2D) -> void:
 	if not (is_instance_valid(canvas) and canvas.has_method("change_tool")):
 		return
+	# Texto que es la cara de una FUSIÓN (3D falso): al terminar de editar
+	# vuelve a quedar seleccionada la fusión entera, no el hijo (si no, el
+	# siguiente efecto o filtro iba solo al texto y no a todo el 3D).
+	if is_instance_valid(shape):
+		var bl = load("res://script_gdscript/shapes/blend.gd").blend_of(shape)
+		if is_instance_valid(bl):
+			shape = bl
 	var move_tool_script = load("res://script_gdscript/tools/MoveTool.gd")
 	if move_tool_script == null:
 		return

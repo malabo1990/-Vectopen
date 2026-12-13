@@ -143,10 +143,10 @@ fn build_mesh(ts: &Gd<TextServer>, font_rid: Rid, index: i64, tol: f32, stroke_r
 
     let mut buf: VertexBuffers<Vector2, u32> = VertexBuffers::new();
     if stroke_ref > 0.0 {
-        // outline_size de Godot crece hacia fuera y hacia dentro del borde:
-        // línea centrada en el contorno con ese grosor a cada lado.
+        // Trazo CENTRADO en el contorno con el grosor total indicado (mitad
+        // fuera, mitad dentro), como el de las formas.
         let opts = StrokeOptions::tolerance(tol)
-            .with_line_width(stroke_ref * 2.0)
+            .with_line_width(stroke_ref)
             .with_line_join(LineJoin::Round);
         StrokeTessellator::new()
             .tessellate_path(&path, &opts, &mut BuffersBuilder::new(&mut buf, |v: StrokeVertex| {
