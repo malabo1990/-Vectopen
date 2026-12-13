@@ -170,7 +170,7 @@ func _build_ui() -> void:
 	tabs.add_theme_constant_override("separation", 6)
 	box.add_child(tabs)
 	box.move_child(tabs, (_title.get_index() + 1) if _title else 0)
-	for t in [["list", "Atajos"], ["keys", "Teclado"], ["mouse", "Ratón"]]:
+	for t in [["list", "Atajos"], ["keys", "Teclado"], ["mouse", "Ratón"], ["tablet", "Tableta"]]:
 		var b := Button.new()
 		b.name = "Tab_" + String(t[0])
 		b.text = tr(String(t[1]))
@@ -223,6 +223,17 @@ func _build_ui() -> void:
 	_pages["list"] = list_page
 	_pages["keys"] = _build_keyboard_page(box)
 	_pages["mouse"] = _build_mouse_page(box)
+	# Tableta gráfica (Wacom, Huion, XP-Pen…) sin el programa del fabricante
+	var tab_page := ScrollContainer.new()
+	tab_page.name = "PageTablet"
+	tab_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	tab_page.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	box.add_child(tab_page)
+	var tab_body: Control = load("res://script_gdscript/ui/tablet_panel.gd").new()
+	tab_body.name = "TabletSettings"
+	tab_body.font_px = 10   # Smart: interfaz a 10 px
+	tab_page.add_child(tab_body)
+	_pages["tablet"] = tab_page
 	show_tab("list")
 
 func show_tab(id: String) -> void:
@@ -234,6 +245,10 @@ func show_tab(id: String) -> void:
 		(_tabs[k] as Button).set_pressed_no_signal(k == id)
 	if id == "keys":
 		_refresh_keyboard()
+	if is_instance_valid(_scheme_opt):
+		_scheme_opt.get_parent().visible = id in ["list", "keys"]
+	if _title:
+		_title.text = tr("Tableta gráfica") if id == "tablet" else tr("Teclado y ratón")
 	_restyle()
 
 func _build_keyboard_page(box: Control) -> Control:
@@ -767,6 +782,10 @@ func _restyle() -> void:
 		var sl := _scheme_opt.get_parent().get_child(0) as Label
 		if sl:
 			sl.add_theme_color_override("font_color", sec)
+	if _pages.has("tablet") and is_instance_valid(_pages["tablet"]):
+		var tb = _pages["tablet"].get_node_or_null("TabletSettings")
+		if tb:
+			tb._restyle()
 	var bad := Color("#e5484d")
 	var sb := ProUIStyle.flat(bg, 12, border, 0, 0)
 	sb.shadow_color = Color(0, 0, 0, 0.3 if ProUIStyle.is_dark() else 0.12)

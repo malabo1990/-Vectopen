@@ -70,6 +70,7 @@ const CATEGORIES := [
 	["regla", "Reglas y guías", "res://icon/UI/ruler-combine.svg", "Reglas del lienzo, guías y sus colores."],
 	["snap_section", "Ajuste (imán)", "res://icon/UI/magnet.svg", "Ajuste inteligente a objetos, guías y cuadrícula."],
 	["edicion", "Edición y archivos", "res://icon/UI/folder.svg", "Guardado automático, selección, cursor, deshacer y app predeterminada."],
+	["tableta", "Tableta gráfica", "res://icon/UI/pen-tablet-connect-usb.svg", "Presión, botones y goma del lápiz para Wacom, Huion, XP-Pen… sin el programa del fabricante."],
 	["paneles", "Paneles", "res://icon/UI/window-tabs.svg", "Paneles flotantes visibles en el modo Smart."],
 	["ia", "Integraciones IA", "res://icon/UI/brain.svg", "Servidor MCP para que un agente de IA trabaje con Vectopen."],
 ]
@@ -222,6 +223,13 @@ func _finish_layout() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	_split_theme_page()
+	# Tableta gráfica (2026-12-13): misma página que la pestaña Tableta del
+	# panel Teclado y ratón, para tenerla también en Moderno, Pro y Clásico.
+	if _cont.get_node_or_null("tableta") == null:
+		var tab_page: Control = load("res://script_gdscript/ui/tablet_panel.gd").new()
+		tab_page.name = "tableta"
+		tab_page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_cont.add_child(tab_page)
 	_pages.clear()
 	_cats.clear()
 	_cat_buttons.clear()
