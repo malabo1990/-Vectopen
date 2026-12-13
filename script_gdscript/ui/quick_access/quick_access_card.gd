@@ -11,6 +11,7 @@ extends PanelContainer
 signal closed
 
 const QA = preload("res://script_gdscript/ui/quick_access/quick_access.gd")
+const CMA = preload("res://script_gdscript/ui/context_menu_actions.gd")
 const FONT_PX := 10
 const COLS := 4
 
@@ -20,6 +21,9 @@ var on_more: Callable = Callable()    # abre el panel completo (Alt + clic derec
 var _vbox: VBoxContainer
 var _title: Label
 var _buttons: Array = []
+# Vista en vivo de un valor (pasar el ratón): propiedad y valores de antes.
+var _live_prop := ""
+var _live_before := {}
 
 func _init() -> void:
 	name = "QuickAccessCard"
@@ -47,6 +51,7 @@ func open(context: Dictionary, screen_pos: Vector2) -> void:
 	global_position = Vector2(maxf(8.0, p.x), maxf(8.0, p.y))
 
 func close() -> void:
+	_end_preview()
 	if not is_queued_for_deletion():
 		closed.emit()
 		queue_free()
@@ -148,6 +153,19 @@ func _values_row(kind: String) -> void:
 			l.text = tr("Tamaño")
 			for v in [12, 18, 24, 36, 48, 72]:
 				row.add_child(_chip(str(v), "font_size", v))
+		"stroke_width":
+			l.text = tr("Grosor")
+			for v in [0.0, 1.0, 2.0, 4.0, 8.0, 16.0]:
+				row.add_child(_chip(tr("Sin") if v == 0.0 else str(int(v)), "stroke_width", v))
+		"corner_radius":
+			l.text = tr("Radio")
+			for v in [0.0, 4.0, 8.0, 16.0, 32.0, 64.0]:
+				row.add_child(_chip(str(int(v)), "corner_radius", v))
+		"corner_this":
+			l.text = tr("Esta esquina")
+			var prop := "corner_" + String(ctx.get("corner", "tl"))
+			for v in [0.0, 8.0, 16.0, 32.0, 64.0]:
+				row.add_child(_chip(str(int(v)), prop, v))
 	_vbox.add_child(row)
 
 func _swatch(c: Color, prop: String) -> Button:
@@ -159,9 +177,7 @@ func _swatch(c: Color, prop: String) -> Button:
 	b.add_theme_stylebox_override("normal", ProUIStyle.flat(c, 4, border))
 	b.add_theme_stylebox_override("hover", ProUIStyle.flat(c, 4, ProUIStyle.col("ACCENT")))
 	b.add_theme_stylebox_override("pressed", ProUIStyle.flat(c, 4, ProUIStyle.col("ACCENT")))
-	b.pressed.connect(func() -> void:
-		QA.apply_value(prop, c, self)
-		close())
+	_live_hooks(b, prop, c)
 	return b
 
 func _chip(text: String, prop: String, value) -> Button:
@@ -173,10 +189,65 @@ func _chip(text: String, prop: String, value) -> Button:
 	b.add_theme_stylebox_override("normal", ProUIStyle.flat(surface, 4, ProUIStyle.col("BORDER"), 5, 1))
 	b.add_theme_stylebox_override("hover", ProUIStyle.flat(surface, 4, ProUIStyle.col("ACCENT"), 5, 1))
 	b.add_theme_color_override("font_color", ProUIStyle.col("PANEL_TEXT"))
-	b.pressed.connect(func() -> void:
-		QA.apply_value(prop, value, self)
-		close())
+	_live_hooks(b, prop, value)
 	return b
+
+## Pasar el ratón = se ve en vivo; salir = vuelve; clic = se queda (un paso
+## de deshacer).
+func _live_hooks(b: Button, prop: String, value) -> void:
+	b.set_meta("qa_prop", prop)
+	b.set_meta("qa_value", value)
+	b.mouse_entered.connect(func() -> void: preview(prop, value))
+	b.mouse_exited.connect(func() -> void: _end_preview())
+	b.pressed.connect(func() -> void: commit(prop, value))
+
+# ══════════════════════════════ VISTA EN VIVO ════════════════════════════════
+func _ic() -> Node:
+	return get_node_or_null("/root/InspectorCore")
+
+func preview(prop: String, value) -> void:
+	var ic := _ic()
+	if ic == null:
+		return
+	if _live_prop != prop:
+		_end_preview()
+		_live_prop = prop
+		_live_before = {}
+		for n in CMA.selection(self):
+			var v = ic._read(n, prop)
+			if v != null:
+				_live_before[n] = v
+	for n in _live_before:
+		if is_instance_valid(n):
+			ic._write(n, prop, value)
+	ic.post_write_live(false, false)
+
+func _end_preview() -> void:
+	if _live_prop == "":
+		return
+	var ic := _ic()
+	if ic:
+		for n in _live_before:
+			if is_instance_valid(n):
+				ic._write(n, _live_prop, _live_before[n])
+		ic.post_write_live(false, false)
+	_live_prop = ""
+	_live_before = {}
+
+## Deja el valor y lo registra como UN paso de deshacer.
+func commit(prop: String, value) -> void:
+	var ic := _ic()
+	if ic and _live_prop == prop and not _live_before.is_empty():
+		for n in _live_before:
+			if is_instance_valid(n):
+				ic._write(n, prop, value)
+		ic.commit_live(prop, _live_before)
+		_live_prop = ""
+		_live_before = {}
+	else:
+		_end_preview()
+		QA.apply_value(prop, value, self)
+	close()
 
 # ══════════════════════════════ USO ══════════════════════════════════════════
 ## Ejecuta la acción número `i` (0 = primera) y cierra.

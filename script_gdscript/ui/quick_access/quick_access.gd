@@ -35,7 +35,10 @@ const LABELS := {
 	"align_left": "Alinear izq.", "align_center_h": "Centrar H", "align_right": "Alinear der.",
 	"align_top": "Arriba", "align_middle": "Centrar V", "align_bottom": "Abajo",
 	"dist_h": "Repartir H", "dist_v": "Repartir V", "boolean_union": "Unir",
-	"make_symbol": "Símbolo", "undo": "Deshacer",
+	"make_symbol": "Símbolo", "undo": "Deshacer", "edit_shape": "Editar forma",
+	"qa_stroke_solid": "Sólido", "qa_stroke_dashed": "Discontinuo", "qa_stroke_dotted": "Punteado",
+	"qa_align_inside": "Interior", "qa_align_center": "Centrado", "qa_align_outside": "Exterior",
+	"qa_corner_reset": "Esquinas rectas",
 	"qa_select_all": "Seleccionar todo", "qa_fit": "Ver página", "qa_tool_rectangle": "Rectángulo",
 	"qa_tool_ellipse": "Elipse", "qa_tool_text": "Texto", "qa_tool_brush": "Pincel",
 	"qa_tool_pen": "Pluma",
@@ -51,7 +54,17 @@ const ICONS := {
 const TITLES := {
 	"page": "Página", "outside": "Lienzo", "shape": "Figura", "text": "Texto", "image": "Imagen",
 	"group": "Grupo", "blend": "Fusión 3D", "brush": "Trazo de pincel", "multi": "Varios objetos",
+	"stroke": "Trazo", "corner": "Esquina",
 }
+## Acciones «qa_» que son un valor de propiedad: [prop, valor].
+const PROP_ACTIONS := {
+	"qa_stroke_solid": ["stroke_style", 0], "qa_stroke_dashed": ["stroke_style", 1],
+	"qa_stroke_dotted": ["stroke_style", 2], "qa_align_center": ["stroke_align", 0],
+	"qa_align_inside": ["stroke_align", 1], "qa_align_outside": ["stroke_align", 2],
+	"qa_corner_reset": ["corner_radius", 0.0],
+}
+const CORNER_TOL_PX := 16.0   # distancia en pantalla para «estoy en la esquina»
+const STROKE_TOL_PX := 7.0    # mínimo para «estoy en el borde»
 
 # ══════════════════════════════ CONTEXTO ═════════════════════════════════════
 ## Qué hay bajo el ratón (posición GLOBAL del lienzo). Devuelve
@@ -72,11 +85,70 @@ static func resolve(canvas: Node, gm: Vector2) -> Dictionary:
 		var kind := CMA.selected_kind(canvas)
 		if _BlendRef.blend_of(hit) != null:
 			kind = "blend"
-		return {"kind": kind, "target": hit, "count": 1, "name": String(hit.name)}
+		var out := {"kind": kind, "target": hit, "count": 1, "name": String(hit.name)}
+		# Dentro de una figura: ¿esquina, borde (trazo) o relleno?
+		if kind == "shape":
+			var zoom: float = canvas.get_viewport().get_canvas_transform().get_scale().x if canvas.get_viewport() else 1.0
+			var sub := part_at(hit, gm, maxf(zoom, 0.0001))
+			if not sub.is_empty():
+				out["kind"] = sub["kind"]
+				if sub.has("corner"):
+					out["corner"] = sub["corner"]
+		return out
 	var ab := _artboard_at(canvas, gm)
 	if ab:
 		return {"kind": "page", "target": ab, "count": 0, "name": String(ab.get("artboard_name") if "artboard_name" in ab else ab.name)}
 	return {"kind": "outside", "target": null, "count": 0, "name": ""}
+
+## Parte de la figura bajo el ratón: {"kind": "corner", "corner": "tl"|…|""}
+## si está junto a una esquina (figuras con radio de esquina), {"kind":
+## "stroke"} si está sobre el borde, o {} (relleno).
+static func part_at(n: Node2D, gm: Vector2, zoom: float) -> Dictionary:
+	var rr: Array = _BlendRef.rings(n)
+	if rr.is_empty():
+		return {}
+	var to_g: Transform2D = n.get_global_transform() * n.transform.affine_inverse()
+	# Esquinas
+	if "corner_radius" in n:
+		var corners := {}
+		if n is VectorRectangle:
+			var hs: Vector2 = (n as VectorRectangle).size * 0.5
+			var gx := n.get_global_transform()
+			corners = {"tl": gx * Vector2(-hs.x, -hs.y), "tr": gx * Vector2(hs.x, -hs.y),
+				"br": gx * hs, "bl": gx * Vector2(-hs.x, hs.y)}
+		else:
+			var ring: PackedVector2Array = rr[0]
+			var m := ring.size()
+			for i in m:
+				var a: Vector2 = ring[(i - 1 + m) % m]
+				var b: Vector2 = ring[i]
+				var c: Vector2 = ring[(i + 1) % m]
+				if (b - a).length() < 0.001 or (c - b).length() < 0.001:
+					continue
+				if absf((b - a).angle_to(c - b)) > deg_to_rad(25.0):
+					corners["v%d" % i] = to_g * b
+		var best := ""
+		var best_d := CORNER_TOL_PX / zoom
+		for k in corners:
+			var d: float = (corners[k] as Vector2).distance_to(gm)
+			if d < best_d:
+				best_d = d
+				best = k
+		if best != "":
+			return {"kind": "corner", "corner": best if not best.begins_with("v") else ""}
+	# Borde
+	if "stroke_width" in n:
+		var sx := n.get_global_transform().get_scale()
+		var half := float(n.get("stroke_width")) * 0.5 * (absf(sx.x) + absf(sx.y)) * 0.5
+		var tol := maxf(half + 3.0 / zoom, STROKE_TOL_PX / zoom)
+		for ring in rr:
+			var pts: PackedVector2Array = ring
+			for i in pts.size():
+				var a: Vector2 = to_g * pts[i]
+				var b: Vector2 = to_g * pts[(i + 1) % pts.size()]
+				if Geometry2D.get_closest_point_to_segment(gm, a, b).distance_to(gm) <= tol:
+					return {"kind": "stroke"}
+	return {}
 
 static func _sel_bounds(sel: Array, mt = null) -> Rect2:
 	var r := Rect2()
@@ -140,6 +212,11 @@ static func actions_for(ctx: Dictionary, host: Node) -> Array:
 				ids.append("make_layout")
 		"blend":
 			ids = ["duplicate", "delete", "expand_blend", "flip_h", "bring_to_front", "send_backward", "copy"]
+		"stroke":
+			ids = ["qa_stroke_solid", "qa_stroke_dashed", "qa_stroke_dotted", "outline_stroke",
+				"qa_align_inside", "qa_align_center", "qa_align_outside", "invert_fill_stroke"]
+		"corner":
+			ids = ["qa_corner_reset", "edit_shape", "to_bezier", "duplicate", "delete"]
 		"brush":
 			ids = ["duplicate", "delete", "text_to_curves", "flip_h", "flip_v", "bring_to_front", "send_backward", "universal_text_on_path"]
 		"multi":
@@ -160,7 +237,11 @@ static func values_for(ctx: Dictionary) -> Array:
 		"image", "group", "blend":
 			return ["opacity"]
 		"brush":
-			return ["stroke", "opacity"]
+			return ["stroke_width", "stroke"]
+		"stroke":
+			return ["stroke_width", "stroke"]
+		"corner":
+			return ["corner_radius", "corner_this"] if ctx.has("corner") and String(ctx["corner"]) != "" else ["corner_radius"]
 	return []
 
 static func label(id: String) -> String:
@@ -175,6 +256,9 @@ static func icon_path(id: String) -> String:
 ## Ejecuta la acción `id` del contexto `ctx`.
 static func run(id: String, ctx: Dictionary, host: Node) -> void:
 	var canvas := host.get_tree().get_first_node_in_group("_vectopen_canvas")
+	if PROP_ACTIONS.has(id):
+		apply_value(String(PROP_ACTIONS[id][0]), PROP_ACTIONS[id][1], host)
+		return
 	match id:
 		"qa_select_all":
 			var mt = CMA.move_tool(host)

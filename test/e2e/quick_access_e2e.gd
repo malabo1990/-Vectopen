@@ -112,6 +112,66 @@ func _run() -> void:
 	await K.frames(4)
 	K.check("y se deshace en un paso", (K.ic._read(rect, "fill_color") as Color).is_equal_approx(before), str(K.ic._read(rect, "fill_color")))
 
+	# 1b) FASE 2 — borde (trazo), esquina y relleno de la misma figura
+	K.ic._write(rect, "stroke_width", 6.0)
+	K.ic._write(rect, "stroke_color", Color.BLACK)
+	await K.frames(3)
+	var hs: Vector2 = (rect as VectorRectangle).size * 0.5
+	var gx: Transform2D = (rect as Node2D).get_global_transform()
+	await right_click(gx * Vector2(-hs.x, 0.0))
+	K.check("borde de la figura → tarjeta «Trazo»", card_kind() == "stroke" and card().find_child("A_qa_stroke_dashed", true, false) != null and card().find_child("V_stroke_width", true, false) != null, card_kind())
+	var w_row: Control = card().find_child("V_stroke_width", true, false)
+	var chip8: Button = null
+	for b in w_row.get_children():
+		if b is Button and b.has_meta("qa_value") and float(b.get_meta("qa_value")) == 8.0:
+			chip8 = b
+	chip8.mouse_entered.emit()
+	await K.frames(2)
+	K.check("vista en vivo: al pasar el ratón el grosor cambia", is_equal_approx(float(K.ic._read(rect, "stroke_width")), 8.0), str(K.ic._read(rect, "stroke_width")))
+	chip8.mouse_exited.emit()
+	await K.frames(2)
+	K.check("al salir vuelve al grosor de antes", is_equal_approx(float(K.ic._read(rect, "stroke_width")), 6.0), str(K.ic._read(rect, "stroke_width")))
+	var h_before: int = K.hm.undo_stack.size() if "undo_stack" in K.hm else -1
+	chip8.mouse_entered.emit()
+	await K.frames(1)
+	chip8.pressed.emit()
+	await K.frames(3)
+	K.check("clic: el grosor se queda", is_equal_approx(float(K.ic._read(rect, "stroke_width")), 8.0) and card() == null)
+	K.api.undo()
+	await K.frames(3)
+	K.check("y un solo deshacer lo devuelve", is_equal_approx(float(K.ic._read(rect, "stroke_width")), 6.0), str(K.ic._read(rect, "stroke_width")))
+	await right_click(gx * Vector2(-hs.x, 0.0))
+	(card().find_child("A_qa_stroke_dashed", true, false) as Button).pressed.emit()
+	await K.frames(3)
+	K.check("«Discontinuo» cambia el estilo del trazo", int(K.ic._read(rect, "stroke_style")) == 1)
+	K.api.undo()
+	await K.frames(3)
+	# esquina superior izquierda
+	await right_click(gx * Vector2(-hs.x + 3.0, -hs.y + 3.0))
+	K.check("esquina del rectángulo → tarjeta «Esquina» (con «esta esquina»)", card_kind() == "corner" and String(card().ctx.get("corner", "")) == "tl" and card().find_child("V_corner_this", true, false) != null, "%s %s" % [card_kind(), card().ctx.get("corner", "") if card() else ""])
+	var c_row: Control = card().find_child("V_corner_this", true, false)
+	for b in c_row.get_children():
+		if b is Button and b.has_meta("qa_value") and float(b.get_meta("qa_value")) == 16.0:
+			b.mouse_entered.emit()
+			await K.frames(1)
+			b.pressed.emit()
+			break
+	await K.frames(3)
+	K.check("«Esta esquina» redondea solo esa esquina", is_equal_approx(float(rect.corner_tl), 16.0) and float(rect.corner_br) < 16.0, "tl=%s br=%s" % [rect.corner_tl, rect.corner_br])
+	K.api.undo()
+	await K.frames(3)
+	# centro = relleno
+	await right_click(gx * Vector2.ZERO)
+	K.check("el centro sigue siendo «Figura» (relleno)", card_kind() == "shape", card_kind())
+	await close_card()
+	# punta de una estrella → esquina (radio para todas)
+	var star = K.api.add_star(o + Vector2(800, 150), 70.0, 5, 0.45, "Estrella QA")
+	await K.frames(3)
+	var tip: Vector2 = (star as Node2D).get_global_transform() * Vector2(0, -70.0)
+	await right_click(tip + Vector2(0, 4))
+	K.check("punta de estrella → «Esquina» con radio", card_kind() == "corner" and card().find_child("V_corner_radius", true, false) != null, card_kind())
+	await close_card()
+
 	# 2) Texto
 	await right_click(t_center.call(txt))
 	K.check("texto → tarjeta «Texto» con tamaños", card_kind() == "text" and card().find_child("V_font_size", true, false) != null, card_kind())
@@ -127,7 +187,7 @@ func _run() -> void:
 		await close_card()
 	# 5) Pincel / línea
 	await right_click(t_center.call(line))
-	K.check("trazo de pincel/línea → su tarjeta", card_kind() in ["brush", "shape"], card_kind())
+	K.check("línea → tarjeta de trazo", card_kind() in ["brush", "stroke"], card_kind())
 	await close_card()
 	# 6) Varios
 	K.api.select([rect, ell])
