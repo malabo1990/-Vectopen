@@ -109,11 +109,11 @@ func handle_input(event: InputEvent) -> bool:
 
 	# ── Movimiento del ratón ──────────────────────────────────────────────────
 	if event is InputEventMouseMotion:
-		mouse_canvas = local
-		_update_close_snap(local)
+		mouse_canvas = _apply_shift_snap(local, event.shift_pressed)
+		_update_close_snap(mouse_canvas)
 
 		if is_dragging_handle and is_creating and is_instance_valid(current_path):
-			_drag_handle(local)
+			_drag_handle(local, event.shift_pressed)
 
 		if is_instance_valid(canvas):
 			canvas.queue_redraw()
@@ -152,16 +152,32 @@ func _on_left_press(local: Vector2) -> bool:
 	if not is_creating or not is_instance_valid(current_path):
 		_start_new_path()
 
-	# Añadir punto
+	# Añadir punto (respetando Shift 45° / H / V respecto al punto anterior)
 	var c := current_path.curve
-	c.add_point(local, Vector2.ZERO, Vector2.ZERO)
+	var pt := _apply_shift_snap(local, Input.is_key_pressed(KEY_SHIFT))
+	c.add_point(pt, Vector2.ZERO, Vector2.ZERO)
 	is_dragging_handle = true
 	_sync()
 	return true
 
+## Ajusta `pt` a incrementos exactos de 45° (0°, 45°, 90°…) respecto al último punto al pulsar Shift.
+func _apply_shift_snap(pt: Vector2, shift_down: bool) -> Vector2:
+	if not shift_down or not is_creating or not is_instance_valid(current_path):
+		return pt
+	var c := current_path.curve
+	if c == null or c.point_count == 0:
+		return pt
+	var prev := c.get_point_position(c.point_count - 1)
+	var v := pt - prev
+	var ln := v.length()
+	if ln < 0.5:
+		return pt
+	var snapped_ang := snappedf(v.angle(), PI * 0.25)
+	return prev + Vector2.from_angle(snapped_ang) * ln
+
 # ─── Arrastrar handle del último punto ───────────────────────────────────────
 
-func _drag_handle(local: Vector2) -> void:
+func _drag_handle(local: Vector2, shift_down: bool = false) -> void:
 	if not is_instance_valid(current_path):
 		return
 	var c := current_path.curve
@@ -171,6 +187,8 @@ func _drag_handle(local: Vector2) -> void:
 
 	var anchor := c.get_point_position(idx)
 	var handle_out := local - anchor
+	if shift_down and handle_out.length() > 1.0:
+		handle_out = Vector2.from_angle(snappedf(handle_out.angle(), PI * 0.25)) * handle_out.length()
 	# Un clic con temblor (< 4 px en pantalla) no es un arrastre: sin
 	# manejadores, la esquina queda en punta (antes quedaban de 2–3 px y la
 	# curva hacía un bucle diminuto que rompía los trazos gruesos).
@@ -284,6 +302,24 @@ func draw_preview(c: Node2D) -> void:
 				c.draw_polyline(baked, PREVIEW_COLOR, lw, true)
 		else:
 			c.draw_line(start_c, end_c, PREVIEW_COLOR, lw)
+		# HUD en vivo de longitud y ángulo sobre el tramo en dibujo (estilo CAD)
+		var seg_vec := target_local - anchor_local
+		var seg_len := seg_vec.length()
+		if seg_len > 6.0:
+			var ang_deg := roundf(rad_to_deg(seg_vec.angle()))
+			var is_ortho := absf(fmod(absf(ang_deg), 45.0)) < 0.6
+			var hud_txt := "%.0f px · %.0f°" % [seg_len, ang_deg]
+			var font := ThemeDB.fallback_font
+			var fs := maxi(9, int(round(10.0 * inv)))
+			var mid_c := (start_c + end_c) * 0.5 + Vector2(0.0, -14.0 * inv)
+			var pw := maxf(54.0, float(hud_txt.length() * 6 + 12)) * inv
+			var ph := 18.0 * inv
+			var hr := Rect2(mid_c - Vector2(pw * 0.5, ph * 0.5), Vector2(pw, ph))
+			var bd := Color(0.14, 0.78, 0.88, 0.95) if is_ortho else Color(0.45, 0.52, 0.64, 0.9)
+			c.draw_rect(hr, Color(0.10, 0.13, 0.18, 0.90), true)
+			c.draw_rect(hr, bd, false, lw)
+			if font:
+				c.draw_string(font, mid_c + Vector2(-pw * 0.44, 4.0 * inv), hud_txt, HORIZONTAL_ALIGNMENT_CENTER, pw * 0.88, fs, Color(0.95, 0.97, 1.0, 1.0))
 
 	# ── Handles de todos los nodos con curvas en el trazo ──────────────────────
 	var handle_line_col := Color(0.12, 0.52, 0.95, 0.9)

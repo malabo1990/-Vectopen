@@ -57,6 +57,16 @@ uniform float u_neon_radius = 10.0;
 uniform float u_neon_intensity = 1.2;
 uniform float u_neon_tint = 0.6;
 
+// ── PILA de filtros nuevos (filter_stack.gd): hasta 8, en el orden de la
+// lista. Tres pasadas: distorsión (mueve la coordenada) → detalle (lee
+// vecinos) → color / estilo (por píxel). Sin filtros, u_sn = 0: cero coste.
+uniform int u_sn = 0;
+uniform int u_op[8];
+uniform vec4 u_pa[8];
+uniform vec4 u_pb[8];
+uniform vec4 u_pc[8];
+uniform vec4 u_rect = vec4(-50.0, -50.0, 100.0, 100.0);   // x, y, ancho, alto (local)
+
 vec2 to_local(vec2 sp) { return u_s2l_x * sp.x + u_s2l_y * sp.y + u_s2l_o; }
 vec2 to_screen(vec2 lp) { return u_l2s_x * lp.x + u_l2s_y * lp.y + u_l2s_o; }
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -65,6 +75,238 @@ vec2 rot(vec2 v, float a) { float c = cos(a); float s = sin(a); return vec2(c * 
 vec4 fetch(vec2 lp, vec2 px) { return textureLod(st, to_screen(lp) * px, 0.0); }
 
 vec3 unpremul(vec4 c) { return c.a > 0.0001 ? c.rgb / c.a : vec3(0.0); }
+
+float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+vec2 rect_center() { return u_rect.xy + u_rect.zw * 0.5; }
+
+vec3 rgb2hsv(vec3 c) {
+	vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
+	vec4 p = mix(vec4(c.bg, K.wz), vec4(c.gb, K.xy), step(c.b, c.g));
+	vec4 q = mix(vec4(p.xyw, c.r), vec4(c.r, p.yzx), step(p.x, c.r));
+	float d = q.x - min(q.w, q.y);
+	return vec3(abs(q.z + (q.w - q.y) / (6.0 * d + 1e-10)), d / (q.x + 1e-10), q.x);
+}
+vec3 hsv2rgb(vec3 c) {
+	vec3 p = abs(fract(c.xxx + vec3(1.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0);
+	return c.z * mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y);
+}
+vec3 sepia_of(vec3 c) {
+	return clamp(vec3(dot(c, vec3(0.393, 0.769, 0.189)), dot(c, vec3(0.349, 0.686, 0.168)),
+		dot(c, vec3(0.272, 0.534, 0.131))), 0.0, 1.0);
+}
+float bayer4(vec2 p) {
+	ivec2 i = ivec2(mod(floor(p), 4.0));
+	int idx = i.x + i.y * 4;
+	float m[16] = float[](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
+	return (m[idx] + 0.5) / 16.0;
+}
+// Sobel de la luminancia (premultiplicada: el borde del objeto también cuenta).
+float sobel(vec2 lp, vec2 px, float r) {
+	float tl = luma(fetch(lp + vec2(-r, -r), px).rgb); float t = luma(fetch(lp + vec2(0.0, -r), px).rgb);
+	float tr = luma(fetch(lp + vec2(r, -r), px).rgb); float l = luma(fetch(lp + vec2(-r, 0.0), px).rgb);
+	float rr = luma(fetch(lp + vec2(r, 0.0), px).rgb); float bl = luma(fetch(lp + vec2(-r, r), px).rgb);
+	float b = luma(fetch(lp + vec2(0.0, r), px).rgb); float br = luma(fetch(lp + vec2(r, r), px).rgb);
+	float gx = -tl - 2.0 * l - bl + tr + 2.0 * rr + br;
+	float gy = -tl - 2.0 * t - tr + bl + 2.0 * b + br;
+	return length(vec2(gx, gy));
+}
+
+// Distorsión: mueve la coordenada local de lectura.
+vec2 stack_distort(int op, vec4 a, vec2 p) {
+	vec2 c0 = rect_center();
+	float half_size = max(u_rect.z, u_rect.w) * 0.5;
+	if (op == 27) {            // remolino
+		float R = max(half_size * a.y / 100.0, 1.0);
+		vec2 d = p - c0;
+		float r = length(d);
+		if (r < R) {
+			float k = 1.0 - r / R;
+			p = c0 + rot(d, radians(a.x) * k * k);
+		}
+	} else if (op == 28) {     // ondas
+		float ang = radians(a.z);
+		vec2 v = rot(p - c0, -ang);
+		v.x += a.x * sin(6.2831853 * v.y / max(a.y, 1.0));
+		p = c0 + rot(v, ang);
+	} else if (op == 29) {     // caleidoscopio
+		float n = max(floor(a.x), 2.0);
+		float seg = 6.2831853 / n;
+		vec2 d = p - c0;
+		float ang = atan(d.y, d.x) - radians(a.y);
+		ang = mod(ang, seg);
+		ang = abs(ang - seg * 0.5);
+		p = c0 + rot(vec2(length(d), 0.0), ang + radians(a.y));
+	}
+	return p;
+}
+
+// Detalle: lee los vecinos (en unidades locales del lienzo).
+vec4 stack_detail(int op, vec4 a, vec4 ca, vec4 cb, vec4 cur, vec2 p, vec2 px) {
+	float one = 1.0 / max(u_zoom, 0.05);   // 1 px de pantalla en local
+	if (op == 18) {            // enfocar (máscara de enfoque)
+		float r = max(a.y, 0.25);
+		vec4 avg = (fetch(p + vec2(r, 0.0), px) + fetch(p - vec2(r, 0.0), px)
+			+ fetch(p + vec2(0.0, r), px) + fetch(p - vec2(0.0, r), px)) * 0.25;
+		vec4 o = cur + (fetch(p, px) - avg) * (a.x / 100.0);
+		return clamp(o, vec4(0.0), vec4(o.a));
+	} else if (op == 19) {     // relieve
+		vec2 d = vec2(cos(radians(a.y)), sin(radians(a.y))) * one * 1.5;
+		vec4 s1 = fetch(p + d, px);
+		vec4 s2 = fetch(p - d, px);
+		float e = (luma(s1.rgb) + s1.a * 0.3) - (luma(s2.rgb) + s2.a * 0.3);
+		vec3 g = vec3(clamp(0.5 + e * a.x / 100.0, 0.0, 1.0));
+		return vec4(mix(cur.rgb, g * cur.a, a.z / 100.0), cur.a);
+	} else if (op == 20 || op == 21 || op == 23) {   // bordes / boceto / cómic
+		float m = clamp(sobel(p, px, one) * (op == 23 ? a.y : a.x) / 100.0, 0.0, 1.0);
+		vec3 u = unpremul(cur);
+		if (op == 23) {
+			float l = max(a.x, 2.0) - 1.0;
+			vec3 post = floor(clamp(u, 0.0, 1.0) * l + 0.5) / l;
+			return vec4(post * (1.0 - m) * cur.a, cur.a);
+		}
+		float k = a.y / 100.0;
+		float oa = max(cur.a, m * k);
+		vec3 o = op == 20 ? mix(cb.rgb, ca.rgb, m) : vec3(1.0 - m * 0.9) * vec3(0.98, 0.97, 0.94);
+		return vec4(mix(u, o, k) * oa, oa);
+	} else if (op == 22) {     // óleo (Kuwahara, 4 cuadrantes de 3×3)
+		float r = max(a.x, 1.0) * 0.5;
+		vec3 best = cur.rgb;
+		float best_v = 1e9;
+		float best_a = cur.a;
+		for (int q = 0; q < 4; q++) {
+			vec2 dir = vec2(q == 0 || q == 2 ? -1.0 : 1.0, q < 2 ? -1.0 : 1.0);
+			vec4 sum = vec4(0.0);
+			vec3 sum2 = vec3(0.0);
+			for (int j = 0; j < 9; j++) {
+				vec2 o = vec2(float(j % 3), float(j / 3)) * r * dir;
+				vec4 s = fetch(p + o, px);
+				sum += s;
+				sum2 += s.rgb * s.rgb;
+			}
+			vec3 mean = sum.rgb / 9.0;
+			vec3 var3 = sum2 / 9.0 - mean * mean;
+			float v = var3.r + var3.g + var3.b;
+			if (v < best_v) {
+				best_v = v;
+				best = mean;
+				best_a = sum.a / 9.0;
+			}
+		}
+		return vec4(best, best_a);
+	} else if (op == 24) {     // desenfoque de movimiento
+		vec2 d = vec2(cos(radians(a.y)), sin(radians(a.y))) * a.x;
+		vec4 sum = vec4(0.0);
+		for (int j = 0; j < 13; j++) {
+			sum += fetch(p + d * (float(j) / 12.0 - 0.5), px);
+		}
+		return sum / 13.0;
+	} else if (op == 25) {     // desenfoque radial (zoom)
+		vec2 c0 = rect_center();
+		vec4 sum = vec4(0.0);
+		for (int j = 0; j < 13; j++) {
+			float k = 1.0 - a.x / 100.0 * 0.35 * float(j) / 12.0;
+			sum += fetch(c0 + (p - c0) * k, px);
+		}
+		return sum / 13.0;
+	} else if (op == 26) {     // resplandor
+		vec4 b = fx_gauss_tex(st, to_screen(p) * px, px, max(a.x * u_zoom, 1.0) * 0.5);
+		vec3 hi = max(unpremul(b) - vec3(a.z / 100.0), vec3(0.0)) * b.a;
+		vec4 o = cur + vec4(hi * a.y / 100.0 * 1.5, 0.0);
+		o.a = max(o.a, clamp(luma(hi) * a.y / 100.0, 0.0, 1.0));
+		return vec4(min(o.rgb, vec3(o.a)), o.a);
+	}
+	return cur;
+}
+
+// Color / estilo: por píxel, sobre el color sin premultiplicar.
+vec3 stack_color(int op, vec4 a, vec4 b, vec4 cc, vec3 c, vec2 lp, vec2 p, vec2 px) {
+	if (op == 1) {             // brillo y contraste
+		c += a.x / 100.0 * 0.6;
+		float k = a.y >= 0.0 ? 1.0 + a.y / 100.0 * 2.0 : 1.0 + a.y / 100.0;
+		return (c - 0.5) * k + 0.5;
+	} else if (op == 2) {      // exposición
+		c *= exp2(a.x);
+		return pow(max(c, vec3(0.0)), vec3(1.0 / max(a.y, 0.05)));
+	} else if (op == 3) {      // tono y saturación
+		vec3 h = rgb2hsv(clamp(c, 0.0, 1.0));
+		h.x = fract(h.x + a.x / 360.0);
+		c = hsv2rgb(h);
+		c = mix(vec3(luma(c)), c, 1.0 + a.y / 100.0);
+		return a.z >= 0.0 ? mix(c, vec3(1.0), a.z / 100.0) : mix(c, vec3(0.0), -a.z / 100.0);
+	} else if (op == 4) {      // intensidad (vibrance)
+		float sat = max(max(c.r, c.g), c.b) - min(min(c.r, c.g), c.b);
+		return mix(vec3(luma(c)), c, 1.0 + a.x / 100.0 * (1.0 - sat));
+	} else if (op == 5) {      // temperatura y matiz
+		return c + vec3(a.x, -a.y * 0.6, -a.x) / 100.0 * 0.25 + vec3(a.y, 0.0, a.y) / 100.0 * 0.1;
+	} else if (op == 6) {      // invertir
+		return mix(c, 1.0 - c, a.x / 100.0);
+	} else if (op == 7) {      // posterizar
+		float l = max(a.x, 2.0) - 1.0;
+		return floor(clamp(c, 0.0, 1.0) * l + 0.5) / l;
+	} else if (op == 8) {      // umbral
+		float s = max(a.y / 100.0, 0.001);
+		float t = smoothstep(a.x / 100.0 - s, a.x / 100.0 + s, luma(c));
+		return mix(b.rgb, cc.rgb, t);
+	} else if (op == 9) {      // sepia
+		return mix(c, sepia_of(c), a.x / 100.0);
+	} else if (op == 10) {     // blanco y negro con mezcla de canales
+		return vec3(clamp(dot(c, a.xyz / 100.0), 0.0, 1.0));
+	} else if (op == 11) {     // virado partido
+		float w = smoothstep(0.0, 1.0, clamp(luma(c) - a.y / 200.0, 0.0, 1.0));
+		vec3 tone = mix(b.rgb, cc.rgb, w);
+		vec3 soft = mix(2.0 * c * tone + c * c * (1.0 - 2.0 * tone),
+			sqrt(max(c, vec3(0.0))) * (2.0 * tone - 1.0) + 2.0 * c * (1.0 - tone), step(0.5, tone));
+		return mix(c, soft, a.x / 100.0);
+	} else if (op == 12) {     // solarizar
+		return mix(c, 1.0 - c, step(vec3(a.x / 100.0), c));
+	} else if (op == 13) {     // proceso cruzado
+		vec3 x = clamp(c, 0.0, 1.0);
+		vec3 o = vec3(smoothstep(0.05, 0.95, x.r), x.g * 1.05 + 0.02 * sin(x.g * 3.14159), x.b * 0.7 + 0.18);
+		return mix(c, o, a.x / 100.0);
+	} else if (op == 14) {     // cámara térmica
+		float l = clamp(luma(c), 0.0, 1.0);
+		vec3 t = l < 0.25 ? mix(vec3(0.0, 0.0, 0.2), vec3(0.3, 0.0, 0.7), l * 4.0)
+			: l < 0.5 ? mix(vec3(0.3, 0.0, 0.7), vec3(0.95, 0.1, 0.25), (l - 0.25) * 4.0)
+			: l < 0.75 ? mix(vec3(0.95, 0.1, 0.25), vec3(1.0, 0.75, 0.0), (l - 0.5) * 4.0)
+			: mix(vec3(1.0, 0.75, 0.0), vec3(1.0), (l - 0.75) * 4.0);
+		return mix(c, t, a.x / 100.0);
+	} else if (op == 15) {     // visión nocturna
+		float l = luma(c) * a.x / 100.0 + (hash(floor(lp / max(1.0 / max(u_zoom, 0.05), 0.25))) - 0.5) * a.y / 100.0 * 0.5;
+		return vec3(0.12, 1.0, 0.25) * clamp(l, 0.0, 1.0);
+	} else if (op == 16 || op == 17) {   // viñeta / foto antigua
+		vec2 h = max(u_rect.zw * 0.5, vec2(1.0));
+		float d = length((lp - rect_center()) / h);
+		if (op == 16) {
+			float v = smoothstep(a.y / 100.0, a.y / 100.0 + max(a.z, 1.0) / 100.0, d);
+			return mix(c, b.rgb, v * a.x / 100.0);
+		}
+		vec3 o = mix(c, sepia_of(c), 0.85);
+		o = mix(o, vec3(0.92, 0.86, 0.72), a.z / 100.0 * 0.6);
+		o *= 1.0 - smoothstep(0.45, 1.35, d) * a.y / 100.0;
+		o += (hash(floor(lp)) - 0.5) * 0.06;
+		return mix(c, o, a.x / 100.0);
+	} else if (op == 30) {     // trama Bayer
+		float l = max(a.x, 2.0) - 1.0;
+		float th = bayer4(lp / max(a.y, 0.25)) - 0.5;
+		return floor(clamp(c, 0.0, 1.0) * l + 0.5 + th) / l;
+	} else if (op == 31) {     // líneas CRT
+		float line = 0.5 + 0.5 * cos(lp.y / max(a.x, 0.5) * 6.2831853);
+		return c * (1.0 - a.y / 100.0 * (1.0 - line));
+	} else if (op == 32) {     // plumilla
+		float l = luma(c);
+		float sp = max(a.x, 1.0);
+		float aa = 0.5 / max(sp * u_zoom, 1.0) * 4.0;
+		float ink = 0.0;
+		float h1 = abs(fract((lp.x + lp.y) / sp) - 0.5);
+		float h2 = abs(fract((lp.x - lp.y) / sp) - 0.5);
+		float h3 = abs(fract(lp.y / sp) - 0.5);
+		if (l < 0.8) ink = max(ink, 1.0 - smoothstep(0.08, 0.08 + aa, h1));
+		if (l < 0.55) ink = max(ink, 1.0 - smoothstep(0.08, 0.08 + aa, h2));
+		if (l < 0.3) ink = max(ink, 1.0 - smoothstep(0.1, 0.1 + aa, h3));
+		return mix(c, mix(cc.rgb, b.rgb, ink), a.y / 100.0);
+	}
+	return c;
+}
 
 void fragment() {
 	vec2 px = SCREEN_PIXEL_SIZE;
@@ -81,6 +323,13 @@ void fragment() {
 			float h2 = hash(vec2(band * 1.7 + 3.0, u_gl_seed * 2.3 + 1.0));
 			slp.x += (h2 - 0.5) * 2.0 * u_gl_shift;
 			split = u_gl_shift * 0.2;
+		}
+	}
+	// ── Pila: distorsiones (antes de leer) ──────────────────────────────────
+	if (u_sn > 0) {
+		for (int i = 0; i < 8; i++) {
+			if (i >= u_sn) break;
+			if (u_op[i] >= 27 && u_op[i] <= 29) slp = stack_distort(u_op[i], u_pa[i], slp);
 		}
 	}
 	// ── Pixelado (bloques en unidades del lienzo) ───────────────────────────
@@ -132,6 +381,23 @@ void fragment() {
 		}
 	}
 
+	// ── Pila: detalle y luego color / estilo, en el orden de la lista ───────
+	if (u_sn > 0) {
+		for (int i = 0; i < 8; i++) {
+			if (i >= u_sn) break;
+			int op = u_op[i];
+			if ((op >= 18 && op <= 26)) c = stack_detail(op, u_pa[i], u_pb[i], u_pc[i], c, slp, px);
+		}
+		if (c.a > 0.0001) {
+			vec3 rgb = c.rgb / c.a;
+			for (int i = 0; i < 8; i++) {
+				if (i >= u_sn) break;
+				int op = u_op[i];
+				if (op < 18 || op >= 30) rgb = stack_color(op, u_pa[i], u_pb[i], u_pc[i], rgb, slp, slp, px);
+			}
+			c.rgb = clamp(rgb, 0.0, 1.0) * c.a;
+		}
+	}
 	// ── Duotono: luminancia → degradado sombra/luz ──────────────────────────
 	if (u_duo_on && c.a > 0.0001) {
 		vec3 rgb = c.rgb / c.a;

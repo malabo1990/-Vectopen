@@ -18,12 +18,13 @@ const InspectorFxSections = preload("res://script_gdscript/ui/components/inspect
 
 ## [id, icono, texto de ayuda, sección del inspector, pestaña de Smart]
 const ITEMS := [
+	["material", "res://icon/UI/menu/mat_gold.svg", "Material", InspectorFxSections.MATERIAL, "ButtonMaterial"],
 	["shader", "res://icon/UI/circle-spark.svg", "Shader", InspectorFxSections.SHADER, "ButtonShader"],
 	["script", "res://icon/UI/code.svg", "Script", InspectorFxSections.SCRIPT, "ButtonScript"],
 	["vectorize", "res://icon/UI/magic-wand.svg", "Vectorizar", InspectorFxSections.VECTORIZE, "ButtonVectorize"],
 	["plugins", "res://icon/UI/puzzle.svg", "Complementos", InspectorFxSections.SCRIPT, "ButtonScript"],
 ]
-const SECTION_NODE := {"shader": "SecShader", "script": "SecScript", "vectorize": "SecVectorize", "plugins": "SecScript"}
+const SECTION_NODE := {"material": "SecMaterial", "shader": "SecShader", "script": "SecScript", "vectorize": "SecVectorize", "plugins": "SecScript"}
 
 var buttons := {}               # id → Button
 ## Fábrica de botones del sitio donde se coloca (para que se vean como sus

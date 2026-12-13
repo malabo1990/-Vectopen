@@ -158,7 +158,7 @@ func _draw() -> void:
 				s_rect = rect.grow(stroke_width * 0.5)
 			# Con degradado en el trazo, draw_rect (un solo color) no sirve.
 			# (con ancho variable / asimétrico, el contorno completo con perfil)
-			if stroke_style == 0 and not has_gradient_stroke() and stroke_profile.is_empty() and stroke_bias.is_empty():
+			if stroke_style == 0 and not has_gradient_stroke() and stroke_profile.is_empty() and stroke_bias.is_empty() and not _Patterns.has_stroke(self):
 				var sp := _get_rendered_stroke_params(stroke_width, stroke_color)
 				_draw_rect_outline_bands(s_rect, float(sp[0]), sp[1])
 			else:

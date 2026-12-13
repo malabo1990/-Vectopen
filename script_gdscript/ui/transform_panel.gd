@@ -650,6 +650,8 @@ func _build() -> void:
 		d.tooltip_text = tr("Radio de esquina %s") % spec[1]
 		_corners[spec[0]] = d
 		_corners_grid.add_child(d)
+	var resp_smart: Control = preload("res://script_gdscript/ui/components/responsive_deform_section.gd").new()
+	root.add_child(resp_smart)
 
 func _make_icon_button(txt: String, tooltip: String) -> Button:
 	var b := Button.new()

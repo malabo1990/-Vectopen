@@ -412,7 +412,12 @@ func test_escena_real_seleccion_arrastra_figura_con_degradado_sin_editar_degrada
 	var ev_press := InputEventMouseButton.new()
 	ev_press.button_index = MOUSE_BUTTON_LEFT
 	ev_press.pressed = true
-	ev_press.global_position = Vector2(100, 100)
+	# Pulsar SOBRE la figura (centro en pantalla). Desde 0.4.0 un clic en el
+	# hueco de la caja atraviesa al objeto de detrás: una posición de pantalla
+	# fija ya no vale (revisión 2026-12-11).
+	var cv: Node2D = move_tool.canvas
+	var center_screen: Vector2 = cv.get_screen_transform() * (cv.get_global_transform().affine_inverse() * shape.global_position)
+	ev_press.global_position = center_screen
 	bbox._on_drag_panel_gui_input(ev_press)
 
 	assert_that(bbox._is_dragging_canvas_area).is_true()
@@ -422,14 +427,14 @@ func test_escena_real_seleccion_arrastra_figura_con_degradado_sin_editar_degrada
 	# Arrastrar 40px a la derecha y 30px abajo
 	var ev_motion := InputEventMouseMotion.new()
 	ev_motion.button_mask = MOUSE_BUTTON_MASK_LEFT
-	ev_motion.global_position = Vector2(140, 130)
+	ev_motion.global_position = center_screen + Vector2(40, 30)
 	bbox._on_drag_panel_gui_input(ev_motion)
 
 	# Soltar
 	var ev_up := InputEventMouseButton.new()
 	ev_up.button_index = MOUSE_BUTTON_LEFT
 	ev_up.pressed = false
-	ev_up.global_position = Vector2(140, 130)
+	ev_up.global_position = center_screen + Vector2(40, 30)
 	bbox._on_drag_panel_gui_input(ev_up)
 	await get_tree().process_frame
 

@@ -20,6 +20,7 @@ extends Node
 
 const NAME := "FilterFx"
 const FX_SHADER := "res://shaders/filter_fx.gdshader"
+const FilterStack = preload("res://script_gdscript/shapes/filter_stack.gd")
 const GLASS_SHADER := "res://shaders/filter_glass.gdshader"
 
 const ORDER := ["glass", "neon", "duotone", "grain", "chromatic", "glitch", "halftone", "pixelate"]
@@ -67,6 +68,8 @@ var _mips := false
 var _glass_dirty := true
 var _glass_xf := Transform2D()
 var _polys_ref = null
+var _stack: Dictionary = {}       # FilterStack.pack() de los filtros nuevos
+var _rect_dirty := true
 
 # ── SHADER DEL USUARIO (pestaña Shader) ──────────────────────────────────────
 # Capa opcional por encima de los filtros: host → [shader del usuario] →
@@ -103,6 +106,8 @@ static func sync(s: Node) -> void:
 
 static func canonical(t: String) -> String:
 	var n := t.to_lower().strip_edges().replace(" ", "_")
+	if FilterStack.DEFS.has(n):
+		return n
 	match n:
 		"chromatic_aberration", "aberracion_cromatica", "aberración_cromática": return "chromatic"
 		"cristal", "cristal_esmerilado", "frosted_glass", "backdrop_blur": return "glass"
@@ -115,7 +120,8 @@ static func canonical(t: String) -> String:
 
 static func make(t: String) -> Dictionary:
 	var c := canonical(t)
-	var d: Dictionary = (DEFAULTS.get(c, {}) as Dictionary).duplicate(true)
+	var src: Dictionary = FilterStack.DEFS[c]["def"] if FilterStack.DEFS.has(c) else DEFAULTS.get(c, {})
+	var d: Dictionary = src.duplicate(true)
 	d["type"] = c
 	d["enabled"] = true
 	return d
@@ -144,9 +150,27 @@ static func shader_for(code: String) -> Shader:
 static func enabled_filters(s: Node) -> Array:
 	var out: Array = []
 	for f in get_filters(s):
-		if f is Dictionary and bool(f.get("enabled", true)) and DEFAULTS.has(canonical(String(f.get("type", "")))):
+		if f is Dictionary and bool(f.get("enabled", true)) and is_known(String(f.get("type", ""))):
 			out.append(f)
 	return out
+
+static func is_known(t: String) -> bool:
+	var c := canonical(t)
+	return DEFAULTS.has(c) or FilterStack.DEFS.has(c)
+
+## Etiqueta en inglés (el panel la traduce) de cualquier filtro.
+static func label_of(t: String) -> String:
+	var c := canonical(t)
+	if FilterStack.DEFS.has(c):
+		return String(FilterStack.DEFS[c]["label"])
+	return String(LABELS.get(c, c))
+
+## Valor por defecto de un parámetro de cualquier filtro.
+static func default_of(t: String, key: String) -> Variant:
+	var c := canonical(t)
+	if FilterStack.DEFS.has(c):
+		return (FilterStack.DEFS[c]["def"] as Dictionary).get(key)
+	return (DEFAULTS.get(c, {}) as Dictionary).get(key)
 
 static func _num(f: Dictionary, k: String, t: String) -> float:
 	return float(f.get(k, DEFAULTS[t].get(k, 0.0)))
@@ -188,8 +212,17 @@ func refresh(force: bool) -> void:
 		if force or sig != _sig:
 			_sig = sig
 			_active.clear()
+			var stack_list: Array = []
 			for f in list:
-				_active[canonical(String(f.get("type", "")))] = f
+				var ct := canonical(String(f.get("type", "")))
+				if FilterStack.DEFS.has(ct):
+					var fs: Dictionary = (f as Dictionary).duplicate()
+					fs["type"] = ct
+					stack_list.append(fs)
+				else:
+					_active[ct] = f
+			_stack = FilterStack.pack(stack_list) if not stack_list.is_empty() else {}
+			_rect_dirty = true
 			_install()
 			_layout()
 			_apply_params()
@@ -273,7 +306,7 @@ func uninstall() -> void:
 func _layout() -> void:
 	if not _host.is_valid():
 		return
-	var need_group := false
+	var need_group := not _stack.is_empty()
 	for t in PIXEL_TYPES:
 		if _active.has(t):
 			need_group = true
@@ -346,6 +379,14 @@ func _apply_params() -> void:
 			_cmat.set_shader_parameter(String(k), params[k])
 	if _mat:
 		var m := _mat
+		var sn := int(_stack.get("n", 0))
+		m.set_shader_parameter("u_sn", sn)
+		if sn > 0:
+			m.set_shader_parameter("u_op", _stack["op"])
+			m.set_shader_parameter("u_pa", _stack["pa"])
+			m.set_shader_parameter("u_pb", _stack["pb"])
+			m.set_shader_parameter("u_pc", _stack["pc"])
+			_update_rect()
 		var on := func(t: String) -> bool: return _active.has(t)
 		m.set_shader_parameter("u_gl_on", on.call("glitch"))
 		if _active.has("glitch"):
@@ -398,7 +439,7 @@ func _apply_params() -> void:
 ## Margen (px de pantalla) que el grupo necesita alrededor del objeto: el
 ## halo del neón y los desplazamientos de glitch / aberración salen fuera.
 func _needed_margin_local() -> float:
-	var m := 0.0
+	var m := float(_stack.get("margin", 0.0))
 	if _active.has("neon"):
 		m += _num(_active["neon"], "radius", "neon") * 1.6
 	if _active.has("glitch"):
@@ -436,7 +477,7 @@ func _update_transform_uniforms() -> void:
 		_mat.set_shader_parameter("u_zoom", zoom)
 	if _group.is_valid():
 		var margin := ceilf(_needed_margin_local() * zoom) + 2.0
-		var mips := _active.has("neon")
+		var mips := _active.has("neon") or bool(_stack.get("mips", false))
 		if not is_equal_approx(margin, _margin) or mips != _mips:
 			_margin = margin
 			_mips = mips
@@ -450,6 +491,27 @@ func _update_transform_uniforms() -> void:
 # ── cristal ─────────────────────────────────────────────────────────────────
 func _on_shape_draw() -> void:
 	_glass_dirty = true
+	if not _stack.is_empty():
+		_rect_dirty = true
+		_update_rect.call_deferred()
+
+## Rectángulo local del objeto (centro de remolino, caleidoscopio, viñeta…).
+func _update_rect() -> void:
+	if not _rect_dirty or _mat == null or not is_instance_valid(shape):
+		return
+	_rect_dirty = false
+	var r := Rect2()
+	var first := true
+	for poly in _silhouette():
+		for q in PackedVector2Array(poly):
+			if first:
+				r = Rect2(q, Vector2.ZERO)
+				first = false
+			else:
+				r = r.expand(q)
+	if first or r.size.x < 1.0 or r.size.y < 1.0:
+		r = Rect2(-50, -50, 100, 100)
+	_mat.set_shader_parameter("u_rect", Vector4(r.position.x, r.position.y, r.size.x, r.size.y))
 
 func _text_polys_changed() -> bool:
 	var dl = shape.get_node_or_null("DisplayLabel")

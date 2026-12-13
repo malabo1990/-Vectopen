@@ -22,7 +22,13 @@ const SPINE_META := "_blend_spine"
 const SAMPLES := 128
 const _SG = preload("res://script_gdscript/shapes/stroke_geom.gd")
 const DEFAULTS := {"mode": "steps", "steps": 5, "spacing": 40.0, "orient": false, "rot_scale": false,
-	"ease": "linear", "bend": 0.0, "mid_scale": 100.0, "color_space": "perceptual"}
+	"ease": "linear", "bend": 0.0, "mid_scale": 100.0, "color_space": "perceptual",
+	"single": false, "offset_x": 36.0, "offset_y": 36.0, "end_scale": 100.0,
+	"end_rotation": 0.0, "use_end_color": true, "end_color": "#1e293b",
+	"end_opacity": 1.0, "front_on_top": true,
+	# Sombra proyectada del 3D falso (2026-12-11): silueta del volumen entero.
+	"shadow": false, "shadow_color": "#0f172a", "shadow_opacity": 0.45,
+	"shadow_x": 18.0, "shadow_y": 24.0, "shadow_blur": 16.0}
 const EASES := ["linear", "in", "out", "inout", "smooth"]
 const _PathFx = preload("res://script_gdscript/shapes/path_fx.gd")
 ## (0.3) Parámetros activos durante rebuild (color perceptual…).
@@ -34,6 +40,15 @@ static var _busy := false
 
 static func is_blend(n: Node) -> bool:
 	return is_instance_valid(n) and n.has_meta(META)
+
+static func is_single_blend(n: Node) -> bool:
+	return is_blend(n) and bool((n.get_meta(META, {}) as Dictionary).get("single", false))
+
+static func _mark_step(step: Node, idx: int) -> void:
+	step.set_meta(STEP_META, idx)
+	# Oculto en el panel Capas (layers_system.gd omite _vectopen_internal)
+	# para evitar llenar Capas con decenas de pasos intermedios / 3D falso.
+	step.set_meta(&"_vectopen_internal", true)
 
 static func blend_of(n: Node) -> Node2D:
 	var p := n
@@ -262,7 +277,7 @@ static func correspond(a_raw: PackedVector2Array, b_raw: PackedVector2Array, clo
 					best = sft
 			var oa := PackedVector2Array()
 			var ob := PackedVector2Array()
-			var per := maxi(4, SAMPLES / k)
+			var per := maxi(4, int(float(SAMPLES) / float(k)))
 			for j in k:
 				oa.append_array(_segment(a_raw, ca[j], ca[(j + 1) % k], per))
 				ob.append_array(_segment(bb, cb[(j + best) % k], cb[(j + best + 1) % k], per))
@@ -620,12 +635,31 @@ static func rebuild(g: Node2D) -> void:
 		return
 	for c in g.get_children():
 		if c.has_meta(STEP_META):
+			if c.has_meta(&"_blend_shadow") and not g.has_meta(&"_shadow_reuse"):
+				# Se queda EN el árbol y se reutiliza: sacarla y volver a meterla
+				# (o crearla de nuevo) rehacía su sombra GPU: ~10 ms por fotograma
+				# al arrastrar la barra de pasos.
+				g.set_meta(&"_shadow_reuse", c)
+				continue
 			g.remove_child(c)
 			c.queue_free()
 	# Cadena A → B → C …: intermedios entre cada par consecutivo de claves; la
 	# guía (si la hay) se reparte a lo largo de TODA la cadena.
 	var K := keys(g)
 	var S: Node2D = spine_of(g)
+	var P := params(g)
+	_perceptual = String(P.get("color_space", "perceptual")) != "rgb"
+	if bool(P.get("single", false)) and K.size() >= 1:
+		var sp_s := PackedVector2Array()
+		var sc_s := PackedFloat32Array()
+		if S != null:
+			sp_s = outline(S)
+			sc_s = _cum(sp_s, false)
+		_rebuild_single(g, K[0], P, sp_s, sc_s)
+		_drop_unused_shadow(g)
+		g.set_meta("_blend_sig", signature(g))
+		return
+	_drop_unused_shadow(g)
 	if K.size() < 2:
 		return
 	var closed := true
@@ -638,10 +672,8 @@ static func rebuild(g: Node2D) -> void:
 		scum = _cum(spine, false)
 	var spine_len: float = scum[scum.size() - 1] if scum.size() > 0 else 0.0
 	var segs := K.size() - 1
-	var P := params(g)
 	var orient := bool(P["orient"])
 	var ease_mode := String(P.get("ease", "linear"))
-	_perceptual = String(P.get("color_space", "perceptual")) != "rgb"
 	for si in segs:
 		var A: Node2D = K[si]
 		var Bn: Node2D = K[si + 1]
@@ -682,7 +714,7 @@ static func rebuild(g: Node2D) -> void:
 					ts.rotation += xt.get_rotation()
 					ts.scale *= xt.get_scale()
 				ts.name = "Paso %d-%d" % [si + 1, i + 1] if segs > 1 else "Paso %d" % (i + 1)
-				ts.set_meta(STEP_META, si * 1000 + i)
+				_mark_step(ts, si * 1000 + i)
 				g.add_child(ts)
 				g.move_child(ts, Bn.get_index())
 			continue
@@ -705,7 +737,7 @@ static func rebuild(g: Node2D) -> void:
 				m3.modulate.a = lerpf(A.modulate.a, Bn.modulate.a, lt4)
 				_apply_fx(m3, A, Bn, lt4)
 				m3.name = "Paso %d-%d" % [si + 1, i + 1] if segs > 1 else "Paso %d" % (i + 1)
-				m3.set_meta(STEP_META, si * 1000 + i)
+				_mark_step(m3, si * 1000 + i)
 				g.add_child(m3)
 				g.move_child(m3, Bn.get_index())
 			continue
@@ -752,7 +784,7 @@ static func rebuild(g: Node2D) -> void:
 						if extra:
 							extra.modulate.a *= absf(float(side[1]) - lt3)
 							grp.add_child(extra)
-				grp.set_meta(STEP_META, si * 1000 + i)
+				_mark_step(grp, si * 1000 + i)
 				g.add_child(grp)
 				g.move_child(grp, Bn.get_index())
 			continue
@@ -828,7 +860,7 @@ static func rebuild(g: Node2D) -> void:
 					if la.has_meta(mk):
 						ln.set_meta(mk, la.get_meta(mk))
 				ln.name = "Paso %d-%d" % [si + 1, i + 1] if segs > 1 else "Paso %d" % (i + 1)
-				ln.set_meta(STEP_META, si * 1000 + i)
+				_mark_step(ln, si * 1000 + i)
 				g.add_child(ln)
 				g.move_child(ln, Bn.get_index())
 				if ln.has_meta("brush_style"):
@@ -864,10 +896,231 @@ static func rebuild(g: Node2D) -> void:
 			s.stroke_width = lerpf(float(A.get("stroke_width") if "stroke_width" in A else 0.0), float(Bn.get("stroke_width") if "stroke_width" in Bn else 0.0), lt)
 			s.modulate.a = lerpf(A.modulate.a, Bn.modulate.a, lt)
 			_apply_fx(s, A, Bn, lt)
-			s.set_meta(STEP_META, si * 1000 + i)
+			_mark_step(s, si * 1000 + i)
 			g.add_child(s)
 			g.move_child(s, Bn.get_index())   # justo debajo de la clave siguiente
 	g.set_meta("_blend_sig", signature(g))
+
+## Interpolación de transformación / 3D falso desde UN solo objeto A (sin objeto B
+## y sin crear capas visibles en Capas). Soporta texto, figuras, trazados y líneas.
+static func _rebuild_single(g: Node2D, A: Node2D, P: Dictionary, spine: PackedVector2Array, scum: PackedFloat32Array) -> void:
+	var n := clampi(int(P.get("steps", 24)), 0, 500)
+	if String(P.get("mode", "steps")) == "distance":
+		var dist_v := Vector2(float(P.get("offset_x", 36.0)), float(P.get("offset_y", 36.0))).length()
+		var sp_len := scum[scum.size() - 1] if scum.size() > 0 else 0.0
+		n = clampi(int(floor((sp_len if sp_len > 0.0 else dist_v) / maxf(float(P.get("spacing", 4.0)), 0.5))), 0, 500)
+	if n <= 0:
+		return
+	var ease_mode := String(P.get("ease", "linear"))
+	var off := Vector2(float(P.get("offset_x", 36.0)), float(P.get("offset_y", 36.0)))
+	var end_sc := clampf(float(P.get("end_scale", 100.0)) / 100.0, 0.05, 8.0)
+	var end_rot := deg_to_rad(float(P.get("end_rotation", 0.0)))
+	var use_col := bool(P.get("use_end_color", true))
+	var ec_raw = P.get("end_color", "#1e293b")
+	var end_col: Color = ec_raw if ec_raw is Color else Color.from_string(String(ec_raw), Color(0.12, 0.16, 0.23, 1.0))
+	var end_op := clampf(float(P.get("end_opacity", 1.0)), 0.0, 1.0)
+	var front_top := bool(P.get("front_on_top", true))
+	var orient := bool(P.get("orient", false))
+
+	var ra := outline(A)
+	var ca := _centroid(ra) if ra.size() >= 2 else A.position
+	var cb := ca + off
+	var is_txt := _is_text(A)
+	var is_ln := A is Line2D
+	var seg_closed := _closed(A)
+	var ha: Array = rings(A).slice(1) if (not is_txt and not is_ln and seg_closed) else []
+	var base_fill := _get_col(A, "fill_color")
+	var base_stroke := _get_col(A, "stroke_color")
+	var base_sw := float(A.get("stroke_width")) if "stroke_width" in A else 0.0
+
+	# Si front_on_top es true, pintamos del paso más lejano (t=1) al más cercano
+	# debajo de A, así el texto/figura original queda nítido encima del volumen 3D.
+	var indices: Array = []
+	if front_top:
+		for i in range(n, 0, -1):
+			indices.append(i)
+	else:
+		for i in range(1, n + 1):
+			indices.append(i)
+
+	var insert_at := A.get_index() if front_top else (A.get_index() + 1)
+	for step_ord in indices.size():
+		var idx: int = indices[step_ord]
+		var lt := ease_t(float(idx) / float(n), ease_mode)
+		var sc := lerpf(1.0, end_sc, lt)
+		var rot := end_rot * lt
+		var c_now := ca.lerp(cb, lt)
+		var step_xf := Transform2D.IDENTITY
+		if spine.size() >= 2:
+			var at: Array = _at(spine, scum, lt)
+			var ang: float = (at[1] as Vector2).angle() + rot if orient else rot
+			step_xf = Transform2D(ang, Vector2(sc, sc), 0.0, at[0]) * Transform2D(0.0, -ca)
+		else:
+			var bend_xf := _shape_xf(lt, ca, cb, c_now, P, orient)
+			var base_xf := Transform2D(rot, Vector2(sc, sc), 0.0, c_now) * Transform2D(0.0, -ca)
+			step_xf = bend_xf * base_xf
+
+		var node: Node2D = null
+		if is_txt:
+			node = _text_single_step(A, step_xf, lt, use_col, end_col, end_op)
+		elif is_ln:
+			var la := A as Line2D
+			var ln := Line2D.new()
+			var lpts := PackedVector2Array()
+			for v in la.points:
+				lpts.append(step_xf * (A.transform * v))
+			ln.points = lpts
+			ln.width = la.width * sc
+			ln.default_color = mix_col(la.default_color, end_col, lt) if use_col else la.default_color
+			ln.width_curve = la.width_curve
+			ln.joint_mode = la.joint_mode
+			ln.begin_cap_mode = la.begin_cap_mode
+			ln.end_cap_mode = la.end_cap_mode
+			ln.modulate.a = lerpf(la.modulate.a, la.modulate.a * end_op, lt)
+			for mk in ["brush_style", "nib_angle", "brush_obj", "brush_texture", "brush_geo"]:
+				if la.has_meta(mk):
+					ln.set_meta(mk, la.get_meta(mk))
+			node = ln
+		elif ra.size() >= 2:
+			var pts := PackedVector2Array()
+			for v in ra:
+				pts.append(step_xf * v)
+			pts = _tidy(pts, seg_closed)
+			var curve := Curve2D.new()
+			for v2 in pts:
+				curve.add_point(v2)
+			var vp := VectorPath.new()
+			vp.curve = curve
+			vp.closed = seg_closed
+			if not ha.is_empty() and "subpaths" in vp:
+				var subs: Array[Curve2D] = []
+				for hring in ha:
+					var hc := Curve2D.new()
+					for hv in (hring as PackedVector2Array):
+						hc.add_point(step_xf * hv)
+					subs.append(hc)
+				vp.subpaths = subs
+			vp.fill_color = mix_col(base_fill, end_col, lt) if use_col else base_fill
+			vp.stroke_color = mix_col(base_stroke, end_col, lt) if (use_col and base_stroke.a > 0.01) else base_stroke
+			vp.stroke_width = base_sw * sc
+			vp.modulate.a = lerpf(A.modulate.a, A.modulate.a * end_op, lt)
+			node = vp
+
+		if node == null:
+			continue
+		node.name = "Paso %d" % idx
+		_mark_step(node, idx - 1)
+		g.add_child(node)
+		if front_top:
+			g.move_child(node, A.get_index())
+		else:
+			g.move_child(node, mini(insert_at + step_ord, g.get_child_count() - 1))
+		if node is Line2D and node.has_meta("brush_style"):
+			load("res://script_gdscript/shapes/brush_stroke_render.gd").attach(node)
+	if bool(P.get("shadow", false)) and ra.size() >= 3 and not is_ln:
+		_add_single_shadow(g, ra, n, P, ca, cb, end_sc, end_rot, ease_mode, orient, spine, scum)
+
+## Sombra guardada para reutilizar que esta vez no hizo falta (sombra
+## desactivada, fusión de dos objetos…): se libera.
+static func _drop_unused_shadow(g: Node2D) -> void:
+	if g.has_meta(&"_shadow_reuse"):
+		var old = g.get_meta(&"_shadow_reuse")
+		g.remove_meta(&"_shadow_reuse")
+		if is_instance_valid(old):
+			if (old as Node).get_parent():
+				(old as Node).get_parent().remove_child(old)
+			(old as Node).queue_free()
+
+## Sombra del 3D falso: la silueta de TODO el volumen (unión de la cara y
+## de unos pasos repartidos; como mucho 12 uniones = barato) con la sombra
+## paralela de los efectos (GPU, color / desplazamiento / desenfoque). Va
+## la primera del grupo, debajo de todo, y se rehace con la fusión.
+static func _add_single_shadow(g: Node2D, ra: PackedVector2Array, n: int, P: Dictionary, ca: Vector2, cb: Vector2,
+		end_sc: float, end_rot: float, ease_mode: String, orient: bool, spine: PackedVector2Array, scum: PackedFloat32Array) -> void:
+	var sil: PackedVector2Array = ra
+	var samples := mini(n, 12)
+	for k in range(1, samples + 1):
+		var idx := int(round(float(k) * float(n) / float(samples)))
+		var lt := ease_t(float(idx) / float(n), ease_mode)
+		var sc := lerpf(1.0, end_sc, lt)
+		var rot := end_rot * lt
+		var xf := Transform2D.IDENTITY
+		if spine.size() >= 2:
+			var at: Array = _at(spine, scum, lt)
+			var ang: float = (at[1] as Vector2).angle() + rot if orient else rot
+			xf = Transform2D(ang, Vector2(sc, sc), 0.0, at[0]) * Transform2D(0.0, -ca)
+		else:
+			var c_now := ca.lerp(cb, lt)
+			xf = _shape_xf(lt, ca, cb, c_now, P, orient) * Transform2D(rot, Vector2(sc, sc), 0.0, c_now) * Transform2D(0.0, -ca)
+		var step_pts := PackedVector2Array()
+		for v in ra:
+			step_pts.append(xf * v)
+		var merged := Geometry2D.merge_polygons(sil, step_pts)
+		var best := PackedVector2Array()
+		var best_a := 0.0
+		for poly in merged:
+			var a := absf(_area(poly))
+			if a > best_a:
+				best_a = a
+				best = poly
+		if best.size() >= 3:
+			sil = best
+	var sc_raw = P.get("shadow_color", "#0f172a")
+	var sc_col: Color = sc_raw if sc_raw is Color else Color.from_string(String(sc_raw), Color(0.06, 0.09, 0.16))
+	sc_col.a = clampf(float(P.get("shadow_opacity", 0.45)), 0.0, 1.0)
+	var curve := Curve2D.new()
+	for v in sil:
+		curve.add_point(v)
+	var fx := [{"type": "drop_shadow", "enabled": true, "color": sc_col.to_html(true),
+		"offset_x": float(P.get("shadow_x", 18.0)), "offset_y": float(P.get("shadow_y", 24.0)),
+		"blur": maxf(0.0, float(P.get("shadow_blur", 16.0))), "spread": 0.0}]
+	var old = g.get_meta(&"_shadow_reuse") if g.has_meta(&"_shadow_reuse") else null
+	if g.has_meta(&"_shadow_reuse"):
+		g.remove_meta(&"_shadow_reuse")
+	if is_instance_valid(old) and old is VectorPath:
+		var vr := old as VectorPath
+		vr.curve = curve
+		if var_to_str(vr.effects) != var_to_str(fx):
+			vr.effects = fx
+		if vr.get_parent() != g:
+			g.add_child(vr)
+		g.move_child(vr, 0)
+		return
+	var vp := VectorPath.new()
+	vp.curve = curve
+	vp.closed = true
+	vp.fill_color = Color(0, 0, 0, 0)
+	vp.stroke_width = 0.0
+	vp.effects = fx
+	vp.name = "Sombra 3D"
+	_mark_step(vp, -1)
+	vp.set_meta(&"_blend_shadow", true)
+	g.add_child(vp)
+	g.move_child(vp, 0)
+
+static func _text_single_step(a: Node2D, step_xf: Transform2D, t: float, use_col: bool, end_col: Color, end_op: float) -> Node2D:
+	var CS = load("res://scripts/canvas/canvas_serializer.gd")
+	var d: Dictionary = CS._serialize_element(a)
+	var holder := Node2D.new()
+	CS.instantiate_elements(holder, [d])
+	if holder.get_child_count() == 0:
+		holder.free()
+		return null
+	var n: Node2D = holder.get_child(0)
+	holder.remove_child(n)
+	holder.free()
+	var xf := step_xf * a.transform
+	n.position = xf.origin
+	n.rotation = xf.get_rotation()
+	n.scale = xf.get_scale()
+	n.modulate.a = lerpf(a.modulate.a, a.modulate.a * end_op, t)
+	if use_col:
+		var ic: Node = _tree().root.get_node_or_null("InspectorCore") if _tree() else null
+		if ic and ic.has_method("_read") and ic.has_method("_write_prop"):
+			var ca = ic._read(a, "fill_color")
+			if ca is Color:
+				ic._write_prop(n, "fill_color", mix_col(ca, end_col, t))
+	return n
 
 ## Un paso (trazado o polígono con degradado) entre las piezas `a` y `b`.
 static func _step_node(a: Node2D, b: Node2D, pts: PackedVector2Array, t: float, closed: bool) -> Node2D:
@@ -974,6 +1227,52 @@ static func _lerp_gradient(dst: Node, a: Node, b: Node, t: float) -> void:
 static func _get_col(n: Node, k: String) -> Color:
 	return n.get(k) if k in n and n.get(k) is Color else Color(0, 0, 0, 0)
 
+## Crea una Fusión de transformación / 3D falso desde UN solo objeto `a`
+## (sin crear capas intermedias visibles en Capas).
+static func make_transform(a: Node2D, opts: Dictionary = {}) -> Node2D:
+	if not is_instance_valid(a):
+		return null
+	var parent: Node = a.get_parent()
+	if parent == null:
+		return null
+	var g := Node2D.new()
+	g.name = "Fusión 3D"
+	g.set_meta("shape_type", "group")
+	var p := DEFAULTS.duplicate()
+	p["single"] = true
+	p["steps"] = 24
+	p["offset_x"] = 36.0
+	p["offset_y"] = 36.0
+	p["use_end_color"] = true
+	p["end_color"] = "#1e293b"
+	p["front_on_top"] = true
+	p.merge(opts, true)
+	g.set_meta(META, p)
+	var lo: int = a.get_index()
+	var do_fn := func() -> void:
+		parent.add_child(g)
+		parent.move_child(g, lo)
+		a.get_parent().remove_child(a)
+		g.add_child(a)
+		a.set_meta(END_META, 0)
+		g.add_to_group(GROUP)
+		rebuild(g)
+	var undo_fn := func() -> void:
+		for c in g.get_children():
+			if c.has_meta(STEP_META):
+				g.remove_child(c)
+				c.queue_free()
+		if is_instance_valid(a) and a.get_parent() == g:
+			g.remove_child(a)
+			parent.add_child(a)
+			parent.move_child(a, mini(lo, parent.get_child_count() - 1))
+			if a.has_meta(END_META):
+				a.remove_meta(END_META)
+		if g.get_parent():
+			g.get_parent().remove_child(g)
+	_commit("Fusión 3D · crear", do_fn, undo_fn)
+	return g
+
 ## Crea la fusión de `a` y `b` (hermanos) con `opts`; `spine` opcional.
 ## Devuelve el grupo. El historial lo pone quien llama (API) con `recorder`.
 static func make(a: Node2D, b: Node2D, opts: Dictionary = {}, spine: Node2D = null) -> Node2D:
@@ -1049,7 +1348,7 @@ static func expand(g: Node2D) -> void:
 	var p: Dictionary = (g.get_meta(META) as Dictionary).duplicate()
 	var marks: Array = []
 	for c in g.get_children():
-		for m in [STEP_META, END_META, SPINE_META]:
+		for m in [STEP_META, END_META, SPINE_META, &"_vectopen_internal"]:
 			if c.has_meta(m):
 				marks.append([c, m, c.get_meta(m)])
 	_commit("Fusión · expandir", func() -> void:
@@ -1148,7 +1447,10 @@ static func _commit(action: String, do_fn: Callable, undo_fn: Callable) -> void:
 # «blend_mode» y tapaba el MODO DE FUSIÓN de la capa (Multiplicar, Pantalla…):
 # el desplegable del panel Capas no hacía nada.
 const PROPS := ["blend_steps", "blend_step_mode", "blend_spacing", "blend_orient", "blend_rot_scale",
-	"blend_ease", "blend_bend", "blend_mid_scale", "blend_color_space"]
+	"blend_ease", "blend_bend", "blend_mid_scale", "blend_color_space",
+	"blend_offset_x", "blend_offset_y", "blend_end_scale", "blend_end_rotation",
+	"blend_end_opacity", "blend_front_on_top", "blend_use_end_color", "blend_end_color",
+	"blend_shadow", "blend_shadow_color", "blend_shadow_opacity", "blend_shadow_x", "blend_shadow_y", "blend_shadow_blur"]
 
 static func handles(prop: String) -> bool:
 	return PROPS.has(prop)
@@ -1167,6 +1469,24 @@ static func read_prop(n: Node, prop: String) -> Variant:
 		"blend_bend": return float(p.get("bend", 0.0))
 		"blend_mid_scale": return float(p.get("mid_scale", 100.0))
 		"blend_color_space": return String(p.get("color_space", "perceptual"))
+		"blend_offset_x": return float(p.get("offset_x", 36.0))
+		"blend_offset_y": return float(p.get("offset_y", 36.0))
+		"blend_end_scale": return float(p.get("end_scale", 100.0))
+		"blend_end_rotation": return float(p.get("end_rotation", 0.0))
+		"blend_end_opacity": return float(p.get("end_opacity", 1.0)) * 100.0
+		"blend_front_on_top": return bool(p.get("front_on_top", true))
+		"blend_use_end_color": return bool(p.get("use_end_color", true))
+		"blend_end_color":
+			var ec = p.get("end_color", "#1e293b")
+			return ec if ec is Color else Color.from_string(String(ec), Color(0.12, 0.16, 0.23, 1.0))
+		"blend_shadow": return bool(p.get("shadow", false))
+		"blend_shadow_color":
+			var sc = p.get("shadow_color", "#0f172a")
+			return sc if sc is Color else Color.from_string(String(sc), Color(0.06, 0.09, 0.16))
+		"blend_shadow_opacity": return float(p.get("shadow_opacity", 0.45)) * 100.0
+		"blend_shadow_x": return float(p.get("shadow_x", 18.0))
+		"blend_shadow_y": return float(p.get("shadow_y", 24.0))
+		"blend_shadow_blur": return float(p.get("shadow_blur", 16.0))
 	return null
 
 static func write_prop(n: Node, prop: String, value: Variant) -> void:
@@ -1180,9 +1500,23 @@ static func write_prop(n: Node, prop: String, value: Variant) -> void:
 		"blend_orient": p["orient"] = bool(value)
 		"blend_rot_scale": p["rot_scale"] = bool(value)
 		"blend_ease": p["ease"] = String(value) if String(value) in EASES else "linear"
-		"blend_bend": p["bend"] = clampf(float(value), -100.0, 100.0)
+		"blend_bend": p["bend"] = clampf(float(value), -150.0, 150.0)
 		"blend_mid_scale": p["mid_scale"] = clampf(float(value), 5.0, 500.0)
 		"blend_color_space": p["color_space"] = "rgb" if String(value) == "rgb" else "perceptual"
+		"blend_offset_x": p["offset_x"] = clampf(float(value), -2000.0, 2000.0)
+		"blend_offset_y": p["offset_y"] = clampf(float(value), -2000.0, 2000.0)
+		"blend_end_scale": p["end_scale"] = clampf(float(value), 5.0, 500.0)
+		"blend_end_rotation": p["end_rotation"] = clampf(float(value), -720.0, 720.0)
+		"blend_end_opacity": p["end_opacity"] = clampf(float(value) / 100.0, 0.0, 1.0)
+		"blend_front_on_top": p["front_on_top"] = bool(value)
+		"blend_use_end_color": p["use_end_color"] = bool(value)
+		"blend_end_color": p["end_color"] = (value as Color).to_html(true) if value is Color else String(value)
+		"blend_shadow": p["shadow"] = bool(value)
+		"blend_shadow_color": p["shadow_color"] = (value as Color).to_html(false) if value is Color else String(value)
+		"blend_shadow_opacity": p["shadow_opacity"] = clampf(float(value) / 100.0, 0.0, 1.0)
+		"blend_shadow_x": p["shadow_x"] = clampf(float(value), -2000.0, 2000.0)
+		"blend_shadow_y": p["shadow_y"] = clampf(float(value), -2000.0, 2000.0)
+		"blend_shadow_blur": p["shadow_blur"] = clampf(float(value), 0.0, 200.0)
 	n.set_meta(META, p)
 	rebuild(n)
 
@@ -1221,3 +1555,6 @@ static func adopt(g: Node) -> void:
 	if is_blend(g):
 		g.add_to_group(GROUP)
 		g.set_meta("_blend_sig", -1)
+		for c in g.get_children():
+			if c.has_meta(STEP_META):
+				c.set_meta(&"_vectopen_internal", true)

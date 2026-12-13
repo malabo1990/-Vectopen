@@ -816,9 +816,29 @@ func _node_contains_point(node: Node2D, gpos: Vector2) -> bool:
 		var s: Vector2 = node.get("size")
 		var lpt: Vector2 = node.to_local(gpos)
 		if node is VectorCircle:
-			var r: float = s.x * 0.5
-			return lpt.length_squared() <= r * r
-		return Rect2(-s * 0.5, s).has_point(lpt)
+			var vc := node as VectorCircle
+			if vc.shape_mode == "arc":
+				return ShapeHit.outline_hit(node, gpos, _hit_tol())
+			if vc.is_full_ring():
+				var rings: Array = vc._instance_ring_contours(s * 0.5) if vc.has_method("_instance_ring_contours") else []
+				if rings.size() >= 2:
+					var in_outer := Geometry2D.is_point_in_polygon(lpt, rings[0] as PackedVector2Array)
+					var in_inner := Geometry2D.is_point_in_polygon(lpt, rings[1] as PackedVector2Array)
+					return (in_outer and not in_inner) or ShapeHit.outline_hit(node, gpos, _hit_tol())
+			var cpts: PackedVector2Array = vc.get_effect_points()
+			if cpts.size() >= 3:
+				return Geometry2D.is_point_in_polygon(lpt, cpts) or ShapeHit.outline_hit(node, gpos, _hit_tol())
+			var rx: float = maxf(s.x * 0.5, 0.001)
+			var ry: float = maxf(s.y * 0.5, 0.001)
+			return (lpt.x * lpt.x) / (rx * rx) + (lpt.y * lpt.y) / (ry * ry) <= 1.0
+		var r_rect := Rect2(-s * 0.5, s)
+		if r_rect.has_point(lpt):
+			return true
+		return ShapeHit.outline_hit(node, gpos, _hit_tol())
+	if node is VectorStar:
+		var spts: PackedVector2Array = (node as VectorStar).get_effect_points()
+		if spts.size() >= 3:
+			return Geometry2D.is_point_in_polygon(node.to_local(gpos), spts) or ShapeHit.outline_hit(node, gpos, _hit_tol())
 	if node is Polygon2D:
 		var poly := node as Polygon2D
 		if poly.polygon.size() >= 3:

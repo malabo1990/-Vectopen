@@ -10,6 +10,13 @@ extends RefCounted
 
 const _BlendRef = preload("res://script_gdscript/shapes/blend.gd")
 const _LayoutRef = preload("res://script_gdscript/shapes/auto_layout.gd")
+const _TextInShapeRef = preload("res://script_gdscript/text/text_in_shape.gd")
+const _TextOnPathRef = preload("res://script_gdscript/text/text_on_path.gd")
+const _EnvelopeRef = preload("res://script_gdscript/shapes/envelope_warp.gd")
+const _VectorMatRef = preload("res://script_gdscript/shapes/vector_material.gd")
+const _TopoRef = preload("res://script_gdscript/shapes/topology_deform.gd")
+const _CadSolverRef = preload("res://script_gdscript/cad/parametric_solver.gd")
+const _ResponsiveRef = preload("res://script_gdscript/shapes/responsive_layout.gd")
 
 static func can_make_layout(host: Node) -> bool:
 	var sel := selection(host)
@@ -58,12 +65,39 @@ static func blend_parts(host: Node) -> Array:
 static func is_blend_selected(host: Node) -> bool:
 	return selection(host).any(func(n) -> bool: return _BlendRef.blend_of(n) != null)
 
+static func can_make_blend_3d(host: Node) -> bool:
+	var sel := selection(host)
+	return sel.size() == 1 and sel[0] is Node2D and _BlendRef.blend_of(sel[0]) == null
+
+static func is_area_text_selected(host: Node) -> bool:
+	var sel := selection(host)
+	return sel.size() == 1 and _TextInShapeRef.is_area_text(sel[0])
+
+static func is_universal_path_text_selected(host: Node) -> bool:
+	var sel := selection(host)
+	return sel.size() == 1 and _TextOnPathRef.is_path_text(sel[0])
+
+static func is_enveloped_selected(host: Node) -> bool:
+	var sel := selection(host)
+	return sel.size() == 1 and _EnvelopeRef.is_enveloped(sel[0])
+
+static func is_topo_selected(host: Node) -> bool:
+	var sel := selection(host)
+	return sel.size() == 1 and _TopoRef.is_deformed(sel[0])
+
+static func has_vector_material_selected(host: Node) -> bool:
+	return selection(host).any(func(n) -> bool: return is_instance_valid(n) and n.has_meta(_VectorMatRef.NODE_META))
+
 ## Actions that only make sense with at least one selected shape.
 const NEEDS_SELECTION: Array[String] = [
 	"copy", "cut", "duplicate", "delete",
 	"bring_to_front", "bring_forward", "send_backward", "send_to_back",
 	"flip_h", "flip_v", "rotate_cw", "rotate_ccw", "group", "ungroup", "ungroup_all", "rename",
-	"make_blend", "expand_blend", "make_layout", "release_layout", "data_merge",
+	"make_blend", "make_blend_3d", "expand_blend", "make_layout", "release_layout", "data_merge",
+	"text_in_shape", "release_text_in_shape", "universal_text_on_path", "release_universal_text_on_path",
+	"envelope_flag", "envelope_arch", "envelope_perspective", "envelope_clear",
+	"mat_gold", "mat_chrome", "mat_glass", "mat_wood", "mat_plastic", "mat_neon_animated", "mat_clear",
+	"topology_mesh", "topology_toggle_mode", "topology_toggle_symmetry", "topology_clear",
 	"outline_stroke", "expand_shape_fx", "recolor", "make_slice", "to_3d", "export_3d",
 	"toggle_visibility", "toggle_lock", "invert_fill_stroke",
 	"align_left", "align_center_h", "align_right", "align_top", "align_middle", "align_bottom",
@@ -73,10 +107,52 @@ const NEEDS_SELECTION: Array[String] = [
 ## Actions that need two or more selected shapes.
 const NEEDS_MULTI: Array[String] = [
 	"dist_h", "dist_v", "distribute_horizontal", "distribute_vertical",
-	"boolean_union", "boolean_subtract", "boolean_intersect", "boolean_exclude", "shape_builder"
+	"boolean_union", "boolean_subtract", "boolean_intersect", "boolean_exclude", "shape_builder",
+	"cad_auto_constrain", "cad_distance", "cad_equal_size", "cad_symmetry"
 ]
 
+## Acciones de envolvente / malla que solo cambian metadatos: un paso de
+## Ctrl+Z cada una (revisión 2026-12-11: antes no se podían deshacer).
+const _MetaUndoIds := ["envelope_flag", "envelope_arch", "envelope_perspective", "envelope_clear",
+	"topology_mesh", "topology_toggle_mode", "topology_toggle_symmetry", "topology_clear"]
+const _HandleUndo = preload("res://script_gdscript/tools/move/handle_undo.gd")
+
 static func execute(id: String, host: Node) -> void:
+	if id.begins_with("cad_"):
+		# Reglas CAD desde el menú: un paso de Ctrl+Z (antes no se deshacían).
+		var sel_cad := selection(host)
+		var layer_cad: Node = (sel_cad[0] as Node).get_parent() if (not sel_cad.is_empty() and is_instance_valid(sel_cad[0])) else null
+		var ph = load("res://script_gdscript/tools/move/parametric_handles.gd")
+		var before_cad: Array = ph.snapshot_layer(layer_cad) if layer_cad else []
+		_execute(id, host)
+		if layer_cad:
+			_HandleUndo.commit("CAD · regla", before_cad, ph.snapshot_layer(layer_cad), func() -> void:
+				ph.refresh_panel(layer_cad)
+				var tr_c := layer_cad.get_tree() if is_instance_valid(layer_cad) else null
+				var cv_c = tr_c.get_first_node_in_group("_vectopen_canvas") if tr_c else null
+				if is_instance_valid(cv_c):
+					cv_c.queue_redraw())
+			ph.refresh_panel(layer_cad)
+		return
+	if id in _MetaUndoIds:
+		var nodes := selection(host)
+		var metas := [_EnvelopeRef.META, _TopoRef.META]
+		var before := _HandleUndo.snapshot(nodes, metas)
+		_execute(id, host)
+		var resync := func() -> void:
+			var tfx = load("res://script_gdscript/text/text_shape_fx.gd")
+			for n in nodes:
+				if is_instance_valid(n) and tfx != null and tfx.has_shape(n):
+					tfx.sync(n)
+			var ic_u := host.get_node_or_null("/root/InspectorCore") if is_instance_valid(host) else null
+			if ic_u and ic_u.has_method("refresh"):
+				ic_u.refresh()
+		_HandleUndo.commit("Envolvente / malla" if id.begins_with("envelope") else "Deformación por malla", \
+			before, _HandleUndo.snapshot(nodes, metas), resync)
+		return
+	_execute(id, host)
+
+static func _execute(id: String, host: Node) -> void:
 	var mt = move_tool(host)
 	var ic := host.get_node_or_null("/root/InspectorCore")
 	match id:
@@ -281,6 +357,206 @@ static func execute(id: String, host: Node) -> void:
 			if pmb and pmb.api and not parts.is_empty():
 				var gb = pmb.api.make_blend_chain(parts[0], {"steps": 5}, parts[1])
 				if gb: pmb.api.select([gb])
+		"make_blend_3d":
+			var sel3d := selection(host)
+			if sel3d.size() == 1 and sel3d[0] is Node2D:
+				var g3d := _BlendRef.make_transform(sel3d[0] as Node2D)
+				if g3d:
+					var pm3 := host.get_node_or_null("/root/PluginManager")
+					if pm3 and pm3.api:
+						pm3.api.select([g3d])
+					var ge3 := host.get_node_or_null("/root/GlobalEvents")
+					if ge3 and ge3.has_method("emit_safe"):
+						ge3.emit_safe("request_tool_panel", "blend")
+		"text_in_shape":
+			var sel_tis := selection(host)
+			var txt_str := "Texto fluido dentro de la forma"
+			var target_shape: Node2D = null
+			var src_area_txt: Node2D = null
+			for n in sel_tis:
+				if n is Node2D:
+					var dl_tis: Node = (n as Node).get_node_or_null("DisplayLabel")
+					if dl_tis != null and "text" in dl_tis and not String(dl_tis.get("text")).strip_edges().is_empty():
+						txt_str = String(dl_tis.get("text"))
+						src_area_txt = n as Node2D
+					elif n.has_meta("text") and not String(n.get_meta("text")).is_empty():
+						txt_str = String(n.get_meta("text"))
+						src_area_txt = n as Node2D
+					else:
+						target_shape = n as Node2D
+			if target_shape == null and sel_tis.size() == 1 and sel_tis[0] is Node2D:
+				target_shape = sel_tis[0] as Node2D
+			if target_shape != null:
+				_TextInShapeRef.attach(target_shape, txt_str, {"font_size": 16, "padding": 10.0, "align": "center"})
+				if is_instance_valid(src_area_txt) and src_area_txt != target_shape:
+					src_area_txt.visible = false
+				var sm_a := host.get_node_or_null("/root/SelectionManager")
+				if sm_a and sm_a.has_method("select"):
+					sm_a.select(target_shape)
+				if ic and ic.has_method("refresh"):
+					ic.refresh()
+				_notify_info(host, "Texto fluido activo: se adapta automáticamente al deformar la forma.")
+		"release_text_in_shape":
+			for n in selection(host):
+				if n is Node2D and _TextInShapeRef.is_area_text(n):
+					_TextInShapeRef.detach(n as Node2D)
+		"universal_text_on_path":
+			var sel_top := selection(host)
+			var txt_p := "Texto en trazado Vectopen"
+			var target_path: Node2D = null
+			var src_text_node: Node2D = null
+			for n in sel_top:
+				if n is Node2D:
+					var dl_top: Node = (n as Node).get_node_or_null("DisplayLabel")
+					if dl_top != null and "text" in dl_top and not String(dl_top.get("text")).strip_edges().is_empty():
+						txt_p = String(dl_top.get("text"))
+						src_text_node = n as Node2D
+					elif n.has_meta("text") and not String(n.get_meta("text")).is_empty():
+						txt_p = String(n.get_meta("text"))
+						src_text_node = n as Node2D
+					else:
+						target_path = n as Node2D
+			if target_path == null and sel_top.size() == 1 and sel_top[0] is Node2D:
+				target_path = sel_top[0] as Node2D
+			if target_path != null:
+				_TextOnPathRef.attach(target_path, txt_p, {"font_size": 20, "align": "center"})
+				if is_instance_valid(src_text_node) and src_text_node != target_path:
+					src_text_node.visible = false
+				var sm_t := host.get_node_or_null("/root/SelectionManager")
+				if sm_t and sm_t.has_method("select"):
+					sm_t.select(target_path)
+				if ic and ic.has_method("refresh"):
+					ic.refresh()
+				_notify_info(host, "Texto en trazado activo: arrastra el tirador cian sobre la curva o edítalo en el Inspector.")
+		"release_universal_text_on_path":
+			for n in selection(host):
+				if n is Node2D and _TextOnPathRef.is_path_text(n):
+					_TextOnPathRef.detach(n as Node2D)
+		"envelope_flag", "envelope_arch", "envelope_perspective":
+			var preset := "flag" if id == "envelope_flag" else ("arch_upper" if id == "envelope_arch" else "perspective")
+			var _tfx_e = load("res://script_gdscript/text/text_shape_fx.gd")
+			for n in selection(host):
+				if n is Node2D:
+					_EnvelopeRef.attach(n as Node2D, preset, 0.4)
+					if _tfx_e != null and _tfx_e.has_shape(n):
+						_tfx_e.sync(n as Node2D)
+					(n as Node2D).queue_redraw()
+			if ic and ic.has_method("refresh"):
+				ic.refresh()
+			_notify_info(host, "Envolvente (%s) activa: arrastra los nodos en el lienzo." % preset)
+		"envelope_clear":
+			var _tfx_ec = load("res://script_gdscript/text/text_shape_fx.gd")
+			for n in selection(host):
+				if is_instance_valid(n) and n.has_meta(_EnvelopeRef.META):
+					n.remove_meta(_EnvelopeRef.META)
+					if n is Node2D:
+						if _tfx_ec != null and n.has_meta("shape_type") and String(n.get_meta("shape_type")).begins_with("text"):
+							_tfx_ec.sync(n as Node2D)
+						(n as Node2D).queue_redraw()
+			if ic and ic.has_method("refresh"):
+				ic.refresh()
+		"mat_gold", "mat_chrome", "mat_glass", "mat_wood", "mat_plastic", "mat_neon_animated":
+			var preset_m := id.trim_prefix("mat_")
+			var doc_m := _doc_root_for(host)
+			var cnt_m := 0
+			for n in selection(host):
+				if n is CanvasItem:
+					if _VectorMatRef.assign(n as CanvasItem, preset_m, doc_m):
+						cnt_m += 1
+			if cnt_m > 0:
+				if ic and ic.has_method("refresh"):
+					ic.refresh()
+				_notify_info(host, "Material vectorial '%s' aplicado a %d objeto(s)." % [preset_m, cnt_m])
+		"mat_clear":
+			for n in selection(host):
+				if n is CanvasItem:
+					_VectorMatRef.clear(n as CanvasItem)
+			if ic and ic.has_method("refresh"):
+				ic.refresh()
+		"topology_mesh":
+			var _tfx_t = load("res://script_gdscript/text/text_shape_fx.gd")
+			var _env_h = load("res://script_gdscript/tools/move/envelope_handles.gd")
+			for n in selection(host):
+				if n is Node2D:
+					var lb: Rect2 = _env_h._local_bounds(n as Node2D)
+					var rad := maxf(lb.size.x, lb.size.y) * 0.6
+					var def := _TopoRef.new_deformer(lb, {"density": 4})
+					_TopoRef.add_pin(def, lb.position, rad)
+					_TopoRef.add_pin(def, Vector2(lb.end.x, lb.position.y), rad)
+					_TopoRef.add_pin(def, Vector2(lb.position.x, lb.end.y), rad)
+					_TopoRef.add_pin(def, lb.end, rad)
+					_TopoRef.add_pin(def, lb.get_center(), maxf(lb.size.x, lb.size.y) * 0.5)
+					n.set_meta(_TopoRef.META, def)
+					if _tfx_t != null and _tfx_t.has_shape(n):
+						_tfx_t.sync(n as Node2D)
+					(n as Node2D).queue_redraw()
+			if ic and ic.has_method("refresh"):
+				ic.refresh()
+			_notify_info(host, "Deformación por topología activa: arrastra los pins en el lienzo.")
+		"topology_toggle_mode":
+			for n in selection(host):
+				if _TopoRef.is_deformed(n):
+					var d: Dictionary = n.get_meta(_TopoRef.META)
+					var nxt := "nodes" if String(d.get("mode", "mesh")) == "mesh" else "mesh"
+					_TopoRef.set_mode(d, nxt)
+					n.set_meta(_TopoRef.META, d)
+					if n is Node2D: (n as Node2D).queue_redraw()
+					_notify_info(host, "Topología cambiada a modo: %s" % nxt)
+		"topology_toggle_symmetry":
+			for n in selection(host):
+				if _TopoRef.is_deformed(n):
+					var d2: Dictionary = n.get_meta(_TopoRef.META)
+					d2["symmetry"] = "vertical" if String(d2.get("symmetry", "none")) == "none" else "none"
+					n.set_meta(_TopoRef.META, d2)
+					if n is Node2D: (n as Node2D).queue_redraw()
+		"topology_clear":
+			var _tfx_tc = load("res://script_gdscript/text/text_shape_fx.gd")
+			for n in selection(host):
+				if _TopoRef.is_deformed(n):
+					n.remove_meta(_TopoRef.META)
+					if n is Node2D:
+						if _tfx_tc != null and n.has_meta("shape_type") and String(n.get_meta("shape_type")).begins_with("text"):
+							_tfx_tc.sync(n as Node2D)
+						(n as Node2D).queue_redraw()
+			if ic and ic.has_method("refresh"):
+				ic.refresh()
+		"cad_auto_constrain", "cad_distance", "cad_equal_size", "cad_symmetry":
+			var sel_c := selection(host).filter(func(n) -> bool: return n is Node2D)
+			if sel_c.size() >= 2:
+				var layer_c: Node = (sel_c[0] as Node).get_parent()
+				var sys := _CadSolverRef.get_system(layer_c)
+				var nmap := {}
+				for c_nd in layer_c.get_children():
+					if c_nd is Node2D:
+						nmap[String(c_nd.name)] = c_nd
+				var a_n := sel_c[0] as Node2D
+				var b_n := sel_c[1] as Node2D
+				if id == "cad_auto_constrain":
+					var sugs := _CadSolverRef.detect_suggestions(sel_c, 8.0)
+					for sg in sugs:
+						_CadSolverRef.add_constraint(sys, sg)
+					_CadSolverRef.solve(sys, nmap, String(a_n.name))
+					_notify_info(host, "CAD: %d restricción(es) detectada(s) y aplicada(s)." % sugs.size())
+				elif id == "cad_distance":
+					var d0 := _CadSolverRef.node_center(a_n).distance_to(_CadSolverRef.node_center(b_n))
+					_CadSolverRef.add_constraint(sys, {"type": "distance", "a": String(a_n.name), "b": String(b_n.name), "value": snappedf(d0, 1.0)})
+					_CadSolverRef.solve(sys, nmap, String(a_n.name))
+					_notify_info(host, "CAD: cota de distancia (%.0f px) creada en el lienzo." % d0)
+				elif id == "cad_equal_size":
+					_CadSolverRef.add_constraint(sys, {"type": "equal_size", "a": String(a_n.name), "b": String(b_n.name), "ratio": 1.0})
+					_CadSolverRef.solve(sys, nmap, String(a_n.name))
+					_notify_info(host, "CAD: restricción de igualdad de tamaño aplicada.")
+				elif id == "cad_symmetry":
+					var ax := (_CadSolverRef.node_center(a_n).x + _CadSolverRef.node_center(b_n).x) * 0.5
+					_CadSolverRef.add_constraint(sys, {"type": "symmetry", "a": String(a_n.name), "b": String(b_n.name), "axis": "vertical", "axis_pos": ax})
+					_CadSolverRef.solve(sys, nmap, String(a_n.name))
+					_notify_info(host, "CAD: simetría espejo aplicada.")
+		"resp_mobile", "resp_tablet", "resp_a4", "resp_widescreen", "resp_billboard":
+			var preset_r := id.trim_prefix("resp_")
+			var cont := _doc_root_for(host)
+			if cont != null:
+				var r_out := _ResponsiveRef.apply_preset(cont, preset_r)
+				_notify_info(host, "Diseño responsivo adaptado a %s (%d objetos, %d ocultos)." % [preset_r, int(r_out.get("adapted", 0)), int(r_out.get("hidden", 0))])
 		"expand_blend":
 			var pme := host.get_node_or_null("/root/PluginManager")
 			for n in selection(host):
@@ -620,8 +896,13 @@ static func to_bezier(host: Node) -> void:
 	var out: Array = []
 	for n in selection(host):
 		if n is VectorShape:
+			var old_parent: Node = n.get_parent()
+			var old_name := String(n.name)
 			var p = api.shape_to_path(n)
 			if p:
+				# Migrar todas las restricciones y fórmulas CAD al nuevo trazado Bézier
+				if is_instance_valid(old_parent):
+					_CadSolverRef.migrate_node(old_parent, old_name, String(p.name))
 				out.append(p)
 		elif n is Node2D and String(n.get_meta("shape_type", "")).begins_with("text_"):
 			var g = api.text_to_curves(n)
@@ -743,3 +1024,17 @@ static func has_slices(host: Node) -> bool:
 ## ¿Hay un rectángulo seleccionado que se pueda convertir en sector?
 static func can_make_slice(host: Node) -> bool:
 	return selection(host).any(func(n) -> bool: return n is VectorRectangle and not n.has_meta("export_slice"))
+
+static func _doc_root_for(host: Node) -> Node:
+	var sel := selection(host)
+	if not sel.is_empty() and is_instance_valid(sel[0]) and (sel[0] as Node).get_parent() != null:
+		return (sel[0] as Node).get_parent()
+	var pm := host.get_node_or_null("/root/PluginManager") if is_instance_valid(host) else null
+	if pm and pm.api and pm.api.has_method("artboard"):
+		return pm.api.artboard()
+	return host.get_tree().current_scene if (is_instance_valid(host) and host.get_tree()) else null
+
+static func _notify_info(host: Node, msg: String) -> void:
+	var un := host.get_node_or_null("/root/UserNotices") if (is_instance_valid(host) and host.is_inside_tree()) else null
+	if un and un.has_method("show_notice"):
+		un.show_notice("info", msg)

@@ -177,7 +177,7 @@ func eval_point(theta: float, half: Vector2) -> Vector2:
 func _draw() -> void:
 	if _draw_path_fx():
 		return
-	if fill_color.a <= 0 and stroke_width <= 0 and not has_gradient_fill() and effects.is_empty():
+	if fill_color.a <= 0 and stroke_width <= 0 and not has_gradient_fill() and not has_meta(&"fill_pattern") and not has_meta(&"fill_mesh") and effects.is_empty():
 		return
 	var verts: PackedVector2Array = _cached_vertices()
 	if verts.is_empty():
@@ -191,17 +191,20 @@ func _draw() -> void:
 	if shape_mode == "arc":
 		if stroke_width > 0 and verts.size() >= 2:
 			var sp: Array = _get_rendered_stroke_params(stroke_width, stroke_color)
-			if stroke_style == 0 and not has_gradient_stroke() and stroke_profile.is_empty() and stroke_bias.is_empty():
+			if stroke_style == 0 and not has_gradient_stroke() and stroke_profile.is_empty() and stroke_bias.is_empty() and not _Patterns.has_stroke(self):
 				draw_polyline(verts, sp[1], sp[0], true)
 			else:
 				var m: Dictionary = StrokeGeomJ.build(verts, false, stroke_style, float(sp[0]), 0, 0, stroke_profile,
 					maxf(stroke_dash_len, 2.0), maxf(stroke_dash_gap, 2.0), stroke_join, stroke_miter_limit,
 					stroke_dash_offset, stroke_dash_pattern, stroke_bias)
 				if not (m["indices"] as PackedInt32Array).is_empty():
-					var cols := PackedColorArray([sp[1]])
-					if has_gradient_stroke():
-						cols = stroke_colors_for(m["points"])
-					RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), m["indices"], m["points"], cols)
+					if has_meta(&"stroke_pattern") and _Patterns.draw_stroke_mesh(self, m["indices"], m["points"]):
+						pass
+					else:
+						var cols := PackedColorArray([sp[1]])
+						if has_gradient_stroke():
+							cols = stroke_colors_for(m["points"])
+						RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), m["indices"], m["points"], cols)
 	elif is_full_ring():
 		var stroke_size: Vector2 = size
 		if stroke_align == 1:
@@ -301,6 +304,8 @@ func _draw_full_ring(target_size: Vector2) -> void:
 	var inner: PackedVector2Array = _ring_cache_rings[1]
 	# Relleno: tira de triángulos cacheada (cero trig y cero allocs en redibujos)
 	if has_meta(&"fill_mesh") and _MeshFill.draw(self, [outer, inner]):
+		pass
+	elif has_meta(&"fill_pattern") and _Patterns.draw_fill_mesh(self, _ring_cache_idx, _ring_cache_pts):
 		pass
 	elif has_gradient_fill() or fill_color.a > 0.0:
 		var cols := PackedColorArray()

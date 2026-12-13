@@ -10,6 +10,9 @@ class_name MoveTool
 extends "res://script_gdscript/tools/move/move_tool_draw.gd"
 const _SelectPrefs = preload("res://script_gdscript/tools/move/select_prefs.gd")
 const _TableEditRef = preload("res://script_gdscript/shapes/table.gd")
+const _CadSolverLive = preload("res://script_gdscript/cad/parametric_solver.gd")
+const _TextInShapeLive = preload("res://script_gdscript/text/text_in_shape.gd")
+const _TextOnPathLive = preload("res://script_gdscript/text/text_on_path.gd")
 # Herramienta Mover. Dividida en módulos (script_gdscript/tools/move/):
 #   move_tool_core → transform → ops → threading → keyboard → 3d → draw → MoveTool
 # Aquí quedan el ciclo de vida, la entrada (ratón/teclado) y el doble clic.
@@ -122,6 +125,14 @@ func handle_input(event: InputEvent) -> bool:
 		if not is_instance_valid(hit_ab):
 			return false
 
+	# ── Barra de navegación 3D del lienzo (antes que el modo 3D: está fuera
+	#    del recuadro del modelo y un clic fuera saldría del modo) ──
+	if (event is InputEventMouseButton or event is InputEventMouseMotion) and is_instance_valid(canvas) and current_key_mode == KeyMode.NONE:
+		if _model3d_bar_input(event, canvas.get_canvas_transform().affine_inverse() * event.position):
+			return true
+	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE and (_m3h.drag != "" or _m3p.drag != "") and call("_cancel_advanced_drag"):
+		return true
+
 	# ── Modo Edición 3D activo (rotación orbital y zoom de cámara) ──
 	if is_instance_valid(active_3d_model):
 		var gm3d: Vector2 = canvas.get_canvas_transform().affine_inverse() * event.position if (is_instance_valid(canvas) and ("position" in event)) else (canvas.get_global_mouse_position() if is_instance_valid(canvas) else Vector2.ZERO)
@@ -222,6 +233,8 @@ func handle_input(event: InputEvent) -> bool:
 		if event.keycode in [KEY_ALT, KEY_META, KEY_CTRL, KEY_SHIFT]:
 			if is_instance_valid(canvas):
 				canvas.queue_redraw()
+		if event.pressed and event.keycode == KEY_ESCAPE and call("_cancel_advanced_drag"):
+			return true
 		if event.pressed and event.keycode == KEY_ESCAPE and is_dragging_thread:
 			is_dragging_thread = false
 			thread_source_frame = null
@@ -241,6 +254,10 @@ func handle_input(event: InputEvent) -> bool:
 		if _layout_input(event, gm):
 			return true
 		if _shape_handle_input(event, gm):
+			return true
+		if _blend_handle_input(event, gm):
+			return true
+		if _advanced_handles_input(event, gm):
 			return true
 
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
@@ -699,6 +716,12 @@ func _on_release(gm: Vector2) -> bool:
 						and (s.has_meta("next_paragraph") or s.has_meta("prev_paragraph")):
 					var head := ParagraphThreading.get_chain_head(s)
 					ParagraphThreading.reflow_chain(head)
+				if is_resizing and s is Node2D:
+					if _TextInShapeLive.is_area_text(s):
+						_TextInShapeLive.sync(s as Node2D)
+					if _TextOnPathLive.is_path_text(s):
+						_TextOnPathLive.sync(s as Node2D)
+		_solve_parametric_live(selected_shapes)
 
 	# Shift+clic sobre una figura ya seleccionada SIN arrastre real (el mouse
 	# no se movió, o casi) = deselecciónala ahora — ver el comentario grande
@@ -860,12 +883,14 @@ func _on_motion(gm: Vector2, mods: Dictionary = {}) -> bool:
 
 	if is_resizing and selected_shapes.size() > 0:
 		_apply_resize(gm, mods)
+		_solve_parametric_live(selected_shapes)
 		_update_bounding_box()
 		canvas.queue_redraw()
 		return true
 
 	if is_rotating and selected_shapes.size() > 0:
 		_apply_rotation(gm, mods)
+		_solve_parametric_live(selected_shapes)
 		_update_bounding_box()
 		canvas.queue_redraw()
 		return true
@@ -967,6 +992,8 @@ func _on_motion(gm: Vector2, mods: Dictionary = {}) -> bool:
 				s.global_position = new_pos
 				if not big_sel:
 					_sync_doc_position_from_native(s)
+		if not big_sel:
+			_solve_parametric_live(selected_shapes)
 		# Caja de la selección mientras se arrastra = la inicial desplazada.
 		if selected_shapes.size() > 1:
 			var r0: Rect2 = _macro_rect_inicial()
@@ -1119,3 +1146,27 @@ func _snap_session(on: bool) -> void:
 			sm.begin_snap_session()
 		else:
 			sm.end_snap_session()
+
+## Re-resuelve en vivo las restricciones CAD del contenedor cuando el usuario
+## arrastra o redimensiona uno de los objetos restringidos.
+func _solve_parametric_live(moved: Array) -> void:
+	if moved.is_empty():
+		return
+	var solved_parents := {}
+	for s in moved:
+		if not is_instance_valid(s) or not (s is Node2D):
+			continue
+		var p: Node = (s as Node).get_parent()
+		if p == null or solved_parents.has(p):
+			continue
+		if not p.has_meta(_CadSolverLive.DOC_META):
+			continue
+		solved_parents[p] = true
+		var sys: Dictionary = p.get_meta(_CadSolverLive.DOC_META)
+		if (sys.get("constraints", []) as Array).is_empty():
+			continue
+		var nmap := {}
+		for c in p.get_children():
+			if c is Node2D and not c.has_meta(&"_vectopen_internal"):
+				nmap[String(c.name)] = c
+		_CadSolverLive.solve(sys, nmap, String((s as Node).name))

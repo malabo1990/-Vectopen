@@ -19,6 +19,10 @@ const FxIcons = preload("res://script_gdscript/ui/panels/effects/fx_icons.gd")
 const SHAPE_ID0 := 100
 ## «Fusión» (Blend) en el grupo Objetos: con 2+ objetos seleccionados.
 const BLEND_ID := 900
+## Deformaciones interactivas en lienzo (fusionadas en Forma) + Fusión 3D (en Objetos).
+const ENVELOPE_ID := 901
+const TOPO_ID := 902
+const BLEND3D_ID := 903
 
 const EFFECT_SCENES := {
 	"Blur": preload(FX_DIR + "blur.tscn"),
@@ -74,6 +78,8 @@ func _ready() -> void:
 		header.child_entered_tree.connect(_wire_tab_size)   # Filtros llega después
 	# Pestaña "Filters" (grano, duotono, neón, glitch…): se crea por código.
 	(func() -> void: load("res://script_gdscript/ui/panels/effects/filters_panel.gd").install(self)).call_deferred()
+	# Pestaña "Material" (Materiales Vectoriales PBR 2D compartidos): se crea por código.
+	(func() -> void: load("res://script_gdscript/ui/panels/effects/material_panel.gd").install(self)).call_deferred()
 	# Pestañas "Shader" (código + biblioteca), "Vectorizar" (imagen → Bézier)
 	# y "Script" (GDScript con la API + complementos). ARRANQUE RÁPIDO: se
 	# montan la PRIMERA VEZ que se muestran (antes, ~190 ms al abrir Vectopen
@@ -184,6 +190,17 @@ func _setup_popup() -> void:
 			_add_popup.add_icon_item(tex, ui.t(nm), SHAPE_ID0 + i)
 		else:
 			_add_popup.add_item(ui.t(nm), SHAPE_ID0 + i)
+	# Deformaciones interactivas directas en lienzo (fusionadas en Efectos → Forma)
+	var ic_env: Texture2D = ProUIStyle.icon("res://icon/UI/menu/envelope_flag.svg", ic_col, 16) if ResourceLoader.exists("res://icon/UI/menu/envelope_flag.svg") else null
+	if ic_env:
+		_add_popup.add_icon_item(ic_env, tr("Envolvente interactiva (Malla)"), ENVELOPE_ID)
+	else:
+		_add_popup.add_item(tr("Envolvente interactiva (Malla)"), ENVELOPE_ID)
+	var ic_topo: Texture2D = ProUIStyle.icon("res://icon/UI/menu/topology_mesh.svg", ic_col, 16) if ResourceLoader.exists("res://icon/UI/menu/topology_mesh.svg") else null
+	if ic_topo:
+		_add_popup.add_icon_item(ic_topo, tr("Deformación por topología (Pins)"), TOPO_ID)
+	else:
+		_add_popup.add_item(tr("Deformación por topología (Pins)"), TOPO_ID)
 	_add_popup.add_separator(ui.t("Appearance"))
 	for i in range(EFFECT_ORDER.size()):
 		var nm: String = EFFECT_ORDER[i]
@@ -193,24 +210,147 @@ func _setup_popup() -> void:
 			_add_popup.add_icon_item(tex2, label, i)
 		else:
 			_add_popup.add_item(label, i)
-	# OBJETOS: la Fusión (antes herramienta suelta en la barra)
+	# OBJETOS: la Fusión (antes herramienta suelta en la barra) + Fusión 3D (1 objeto)
 	_add_popup.add_separator(ui.t("Objects"))
 	var tb := FxIcons.icon("tool_blend", ic_col, 16)
 	if tb:
 		_add_popup.add_icon_item(tb, ui.t("Blend"), BLEND_ID)
 	else:
 		_add_popup.add_item(ui.t("Blend"), BLEND_ID)
+	var tb3d: Texture2D = ProUIStyle.icon("res://icon/UI/menu/blend_3d.svg", ic_col, 16) if ResourceLoader.exists("res://icon/UI/menu/blend_3d.svg") else tb
+	if tb3d:
+		_add_popup.add_icon_item(tb3d, tr("Fusión 3D Falso (1 objeto)"), BLEND3D_ID)
+	else:
+		_add_popup.add_item(tr("Fusión 3D Falso (1 objeto)"), BLEND3D_ID)
 
 func _on_add_pressed() -> void:
 	open_add_menu(_add_button)
 
-## Menú «añadir efecto» bajo `anchor` (el botón propio o el «+» de la cabecera
-## del inspector Modern, como Figma).
+## Menú «añadir efecto» en 3 COLUMNAS limpias (Deformación | Trazado y Repetición
+## | Apariencia y Objetos) bajo `anchor`, sin listas verticales infinitas.
+var _col_popup: PopupPanel = null
+
 func open_add_menu(anchor: Control) -> void:
 	_refresh_shape_items()
+	_ensure_column_popup()
+	_rebuild_column_popup()
 	var a: Control = anchor if is_instance_valid(anchor) else _add_button
-	_add_popup.position = Vector2i(a.global_position + Vector2(0, a.size.y))
-	_add_popup.popup()
+	_col_popup.reset_size()
+	var vp := get_viewport().get_visible_rect().size if get_viewport() else Vector2(1920, 1080)
+	var psz: Vector2 = _col_popup.get_contents_minimum_size() + Vector2(16, 16)
+	var pos := a.global_position + Vector2(0, a.size.y + 4)
+	pos.x = clampf(pos.x, 12.0, maxf(12.0, vp.x - psz.x - 12.0))
+	pos.y = clampf(pos.y, 12.0, maxf(12.0, vp.y - psz.y - 12.0))
+	_col_popup.popup(Rect2i(Vector2i(int(pos.x), int(pos.y)), Vector2i(int(psz.x), int(psz.y))))
+
+func _ensure_column_popup() -> void:
+	if is_instance_valid(_col_popup):
+		return
+	_col_popup = PopupPanel.new()
+	_col_popup.name = "EffectsColumnPopup"
+	add_child(_col_popup)
+
+const _COL_DEFORM := ["Arc", "Wave", "Bulge", "Twist", "Bend Along", "Perspective", "Pucker Bloat", "Roughen"]
+const _COL_PATH := ["Offset Path", "Round Corners", "Zig Zag", "Sketch", "Hatch", "Mirror", "Grid Repeat", "Radial Repeat", "Transform"]
+
+func _rebuild_column_popup() -> void:
+	for ch in _col_popup.get_children():
+		ch.queue_free()
+	var ui = load("res://script_gdscript/ui/panels/effects/fx_ui.gd")
+	var tm := get_node_or_null("/root/ThemeManager")
+	var S = tm.Slot if tm else null
+	var bg: Color = tm.get_color(S.PANEL_SURFACE) if (tm and S) else Color(0.15, 0.15, 0.17)
+	var bd: Color = tm.get_color(S.BORDER) if (tm and S) else Color(0.3, 0.3, 0.34)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_color = bd
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(8)
+	sb.set_content_margin_all(10)
+	_col_popup.add_theme_stylebox_override("panel", sb)
+
+	var ic = _get_inspector_core()
+	var sel: Array = ic.selection() if ic else []
+	var shape_ok := not sel.is_empty() and sel.all(func(n) -> bool: return shape_fx_supported(n))
+	var any_open := sel.any(func(n) -> bool: return PathFx.is_open_stroke(n))
+	var ic_col: Color = ProUIStyle.col("ICON_PRIMARY")
+
+	var hbox := HBoxContainer.new()
+	hbox.add_theme_constant_override("separation", 12)
+	_col_popup.add_child(hbox)
+
+	# Columna 1: Deformación (PathFx deform + Envolvente + Topología)
+	var col1 := _make_fx_col(hbox, tr("DEFORMACIÓN"))
+	for nm in _COL_DEFORM:
+		var idx := PathFx.ORDER.find(nm)
+		if idx >= 0:
+			var dis := not shape_ok
+			_add_col_btn(col1, ui.t(nm), FxIcons.icon(nm, ic_col, 15), SHAPE_ID0 + idx, dis, "")
+	var env_on := ContextMenuActions.is_enveloped_selected(self)
+	var ic_env: Texture2D = ProUIStyle.icon("res://icon/UI/menu/envelope_flag.svg", ic_col, 15) if ResourceLoader.exists("res://icon/UI/menu/envelope_flag.svg") else null
+	_add_col_btn(col1, tr("Quitar envolvente") if env_on else tr("Envolvente (Malla)"), ic_env, ENVELOPE_ID, not shape_ok, tr("Deforma cualquier forma o texto con una malla interactiva en lienzo"))
+	var topo_on := ContextMenuActions.is_topo_selected(self)
+	var ic_topo: Texture2D = ProUIStyle.icon("res://icon/UI/menu/topology_mesh.svg", ic_col, 15) if ResourceLoader.exists("res://icon/UI/menu/topology_mesh.svg") else null
+	_add_col_btn(col1, tr("Quitar topología") if topo_on else tr("Topología (Pins)"), ic_topo, TOPO_ID, not shape_ok, tr("Deformación inteligente con pins, simetría y zonas protegidas"))
+
+	hbox.add_child(VSeparator.new())
+
+	# Columna 2: Trazado y Repetición
+	var col2 := _make_fx_col(hbox, tr("TRAZADO Y REPETIR"))
+	for nm2 in _COL_PATH:
+		var idx2 := PathFx.ORDER.find(nm2)
+		if idx2 >= 0:
+			var closed_only: bool = nm2 in PathFx.CLOSED_ONLY
+			var dis2 := (not shape_ok) or (closed_only and any_open)
+			_add_col_btn(col2, ui.t(nm2), FxIcons.icon(nm2, ic_col, 15), SHAPE_ID0 + idx2, dis2, "")
+
+	hbox.add_child(VSeparator.new())
+
+	# Columna 3: Apariencia y Objetos (Sombras, 3D, Bisel, Fusiones)
+	var col3 := _make_fx_col(hbox, tr("APARIENCIA Y OBJETOS"))
+	for i in range(EFFECT_ORDER.size()):
+		var nm3: String = EFFECT_ORDER[i]
+		_add_col_btn(col3, ui.t(nm3), FxIcons.icon(nm3, ic_col, 15), i, sel.is_empty(), "")
+	col3.add_child(HSeparator.new())
+	var why_b := blend_unavailable(sel)
+	_add_col_btn(col3, ui.t("Blend"), FxIcons.icon("tool_blend", ic_col, 15), BLEND_ID, why_b != "", ui.t(why_b) if why_b != "" else tr("Crea pasos intermedios entre 2+ objetos"))
+	var tb3d: Texture2D = ProUIStyle.icon("res://icon/UI/menu/blend_3d.svg", ic_col, 15) if ResourceLoader.exists("res://icon/UI/menu/blend_3d.svg") else FxIcons.icon("tool_blend", ic_col, 15)
+	_add_col_btn(col3, tr("Fusión 3D (1 objeto)"), tb3d, BLEND3D_ID, not ContextMenuActions.can_make_blend_3d(self), tr("Extrusión / interpolación 3D falsa sin capas intermedias"))
+
+func _make_fx_col(parent: Control, title: String) -> VBoxContainer:
+	var vb := VBoxContainer.new()
+	vb.custom_minimum_size = Vector2(158, 0)
+	vb.add_theme_constant_override("separation", 2)
+	parent.add_child(vb)
+	var lbl := Label.new()
+	lbl.text = title
+	lbl.add_theme_font_size_override("font_size", 10)
+	lbl.add_theme_color_override("font_color", ProUIStyle.col("TEXT_SECONDARY"))
+	vb.add_child(lbl)
+	vb.add_child(HSeparator.new())
+	return vb
+
+func _add_col_btn(parent: Control, text: String, icon_tex: Texture2D, action_id: int, disabled: bool, tip: String) -> void:
+	var b := Button.new()
+	b.text = text
+	b.icon = icon_tex
+	b.disabled = disabled
+	if tip != "":
+		b.tooltip_text = tip
+	b.flat = true
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = Vector2(156, 24)
+	b.add_theme_font_size_override("font_size", 11)
+	b.add_theme_color_override("font_color", ProUIStyle.col("PANEL_TEXT"))
+	b.add_theme_color_override("font_disabled_color", ProUIStyle.col("TEXT_DISABLED"))
+	b.add_theme_stylebox_override("hover", ProUIStyle.flat(ProUIStyle.col("BUTTON_HOVER"), 4, Color(0, 0, 0, 0), 6, 2))
+	b.add_theme_stylebox_override("normal", ProUIStyle.flat(Color(0, 0, 0, 0), 4, Color(0, 0, 0, 0), 6, 2))
+	b.pressed.connect(func() -> void:
+		if is_instance_valid(_col_popup):
+			_col_popup.hide()
+		_on_popup_id_pressed(action_id))
+	parent.add_child(b)
 
 ## Acoplado con un «+» en la cabecera: sin el botón grande «+ Añadir efecto».
 var header_add := false
@@ -360,6 +500,19 @@ func _refresh_shape_items() -> void:
 		var why_b := blend_unavailable(sel)
 		_add_popup.set_item_disabled(bi, why_b != "")
 		_add_popup.set_item_tooltip(bi, ui.t(why_b) if why_b != "" else ui.t("Creates the intermediate steps between the selected objects"))
+	var ei := _add_popup.get_item_index(ENVELOPE_ID)
+	if ei >= 0:
+		_add_popup.set_item_disabled(ei, not ok)
+		var env_on := ContextMenuActions.is_enveloped_selected(self)
+		_add_popup.set_item_text(ei, tr("Quitar envolvente interactiva") if env_on else tr("Envolvente interactiva (Malla)"))
+	var ti := _add_popup.get_item_index(TOPO_ID)
+	if ti >= 0:
+		_add_popup.set_item_disabled(ti, not ok)
+		var topo_on := ContextMenuActions.is_topo_selected(self)
+		_add_popup.set_item_text(ti, tr("Quitar deformación por topología") if topo_on else tr("Deformación por topología (Pins)"))
+	var b3i := _add_popup.get_item_index(BLEND3D_ID)
+	if b3i >= 0:
+		_add_popup.set_item_disabled(b3i, not ContextMenuActions.can_make_blend_3d(self))
 	var any_open := sel.any(func(n) -> bool: return PathFx.is_open_stroke(n))
 	for i in range(PathFx.ORDER.size()):
 		var idx := _add_popup.get_item_index(SHAPE_ID0 + i)
@@ -378,6 +531,15 @@ func _refresh_shape_items() -> void:
 func _on_popup_id_pressed(id: int) -> void:
 	if id == BLEND_ID:
 		_make_blend()
+		return
+	if id == ENVELOPE_ID:
+		ContextMenuActions.execute("envelope_clear" if ContextMenuActions.is_enveloped_selected(self) else "envelope_flag", self)
+		return
+	if id == TOPO_ID:
+		ContextMenuActions.execute("topology_clear" if ContextMenuActions.is_topo_selected(self) else "topology_mesh", self)
+		return
+	if id == BLEND3D_ID:
+		ContextMenuActions.execute("make_blend_3d", self)
 		return
 	if id >= SHAPE_ID0 and id - SHAPE_ID0 < PathFx.ORDER.size():
 		_add_new_effect(PathFx.ORDER[id - SHAPE_ID0])

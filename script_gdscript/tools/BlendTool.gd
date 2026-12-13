@@ -21,7 +21,7 @@ func activate() -> void:
 	super.activate()
 	picked.clear()
 	Input.set_default_cursor_shape(Input.CURSOR_CROSS)
-	_notice(tr("Fusión: haz clic en el primer objeto y después en el segundo (Mayús + clic: más objetos, Intro para crear)."))
+	_notice(tr("Fusión: clic en A y B para fusionar (Mayús+clic: cadena; Alt+clic en 1 objeto: 3D Falso / Interpolación)."))
 
 func deactivate() -> void:
 	super.deactivate()
@@ -75,6 +75,9 @@ func handle_input(event: InputEvent) -> bool:
 			if picked.size() >= 2:
 				_create()
 			return true
+		if (event.alt_pressed or event.double_click) and picked.is_empty():
+			_create_single(hit)
+			return true
 		if picked.has(hit):
 			return true
 		if not picked.is_empty() and hit.get_parent() != (picked[0] as Node).get_parent():
@@ -87,6 +90,22 @@ func handle_input(event: InputEvent) -> bool:
 			_create()
 		return true
 	return false
+
+func _create_single(obj: Node2D) -> void:
+	if not is_instance_valid(obj):
+		return
+	var BlendScript = preload("res://script_gdscript/shapes/blend.gd")
+	var g: Node2D = BlendScript.make_transform(obj)
+	if g == null:
+		return
+	if is_instance_valid(canvas) and canvas.has_method("switch_tool"):
+		canvas.switch_tool("move")
+	var pm := get_node_or_null("/root/PluginManager")
+	if pm and pm.api:
+		pm.api.select([g])
+	var ge := get_node_or_null("/root/GlobalEvents")
+	if ge and ge.has_method("emit_safe"):
+		ge.emit_safe("request_tool_panel", "blend")
 
 func _create() -> void:
 	var pm := get_node_or_null("/root/PluginManager")

@@ -77,7 +77,12 @@ func _on_props(_p = null) -> void:
 	var cv := get_tree().get_first_node_in_group("_vectopen_canvas")
 	var tool = cv.get("current_tool") if cv else null
 	var moving: bool = tool == null or (tool.has_method("get_class_name") and String(tool.get_class_name()) == "MoveTool")
-	if n >= 2 and not visible and moving:
+	# No secuestrar CAD Paramétrico ni otros paneles explícitamente abiertos por el usuario
+	var cad_open := false
+	if get_parent() != null:
+		var cp := get_parent().get_node_or_null("cad") as Control
+		cad_open = is_instance_valid(cp) and cp.visible
+	if n >= 2 and not visible and moving and not cad_open:
 		var ge := get_node_or_null("/root/GlobalEvents")
 		if ge and ge.has_method("emit_safe"):
 			ge.emit_safe("request_tool_panel", "Selector")

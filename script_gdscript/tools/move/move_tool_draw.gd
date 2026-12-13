@@ -275,6 +275,27 @@ func wants_click_at(gm: Vector2) -> bool:
 		var sp := canvas.get_viewport().get_canvas_transform() * gm if (is_instance_valid(canvas) and canvas.get_viewport()) else gm
 		if _shh.hit_chip(sp) != "":
 			return true
+	_blh.blend = BlendHandles.target(selected_shapes)
+	if _blh.blend != null and _blh.hit(gm, z) != "":
+		return true
+	_m3h.model = Model3DHandles.target(selected_shapes)
+	if _m3h.model != null and _m3h.hit(gm, z) != "":
+		return true
+	_m3p.model = Model3DParams.target(selected_shapes)
+	if _m3p.model != null and _m3p.hit(gm, z) != "":
+		return true
+	_evh.host = EnvelopeHandles.target(selected_shapes)
+	if _evh.host != null and _evh.hit(gm, z) >= 0:
+		return true
+	_tph_topo.host = TopologyHandles.target(selected_shapes)
+	if _tph_topo.host != null and _tph_topo.hit(gm, z) != "":
+		return true
+	_pmh.root_layer = ParametricHandles.find_layer(selected_shapes)
+	if _pmh.root_layer != null and _pmh.hit(gm, z) != "":
+		return true
+	_pth.host = PathTextHandles.target(selected_shapes)
+	if _pth.host != null and _pth.hit(gm, z):
+		return true
 	return false
 
 ## Tiradores del contenedor seleccionado (margen y separación, como Figma).
@@ -301,6 +322,9 @@ func _layout_input(event: InputEvent, gm: Vector2) -> bool:
 			_lyh.finish()
 			call("_bbox_pass", false)
 			call("_update_bounding_box")
+			var ic_l := canvas.get_node_or_null("/root/InspectorCore") if is_instance_valid(canvas) else null
+			if ic_l and ic_l.has_method("refresh"):
+				ic_l.refresh()
 			canvas.queue_redraw()
 			return true
 	elif event is InputEventMouseMotion:
@@ -400,6 +424,332 @@ func _light_input(event: InputEvent, gm: Vector2) -> bool:
 			_lth.hover = hv
 			Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND if hv != "" else Input.CURSOR_ARROW)
 			canvas.queue_redraw()
+	return false
+
+## Tiradores directos en el lienzo para Fusión / 3D Falso (espina, curvatura, profundidad, pasos).
+const BlendHandles = preload("res://script_gdscript/tools/move/blend_handles.gd")
+var _blh := BlendHandles.new()
+
+func _blend_handle_input(event: InputEvent, gm: Vector2) -> bool:
+	_blh.blend = BlendHandles.target(selected_shapes)
+	if _blh.blend == null:
+		if _blh.drag != "":
+			_blh.cancel()
+		_blh.hover = ""
+		return false
+	var z := _view_zoom()
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed and not event.double_click:
+			var h := _blh.hit(gm, z)
+			if h == "steps_dec" or h == "steps_inc":
+				_blh.trigger_step_button(h, event.shift_pressed or Input.is_key_pressed(KEY_SHIFT))
+				call("_update_bounding_box")
+				var ic_b := canvas.get_node_or_null("/root/InspectorCore") if is_instance_valid(canvas) else null
+				if ic_b and ic_b.has_method("refresh"):
+					ic_b.refresh()
+				canvas.queue_redraw()
+				return true
+			if h != "":
+				_blh.begin(h, gm)
+				call("_bbox_pass", true)
+				canvas.queue_redraw()
+				return true
+		elif not event.pressed and _blh.drag != "":
+			_blh.finish()
+			call("_bbox_pass", false)
+			call("_update_bounding_box")
+			var ic_b2 := canvas.get_node_or_null("/root/InspectorCore") if is_instance_valid(canvas) else null
+			if ic_b2 and ic_b2.has_method("refresh"):
+				ic_b2.refresh()
+			canvas.queue_redraw()
+			return true
+	elif event is InputEventMouseMotion:
+		if _blh.drag != "":
+			_blh.update(gm, z)
+			call("_update_bounding_box")
+			canvas.queue_redraw()
+			return true
+		var hv := _blh.hit(gm, z)
+		if hv != _blh.hover:
+			_blh.hover = hv
+			Input.set_default_cursor_shape(Input.CURSOR_HSIZE if hv == "steps_scrub" else (Input.CURSOR_POINTING_HAND if hv != "" else Input.CURSOR_ARROW))
+			canvas.queue_redraw()
+	return false
+
+## Barra de navegación 3D junto al modelo seleccionado (orbitar, desplazar,
+## zoom, luz, proyección, encuadrar, restablecer, editar en 3D).
+const Model3DHandles = preload("res://script_gdscript/tools/move/model3d_handles.gd")
+const Model3DParams = preload("res://script_gdscript/tools/move/model3d_param_handles.gd")
+var _m3h := Model3DHandles.new()
+var _m3p := Model3DParams.new()
+
+## Tiradores paramétricos 3D (profundidad, bisel, ángulo, lados, eje, sombra).
+## Fuera del modo edición 3D (allí el clic orbita / posa).
+func _model3d_param_input(event: InputEvent, gm: Vector2) -> bool:
+	var tgt: Node2D = null if is_instance_valid(active_3d_model) else Model3DParams.target(selected_shapes)
+	if tgt != _m3p.model and _m3p.drag != "":
+		_m3p.cancel()
+	_m3p.model = tgt
+	if tgt == null:
+		_m3p.hover = ""
+		return false
+	var z := _view_zoom()
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed and not event.double_click:
+			var h := _m3p.hit(gm, z)
+			if h != "":
+				_m3p.begin(h, gm)
+				call("_bbox_pass", true)
+				canvas.queue_redraw()
+				return true
+		elif not event.pressed and _m3p.drag != "":
+			_m3p.finish()
+			call("_bbox_pass", false)
+			call("_update_bounding_box")
+			var ic := canvas.get_node_or_null("/root/InspectorCore") if is_instance_valid(canvas) else null
+			if ic and ic.has_method("refresh"):
+				ic.refresh()
+			canvas.queue_redraw()
+			return true
+	elif event is InputEventMouseMotion:
+		if _m3p.drag != "":
+			_m3p.update(gm, z, event.shift_pressed)
+			canvas.queue_redraw()
+			return true
+		var hv := _m3p.hit(gm, z)
+		if hv != _m3p.hover:
+			_m3p.hover = hv
+			Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND if hv != "" else Input.CURSOR_ARROW)
+			canvas.queue_redraw()
+		return hv != ""
+	return false
+
+func _model3d_bar_input(event: InputEvent, gm: Vector2) -> bool:
+	var tgt: Node2D = active_3d_model if is_instance_valid(active_3d_model) else Model3DHandles.target(selected_shapes)
+	if tgt != _m3h.model and _m3h.drag != "":
+		_m3h.cancel()
+	_m3h.model = tgt
+	if tgt == null:
+		_m3h.hover = ""
+		return false
+	var z := _view_zoom()
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			var h := _m3h.hit(gm, z)
+			if h != "":
+				_m3h.press(h, gm, self)
+				canvas.queue_redraw()
+				return true
+		elif _m3h.drag != "":
+			_m3h.finish()
+			canvas.queue_redraw()
+			return true
+	elif event is InputEventMouseMotion:
+		if _m3h.drag != "":
+			_m3h.update(gm, z)
+			canvas.queue_redraw()
+			return true
+		var hv := _m3h.hit(gm, z)
+		if hv != _m3h.hover:
+			_m3h.hover = hv
+			Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND if hv != "" else Input.CURSOR_ARROW)
+			canvas.queue_redraw()
+		if hv != "":
+			return true
+	return _model3d_param_input(event, gm)
+
+## Tiradores directos en el lienzo para Envolvente, Topología y Cotas CAD Paramétricas.
+const EnvelopeHandles = preload("res://script_gdscript/tools/move/envelope_handles.gd")
+const TopologyHandles = preload("res://script_gdscript/tools/move/topology_handles.gd")
+const ParametricHandles = preload("res://script_gdscript/tools/move/parametric_handles.gd")
+const PathTextHandles = preload("res://script_gdscript/tools/move/path_text_handles.gd")
+var _evh := EnvelopeHandles.new()
+var _tph_topo := TopologyHandles.new()
+var _pmh := ParametricHandles.new()
+var _pth := PathTextHandles.new()
+## Ctrl+Z de estos cuatro tiradores (foto al empezar, paso al soltar).
+const HandleUndo = preload("res://script_gdscript/tools/move/handle_undo.gd")
+const _TSFx = preload("res://script_gdscript/text/text_shape_fx.gd")
+var _adv_before: Array = []
+
+## Texto con forma: rehacer su dibujo tras deshacer/rehacer.
+static func _resync_shape_text(n: Node) -> void:
+	if is_instance_valid(n) and _TSFx.has_shape(n):
+		_TSFx.sync(n)
+
+## Foto de la capa CAD: su sistema de restricciones + las figuras que mueve.
+func _cad_snapshot(layer: Node) -> Array:
+	return ParametricHandles.snapshot_layer(layer)
+
+## Esc durante el arrastre de envolvente / malla / cota / texto en trazado:
+## vuelve a la foto del inicio sin dejar paso de Ctrl+Z. true si cancelo.
+func _cancel_advanced_drag() -> bool:
+	if _m3h.drag != "" or _m3p.drag != "":
+		_m3h.cancel()
+		_m3p.cancel()
+		canvas.queue_redraw()
+		return true
+	var dragging := _evh.drag_idx >= 0 or _tph_topo.drag_pin_id != "" \
+		or _pmh.drag_constraint_id != "" or _pth.dragging
+	if not dragging:
+		return false
+	var resync_nodes: Array = [_evh.host, _tph_topo.host, _pth.host]
+	var cad_layer := _pmh.root_layer if _pmh.drag_constraint_id != "" else null
+	if _evh.drag_idx >= 0: _evh.finish()
+	if _tph_topo.drag_pin_id != "": _tph_topo.finish()
+	if _pmh.drag_constraint_id != "": _pmh.finish()
+	if _pth.dragging: _pth.finish()
+	HandleUndo.restore(_adv_before)
+	_adv_before = []
+	for n in resync_nodes:
+		_resync_shape_text(n)
+		if is_instance_valid(n) and PathTextHandles.TOP.is_path_text(n):
+			PathTextHandles.TOP.sync(n)
+	if cad_layer != null:
+		ParametricHandles.refresh_panel(cad_layer)
+	call("_bbox_pass", false)
+	call("_update_bounding_box")
+	Input.set_default_cursor_shape(Input.CURSOR_ARROW)
+	canvas.queue_redraw()
+	return true
+
+func _advanced_handles_input(event: InputEvent, gm: Vector2) -> bool:
+	var z := _view_zoom()
+	# 1. Envolvente interactiva (Envelope Warp)
+	_evh.host = EnvelopeHandles.target(selected_shapes)
+	if _evh.host != null:
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+			if event.pressed:
+				var idx := _evh.hit(gm, z)
+				if idx >= 0:
+					_adv_before = HandleUndo.snapshot([_evh.host], [EnvelopeHandles.EnvelopeWarp.META])
+					_evh.begin(idx)
+					call("_bbox_pass", true)
+					canvas.queue_redraw()
+					return true
+			elif _evh.drag_idx >= 0:
+				var ev_host := _evh.host
+				_evh.finish()
+				HandleUndo.commit("Envolvente · mover punto", _adv_before,
+					HandleUndo.snapshot([ev_host], [EnvelopeHandles.EnvelopeWarp.META]),
+					func() -> void: _resync_shape_text(ev_host))
+				_adv_before = []
+				call("_bbox_pass", false)
+				call("_update_bounding_box")
+				canvas.queue_redraw()
+				return true
+		elif event is InputEventMouseMotion:
+			if _evh.drag_idx >= 0:
+				_evh.update(gm)
+				canvas.queue_redraw()
+				return true
+			var hv := _evh.hit(gm, z)
+			if hv != _evh.hover_idx:
+				_evh.hover_idx = hv
+				Input.set_default_cursor_shape(Input.CURSOR_DRAG if hv >= 0 else Input.CURSOR_ARROW)
+				canvas.queue_redraw()
+	# 2. Deformación por topología (pins en lienzo)
+	_tph_topo.host = TopologyHandles.target(selected_shapes)
+	if _tph_topo.host != null:
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+			if event.pressed:
+				var pid := _tph_topo.hit(gm, z)
+				if pid != "":
+					_adv_before = HandleUndo.snapshot([_tph_topo.host], [TopologyHandles.Topo.META])
+					_tph_topo.begin(pid)
+					call("_bbox_pass", true)
+					canvas.queue_redraw()
+					return true
+			elif _tph_topo.drag_pin_id != "":
+				var tp_host := _tph_topo.host
+				_tph_topo.finish()
+				HandleUndo.commit("Malla · mover chincheta", _adv_before,
+					HandleUndo.snapshot([tp_host], [TopologyHandles.Topo.META]),
+					func() -> void: _resync_shape_text(tp_host))
+				_adv_before = []
+				call("_bbox_pass", false)
+				canvas.queue_redraw()
+				return true
+		elif event is InputEventMouseMotion:
+			if _tph_topo.drag_pin_id != "":
+				_tph_topo.update(gm)
+				canvas.queue_redraw()
+				return true
+			var phv := _tph_topo.hit(gm, z)
+			if phv != _tph_topo.hover_pin_id:
+				_tph_topo.hover_pin_id = phv
+				Input.set_default_cursor_shape(Input.CURSOR_DRAG if phv != "" else Input.CURSOR_ARROW)
+				canvas.queue_redraw()
+	# 3. Cotas paramétricas CAD arrastrables en lienzo
+	_pmh.root_layer = ParametricHandles.find_layer(selected_shapes)
+	if _pmh.root_layer != null:
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+			if event.pressed:
+				var cid := _pmh.hit(gm, z)
+				if cid != "":
+					_adv_before = _cad_snapshot(_pmh.root_layer)
+					_pmh.begin(cid, gm, z)
+					call("_bbox_pass", true)
+					canvas.queue_redraw()
+					return true
+			elif _pmh.drag_constraint_id != "":
+				var cad_layer := _pmh.root_layer
+				_pmh.finish()
+				HandleUndo.commit("CAD · cambiar cota", _adv_before, _cad_snapshot(cad_layer),
+					func() -> void: ParametricHandles.refresh_panel(cad_layer))
+				_adv_before = []
+				call("_bbox_pass", false)
+				call("_update_bounding_box")
+				canvas.queue_redraw()
+				return true
+		elif event is InputEventMouseMotion:
+			if _pmh.drag_constraint_id != "":
+				_pmh.update(gm)
+				call("_update_bounding_box")
+				canvas.queue_redraw()
+				return true
+			var chv := _pmh.hit(gm, z)
+			if chv != _pmh.hover_constraint_id:
+				_pmh.hover_constraint_id = chv
+				_pmh.update_cursor(z)
+				canvas.queue_redraw()
+	# 4. Tiradores directos en lienzo para Texto en trazado (Path)
+	_pth.host = PathTextHandles.target(selected_shapes)
+	if _pth.host != null:
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+			if event.pressed:
+				var pkind := _pth.hit_kind(gm, z)
+				if pkind != "":
+					_adv_before = HandleUndo.snapshot([_pth.host], [PathTextHandles.TOP.META])
+					_pth.begin(pkind)
+					call("_bbox_pass", true)
+					canvas.queue_redraw()
+					return true
+			elif _pth.dragging:
+				var pt_host := _pth.host
+				_pth.finish()
+				HandleUndo.commit("Texto en trazado · mover", _adv_before,
+					HandleUndo.snapshot([pt_host], [PathTextHandles.TOP.META]),
+					func() -> void:
+						if is_instance_valid(pt_host):
+							PathTextHandles.TOP.sync(pt_host))
+				_adv_before = []
+				call("_bbox_pass", false)
+				var ic_p := canvas.get_node_or_null("/root/InspectorCore") if is_instance_valid(canvas) else null
+				if ic_p and ic_p.has_method("refresh"):
+					ic_p.refresh()
+				canvas.queue_redraw()
+				return true
+		elif event is InputEventMouseMotion:
+			if _pth.dragging:
+				_pth.update(gm)
+				canvas.queue_redraw()
+				return true
+			var phk := _pth.hit_kind(gm, z)
+			if phk != _pth.hover_kind:
+				_pth.hover_kind = phk
+				Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND if phk != "" else Input.CURSOR_ARROW)
+				canvas.queue_redraw()
 	return false
 
 ## Tiradores de tabla (ancho de columnas / alto de filas, VAL-56).
@@ -510,6 +860,27 @@ func draw_preview(c: Node2D) -> void:
 	_shh.shape = ShapeHandles.target(selected_shapes)
 	if _shh.shape != null:
 		_shh.draw(c, _view_zoom())
+	_blh.blend = BlendHandles.target(selected_shapes)
+	if _blh.blend != null:
+		_blh.draw(c, _view_zoom())
+	_m3h.model = active_3d_model if is_instance_valid(active_3d_model) else Model3DHandles.target(selected_shapes)
+	if _m3h.model != null:
+		_m3h.draw(c, _view_zoom(), is_instance_valid(active_3d_model))
+	_m3p.model = null if is_instance_valid(active_3d_model) else Model3DParams.target(selected_shapes)
+	if _m3p.model != null:
+		_m3p.draw(c, _view_zoom())
+	_evh.host = EnvelopeHandles.target(selected_shapes)
+	if _evh.host != null:
+		_evh.draw(c, _view_zoom())
+	_tph_topo.host = TopologyHandles.target(selected_shapes)
+	if _tph_topo.host != null:
+		_tph_topo.draw(c, _view_zoom())
+	_pmh.root_layer = ParametricHandles.find_layer(selected_shapes)
+	if _pmh.root_layer != null:
+		_pmh.draw(c, _view_zoom())
+	_pth.host = PathTextHandles.target(selected_shapes)
+	if _pth.host != null:
+		_pth.draw(c, _view_zoom())
 
 	# Guías del imán inteligente (solo mientras se arrastra una figura)
 	if is_dragging_shape and (not _snap_guides.is_empty() or not _snap_spacing.is_empty()):

@@ -17,6 +17,8 @@ extends RefCounted
 const _CornerRound = preload("res://script_gdscript/shapes/corner_round.gd")
 const _StrokeGeom = preload("res://script_gdscript/shapes/stroke_geom.gd")
 const _FlatFill = preload("res://script_gdscript/shapes/flat_fill.gd")
+const _EnvWarp = preload("res://script_gdscript/shapes/envelope_warp.gd")
+const _TopoDef = preload("res://script_gdscript/shapes/topology_deform.gd")
 
 ## tipo (nombre guardado) → valores por defecto
 const KINDS := {
@@ -737,9 +739,16 @@ static func _hatch(rings: Array, closed: bool, spacing: float, angle: float, thi
 static func rings_of(node: Node, base: Array, closed: bool, slot: String = "d") -> Array:
 	var fxs := active(node.get("effects") if "effects" in node else [])
 	var chain := group_chain(node)
-	if fxs.is_empty() and chain.is_empty():
+	var has_env := _EnvWarp.is_enveloped(node)
+	var has_topo := _TopoDef.is_deformed(node)
+	if fxs.is_empty() and chain.is_empty() and not has_env and not has_topo:
 		return base
-	var key := hash([fxs.hash(), base, closed, chain_key(node, chain)])
+	var warp_sig := 0
+	if has_env:
+		warp_sig = hash([warp_sig, var_to_str(node.get_meta(_EnvWarp.META))])
+	if has_topo:
+		warp_sig = hash([warp_sig, var_to_str(node.get_meta(_TopoDef.META))])
+	var key := hash([fxs.hash(), base, closed, chain_key(node, chain), warp_sig])
 	var mk := "_pfx_key_" + slot
 	if node.has_meta(mk) and int(node.get_meta(mk)) == key:
 		return node.get_meta("_pfx_rings_" + slot)
@@ -753,6 +762,24 @@ static func rings_of(node: Node, base: Array, closed: bool, slot: String = "d") 
 	var rings := apply(base, closed, fxs) if not fxs.is_empty() else base
 	if not chain.is_empty():
 		rings = apply_chain(node, rings, closed or _own_offset(fxs), chain)
+	if has_env:
+		var eb := _bounds(rings)
+		var env_grid: Dictionary = node.get_meta(_EnvWarp.META)
+		var max_seg := clampf(maxf(eb.size.x, eb.size.y) / 28.0, 4.0, 14.0)
+		var out_env: Array = []
+		for r in rings:
+			var dense: PackedVector2Array = r if _no_densify else _densify(r as PackedVector2Array, closed, max_seg)
+			out_env.append(_EnvWarp.deform_points(dense, eb, env_grid))
+		rings = out_env
+	if has_topo:
+		var td: Dictionary = node.get_meta(_TopoDef.META)
+		var tb := _bounds(rings)
+		var max_seg_t := clampf(maxf(tb.size.x, tb.size.y) / 28.0, 4.0, 14.0)
+		var out_topo: Array = []
+		for r in rings:
+			var dense_t: PackedVector2Array = r if _no_densify else _densify(r as PackedVector2Array, closed, max_seg_t)
+			out_topo.append(_TopoDef.deform_polyline(td, dense_t))
+		rings = out_topo
 	node.set_meta(mk, key)
 	node.set_meta("_pfx_rings_" + slot, rings)
 	return rings
@@ -926,6 +953,8 @@ static func group_chain(node: Node) -> Array:
 static func node_has(node: Node) -> bool:
 	if not is_instance_valid(node):
 		return false
+	if _EnvWarp.is_enveloped(node) or _TopoDef.is_deformed(node):
+		return true
 	if "effects" in node and has_any(node.get("effects")):
 		return true
 	if node.has_meta("effects") and not ("effects" in node) and has_any(node.get_meta("effects")) and not is_group(node):

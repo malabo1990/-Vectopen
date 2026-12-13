@@ -48,7 +48,7 @@ const EDGE_GAP := 10.0
 
 # Paneles flotantes de herramienta (hijos de Herramientas) que en Modern se
 # acoplan al DockedInspector en lugar de flotar junto al lienzo.
-const TOOL_PANEL_NAMES := ["polygon", "text", "Selector", "bezier", "brush", "light", "blend", "layout", "table", "model3d", "mesh"]
+const TOOL_PANEL_NAMES := ["polygon", "text", "Selector", "bezier", "brush", "light", "blend", "layout", "table", "model3d", "mesh", "cad", "artboard"]
 
 # Elementos existentes de main.tscn a armonizar
 @export var barra_visual_panel: Control
@@ -102,6 +102,7 @@ func _ready() -> void:
 	add_to_group("adaptive_ui_manager")
 	_resolve_nodes()
 	_store_defaults()
+	_ensure_cad_panel_and_button()
 	_connect_events()
 	_ensure_edge_resizer.call_deferred()
 	# Live keyboard / mouse chip (bottom-left, Smart mode)
@@ -353,9 +354,34 @@ func _hook_smart_bar_panel(p: Control) -> void:
 	if not p.visibility_changed.is_connected(_on_smart_bar_panel_visibility):
 		p.visibility_changed.connect(_on_smart_bar_panel_visibility.bind(p))
 
+var _switching_smart_bar := false
+const SMART_BAR_PANELS := ["pickr_color_windows", "panel__effects", "panel__patterns", "Panel_PREVIEW"]
+
 func _on_smart_bar_panel_visibility(p: Control) -> void:
-	if is_instance_valid(p) and p.visible and _ui_mode() == "smart":
-		_place_under_bar.call_deferred(p)
+	if _switching_smart_bar or not is_instance_valid(p) or not p.visible or _ui_mode() != "smart":
+		return
+	# Exclusividad total en la barra superior de Smart (Color / Efectos / Patrones / Vista previa):
+	# abrir uno cierra los demás y apaga sus botones de palanca en BARRA_VISUAL.
+	_switching_smart_bar = true
+	var par := get_parent()
+	if is_instance_valid(par):
+		for pname in SMART_BAR_PANELS:
+			if pname == String(p.name):
+				continue
+			var other := par.find_child(pname, true, false) as Control
+			if is_instance_valid(other) and other.visible:
+				other.visible = false
+		if is_instance_valid(barra_visual_panel):
+			var bv := barra_visual_panel.find_child("BARRA_VISUAL", true, false)
+			if is_instance_valid(bv):
+				for b in bv.get_children():
+					if b is BaseButton and (b as BaseButton).toggle_mode:
+						var tp = b.get("target_panel") if "target_panel" in b else null
+						if tp is Control and tp != p:
+							(b as BaseButton).set_pressed_no_signal(false)
+	_switching_smart_bar = false
+	p.move_to_front()
+	_place_under_bar.call_deferred(p)
 
 ## Panel de la barra superior (Smart): justo DEBAJO de BARRA_VISUAL alineado con
 ## su posición actual (Izquierda, Centro o Derecha), sin pisar el panel Capas.
@@ -551,6 +577,7 @@ func apply_ui_mode(mode: String) -> void:
 		if phases and phases.has_method("ensure") and get_parent().is_node_ready():
 			docked_inspector = phases.ensure("DockedInspector")
 	_store_defaults()
+	_ensure_cad_panel_and_button()
 
 	# Si estaba activo el modo Focus Canvas, restaurarlo
 	if _focus_canvas_active:
@@ -1264,7 +1291,7 @@ func _update_toolbar_subpanels_direction(is_pro: bool, is_modern: bool = false) 
 			bez.offset_left = -325.0
 			bez.offset_right = -15.0
 
-	for pname in ["brush", "light", "blend", "layout", "table", "model3d", "mesh"]:
+	for pname in ["brush", "light", "blend", "layout", "table", "model3d", "mesh", "cad", "artboard"]:
 		var bru = tools.get_node_or_null(pname) as Control
 		if is_instance_valid(bru):
 			bru.z_index = 100
@@ -1278,13 +1305,43 @@ func _update_toolbar_subpanels_direction(is_pro: bool, is_modern: bool = false) 
 	# Ajuste final con la geometría REAL: cada subpanel queda a EDGE_GAP del
 	# borde exterior del panel de capas (antes: polígonos pegado, texto a 4
 	# px, selector a 27…), también cada vez que se abre.
-	for sub_name in ["polygon", "text", "Selector", "bezier", "brush", "light", "blend", "layout", "table", "model3d", "mesh"]:
+	for sub_name in ["polygon", "text", "Selector", "bezier", "brush", "light", "blend", "layout", "table", "model3d", "mesh", "cad", "artboard"]:
 		var sp = tools.get_node_or_null(sub_name) as Control
 		if is_instance_valid(sp):
+			_hook_tool_panel_exclusivity(sp)
 			if not sp.visibility_changed.is_connected(_align_subpanel):
 				sp.visibility_changed.connect(_align_subpanel.bind(sp))
 			if sp.visible:
 				_align_subpanel.call_deferred(sp)
+
+var _switching_tool_panel := false
+
+## Garantiza exclusividad total entre paneles de la barra de herramientas
+## (Smart, Modern y Pro): abrir CUALQUIER panel (Bézier, CAD, 3D, Polígonos,
+## Pincel, Texto…) cierra automáticamente cualquier otro panel de herramienta
+## que estuviera abierto, sin importar qué botón o señal lo abrió.
+func _hook_tool_panel_exclusivity(sp: Control) -> void:
+	if not is_instance_valid(sp):
+		return
+	if not sp.visibility_changed.is_connected(_on_tool_panel_exclusivity):
+		sp.visibility_changed.connect(_on_tool_panel_exclusivity.bind(sp))
+
+func _on_tool_panel_exclusivity(sp: Control) -> void:
+	if _switching_tool_panel or not is_instance_valid(sp) or not sp.visible:
+		return
+	_switching_tool_panel = true
+	var tools: Control = layout_node.find_child("Herramientas", true, false) as Control if is_instance_valid(layout_node) else null
+	for n in TOOL_PANEL_NAMES:
+		var other := _get_tool_panel(n)
+		if other == null and is_instance_valid(tools):
+			other = tools.get_node_or_null(n) as Control
+		if is_instance_valid(other) and other != sp and other.visible:
+			other.visible = false
+	_switching_tool_panel = false
+	if not _is_docked_tool_panel(sp):
+		sp.z_index = 100
+		sp.move_to_front()
+		_align_subpanel.call_deferred(sp)
 
 ## Coloca un subpanel de herramientas a EDGE_GAP del panel de capas: a su
 ## izquierda en Smart (flotante a la derecha), a su derecha si está acoplado.
@@ -1487,6 +1544,82 @@ func _ensure_patterns_panel(bv: Node, main_root: Node) -> void:
 	bv.add_child(b)
 	bv.move_child(b, fx_btn.get_index() + 1)
 
+func _ensure_cad_panel_and_button() -> void:
+	var tools := layout_node.find_child("Herramientas", true, false) as Control if is_instance_valid(layout_node) else null
+	if not is_instance_valid(tools):
+		return
+	var cp := _get_tool_panel("cad")
+	if cp == null:
+		var CadScript = load("res://script_gdscript/ui/panel_cad.gd")
+		if CadScript != null:
+			cp = CadScript.new()
+			cp.name = "cad"
+			cp.visible = false
+			cp.z_index = 100
+			cp.offset_left = -325.0
+			cp.offset_top = 21.0
+			cp.offset_right = -15.0
+			cp.offset_bottom = 420.0
+			cp.custom_minimum_size = Vector2(280, 0)
+			tools.add_child(cp)
+			_tool_panels["cad"] = cp
+	if is_instance_valid(cp):
+		_hook_tool_panel_exclusivity(cp)
+		if not cp.visibility_changed.is_connected(_align_subpanel):
+			cp.visibility_changed.connect(_align_subpanel.bind(cp))
+	# Panel dedicado para el botón Artboard (Mesa de trabajo + Diseño Responsivo)
+	var ap := _get_tool_panel("artboard")
+	if ap == null:
+		var AbScript = load("res://script_gdscript/ui/panel_artboard.gd")
+		if AbScript != null:
+			ap = AbScript.new()
+			ap.name = "artboard"
+			ap.visible = false
+			ap.z_index = 100
+			ap.offset_left = -325.0
+			ap.offset_top = 21.0
+			ap.offset_right = -15.0
+			ap.offset_bottom = 420.0
+			ap.custom_minimum_size = Vector2(280, 0)
+			tools.add_child(ap)
+			_tool_panels["artboard"] = ap
+	if is_instance_valid(ap):
+		_hook_tool_panel_exclusivity(ap)
+		if not ap.visibility_changed.is_connected(_align_subpanel):
+			ap.visibility_changed.connect(_align_subpanel.bind(ap))
+	# Añadir el botón CAD directamente en la barra vertical de herramientas
+	# (`ToolbarContainer_button_tool`), usada tanto en Smart como en Pro!
+	var tb := tools.find_child("ToolbarContainer_button_tool", true, false) as Container
+	if not is_instance_valid(tb) or tb.get_node_or_null("button_toolcad") != null:
+		return
+	var ref_btn := tb.get_node_or_null("button_tool3d") as Button
+	var bc := Button.new()
+	bc.name = "button_toolcad"
+	bc.toggle_mode = false
+	bc.flat = true
+	bc.focus_mode = Control.FOCUS_NONE
+	bc.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	bc.custom_minimum_size = ref_btn.custom_minimum_size if ref_btn != null else Vector2(34, 34)
+	bc.tooltip_text = tr("CAD Paramétrico y Diseño Responsivo")
+	var tm := get_node_or_null("/root/ThemeManager")
+	var raw_cad: Texture2D = load("res://icon/UI/cad.svg") if ResourceLoader.exists("res://icon/UI/cad.svg") else null
+	if raw_cad != null:
+		bc.icon = tm.make_white_icon(raw_cad, 18) if (tm and tm.has_method("make_white_icon")) else raw_cad
+	if tm != null and tm.has_method("style_button"):
+		tm.style_button(bc, false, 6)
+	bc.pressed.connect(func() -> void:
+		var p_cad := _get_tool_panel("cad")
+		if is_instance_valid(p_cad) and p_cad.visible:
+			p_cad.visible = false
+			return
+		_prepare_tool_for_cad()
+		var ge := get_node_or_null("/root/GlobalEvents")
+		if is_instance_valid(ge) and ge.has_signal("request_tool_panel"):
+			ge.emit_safe("request_tool_panel", "cad"))
+	tb.add_child(bc)
+	if ref_btn != null:
+		tb.move_child(bc, mini(ref_btn.get_index() + 1, tb.get_child_count() - 1))
+
 func _ensure_tool_panels_hosted() -> void:
 	var host := _tool_panel_host()
 	if host == null or not host.has_method("host_tool_panel"):
@@ -1507,7 +1640,23 @@ func _ensure_tool_panels_hosted() -> void:
 		else:
 			panel = _get_tool_panel(panel_name)
 		if is_instance_valid(panel):
+			_hook_tool_panel_exclusivity(panel)
 			host.host_tool_panel(panel)
+
+## Al abrir el panel CAD, si la herramienta activa es de dibujo (Pluma Bézier,
+## Pincel, Formas…), cambia limpiamente a Selección (o Nodos si hay un Bézier
+## recién dibujado) para que el usuario pueda seleccionar y restringir sin
+## dibujar trazos accidentales ni reabrir el panel Bézier.
+func _prepare_tool_for_cad() -> void:
+	var cv := get_tree().get_first_node_in_group("_vectopen_canvas") if is_inside_tree() else null
+	if not is_instance_valid(cv) or not ("current_tool" in cv) or not is_instance_valid(cv.current_tool):
+		return
+	var ct = cv.current_tool
+	var cname: String = ct.get_class_name() if ct.has_method("get_class_name") else ""
+	if cname == "MoveTool" or cname == "NodeSelectionTool":
+		return
+	if cv.has_method("switch_tool"):
+		cv.switch_tool("select")
 
 # ── Paneles flotantes de Smart también en Modern / Pro ──────────────────────
 ## Smart los abre desde su barra de arriba (color, efectos con Filtros /
@@ -1753,13 +1902,17 @@ func _on_request_tool_panel(panel_name: String) -> void:
 					p.visible = false
 			var want := tools.get_node_or_null(panel_name) as Control
 			if is_instance_valid(want):
+				want.z_index = 100
 				want.visible = true
+				_align_subpanel.call_deferred(want)
 		return
 	_ensure_tool_panels_hosted()
+	_switching_tool_panel = true
 	for n in TOOL_PANEL_NAMES:
 		var p := _get_tool_panel(n)
 		if is_instance_valid(p):
 			p.visible = (n == panel_name)
+	_switching_tool_panel = false
 
 ## Devuelve los paneles acoplados a la columna Herramientas (Smart).
 func _release_tool_panels() -> void:

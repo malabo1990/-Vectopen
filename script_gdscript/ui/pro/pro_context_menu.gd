@@ -62,6 +62,8 @@ func rebuild() -> void:
 		"text":
 			if ContextMenuActions.can_data_merge(self):
 				_add(self, "data_merge", "Combinar datos (CSV)…")
+			if ContextMenuActions.can_make_blend_3d(self):
+				_add(self, "make_blend_3d", "Fusión 3D Falso / Interpolación")
 			_add(self, "align_text_left", "Alinear texto a la izquierda")
 			_add(self, "align_text_center", "Centrar texto")
 			_add(self, "align_text_right", "Alinear texto a la derecha")
@@ -81,17 +83,30 @@ func rebuild() -> void:
 				_add(self, "export_3d", "Exportar modelo 3D…")
 			if ContextMenuActions.can_make_slice(self):
 				_add(self, "make_slice", "Convertir en sector de exportación")
+			if ContextMenuActions.can_make_blend_3d(self):
+				_add(self, "make_blend_3d", "Fusión 3D Falso / Interpolación")
+			if ContextMenuActions.is_area_text_selected(self):
+				_add(self, "release_text_in_shape", "Quitar texto de la forma")
+			else:
+				_add(self, "text_in_shape", "Fluir texto dentro de forma")
+			if ContextMenuActions.is_universal_path_text_selected(self):
+				_add(self, "release_universal_text_on_path", "Quitar texto del trazado")
+			else:
+				_add(self, "universal_text_on_path", "Texto en trazado (Path)")
 			add_separator()
 		"brush":
 			_add(self, "text_to_curves", "Convertir trazo en contorno", KEY_O | KEY_MASK_CTRL | KEY_MASK_SHIFT)
+			if ContextMenuActions.is_universal_path_text_selected(self):
+				_add(self, "release_universal_text_on_path", "Quitar texto del trazado")
+			else:
+				_add(self, "universal_text_on_path", "Texto en trazado (Path)")
 			var selb := ContextMenuActions.selection(self)
 			if selb.size() == 1 and selb[0].has_meta("brush_ref"):
 				_add(self, "release_text_on_path", "Separar texto del trazado")
 			add_separator()
 		"multi":
-			if not ContextMenuActions.text_on_path_pair(self).is_empty():
-				_add(self, "text_on_path", "Texto en trazado")
-				add_separator()
+			_add(self, "universal_text_on_path", "Texto en trazado (Path)")
+			_add(self, "text_in_shape", "Fluir texto dentro de forma")
 			if not ContextMenuActions.blend_parts(self).is_empty():
 				_add(self, "make_blend", "Crear fusión (Blend)")
 				add_separator()

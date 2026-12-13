@@ -289,9 +289,11 @@ func _draw() -> void:
 					_draw_stroke_mesh(r, true)
 		draw_effects_overlays(pts)
 	else:
-		# Trazado ABIERTO usado como máscara: recorta su área implícita (como
-		# Illustrator), cerrando con una recta del último punto al primero.
-		if _is_mask() and not mask_by_stroke() and pts.size() >= 3:
+		# Trazado ABIERTO con patrón de relleno (o usado como máscara): rellena su
+		# área implícita sin obligar a cerrar manualmente el contorno.
+		if has_meta(&"fill_pattern") and pts.size() >= 3 and _Patterns.has_fill(self) and not mask_by_stroke():
+			_Patterns.draw_fill(self, _cached_fill(pts))
+		elif _is_mask() and not mask_by_stroke() and pts.size() >= 3:
 			for poly in fill_polygons(pts):
 				_FlatFill.draw(self, poly, _area_color())
 		if stroke_width > 0.0:

@@ -1,15 +1,22 @@
 # =============================================================================
 # RUTA: res://script_gdscript/tools/move/layout_handles.gd
-# TIRADORES DEL CONTENEDOR (Auto Layout) seleccionado, como en Figma:
-#   · franja ROSA del margen interior con su tirador ▮ (arrastrar = margen);
-#   · huecos ROSA entre elementos con su tirador ▮ (arrastrar = separación).
-# En vivo y UN paso de deshacer al soltar. Misma forma que light_handles.gd.
+# TIRADORES PRO DEL CONTENEDOR (Flex + CSS Grid) DIRECTO EN LIENZO (estilo Figma):
+#   · 4 lados de margen interior (Izq/Der/Arr/Abj): arrastre = uniforme; Alt+arrastre = solo ese lado
+#   · Flex Fila/Columna: franjas rosa y tiradores de separación entre elementos
+#   · CSS Grid 2D: guías visibles de pistas/celdas + tirador de separación de columnas (col_gap)
+#     y de filas (row_gap) independientes
+#   · Flex Salto (Wrap): línea guía derecha arrastrable para ajustar `wrap_width` en vivo
+#   · Etiqueta HUD viva al pasar el ratón o arrastrar cualquier tirador
 # =============================================================================
 extends RefCounted
 
 const AL = preload("res://script_gdscript/shapes/auto_layout.gd")
-const GRAB_PX := 8.0
+const GRAB_PX := 11.0
 const PINK := Color(0.95, 0.28, 0.55)
+const CYAN := Color(0.14, 0.78, 0.88)
+const GRID_LINE := Color(0.35, 0.52, 0.92, 0.45)
+const HUD_BG := Color(0.11, 0.13, 0.18, 0.94)
+const HUD_TXT := Color(0.95, 0.97, 1.0, 1.0)
 
 var layout: Node2D = null
 var hover := ""
@@ -17,6 +24,7 @@ var drag := ""
 var _before := {}
 var _start := Vector2.ZERO
 var _orig := 0.0
+var _alt_single := false
 
 static func target(sel: Array) -> Node2D:
 	if sel.size() != 1 or not is_instance_valid(sel[0]) or not AL.is_layout(sel[0]):
@@ -27,7 +35,6 @@ static func target(sel: Array) -> Node2D:
 func _main() -> int:
 	return 1 if String(AL.params(layout)["mode"]) == "column" else 0
 
-## Cajas de los elementos y del contenido (coordenadas del contenedor).
 func _geom() -> Dictionary:
 	var p := AL.params(layout)
 	var its := AL.items(layout)
@@ -37,11 +44,19 @@ func _geom() -> Dictionary:
 		var b: Rect2 = AL.box(its[i])
 		boxes.append(b)
 		content = b if i == 0 else content.merge(b)
+	var ep := AL.effective_padding(p)   # (top, right, bottom, left)
 	var bg := AL.background(layout)
-	var outer: Rect2 = AL.box(bg) if bg else content.grow(float(p["padding"]))
-	return {"boxes": boxes, "outer": outer, "pad": float(p["padding"]), "gap": float(p["gap"])}
+	var outer: Rect2
+	if bg:
+		outer = AL.box(bg)
+	else:
+		outer = content
+		outer.position -= Vector2(ep.w, ep.x)
+		outer.size += Vector2(ep.w + ep.y, ep.x + ep.z)
+	return {"boxes": boxes, "outer": outer, "ep": ep, "pad": float(p["padding"]), "gap": float(p["gap"]), "rgap": AL.effective_row_gap(p), "p": p}
 
-## Tiradores (globales): "pad" y "gap_i".
+## Tiradores globales: pad_left (también alias "pad"), pad_right, pad_top, pad_bottom,
+## gap_i (Flex), col_gap / row_gap (Grid), wrap_w (Wrap).
 func points() -> Dictionary:
 	var out := {}
 	if not is_instance_valid(layout):
@@ -49,9 +64,15 @@ func points() -> Dictionary:
 	var g := _geom()
 	var xf := layout.global_transform
 	var outer: Rect2 = g["outer"]
-	var pad: float = g["pad"]
-	out["pad"] = xf * Vector2(outer.position.x + pad * 0.5, outer.get_center().y)
-	var mode := String(AL.params(layout)["mode"])
+	var ep: Vector4 = g["ep"]
+	var mode := String((g["p"] as Dictionary)["mode"])
+
+	# 4 tiradores de padding (Izquierda mantiene la clave "pad" para retrocompatibilidad)
+	out["pad"] = xf * Vector2(outer.position.x + ep.w * 0.5, outer.get_center().y)
+	out["pad_right"] = xf * Vector2(outer.end.x - ep.y * 0.5, outer.get_center().y)
+	out["pad_top"] = xf * Vector2(outer.get_center().x, outer.position.y + ep.x * 0.5)
+	out["pad_bottom"] = xf * Vector2(outer.get_center().x, outer.end.y - ep.z * 0.5)
+
 	if mode == "row" or mode == "column":
 		var main := _main()
 		var boxes: Array = g["boxes"]
@@ -64,6 +85,26 @@ func points() -> Dictionary:
 			mid[main] = (a.end[main] + b.position[main]) * 0.5
 			mid[1 - main] = outer.get_center()[1 - main]
 			out["gap_%d" % k] = xf * mid
+	elif mode == "grid":
+		var gm := AL.compute_grid_metrics(layout)
+		var st: Vector2 = gm["start"]
+		var col_x: Array = gm["col_x"]
+		var col_w: Array = gm["col_w"]
+		var row_y: Array = gm["row_y"]
+		var row_h: Array = gm["row_h"]
+		var cgap: float = gm["cgap"]
+		var rgap: float = gm["rgap"]
+		if col_x.size() >= 2:
+			var gx := st.x + float(col_x[0]) + float(col_w[0]) + cgap * 0.5
+			out["col_gap"] = xf * Vector2(gx, outer.get_center().y)
+		if row_y.size() >= 2:
+			var gy := st.y + float(row_y[0]) + float(row_h[0]) + rgap * 0.5
+			out["row_gap"] = xf * Vector2(outer.get_center().x, gy)
+	elif mode == "wrap":
+		var p: Dictionary = g["p"]
+		var ww := float(p.get("wrap_width", 600.0))
+		var wx := outer.position.x + ep.w + ww
+		out["wrap_w"] = xf * Vector2(wx, outer.get_center().y)
 	return out
 
 func hit(gm: Vector2, zoom: float) -> String:
@@ -77,27 +118,57 @@ func hit(gm: Vector2, zoom: float) -> String:
 func begin(key: String, gm: Vector2) -> void:
 	drag = key
 	_start = gm
-	_before = (layout.get_meta(AL.META) as Dictionary).duplicate()
-	_orig = float(AL.params(layout)["padding" if key == "pad" else "gap"])
+	_before = (layout.get_meta(AL.META) as Dictionary).duplicate(true)
+	var p := AL.params(layout)
+	var ep := AL.effective_padding(p)
+	_alt_single = Input.is_key_pressed(KEY_ALT) or bool(p.get("pad_individual", false))
+	match key:
+		"pad": _orig = ep.w
+		"pad_right": _orig = ep.y
+		"pad_top": _orig = ep.x
+		"pad_bottom": _orig = ep.z
+		"row_gap": _orig = AL.effective_row_gap(p)
+		"wrap_w": _orig = float(p.get("wrap_width", 600.0))
+		_: _orig = float(p["gap"])
 
 func update(gm: Vector2) -> void:
 	if drag == "" or not is_instance_valid(layout):
 		return
 	var d_local: Vector2 = layout.global_transform.basis_xform_inv(gm - _start)
-	if drag == "pad":
-		# el tirador está en el centro de la franja: margen = 2 × desplazamiento
-		AL.write_prop(layout, "layout_padding", maxf(0.0, _orig + d_local.x * 2.0))
-	else:
-		AL.write_prop(layout, "layout_gap", maxf(0.0, _orig + d_local[_main()]))
+	var alt_now := _alt_single or Input.is_key_pressed(KEY_ALT)
+	match drag:
+		"pad", "pad_right", "pad_top", "pad_bottom":
+			var delta := 0.0
+			var side_prop := "layout_pad_left"
+			match drag:
+				"pad": delta = d_local.x * 2.0; side_prop = "layout_pad_left"
+				"pad_right": delta = -d_local.x * 2.0; side_prop = "layout_pad_right"
+				"pad_top": delta = d_local.y * 2.0; side_prop = "layout_pad_top"
+				"pad_bottom": delta = -d_local.y * 2.0; side_prop = "layout_pad_bottom"
+			var val := snappedf(maxf(0.0, _orig + delta), 1.0)
+			if alt_now:
+				if not bool(AL.params(layout).get("pad_individual", false)):
+					AL.write_prop(layout, "layout_pad_individual", true)
+				AL.write_prop(layout, side_prop, val)
+			else:
+				AL.write_prop(layout, "layout_padding", val)
+		"col_gap":
+			AL.write_prop(layout, "layout_gap", snappedf(maxf(0.0, _orig + d_local.x), 1.0))
+		"row_gap":
+			AL.write_prop(layout, "layout_row_gap", snappedf(maxf(0.0, _orig + d_local.y), 1.0))
+		"wrap_w":
+			AL.write_prop(layout, "layout_wrap_width", snappedf(maxf(40.0, _orig + d_local.x), 2.0))
+		_:
+			AL.write_prop(layout, "layout_gap", snappedf(maxf(0.0, _orig + d_local[_main()]), 1.0))
 
 func finish() -> void:
 	if drag == "" or not is_instance_valid(layout):
 		drag = ""
 		return
 	var g := layout
-	var before := _before.duplicate()
-	var after := (g.get_meta(AL.META) as Dictionary).duplicate()
-	var what := "margen" if drag == "pad" else "separación"
+	var before := _before.duplicate(true)
+	var after := (g.get_meta(AL.META) as Dictionary).duplicate(true)
+	var what := "margen" if drag.begins_with("pad") else ("ancho salto" if drag == "wrap_w" else "separación")
 	drag = ""
 	if var_to_str(after) == var_to_str(before):
 		return
@@ -106,40 +177,64 @@ func finish() -> void:
 		hm.register_action("Contenedor · " + what)
 		hm.add_do(func() -> void:
 			if is_instance_valid(g):
-				g.set_meta(AL.META, after.duplicate())
+				g.set_meta(AL.META, after.duplicate(true))
 				AL.apply(g))
 		hm.add_undo(func() -> void:
 			if is_instance_valid(g):
-				g.set_meta(AL.META, before.duplicate())
+				g.set_meta(AL.META, before.duplicate(true))
 				AL.apply(g))
 		hm.commit()
 
 func cancel() -> void:
 	if drag != "" and is_instance_valid(layout):
-		layout.set_meta(AL.META, _before.duplicate())
+		layout.set_meta(AL.META, _before.duplicate(true))
 		AL.apply(layout)
 	drag = ""
 
-## Franjas rosa (margen y huecos) y tiradores.
+func _hud_label(key: String) -> String:
+	var p := AL.params(layout)
+	var ep := AL.effective_padding(p)
+	match key:
+		"pad": return "Margen Izq: %d px (Alt: 1 lado)" % roundi(ep.w)
+		"pad_right": return "Margen Der: %d px (Alt: 1 lado)" % roundi(ep.y)
+		"pad_top": return "Margen Arr: %d px (Alt: 1 lado)" % roundi(ep.x)
+		"pad_bottom": return "Margen Abj: %d px (Alt: 1 lado)" % roundi(ep.z)
+		"col_gap": return "Sep. columnas: %d px" % roundi(float(p["gap"]))
+		"row_gap": return "Sep. filas: %d px" % roundi(AL.effective_row_gap(p))
+		"wrap_w": return "Ancho salto: %d px" % roundi(float(p.get("wrap_width", 600.0)))
+	if key.begins_with("gap"):
+		return "Separación: %d px" % roundi(float(p["gap"]))
+	return ""
+
 func draw(c: Node2D, zoom: float) -> void:
 	if not is_instance_valid(layout):
 		return
 	var k := 1.0 / maxf(zoom, 0.0002)
 	var g := _geom()
 	var outer: Rect2 = g["outer"]
-	var pad: float = g["pad"]
+	var ep: Vector4 = g["ep"]
+	var p: Dictionary = g["p"]
+	var mode := String(p["mode"])
 	var to_c := c.get_global_transform().affine_inverse() * layout.global_transform
-	var show_pad := hover == "pad" or drag == "pad"
-	var show_gap := hover.begins_with("gap") or drag.begins_with("gap")
-	# margen interior: las cuatro franjas
-	if pad > 0.0:
-		var inner := outer.grow(-pad)
-		for r in [Rect2(outer.position, Vector2(pad, outer.size.y)), Rect2(Vector2(inner.end.x, outer.position.y), Vector2(pad, outer.size.y)),
-				Rect2(outer.position, Vector2(outer.size.x, pad)), Rect2(Vector2(outer.position.x, inner.end.y), Vector2(outer.size.x, pad))]:
+	var show_pad := hover.begins_with("pad") or drag.begins_with("pad")
+	var show_gap := hover.begins_with("gap") or drag.begins_with("gap") or hover in ["col_gap", "row_gap"] or drag in ["col_gap", "row_gap"]
+
+	# 1. Las cuatro franjas de padding (soporta 4 lados independientes)
+	var pad_rects := [
+		[Rect2(outer.position, Vector2(ep.w, outer.size.y)), hover == "pad" or drag == "pad"],
+		[Rect2(Vector2(outer.end.x - ep.y, outer.position.y), Vector2(ep.y, outer.size.y)), hover == "pad_right" or drag == "pad_right"],
+		[Rect2(outer.position, Vector2(outer.size.x, ep.x)), hover == "pad_top" or drag == "pad_top"],
+		[Rect2(Vector2(outer.position.x, outer.end.y - ep.z), Vector2(outer.size.x, ep.z)), hover == "pad_bottom" or drag == "pad_bottom"],
+	]
+	for pr_item in pad_rects:
+		var r: Rect2 = pr_item[0]
+		if r.size.x > 0.2 and r.size.y > 0.2:
+			var hi: bool = pr_item[1]
+			var alpha := 0.28 if hi else (0.16 if show_pad else 0.09)
 			var pts := PackedVector2Array([to_c * r.position, to_c * Vector2(r.end.x, r.position.y), to_c * r.end, to_c * Vector2(r.position.x, r.end.y)])
-			c.draw_colored_polygon(pts, Color(PINK, 0.22 if show_pad else 0.10))
-	# huecos
-	var mode := String(AL.params(layout)["mode"])
+			c.draw_colored_polygon(pts, Color(PINK, alpha))
+
+	# 2. Huecos y guías según el modo
 	if mode == "row" or mode == "column":
 		var main := _main()
 		var boxes: Array = g["boxes"]
@@ -150,26 +245,75 @@ func draw(c: Node2D, zoom: float) -> void:
 			var b: Rect2 = sorted[i + 1]
 			var r := Rect2()
 			if main == 0:
-				r = Rect2(Vector2(a.end.x, outer.position.y + pad), Vector2(b.position.x - a.end.x, outer.size.y - pad * 2.0))
+				r = Rect2(Vector2(a.end.x, outer.position.y + ep.x), Vector2(b.position.x - a.end.x, outer.size.y - ep.x - ep.z))
 			else:
-				r = Rect2(Vector2(outer.position.x + pad, a.end.y), Vector2(outer.size.x - pad * 2.0, b.position.y - a.end.y))
+				r = Rect2(Vector2(outer.position.x + ep.w, a.end.y), Vector2(outer.size.x - ep.w - ep.y, b.position.y - a.end.y))
 			if r.size.x > 0.0 and r.size.y > 0.0:
 				var pts2 := PackedVector2Array([to_c * r.position, to_c * Vector2(r.end.x, r.position.y), to_c * r.end, to_c * Vector2(r.position.x, r.end.y)])
-				c.draw_colored_polygon(pts2, Color(PINK, 0.25 if show_gap else 0.12))
-	# tiradores
+				c.draw_colored_polygon(pts2, Color(PINK, 0.25 if show_gap else 0.11))
+	elif mode == "grid":
+		var gm := AL.compute_grid_metrics(layout)
+		var st: Vector2 = gm["start"]
+		var col_x: Array = gm["col_x"]
+		var col_w: Array = gm["col_w"]
+		var row_y: Array = gm["row_y"]
+		var row_h: Array = gm["row_h"]
+		var cgap: float = gm["cgap"]
+		var rgap: float = gm["rgap"]
+		var content: Vector2 = gm["content"]
+		# Guías visuales de las pistas de rejilla (celdas)
+		for ci in col_x.size():
+			for ri in row_y.size():
+				var cr := Rect2(st + Vector2(float(col_x[ci]), float(row_y[ri])), Vector2(float(col_w[ci]), float(row_h[ri])))
+				var p0 := to_c * cr.position
+				var p1 := to_c * Vector2(cr.end.x, cr.position.y)
+				var p2 := to_c * cr.end
+				var p3 := to_c * Vector2(cr.position.x, cr.end.y)
+				c.draw_polyline(PackedVector2Array([p0, p1, p2, p3, p0]), GRID_LINE, 1.0 * k, true)
+		# Franjas rosa de col_gap y row_gap
+		if cgap > 0.2:
+			for ci in range(col_x.size() - 1):
+				var gr := Rect2(st + Vector2(float(col_x[ci]) + float(col_w[ci]), 0.0), Vector2(cgap, content.y))
+				var gpts := PackedVector2Array([to_c * gr.position, to_c * Vector2(gr.end.x, gr.position.y), to_c * gr.end, to_c * Vector2(gr.position.x, gr.end.y)])
+				c.draw_colored_polygon(gpts, Color(PINK, 0.26 if (hover == "col_gap" or drag == "col_gap") else 0.10))
+		if rgap > 0.2:
+			for ri in range(row_y.size() - 1):
+				var rr := Rect2(st + Vector2(0.0, float(row_y[ri]) + float(row_h[ri])), Vector2(content.x, rgap))
+				var rpts := PackedVector2Array([to_c * rr.position, to_c * Vector2(rr.end.x, rr.position.y), to_c * rr.end, to_c * Vector2(rr.position.x, rr.end.y)])
+				c.draw_colored_polygon(rpts, Color(PINK, 0.26 if (hover == "row_gap" or drag == "row_gap") else 0.10))
+	elif mode == "wrap":
+		var ww := float(p.get("wrap_width", 600.0))
+		var wx := outer.position.x + ep.w + ww
+		var a := to_c * Vector2(wx, outer.position.y)
+		var b := to_c * Vector2(wx, outer.end.y)
+		c.draw_dashed_line(a, b, CYAN, 1.4 * k, 5.0 * k)
+
+	# 3. Tiradores interactivos
 	var inv := c.get_global_transform().affine_inverse()
 	var main2 := _main()
-	for key in points():
-		var p: Vector2 = inv * points()[key]
+	var pts_map := points()
+	for key in pts_map:
+		var pt: Vector2 = inv * pts_map[key]
 		var on: bool = hover == key or drag == key
-		var vertical: bool = key == "pad" or main2 == 0
-		var sz := Vector2(4, 14) if vertical else Vector2(14, 4)
+		var vertical: bool = key in ["pad", "pad_right", "col_gap", "wrap_w"] or (key.begins_with("gap") and main2 == 0)
+		var col := CYAN if key == "wrap_w" else PINK
+		var sz := Vector2(4.5, 14.5) if vertical else Vector2(14.5, 4.5)
 		sz *= (1.3 if on else 1.0) * k
-		var rr := Rect2(p - sz * 0.5, sz)
+		var rr := Rect2(pt - sz * 0.5, sz)
 		c.draw_rect(rr, Color.WHITE, true)
-		c.draw_rect(rr, PINK, false, 1.4 * k)
-	# valor mientras se arrastra
-	if drag != "":
-		var val := float(AL.params(layout)["padding" if drag == "pad" else "gap"])
-		var at: Vector2 = inv * points().get(drag, layout.global_position)
-		c.draw_string(ThemeDB.fallback_font, at + Vector2(10, -10) * k, "%d px" % roundi(val), HORIZONTAL_ALIGNMENT_LEFT, -1, int(12.0 * k), PINK)
+		c.draw_rect(rr, col, false, 1.5 * k)
+
+	# 4. Etiqueta HUD viva al pasar el ratón o arrastrar
+	var active := drag if drag != "" else hover
+	if active != "":
+		var txt := _hud_label(active)
+		var font := ThemeDB.fallback_font
+		if txt != "" and font:
+			var fs := maxi(9, int(round(11.0 * k)))
+			var at: Vector2 = inv * pts_map.get(active, layout.global_position)
+			var tsz := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
+			var hpad := Vector2(12.0, 8.0) * k
+			var hr := Rect2(at + Vector2(-(tsz.x + hpad.x) * 0.5, -(tsz.y + hpad.y + 12.0 * k)), tsz + hpad)
+			c.draw_rect(hr, HUD_BG, true)
+			c.draw_rect(hr, CYAN if active == "wrap_w" else PINK, false, 1.1 * k)
+			c.draw_string(font, hr.position + Vector2(6.0 * k, tsz.y + 1.0 * k), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, HUD_TXT)

@@ -80,9 +80,12 @@ const PROPS := [
 	"blend_steps", "blend_step_mode", "blend_spacing", "blend_orient", "blend_rot_scale", "blend_ease", "blend_bend", "blend_mid_scale", "blend_color_space",
 	"lamp_type", "lamp_color", "lamp_energy", "lamp_radius", "lamp_angle", "lamp_falloff", "lamp_mode", "lamp_shadows",
 	"lamp_cone", "lamp_shadow_color", "lamp_shadow_soft", "lamp_shadow_length", "lamp_shadow_fade", "lamp_height", "lamp_page_only", "lamp_group_only", "lamp_length", "lamp_pattern", "lamp_gobo_path", "lamp_targets_only", "lamp_targets", "casts_shadow", "group_shadow_joint",
-	"layout_mode", "layout_gap", "layout_padding", "layout_align", "layout_cross",
-	"layout_columns", "layout_wrap_width", "layout_auto",
+	"layout_mode", "layout_gap", "layout_row_gap", "layout_padding",
+	"layout_pad_individual", "layout_pad_top", "layout_pad_right", "layout_pad_bottom", "layout_pad_left",
+	"layout_align", "layout_cross", "layout_reverse",
+	"layout_columns", "layout_grid_tracks", "layout_wrap_width", "layout_auto",
 	"layout_item_margin", "layout_item_min", "layout_item_max", "layout_item_fill",
+	"layout_item_grow", "layout_item_align_self", "layout_item_col_span", "layout_item_row_span", "layout_item_absolute",
 ]
 
 ## Propiedades de texto: se leen/escriben como meta del contenedor + se aplican
@@ -122,6 +125,15 @@ var _event_pending := false
 const COALESCE_FROM := 50
 var _last_emit_frame := -1
 var _last_emit_props: Dictionary = {}
+
+func refresh() -> void:
+	if not is_inside_tree():
+		return
+	_sync_selection()
+	var props := current_props()
+	_last_emit_frame = Engine.get_process_frames()
+	_last_emit_props = props
+	changed.emit(props)
 
 func _on_event(_a = null, _b = null) -> void:
 	if not is_inside_tree():

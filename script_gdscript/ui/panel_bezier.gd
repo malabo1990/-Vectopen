@@ -86,8 +86,14 @@ func _connect_events() -> void:
 		ge.request_bezier_panel.connect(_on_request_bezier_panel)
 
 func _on_request_bezier_panel() -> void:
-	visible = true
-	move_to_front()
+	var ge := get_node_or_null("/root/GlobalEvents")
+	if is_instance_valid(ge) and ge.has_signal("request_tool_panel"):
+		ge.emit_safe("request_tool_panel", "bezier")
+	# Si nadie lo acopló (panel suelto, sin gestor de paneles), mostrarse
+	# igualmente: antes el pedido no hacía nada (revisión 2026-12-11).
+	if not visible:
+		visible = true
+		move_to_front()
 	_sync_from_selection()
 
 func _on_selection_changed(_sel: Array) -> void:

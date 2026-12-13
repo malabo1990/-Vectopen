@@ -7,6 +7,9 @@ class_name NodeSelectionTool
 extends ToolBase
 
 const NodeOps = preload("res://script_gdscript/tools/node_ops.gd")
+const _BezierCAD = preload("res://script_gdscript/cad/bezier_cad.gd")
+const _CadSolverNS = preload("res://script_gdscript/cad/parametric_solver.gd")
+const _CadExprNS = preload("res://script_gdscript/cad/parametric_expr.gd")
 
 # ── Estados Internos de la Herramienta ────────────────────────────────────────
 enum EditMode { IDLE, DRAGGING_NODE, DRAGGING_HANDLE, DRAGGING_SEGMENT, GRAB_MODE, MARQUEE_SELECT }
@@ -153,7 +156,7 @@ func activate() -> void:
 	if selected_nodes.size() > 1 or not is_instance_valid(edit_path):
 		selected_nodes.clear()
 
-	if is_inside_tree():
+	if is_inside_tree() and not _is_cad_panel_open():
 		var ge = get_node_or_null("/root/GlobalEvents")
 		if ge and ge.has_signal("request_bezier_panel"):
 			ge.emit_safe("request_bezier_panel")
@@ -496,10 +499,12 @@ func _on_press(path_local_mouse: Vector2) -> bool:
 			current_mode = EditMode.DRAGGING_NODE
 			transform_initial_mouse_local = path_local_mouse
 			_save_snapshot()
-			if is_inside_tree():
+			if is_inside_tree() and not _is_cad_panel_open():
 				var ge = get_node_or_null("/root/GlobalEvents")
 				if ge and ge.has_signal("request_bezier_panel"):
 					ge.emit_safe("request_bezier_panel")
+			elif is_inside_tree():
+				_notify_cad_panel_sync()
 			canvas.queue_redraw()
 			return true
 
@@ -532,7 +537,7 @@ func _on_press(path_local_mouse: Vector2) -> bool:
 		var cand := _partner_at(mouse_global)
 		if not cand.is_empty():
 			join_partner = cand
-			if is_inside_tree():
+			if is_inside_tree() and not _is_cad_panel_open():
 				var ge2 = get_node_or_null("/root/GlobalEvents")
 				if ge2 and ge2.has_signal("request_bezier_panel"):
 					ge2.emit_safe("request_bezier_panel")
@@ -683,6 +688,7 @@ func _on_motion(path_local_mouse: Vector2) -> bool:
 			for i in range(selected_nodes.size()):
 				var idx = selected_nodes[i]
 				curve.set_point_position(idx, snap_nodes_positions[idx] + path_delta)
+			_solve_bezier_cad_live()
 
 		EditMode.DRAGGING_HANDLE:
 			var idx = selected_handle_idx
@@ -743,6 +749,7 @@ func _apply_grab_logic(path_local_mouse: Vector2) -> void:
 	for i in range(selected_nodes.size()):
 		var idx = selected_nodes[i]
 		curve.set_point_position(idx, snap_nodes_positions[idx] + path_delta)
+	_solve_bezier_cad_live()
 
 	_sync()
 
@@ -1642,3 +1649,29 @@ func draw_preview(c: Node2D) -> void:
 		else:
 			c.draw_rect(node_box, COLOR_NODE_FILL, true)
 			c.draw_rect(node_box, COLOR_NODE_STROKE, false, thickness)
+	# Cotas y badges CAD en vivo sobre los segmentos del trazado Bézier
+	_BezierCAD.draw_overlay(c, edit_path, zoom)
+
+func _solve_bezier_cad_live() -> void:
+	if not is_instance_valid(edit_path) or not _BezierCAD.has_constraints(edit_path):
+		return
+	var doc_vars := {}
+	var p := edit_path.get_parent()
+	if is_instance_valid(p) and p.has_meta(_CadSolverNS.DOC_META):
+		var sys: Dictionary = p.get_meta(_CadSolverNS.DOC_META)
+		doc_vars = _CadExprNS.resolve_variables(sys.get("variables", {}) as Dictionary)
+	var pin_idx := selected_nodes[0] if not selected_nodes.is_empty() else -1
+	_BezierCAD.solve_path(edit_path, pin_idx, doc_vars)
+
+func _is_cad_panel_open() -> bool:
+	if not is_inside_tree():
+		return false
+	var cp := get_tree().root.find_child("cad", true, false) as Control
+	return is_instance_valid(cp) and cp.is_visible_in_tree()
+
+func _notify_cad_panel_sync() -> void:
+	if not is_inside_tree():
+		return
+	var cp := get_tree().root.find_child("cad", true, false) as Control
+	if is_instance_valid(cp) and cp.has_method("sync"):
+		cp.sync()

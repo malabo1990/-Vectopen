@@ -302,6 +302,7 @@ func _build_ui() -> void:
 	_embed_full(_sec_effects, "res://scenes/ui/panels/effects/effects.tscn", "FullEffects")
 	_sec_effects.add_child(InspectorFxSections.create(InspectorFxSections.FILTERS, "SecFilters"))
 	_sec_effects.add_child(InspectorFxSections.create(InspectorFxSections.VECTORIZE, "SecVectorize"))
+	_sec_effects.add_child(InspectorFxSections.create(InspectorFxSections.MATERIAL, "SecMaterial"))
 	_sec_effects.add_child(InspectorFxSections.create(InspectorFxSections.SHADER, "SecShader"))
 	_sec_effects.add_child(InspectorFxSections.create(InspectorFxSections.SCRIPT, "SecScript"))
 	# PATRONES (pattern_panel.gd), pestaña al lado de Efectos
@@ -1053,7 +1054,7 @@ func _build_transform_page() -> void:
 	_ref_points.clear()
 	for i in range(9):
 		var btn_pt := Button.new()
-		btn_pt.custom_minimum_size = Vector2(12, 12)
+		btn_pt.custom_minimum_size = Vector2(18, 18)   # diana cómoda (antes 12 px)
 		btn_pt.focus_mode = Control.FOCUS_NONE
 		_style_ref_point_button(btn_pt, i == _active_ref_point)
 		var idx := i
@@ -1160,6 +1161,8 @@ func _build_transform_page() -> void:
 		if is_instance_valid(sep_extra):
 			sep_extra.visible = extra.visible
 	)
+	var resp_pro: Control = preload("res://script_gdscript/ui/components/responsive_deform_section.gd").new()
+	_sec_transform.add_child(resp_pro)
 
 # ── 5. TEXT ──
 func _build_typography_page() -> void:

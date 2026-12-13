@@ -18,6 +18,8 @@ const PathFx = preload("res://script_gdscript/shapes/path_fx.gd")
 const TextFx = preload("res://script_gdscript/text/text_fx.gd")
 const _BrushR = preload("res://script_gdscript/shapes/brush_stroke_render.gd")
 const _StrokeGeom = preload("res://script_gdscript/shapes/stroke_geom.gd")
+const _EnvWarp = preload("res://script_gdscript/shapes/envelope_warp.gd")
+const _TopoDef = preload("res://script_gdscript/shapes/topology_deform.gd")
 
 var shape: Node2D
 var _key := 0
@@ -43,6 +45,8 @@ static func has_shape(s: Node) -> bool:
 		return false
 	if not (s.has_meta("shape_type") and String(s.get_meta("shape_type")).begins_with("text")):
 		return false
+	if _EnvWarp.is_enveloped(s) or _TopoDef.is_deformed(s):
+		return true
 	var raw = s.get_meta("effects") if s.has_meta("effects") else null
 	if raw is Array and PathFx.has_any(raw):
 		return true
@@ -193,7 +197,12 @@ func _update() -> void:
 	# (redondeada: con el zoom la etiqueta cambia su escala y su tamaño de
 	# fuente a la vez; el producto es el mismo salvo decimales y antes eso
 	# recalculaba y repintaba el texto en cada paso de zoom)
-	var key := hash([own.hash(), PathFx.chain_key(shape, chain), _snap_xf(xf)])
+	var warp_sig := 0
+	if _EnvWarp.is_enveloped(shape):
+		warp_sig = hash([warp_sig, var_to_str(shape.get_meta(_EnvWarp.META))])
+	if _TopoDef.is_deformed(shape):
+		warp_sig = hash([warp_sig, var_to_str(shape.get_meta(_TopoDef.META))])
+	var key := hash([own.hash(), PathFx.chain_key(shape, chain), _snap_xf(xf), warp_sig])
 	if key == _key and is_same(src, _src_ref):
 		return
 	var all_rect := _text_rect(src, xf)
@@ -302,6 +311,18 @@ func _map(rings: Array, own: Array, chain: Array, all_rect: Rect2) -> Array:
 		out = PathFx.apply_ref(out, true, own, all_rect)
 	if not chain.is_empty():
 		out = PathFx.apply_chain(shape, out, true, chain)
+	if is_instance_valid(shape) and _EnvWarp.is_enveloped(shape):
+		var env_grid: Dictionary = shape.get_meta(_EnvWarp.META)
+		var out_env: Array = []
+		for r in out:
+			out_env.append(_EnvWarp.deform_points(r as PackedVector2Array, all_rect, env_grid))
+		out = out_env
+	if is_instance_valid(shape) and _TopoDef.is_deformed(shape):
+		var td: Dictionary = shape.get_meta(_TopoDef.META)
+		var out_topo: Array = []
+		for r in out:
+			out_topo.append(_TopoDef.deform_polyline(td, r as PackedVector2Array))
+		out = out_topo
 	return out
 
 func _fast(dl, src: Array, xf: Transform2D, own: Array, chain: Array, all_rect: Rect2) -> void:

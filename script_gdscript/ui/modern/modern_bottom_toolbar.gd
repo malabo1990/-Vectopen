@@ -22,7 +22,7 @@ var _text_popup: PopupMenu = null
 ## Herramientas de dibujo que cuelgan del botón "shapes".
 const SHAPE_TOOLS := ["pentagon", "triangle", "star", "star4", "star5", "rectangle", "ellipse", "waterdrop"]
 ## Panel de opciones que cada botón muestra en el lateral ("" = ninguno).
-const TOOL_PANEL := {"shapes": "polygon", "bezier": "bezier", "nodeselection": "bezier", "brush": "brush", "light": "light", "blend": "blend", "mesh": "mesh",
+const TOOL_PANEL := {"shapes": "polygon", "bezier": "bezier", "nodeselection": "bezier", "brush": "brush", "light": "light", "blend": "blend", "mesh": "mesh", "cad": "cad", "artboard": "artboard",
 	"text": "text", "paragraph": "text"}
 
 static func _button_of(tool_id: String) -> String:
@@ -96,7 +96,7 @@ func _build_ui() -> void:
 		# Selección de nodos e Imagen: antes solo estaban en la columna
 		# izquierda, que Modern ya no muestra (una sola barra, abajo).
 		{"name": "nodeselection", "label": "⌖", "tooltip": "Node selection (A)", "icon": "res://icon/UI/navigation_BLACK.svg"},
-		{"name": "artboard", "label": "⛶", "tooltip": "Frame / Artboard (F)", "icon": "res://icon/UI/frame-alt.svg"},
+		{"name": "artboard", "label": "⛶", "tooltip": "Mesa de trabajo y Diseño Responsivo (F)", "icon": "res://icon/UI/frame-alt.svg"},
 		# UN botón de figuras, como en Smart: la figura (polígono, estrella,
 		# rectángulo, elipse, gota) se elige en su panel del lateral. Antes
 		# había tres botones sueltos que no abrían ningún panel y el
@@ -114,7 +114,8 @@ func _build_ui() -> void:
 		# usuario: no sueltos en la barra)
 		{"name": "text", "label": "T", "tooltip": "Text (T)", "icon": "res://icon/UI/text-square.svg"},
 		{"name": "image", "label": "🖼", "tooltip": "Image", "icon": "res://icon/UI/media-image.svg"},
-		{"name": "model3d", "label": "3D", "tooltip": "3D: extruir, revolución, importar", "icon": "res://icon/UI/cube.svg"}
+		{"name": "model3d", "label": "3D", "tooltip": "3D: extruir, revolución, importar", "icon": "res://icon/UI/cube.svg"},
+		{"name": "cad", "label": "CAD", "tooltip": "CAD Paramétrico (restricciones, cotas y fórmulas)", "icon": "res://icon/UI/cad.svg"}
 	]
 
 	for t in tools:
@@ -312,11 +313,14 @@ func _find_canvas():
 	return _canvas
 
 func _on_tool_button_pressed(tool_id: String) -> void:
-	if tool_id == "model3d":
-		# Panel 3D (extruir, revolución, importar y todos los parámetros)
+	if tool_id == "model3d" or tool_id == "cad":
+		if tool_id == "cad":
+			var aui := get_tree().get_first_node_in_group("adaptive_ui_manager") if get_tree() else null
+			if is_instance_valid(aui) and aui.has_method("_prepare_tool_for_cad"):
+				aui._prepare_tool_for_cad()
 		var ge3 = get_node_or_null("/root/GlobalEvents")
 		if is_instance_valid(ge3) and ge3.has_signal("request_tool_panel"):
-			ge3.emit_safe("request_tool_panel", "model3d")
+			ge3.emit_safe("request_tool_panel", tool_id)
 		return
 
 	if tool_id == "text":
@@ -332,15 +336,6 @@ func _on_tool_button_pressed(tool_id: String) -> void:
 	var gev = get_node_or_null("/root/GlobalEvents")
 	if is_instance_valid(gev) and gev.has_signal("request_tool_panel"):
 		gev.emit_safe("request_tool_panel", panel_name)
-
-	if tool_id == "bezier":
-		var ge = get_node_or_null("/root/GlobalEvents")
-		if is_instance_valid(ge) and ge.has_method("emit_safe"):
-			ge.emit_safe("request_bezier_panel")
-	elif tool_id == "brush":
-		var ge = get_node_or_null("/root/GlobalEvents")
-		if is_instance_valid(ge) and ge.has_method("emit_safe"):
-			ge.emit_safe("request_brush_panel")
 
 	_active_tool = tool_id
 	_sync_active_tool()

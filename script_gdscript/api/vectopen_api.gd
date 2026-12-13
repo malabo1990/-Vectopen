@@ -1325,12 +1325,12 @@ func clear_effects(node: Node, type: String = "") -> void:
 
 ## Tipos de filtro: glass, grain, duotone, neon, halftone, pixelate, chromatic…
 func filter_types() -> Array:
-	return FilterFx.DEFAULTS.keys()
+	return FilterFx.ORDER + FilterFx.FilterStack.order()
 
 ## Añade un filtro con sus valores por defecto + `params`.
 func add_filter(node: Node, type: String, params: Dictionary = {}) -> Dictionary:
 	var f := FilterFx.make(type)
-	if not FilterFx.DEFAULTS.has(String(f["type"])):
+	if not FilterFx.is_known(String(f["type"])):
 		error("add_filter: tipo desconocido «%s». Usa filter_types()" % type)
 		return {}
 	f.merge(params, true)

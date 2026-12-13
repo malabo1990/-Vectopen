@@ -253,6 +253,9 @@ func _build_row(prop: String) -> void:
 			row.add_child(f)
 			_ctrls[prop] = f
 		"check":
+			# La casilla es estrecha: la etiqueta usa el resto de la fila
+			# («Números de estilo antiguo» salía cortada a 100 px).
+			lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			var cb := CheckBox.new()
 			cb.name = "Check_" + prop
 			cb.focus_mode = Control.FOCUS_NONE

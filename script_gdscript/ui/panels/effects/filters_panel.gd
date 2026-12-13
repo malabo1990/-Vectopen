@@ -12,6 +12,7 @@
 extends PanelContainer
 
 const FilterFx = preload("res://script_gdscript/shapes/filter_fx.gd")
+const FilterStack = preload("res://script_gdscript/shapes/filter_stack.gd")
 const NumField = preload("res://script_gdscript/ui/pro/pro_num_field.gd")
 const ColorPopover = preload("res://script_gdscript/ui/pro/text_color_popover.gd")
 const FxUI = preload("res://script_gdscript/ui/panels/effects/fx_ui.gd")
@@ -51,7 +52,25 @@ const ES := {
 }
 
 static func t(s: String) -> String:
-	return String(ES.get(s, s)) if TranslationServer.get_locale().begins_with("es") else s
+	if not TranslationServer.get_locale().begins_with("es"):
+		return s
+	if ES.has(s):
+		return String(ES[s])
+	if FilterStack.ES.has(s):
+		return String(FilterStack.ES[s])
+	for k in FilterStack.DEFS:
+		if String(FilterStack.DEFS[k]["label"]) == s:
+			return String(FilterStack.DEFS[k]["es"])
+	return s
+
+## Ids del menú «Añadir filtro»: los 8 clásicos y luego los nuevos por familia.
+static func menu_order() -> Array:
+	return FilterFx.ORDER + FilterStack.order()
+
+static func specs_of(ft: String) -> Array:
+	if FilterStack.DEFS.has(ft):
+		return FilterStack.DEFS[ft]["specs"]
+	return SPECS.get(ft, [])
 
 var _list: VBoxContainer = null
 var _add_btn: Button = null
@@ -153,8 +172,7 @@ func _init() -> void:
 	bar.add_child(_add_btn)
 	_add_popup = PopupMenu.new()
 	_add_popup.name = "AddFilterPopup"
-	for i in FilterFx.ORDER.size():
-		_add_popup.add_item(t(FilterFx.LABELS[FilterFx.ORDER[i]]), i)
+	_fill_add_menu()
 	_add_popup.id_pressed.connect(_on_add_id)
 	add_child(_add_popup)
 
@@ -210,6 +228,38 @@ func _ready() -> void:
 func _ic() -> Node:
 	return get_node_or_null("/root/InspectorCore")
 
+## Menú compacto: los 8 clásicos y un submenú por familia (Color, Estilo,
+## Detalle, Distorsión), así cabe en pantallas pequeñas. El id de cada
+## entrada es su índice en menu_order().
+func _fill_add_menu() -> void:
+	_add_popup.clear()
+	for c in _add_popup.get_children():
+		if c is PopupMenu:
+			_add_popup.remove_child(c)
+			c.queue_free()
+	var order := menu_order()
+	for i in FilterFx.ORDER.size():
+		_add_popup.add_item(t(FilterFx.label_of(order[i])), i)
+	_add_popup.add_separator()
+	for cc in FilterStack.CATEGORIES:
+		var sub := PopupMenu.new()
+		sub.name = "Sub_" + String(cc[0])
+		sub.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		for i in range(FilterFx.ORDER.size(), order.size()):
+			if String(FilterStack.DEFS[order[i]]["cat"]) == String(cc[0]):
+				sub.add_item(t(FilterFx.label_of(order[i])), i)
+		sub.id_pressed.connect(_on_add_id)
+		ProUIStyle.style_popup(sub)
+		_add_popup.add_submenu_node_item(t(_cat_en(String(cc[0]))), sub)
+
+static func _cat_en(c: String) -> String:
+	match c:
+		"color": return "Color"
+		"style": return "Style"
+		"detail": return "Detail"
+		"distort": return "Distortion"
+	return c
+
 # ── sincronización ──────────────────────────────────────────────────────────
 func _on_inspector_changed(_props: Dictionary = {}) -> void:
 	if _syncing or not _live_before.is_empty():
@@ -260,7 +310,7 @@ func _make_card(i: int, f: Dictionary) -> Control:
 	v.add_child(head)
 	var en := CheckBox.new()
 	en.name = "Enabled"
-	en.text = t(String(FilterFx.LABELS.get(ft, ft)))
+	en.text = t(FilterFx.label_of(ft))
 	en.button_pressed = bool(f.get("enabled", true))
 	en.toggled.connect(func(on: bool) -> void: _set_structural(i, "enabled", on))
 	head.add_child(en)
@@ -270,7 +320,7 @@ func _make_card(i: int, f: Dictionary) -> Control:
 	rm.tooltip_text = t("Remove filter")
 	rm.pressed.connect(func() -> void: _remove(i))
 	head.add_child(rm)
-	for spec in SPECS.get(ft, []):
+	for spec in specs_of(ft):
 		v.add_child(_make_row(i, ft, f, spec))
 	FxUI.dress_card(card, head, "filter_" + ft)
 	return card
@@ -282,7 +332,7 @@ func _make_row(i: int, ft: String, f: Dictionary, spec: Array) -> Control:
 	var lb := Label.new()
 	lb.text = t(String(spec[1]))
 	row.add_child(lb)
-	var def = FilterFx.DEFAULTS[ft].get(key)
+	var def = FilterFx.default_of(ft, key)
 	if spec.size() == 3 and spec[2] == "color":
 		var cp := ColorPickerButton.new()
 		cp.name = "Value"
@@ -317,8 +367,9 @@ func _on_add_pressed() -> void:
 	_add_popup.popup()
 
 func _on_add_id(id: int) -> void:
-	if id >= 0 and id < FilterFx.ORDER.size():
-		add_filter(FilterFx.ORDER[id])
+	var order := menu_order()
+	if id >= 0 and id < order.size():
+		add_filter(order[id])
 
 ## Añade un filtro (si ya existe ese tipo, solo lo activa: uno por tipo).
 func add_filter(kind: String) -> void:

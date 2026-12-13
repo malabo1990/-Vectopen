@@ -41,11 +41,21 @@ func _ready() -> void:
 	_make_btn = Button.new()
 	_make_btn.name = "MakeComponent"
 	_make_btn.text = "+"
-	_make_btn.tooltip_text = tr("Crear un componente con la selección")
+	_make_btn.tooltip_text = tr("Crear un componente vinculado con la selección")
 	_make_btn.focus_mode = Control.FOCUS_NONE
 	_make_btn.custom_minimum_size = Vector2(24, 20)
 	_make_btn.set_meta("small", true)   # estilo de los botones pequeños de Recursos
 	_make_btn.pressed.connect(make_from_selection)
+	var mk_lay := Button.new()
+	mk_lay.name = "MakeLayoutContainer"
+	mk_lay.text = "▦"
+	mk_lay.tooltip_text = tr("Convertir selección en contenedor Flex / Grid (Auto Layout)")
+	mk_lay.focus_mode = Control.FOCUS_NONE
+	mk_lay.custom_minimum_size = Vector2(24, 20)
+	mk_lay.set_meta("small", true)
+	mk_lay.pressed.connect(func() -> void:
+		ContextMenuActions.execute("make_layout", self))
+	head.add_child(mk_lay)
 	head.add_child(_make_btn)
 	_empty = Label.new()
 	_empty.name = "Empty"

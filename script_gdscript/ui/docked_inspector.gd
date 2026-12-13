@@ -534,6 +534,7 @@ func _build_ui() -> void:
 	# Filtros y Vectorizar también aquí (antes solo en la ventana de Smart).
 	content_container.add_child(InspectorFxSections.create(InspectorFxSections.FILTERS, "SecFilters"))
 	content_container.add_child(InspectorFxSections.create(InspectorFxSections.VECTORIZE, "SecVectorize"))
+	content_container.add_child(InspectorFxSections.create(InspectorFxSections.MATERIAL, "SecMaterial"))
 	content_container.add_child(InspectorFxSections.create(InspectorFxSections.SHADER, "SecShader"))
 	content_container.add_child(InspectorFxSections.create(InspectorFxSections.SCRIPT, "SecScript"))
 
@@ -1940,6 +1941,9 @@ func _build_effects_section() -> void:
 		if _has_shadow: _on_shadow_toggle_pressed()
 	)
 	row.add_child(btn_minus)
+
+	var resp_sec: Control = preload("res://script_gdscript/ui/components/responsive_deform_section.gd").new()
+	content_container.add_child(resp_sec)
 
 # ── SECCIÓN EXPORTAR (CONSOLIDADA AL FINAL) ──
 func _build_export_section() -> void:

@@ -27,6 +27,21 @@ var _ease: OptionButton
 var _bend: NF
 var _mid: NF
 var _perc: CheckButton
+var _off_x: NF
+var _off_y: NF
+var _end_scale: NF
+var _end_rot: NF
+var _end_op: NF
+var _front_top: CheckButton
+var _use_end_col: CheckButton
+var _end_col: ColorPickerButton
+var _shadow_card: VBoxContainer
+var _shadow_on: CheckButton
+var _shadow_col: ColorPickerButton
+var _sh_op: NF
+var _sh_x: NF
+var _sh_y: NF
+var _sh_blur: NF
 var _rows := {}
 var _actions: Array = []
 var _syncing := false
@@ -87,8 +102,38 @@ func _build() -> void:
 	_info.add_theme_font_size_override("font_size", 10)
 	_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vb.add_child(_info)
+	# Presets rápidos (1 clic para principiantes) + Pasos
+	var pcard := _card(vb, tr("ESTILOS RÁPIDOS"))
+	var prow := HBoxContainer.new()
+	prow.name = "PresetRow"
+	prow.add_theme_constant_override("separation", 4)
+	pcard.add_child(prow)
+	for ps in [
+		["3D", "3D Sombra", {"steps": 18, "offset_x": 36.0, "offset_y": 36.0, "end_scale": 100.0, "end_rotation": 0.0, "bend": 0.0, "front_on_top": true, "use_end_color": true}],
+		["Tunnel", "Túnel", {"steps": 16, "offset_x": 0.0, "offset_y": 0.0, "end_scale": 35.0, "end_rotation": 25.0, "bend": 0.0, "front_on_top": true}],
+		["Arc", "Arco", {"steps": 12, "bend": 45.0, "mid_scale": 120.0, "ease": "smooth"}],
+		["Fan", "Abanico", {"steps": 10, "offset_x": 90.0, "offset_y": -30.0, "end_scale": 75.0, "end_rotation": 60.0, "bend": 25.0}],
+	]:
+		var pb := Button.new()
+		pb.name = "Preset_" + String(ps[0])
+		pb.text = tr(String(ps[1]))
+		pb.focus_mode = Control.FOCUS_NONE
+		pb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pb.custom_minimum_size = Vector2(0, 22)
+		pb.add_theme_font_size_override("font_size", 10)
+		var patch: Dictionary = ps[2]
+		pb.pressed.connect(func() -> void: _apply_quick_preset(patch))
+		prow.add_child(pb)
+		_actions.append(pb)
+	var hint_c := Label.new()
+	hint_c.text = tr("Lienzo: blanco = destino/extremos · ámbar = curva · cian = escala · −/+ = pasos")
+	hint_c.add_theme_font_size_override("font_size", 9)
+	hint_c.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	pcard.add_child(hint_c)
+	_labels.append(hint_c)
+
 	# Pasos
-	var sbox := _card(vb, tr("PASOS"))
+	var sbox := _card(vb, tr("PASOS Y FORMA"))
 	var modes := HBoxContainer.new()
 	modes.name = "Modes"
 	modes.add_theme_constant_override("separation", 4)
@@ -170,6 +215,79 @@ func _build() -> void:
 	_perc.tooltip_text = tr("Mezcla los colores como los ve el ojo (OKLab): de rojo a verde pasa por amarillo, no por marrón")
 	_perc.toggled.connect(func(on: bool) -> void: _commit("blend_color_space", "perceptual" if on else "rgb"))
 	grid.add_child(_perc)
+	# Controles de Interpolación / 3D Falso (1 solo objeto)
+	_off_x = _num(grid, "blend_offset_x", "Despl. X", -2000, 2000, 1, " px")
+	_off_y = _num(grid, "blend_offset_y", "Despl. Y", -2000, 2000, 1, " px")
+	_end_scale = _num(grid, "blend_end_scale", "Escala final", 5, 500, 1, " %")
+	_end_rot = _num(grid, "blend_end_rotation", "Rotación", -720, 720, 1, " °")
+	_end_op = _num(grid, "blend_end_opacity", "Opacidad final", 0, 100, 1, " %")
+	var fl := Label.new()
+	fl.text = tr("Original delante")
+	fl.add_theme_font_size_override("font_size", 11)
+	grid.add_child(fl)
+	_labels.append(fl)
+	_front_top = CheckButton.new()
+	_front_top.name = "Blend_front_on_top"
+	_front_top.focus_mode = Control.FOCUS_NONE
+	_front_top.toggled.connect(func(on: bool) -> void: _commit("blend_front_on_top", on))
+	grid.add_child(_front_top)
+	_rows["blend_front_on_top"] = [fl, _front_top]
+	var ecl := Label.new()
+	ecl.text = tr("Color final 3D")
+	ecl.add_theme_font_size_override("font_size", 11)
+	grid.add_child(ecl)
+	_labels.append(ecl)
+	var ec_row := HBoxContainer.new()
+	ec_row.add_theme_constant_override("separation", 4)
+	_use_end_col = CheckButton.new()
+	_use_end_col.name = "Blend_use_end_color"
+	_use_end_col.focus_mode = Control.FOCUS_NONE
+	_use_end_col.toggled.connect(func(on: bool) -> void: _commit("blend_use_end_color", on))
+	ec_row.add_child(_use_end_col)
+	_end_col = ColorPickerButton.new()
+	_end_col.name = "Blend_end_color"
+	_end_col.custom_minimum_size = Vector2(44, 22)
+	_end_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_end_col.focus_mode = Control.FOCUS_NONE
+	_end_col.color_changed.connect(func(c: Color) -> void: _commit("blend_end_color", c))
+	ec_row.add_child(_end_col)
+	grid.add_child(ec_row)
+	_rows["blend_end_color"] = [ecl, ec_row]
+	# Sombra proyectada del 3D falso (2026-12-11)
+	_shadow_card = _card(vb, tr("SOMBRA"))
+	var sgrid := GridContainer.new()
+	sgrid.columns = 2
+	sgrid.add_theme_constant_override("h_separation", 6)
+	sgrid.add_theme_constant_override("v_separation", 4)
+	_shadow_card.add_child(sgrid)
+	var shl := Label.new()
+	shl.text = tr("Sombra")
+	shl.add_theme_font_size_override("font_size", 11)
+	sgrid.add_child(shl)
+	_labels.append(shl)
+	var sh_row := HBoxContainer.new()
+	sh_row.add_theme_constant_override("separation", 4)
+	_shadow_on = CheckButton.new()
+	_shadow_on.name = "Blend_shadow"
+	_shadow_on.focus_mode = Control.FOCUS_NONE
+	_shadow_on.tooltip_text = tr("Sombra de todo el volumen 3D sobre el fondo")
+	_shadow_on.toggled.connect(func(on: bool) -> void: _commit("blend_shadow", on))
+	sh_row.add_child(_shadow_on)
+	_shadow_col = ColorPickerButton.new()
+	_shadow_col.name = "Blend_shadow_color"
+	_shadow_col.custom_minimum_size = Vector2(44, 22)
+	_shadow_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_shadow_col.focus_mode = Control.FOCUS_NONE
+	_shadow_col.edit_alpha = false
+	_shadow_col.tooltip_text = tr("Color de la sombra")
+	_shadow_col.color_changed.connect(func(c: Color) -> void: _preview("blend_shadow_color", c))
+	_shadow_col.popup_closed.connect(func() -> void: _commit("blend_shadow_color", _shadow_col.color))
+	sh_row.add_child(_shadow_col)
+	sgrid.add_child(sh_row)
+	_sh_op = _num(sgrid, "blend_shadow_opacity", "Opacidad", 0, 100, 1, " %")
+	_sh_x = _num(sgrid, "blend_shadow_x", "Despl. X", -500, 500, 1, " px")
+	_sh_y = _num(sgrid, "blend_shadow_y", "Despl. Y", -500, 500, 1, " px")
+	_sh_blur = _num(sgrid, "blend_shadow_blur", "Desenfoque", 0, 200, 1, " px")
 	# Acciones
 	var abox := _card(vb, tr("ACCIONES"))
 	var row := HBoxContainer.new()
@@ -260,6 +378,21 @@ func _commit(prop: String, value) -> void:
 		ic.apply(prop, value)
 	sync()
 
+func _apply_quick_preset(patch: Dictionary) -> void:
+	var g := blend()
+	if g == null:
+		return
+	var next := patch.duplicate(true)
+	next["mode"] = "steps"
+	if not BlendScript.is_single_blend(g):
+		for k in ["offset_x", "offset_y", "end_scale", "end_rotation", "front_on_top", "use_end_color"]:
+			next.erase(k)
+	BlendScript.set_params(g, next)
+	var ic := get_node_or_null("/root/InspectorCore")
+	if ic and ic.has_method("refresh"):
+		ic.refresh()
+	sync()
+
 func _action(id: String) -> void:
 	var g := blend()
 	var pm := get_node_or_null("/root/PluginManager")
@@ -281,7 +414,7 @@ func _summary(g: Node2D) -> String:
 	var k: Array = BlendScript.keys(g)
 	var n := 0
 	for c in g.get_children():
-		if c.has_meta(BlendScript.STEP_META):
+		if c.has_meta(BlendScript.STEP_META) and not c.has_meta(&"_blend_shadow"):
 			n += 1
 	var guide := tr(" · con guía") if BlendScript.spine_of(g) != null else ""
 	return tr("%d objetos · %d pasos%s") % [k.size(), n, guide]
@@ -327,6 +460,36 @@ func sync() -> void:
 	_bend.set_value_silent(float(BlendScript.read_prop(g, "blend_bend")))
 	_mid.set_value_silent(float(BlendScript.read_prop(g, "blend_mid_scale")))
 	_perc.set_pressed_no_signal(String(BlendScript.read_prop(g, "blend_color_space")) != "rgb")
+	var is_single := BlendScript.is_single_blend(g)
+	_off_x.set_value_silent(float(BlendScript.read_prop(g, "blend_offset_x")))
+	_off_y.set_value_silent(float(BlendScript.read_prop(g, "blend_offset_y")))
+	_end_scale.set_value_silent(float(BlendScript.read_prop(g, "blend_end_scale")))
+	_end_rot.set_value_silent(float(BlendScript.read_prop(g, "blend_end_rotation")))
+	_end_op.set_value_silent(float(BlendScript.read_prop(g, "blend_end_opacity")))
+	_front_top.set_pressed_no_signal(bool(BlendScript.read_prop(g, "blend_front_on_top")))
+	_use_end_col.set_pressed_no_signal(bool(BlendScript.read_prop(g, "blend_use_end_color")))
+	var ec_v = BlendScript.read_prop(g, "blend_end_color")
+	if ec_v is Color:
+		_end_col.color = ec_v
+	_shadow_on.set_pressed_no_signal(bool(BlendScript.read_prop(g, "blend_shadow")))
+	var sc_v = BlendScript.read_prop(g, "blend_shadow_color")
+	if sc_v is Color:
+		_shadow_col.color = sc_v
+	_sh_op.set_value_silent(float(BlendScript.read_prop(g, "blend_shadow_opacity")))
+	_sh_x.set_value_silent(float(BlendScript.read_prop(g, "blend_shadow_x")))
+	_sh_y.set_value_silent(float(BlendScript.read_prop(g, "blend_shadow_y")))
+	_sh_blur.set_value_silent(float(BlendScript.read_prop(g, "blend_shadow_blur")))
+	(_shadow_card.get_parent().get_parent() as Control).visible = is_single
+	var sh_on := _shadow_on.button_pressed
+	for sk2 in ["blend_shadow_opacity", "blend_shadow_x", "blend_shadow_y", "blend_shadow_blur"]:
+		for n2 in _rows[sk2]:
+			(n2 as Control).modulate.a = 1.0 if sh_on else 0.45
+	_shadow_col.disabled = not sh_on
+	for sk in ["blend_offset_x", "blend_offset_y", "blend_end_scale", "blend_end_rotation", "blend_end_opacity", "blend_front_on_top", "blend_end_color"]:
+		for n in _rows[sk]:
+			(n as Control).visible = is_single
+	for n in _rows["blend_mid_scale"]:
+		(n as Control).visible = not is_single
 	for n in _rows["blend_steps"]:
 		(n as Control).visible = mode == "steps"
 	for n in _rows["blend_spacing"]:

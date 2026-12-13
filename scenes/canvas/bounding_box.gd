@@ -973,6 +973,16 @@ func _on_drag_panel_gui_input(event: InputEvent) -> void:
 		if move_tool_reference._shape_handle_input(event, gm):
 			accept_event()
 			return
+	# Tiradores directos en lienzo de Fusión (Blend / 3D Falso).
+	if event is InputEventMouse and move_tool_reference.has_method("_blend_handle_input"):
+		if move_tool_reference._blend_handle_input(event, gm):
+			accept_event()
+			return
+	# Tiradores directos avanzados: Envolvente, Topología, Cotas CAD y Texto en Trazado (Path).
+	if event is InputEventMouse and move_tool_reference.has_method("_advanced_handles_input"):
+		if move_tool_reference._advanced_handles_input(event, gm):
+			accept_event()
+			return
 
 	# Puerto de enlace de párrafos (Text Threading)
 	if _is_paragraph_shape_selected():
@@ -1070,20 +1080,37 @@ func _on_drag_panel_gui_input(event: InputEvent) -> void:
 					move_tool_reference._on_double_click(gm)
 				accept_event()
 				return
+			# Hit-test GEOMÉTRICO REAL: el área vacía del BoundingBox NO es un
+			# objeto seleccionado — si el clic cae en hueco/espacio vacío (no toca
+			# ningún elemento seleccionado), delegamos a MoveTool para seleccionar
+			# el elemento que esté detrás o iniciar marquee sin bloquearlo.
+			var shift_held: bool = Input.is_key_pressed(KEY_SHIFT) or event.shift_pressed
+			if not shift_held and not _hit_selected_geometry(gm):
+				_is_dragging_canvas_area = false
+				if move_tool_reference.has_method("_on_press"):
+					move_tool_reference._on_press(gm)
+				accept_event()
+				return
 			_shift_click_target = null
-			if Input.is_key_pressed(KEY_SHIFT) or event.shift_pressed:
+			if shift_held:
 				# Mayús + clic QUIETO = quitar de la selección; Mayús + ARRASTRAR =
 				# grosor del trazo (lo hace la herramienta). Antes se quitaba ya
 				# al pulsar y el ajuste de grosor nunca empezaba.
 				var hit: Node2D = null
 				var sel := _live_selection()
-				if sel.size() == 1:
+				if sel.size() == 1 and _hit_selected_geometry(gm):
 					hit = sel[0]
 				elif move_tool_reference.has_method("_shape_at"):
 					hit = move_tool_reference._shape_at(gm)
-				if is_instance_valid(hit) and sel.has(hit):
-					_shift_click_target = hit
-					_shift_press_screen = (event as InputEventMouseButton).global_position
+				if not is_instance_valid(hit) or not sel.has(hit):
+					# Shift+clic sobre otro elemento detrás del BB → añadirlo a la selección
+					_is_dragging_canvas_area = false
+					if move_tool_reference.has_method("_on_press"):
+						move_tool_reference._on_press(gm)
+					accept_event()
+					return
+				_shift_click_target = hit
+				_shift_press_screen = (event as InputEventMouseButton).global_position
 			_is_dragging_canvas_area = true
 			if "is_dragging_shape" in move_tool_reference:
 				move_tool_reference.is_dragging_shape = true
@@ -1108,11 +1135,10 @@ func _on_drag_panel_gui_input(event: InputEvent) -> void:
 		else:
 			_is_dragging_canvas_area = false
 			var was_adjusting: bool = bool(move_tool_reference.get("_is_stroke_adjusting")) if "_is_stroke_adjusting" in move_tool_reference else false
-			if "is_dragging_shape" in move_tool_reference:
-				if move_tool_reference.has_method("_on_release"):
-					move_tool_reference._on_release(gm)
-				else:
-					move_tool_reference.is_dragging_shape = false
+			if move_tool_reference.has_method("_on_release"):
+				move_tool_reference._on_release(gm)
+			elif "is_dragging_shape" in move_tool_reference:
+				move_tool_reference.is_dragging_shape = false
 			if is_instance_valid(_shift_click_target) and not was_adjusting \
 					and (event as InputEventMouseButton).global_position.distance_to(_shift_press_screen) < 3.0:
 				move_tool_reference._deselect(_shift_click_target)
@@ -1124,25 +1150,55 @@ func _on_drag_panel_gui_input(event: InputEvent) -> void:
 			if move_tool_reference.handle_middle_motion_3d(gm):
 				accept_event()
 				return
-		if _is_dragging_canvas_area:
+		var mt_active: bool = ("is_marquee" in move_tool_reference and move_tool_reference.is_marquee) \
+			or ("is_dragging_shape" in move_tool_reference and move_tool_reference.is_dragging_shape)
+		if _is_dragging_canvas_area or mt_active:
 			# La SUELTA se pudo perder si el panel se alejó bajo el cursor. Si el botón
 			# izquierdo ya no está en la máscara del evento, cerramos el gesto aquí.
 			if not (event.button_mask & MOUSE_BUTTON_MASK_LEFT):
 				_is_dragging_canvas_area = false
-				if "is_dragging_shape" in move_tool_reference:
-					if move_tool_reference.has_method("_on_release"):
-						move_tool_reference._on_release(gm)
-					else:
-						move_tool_reference.is_dragging_shape = false
+				if move_tool_reference.has_method("_on_release"):
+					move_tool_reference._on_release(gm)
+				elif "is_dragging_shape" in move_tool_reference:
+					move_tool_reference.is_dragging_shape = false
 				accept_event()
 				return
 			move_tool_reference._on_motion(gm, _mods_from_event(event))
 			accept_event()
 		else:
 			if not is_gradient_active():
-				if mouse_default_cursor_shape != Control.CURSOR_MOVE:
-					mouse_default_cursor_shape = Control.CURSOR_MOVE
-				Input.set_default_cursor_shape(Input.CURSOR_MOVE)
+				var over_sel := _hit_selected_geometry(gm)
+				var want_cur := Control.CURSOR_MOVE if over_sel else Control.CURSOR_ARROW
+				if mouse_default_cursor_shape != want_cur:
+					mouse_default_cursor_shape = want_cur
+				if is_instance_valid(drag_panel) and drag_panel.mouse_default_cursor_shape != want_cur:
+					drag_panel.mouse_default_cursor_shape = want_cur
+				Input.set_default_cursor_shape(Input.CURSOR_MOVE if over_sel else Input.CURSOR_ARROW)
+				if not over_sel and move_tool_reference.has_method("_on_motion"):
+					move_tool_reference._on_motion(gm, _mods_from_event(event))
+
+## Comprueba si `gm` toca la GEOMETRÍA REAL (relleno o trazo) de algún elemento
+## seleccionado (no el rectángulo vacío del BoundingBox).
+func _hit_selected_geometry(gm: Vector2) -> bool:
+	if not is_instance_valid(move_tool_reference):
+		return true
+	var sel: Array = []
+	if "selected_shapes" in move_tool_reference:
+		sel.append_array(move_tool_reference.selected_shapes)
+	for s in _live_selection():
+		if not (s in sel):
+			sel.append(s)
+	if sel.is_empty():
+		return false
+	for s in sel:
+		if not is_instance_valid(s) or not (s is Node2D):
+			continue
+		if move_tool_reference.has_method("_es_grupo_movetool") and move_tool_reference._es_grupo_movetool(s):
+			if move_tool_reference.has_method("_rama_contiene_punto") and move_tool_reference._rama_contiene_punto(s, gm):
+				return true
+		elif move_tool_reference.has_method("_node_contains_point") and move_tool_reference._node_contains_point(s, gm):
+			return true
+	return false
 
 # ── MÉTODOS DE GEOMETRÍA CLONADOS (Conserva tus funciones matemáticas aquí abajo) ──
 func _get_macro_rect_cloned(selected_shapes_array: Array[Node2D]) -> Rect2:

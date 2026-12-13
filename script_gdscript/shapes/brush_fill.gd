@@ -32,7 +32,10 @@ static func color_of(line: Node) -> Color:
 	return Color(0, 0, 0, 0)
 
 static func has_fill(line: Node) -> bool:
-	return color_of(line).a > 0.001
+	if color_of(line).a > 0.001:
+		return true
+	var _P = load("res://script_gdscript/shapes/patterns.gd")
+	return line is Line2D and _P != null and _P.has_fill(line, "fill")
 
 ## Pone (o quita, con alfa 0) el relleno y lo dibuja.
 static func set_fill(line: Line2D, c: Color) -> void:
@@ -108,6 +111,35 @@ func refresh() -> void:
 	queue_redraw()
 
 func _draw() -> void:
+	var line := get_parent() as Line2D
+	if line != null:
+		var _P = load("res://script_gdscript/shapes/patterns.gd")
+		if _P != null and _P.has_fill(line, "fill") and not _polys.is_empty():
+			var pf: Dictionary = _P.fill_of(line, "fill")
+			var pid := String(pf.get("id", ""))
+			var pdef: Dictionary = _P.get_def(pid)
+			if not pdef.is_empty():
+				var ptex: Texture2D = _P.texture(pid, _P.view_scale(self) * maxf(float(pf.get("scale", 1.0)), 0.001))
+				if ptex != null:
+					texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+					texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+					var inv_p: Transform2D = _P.tile_xform(pf).affine_inverse()
+					var tsz: Vector2 = _P.tile_size(pdef)
+					var pcol := PackedColorArray([Color(1, 1, 1, clampf(float(pf.get("opacity", 1.0)), 0.0, 1.0))])
+					for poly in _polys:
+						var pp: PackedVector2Array = poly
+						if pp.size() < 3:
+							continue
+						var idx := Geometry2D.triangulate_polygon(pp)
+						if idx.size() < 3:
+							continue
+						var tp: PackedVector2Array = inv_p * pp
+						var uvs := PackedVector2Array()
+						uvs.resize(tp.size())
+						for i in tp.size():
+							uvs[i] = tp[i] / tsz
+						RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), idx, pp, pcol, uvs, PackedInt32Array(), PackedFloat32Array(), ptex.get_rid())
+					return
 	if _color.a <= 0.001:
 		return
 	for poly in _polys:

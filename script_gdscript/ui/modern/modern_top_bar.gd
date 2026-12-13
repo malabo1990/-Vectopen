@@ -87,6 +87,9 @@ func _setup_styles() -> void:
 	var border_col: Color = tm.get_color(S.BORDER) if (tm and S) else Color(0.88, 0.88, 0.90, 1.0)
 	var text_col: Color = tm.get_color(S.PANEL_TEXT) if (tm and S) else Color(0.12, 0.12, 0.14, 1.0)
 	var muted_col: Color = tm.get_color(S.TEXT_SECONDARY) if (tm and S) else Color(0.45, 0.45, 0.50, 1.0)
+	if lbl_status:
+		var dark_ui: bool = tm != null and tm.has_method("is_dark") and tm.is_dark()
+		lbl_status.add_theme_color_override("font_color", Color(0.45, 0.85, 0.55) if dark_ui else Color(0.1, 0.5, 0.22))
 
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg_col
@@ -156,7 +159,10 @@ func _build_ui() -> void:
 	lbl_status = Label.new()
 	lbl_status.text = "● Guardado"
 	lbl_status.add_theme_font_size_override("font_size", 10)
-	lbl_status.add_theme_color_override("font_color", Color(0.2, 0.65, 0.3, 1.0))
+	var tm0 = get_node_or_null("/root/ThemeManager")
+	var dark0: bool = tm0 != null and tm0.has_method("is_dark") and tm0.is_dark()
+	# ≥ 4,5:1 sobre el fondo en los dos temas (antes 2,9:1 en el claro)
+	lbl_status.add_theme_color_override("font_color", Color(0.45, 0.85, 0.55) if dark0 else Color(0.1, 0.5, 0.22))
 	left_box.add_child(lbl_status)
 
 	# Flexible gap (kept as a container for layout compatibility; intentionally empty)

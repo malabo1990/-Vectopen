@@ -459,6 +459,15 @@ static func apply(n: Node, id: String, params: Dictionary = {}, slot: String = "
 		(n as CanvasItem).texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 		(n as CanvasItem).texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		(n as CanvasItem).queue_redraw()
+	if n is Line2D:
+		var sr := n.get_node_or_null("StrokeRender") as CanvasItem
+		if is_instance_valid(sr):
+			sr.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+			sr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+			sr.queue_redraw()
+		var _BF = load("res://script_gdscript/shapes/brush_fill.gd")
+		if _BF != null:
+			_BF.apply(n as Line2D)
 	_watch(n)
 
 static func clear(n: Node, slot: String = "fill") -> void:
@@ -467,11 +476,25 @@ static func clear(n: Node, slot: String = "fill") -> void:
 	if n.has_meta(META_FILL) or n.has_meta(META_STROKE):
 		if n is CanvasItem:
 			(n as CanvasItem).queue_redraw()
+		if n is Line2D:
+			var sr0 := n.get_node_or_null("StrokeRender") as CanvasItem
+			if is_instance_valid(sr0):
+				sr0.queue_redraw()
+			var _BF0 = load("res://script_gdscript/shapes/brush_fill.gd")
+			if _BF0 != null:
+				_BF0.apply(n as Line2D)
 		return   # la otra ranura sigue usando la textura repetida
 	if n is CanvasItem:
 		(n as CanvasItem).texture_repeat = CanvasItem.TEXTURE_REPEAT_PARENT_NODE
 		(n as CanvasItem).texture_filter = CanvasItem.TEXTURE_FILTER_PARENT_NODE
 		(n as CanvasItem).queue_redraw()
+	if n is Line2D:
+		var sr := n.get_node_or_null("StrokeRender") as CanvasItem
+		if is_instance_valid(sr):
+			sr.queue_redraw()
+		var _BF2 = load("res://script_gdscript/shapes/brush_fill.gd")
+		if _BF2 != null:
+			_BF2.apply(n as Line2D)
 
 ## Píxeles de pantalla por unidad local del nodo.
 static func view_scale(n: CanvasItem) -> float:
@@ -519,6 +542,9 @@ static func draw_fill_mesh(ci: CanvasItem, idx: PackedInt32Array, pts: PackedVec
 	var tex := texture(id, px)
 	if tex == null:
 		return false
+	if ci.texture_repeat != CanvasItem.TEXTURE_REPEAT_ENABLED:
+		ci.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+		ci.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	var inv := tile_xform(f).affine_inverse()
 	var t := tile_size(def)
 	var tp := inv * pts   # al espacio del mosaico (nativo)

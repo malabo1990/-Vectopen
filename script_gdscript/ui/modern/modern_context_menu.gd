@@ -213,10 +213,22 @@ func _build_level_2_contextual_items(kind: String) -> void:
 				_add_menu_item("make_slice", "Convertir en sector de exportación", "")
 			if ContextMenuActions.can_make_layout(self):
 				_add_menu_item("make_layout", "Convertir en contenedor (Auto Layout)", "")
+			if ContextMenuActions.can_make_blend_3d(self):
+				_add_menu_item("make_blend_3d", "Fusión 3D Falso / Interpolación", "")
+			if ContextMenuActions.is_area_text_selected(self):
+				_add_menu_item("release_text_in_shape", "Quitar texto de la forma", "")
+			else:
+				_add_menu_item("text_in_shape", "Fluir texto dentro de forma", "")
+			if ContextMenuActions.is_universal_path_text_selected(self):
+				_add_menu_item("release_universal_text_on_path", "Quitar texto del trazado", "")
+			else:
+				_add_menu_item("universal_text_on_path", "Texto en trazado (Path)", "")
 			_add_separator()
 		"text":
 			if ContextMenuActions.can_data_merge(self):
 				_add_menu_item("data_merge", "Combinar datos (CSV)…", "")
+			if ContextMenuActions.can_make_blend_3d(self):
+				_add_menu_item("make_blend_3d", "Fusión 3D Falso / Interpolación", "")
 			_add_menu_item("align_text_left", "Alinear texto izquierda", "")
 			_add_menu_item("align_text_center", "Centrar texto", "")
 			_add_menu_item("align_text_right", "Alinear texto derecha", "")
@@ -224,6 +236,10 @@ func _build_level_2_contextual_items(kind: String) -> void:
 			_add_separator()
 		"brush":
 			_add_menu_item("text_to_curves", "Convertir trazo en contorno", "Ctrl+Shift+O", "outline_stroke")
+			if ContextMenuActions.is_universal_path_text_selected(self):
+				_add_menu_item("release_universal_text_on_path", "Quitar texto del trazado", "")
+			else:
+				_add_menu_item("universal_text_on_path", "Texto en trazado (Path)", "")
 			var selb := ContextMenuActions.selection(self)
 			if selb.size() == 1 and selb[0].has_meta("brush_ref"):
 				_add_menu_item("release_text_on_path", "Separar texto del trazado", "")
@@ -248,8 +264,8 @@ func _build_level_2_contextual_items(kind: String) -> void:
 			_add_menu_item("ungroup_all", "Desagrupar todo", "Ctrl+Shift+G")
 			_add_separator()
 		"multi":
-			if not ContextMenuActions.text_on_path_pair(self).is_empty():
-				_add_menu_item("text_on_path", "Texto en trazado", "")
+			_add_menu_item("universal_text_on_path", "Texto en trazado (Path)", "")
+			_add_menu_item("text_in_shape", "Fluir texto dentro de forma", "")
 			if not ContextMenuActions.blend_parts(self).is_empty():
 				_add_menu_item("make_blend", "Crear fusión (Blend)", "")
 			if ContextMenuActions.can_make_layout(self):

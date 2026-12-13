@@ -38,8 +38,15 @@ func _ready() -> void:
 	custom_minimum_size = Vector2(300, 0)
 	_build()
 	var sm := get_node_or_null("/root/SelectionManager")
-	if sm and sm.has_signal("changed"):
-		sm.changed.connect(func(_a = null) -> void: _sync_from_selection())
+	if sm:
+		for sig_s in ["selection_changed", "changed"]:
+			if sm.has_signal(sig_s):
+				sm.connect(sig_s, func(_a = null) -> void: _sync_from_selection())
+	var ic := get_node_or_null("/root/InspectorCore")
+	if ic and ic.has_signal("changed"):
+		ic.changed.connect(func(_p = null) -> void:
+			if is_visible_in_tree():
+				_sync_from_selection())
 	var hm := get_node_or_null("/root/HistoryManager")
 	if hm:
 		for sig in ["undo_performed", "redo_performed"]:
@@ -305,7 +312,9 @@ static func targets(nodes: Array) -> Array:
 static func _collect(n, out: Array) -> void:
 	if not is_instance_valid(n):
 		return
-	if (n is VectorShape and not String((n as Node).get_meta("shape_type", "")).begins_with("text")) or (n is Path2D and n.get_script() and String(n.get_script().resource_path).ends_with("VectorPath.gd")):
+	if (n is VectorShape and not String((n as Node).get_meta("shape_type", "")).begins_with("text")) \
+			or (n is Path2D and n.get_script() and String(n.get_script().resource_path).ends_with("VectorPath.gd")) \
+			or n is Line2D:
 		out.append(n)
 	if n is Node2D and (String(n.get_meta("shape_type", "")) == "group" or n is VectorShape):
 		for c in (n as Node).get_children():

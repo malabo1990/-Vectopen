@@ -56,6 +56,7 @@ var line: Line2D = null
 ## opacidad), así un trazo que se cruza consigo mismo no se oscurece en el
 ## cruce, en las uniones ni en los remates.
 var stroke_material: ShaderMaterial = null
+var vector_material: ShaderMaterial = null
 var _mesh_ci := RID()
 var _internal_point_update := false
 var _grad_tex: GradientTexture1D = null
@@ -193,9 +194,18 @@ func _mesh_item() -> RID:
 	if not _mesh_ci.is_valid():
 		_mesh_ci = RenderingServer.canvas_item_create()
 		RenderingServer.canvas_item_set_parent(_mesh_ci, get_canvas_item())
-		if stroke_material:
-			RenderingServer.canvas_item_set_material(_mesh_ci, stroke_material.get_rid())
+		var mat_to_use := vector_material if vector_material != null else stroke_material
+		if mat_to_use:
+			RenderingServer.canvas_item_set_material(_mesh_ci, mat_to_use.get_rid())
 	return _mesh_ci
+
+func set_vector_material(sm: ShaderMaterial) -> void:
+	vector_material = sm
+	if sm != null:
+		RenderingServer.canvas_item_set_material(_mesh_item(), sm.get_rid())
+	else:
+		_update_material()
+	queue_redraw()
 
 var _group: CanvasGroup = null
 
@@ -311,6 +321,35 @@ func _draw() -> void:
 	# los estilos salían como una banda lisa.
 	# El estilo (grano del lápiz, tinta del rotulador, aerógrafo) lo pinta el
 	# sombreador sin imágenes; antes eran texturas repetidas en el Line2D.
+	# Patrón aplicado a pincel (Line2D): funciona tanto en ranura Relleno como Trazo
+	var _PatRef = load("res://script_gdscript/shapes/patterns.gd")
+	var pat_slot := "stroke" if _PatRef.has_stroke(line) else ""
+	if pat_slot == "" and _PatRef.has_fill(line):
+		# Si el pincel encierra un área, _BrushFill pinta el relleno con patrón;
+		# si es un trazo abierto sin área, pintamos la banda del trazo para que sea visible.
+		var bf_node := line.get_node_or_null("_BrushFill")
+		var has_area: bool = bf_node != null and "_polys" in bf_node and not (bf_node.get("_polys") as Array).is_empty()
+		if not has_area:
+			pat_slot = "fill"
+	if pat_slot != "":
+		var pf: Dictionary = _PatRef.fill_of(line, pat_slot)
+		var pid := String(pf.get("id", ""))
+		var pdef: Dictionary = _PatRef.get_def(pid)
+		if not pdef.is_empty():
+			var ptex: Texture2D = _PatRef.texture(pid, _PatRef.view_scale(self) * maxf(float(pf.get("scale", 1.0)), 0.001))
+			if ptex != null:
+				texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+				texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+				var inv_p: Transform2D = _PatRef.tile_xform(pf).affine_inverse()
+				var tsz: Vector2 = _PatRef.tile_size(pdef)
+				var tp_p: PackedVector2Array = inv_p * verts
+				var uvs_p := PackedVector2Array()
+				uvs_p.resize(tp_p.size())
+				for ii in tp_p.size():
+					uvs_p[ii] = tp_p[ii] / tsz
+				var pcol := PackedColorArray([Color(1, 1, 1, clampf(float(pf.get("opacity", 1.0)), 0.0, 1.0))])
+				RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), idx, verts, pcol, uvs_p, PackedInt32Array(), PackedFloat32Array(), ptex.get_rid())
+				return
 	RenderingServer.canvas_item_add_triangle_array(ci, idx, verts, cols, _geom["uvs"])
 
 var _pencil_folds := false
@@ -946,7 +985,10 @@ static func _shader_for(sid: int) -> Shader:
 
 func _use_material(mat: ShaderMaterial) -> void:
 	stroke_material = mat
-	RenderingServer.canvas_item_set_material(_mesh_item(), mat.get_rid())
+	if vector_material != null:
+		RenderingServer.canvas_item_set_material(_mesh_item(), vector_material.get_rid())
+	else:
+		RenderingServer.canvas_item_set_material(_mesh_item(), mat.get_rid())
 
 func _set_ends(a: Variant, b: Variant) -> void:
 	if a != null:

@@ -16,16 +16,18 @@ const FILTERS := "filters"
 const VECTORIZE := "vectorize"
 const SHADER := "shader"
 const SCRIPT := "script"
+const MATERIAL := "material"
 ## Panel que muestra cada sección (los mismos de la ventana Efectos de Smart).
 const CONTENT := {
 	FILTERS: ["filters_panel", "FiltersContent"],
 	VECTORIZE: ["vectorize_panel", "VectorizeContent"],
 	SHADER: ["shader_panel", "ShaderContent"],
 	SCRIPT: ["script_panel", "ScriptContent"],
+	MATERIAL: ["material_panel", "MaterialContent"],
 }
 
 ## Plegado / desplegado por sección (compartido entre Modern y Pro).
-static var _open := {FILTERS: false, VECTORIZE: true, SHADER: false, SCRIPT: false}
+static var _open := {FILTERS: false, VECTORIZE: true, SHADER: false, SCRIPT: false, MATERIAL: false}
 ## Abiertas desde su icono junto a «Exportar» (UX-13): se ven aunque no haya
 ## selección (o no sea una imagen), hasta que se cierran.
 static var _pinned := {}
@@ -89,6 +91,7 @@ func title() -> String:
 		FILTERS: t = tr("FILTERS_SECTION")
 		VECTORIZE: t = tr("VECTORIZE_SECTION")
 		SHADER: t = "SHADER"
+		MATERIAL: t = tr("Material")
 		_: t = "SCRIPT"
 	# tipo frase, como los demás títulos del inspector (Figma)
 	if t == t.to_upper() and t.length() > 1:
@@ -147,6 +150,14 @@ func _sync_visibility() -> void:
 			if is_instance_valid(n) and n.has_meta("custom_shader") and not (n.get_meta("custom_shader", {}) as Dictionary).is_empty():
 				visible = true
 				break
+	elif kind == MATERIAL:
+		# Solo visible en el inspector si el objeto tiene material PBR 2D (o se
+		# abre desde el botón Material de la barra de efectos).
+		visible = false
+		for n in sel:
+			if is_instance_valid(n) and n.has_meta("vector_material_id") and not String(n.get_meta("vector_material_id", "")).is_empty():
+				visible = true
+				break
 	elif kind == FILTERS:
 		visible = not sel.is_empty()
 	else:
@@ -162,7 +173,6 @@ func _apply_theme() -> void:
 		return
 	var tm := get_node_or_null("/root/ThemeManager")
 	var S = tm.Slot if tm else null
-	var muted: Color = tm.get_color(S.TEXT_SECONDARY) if (tm and S) else Color(0.6, 0.6, 0.65)
 	var text: Color = tm.get_color(S.PANEL_TEXT) if (tm and S) else Color(0.9, 0.9, 0.9)
 	_btn.add_theme_color_override("font_color", text)
 	_btn.add_theme_color_override("font_hover_color", text)

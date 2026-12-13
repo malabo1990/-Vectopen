@@ -5,8 +5,6 @@ extends Node
 
 const _LIST := "PanelContainer/MarginContainer/VBoxContainer/PanelContainer/VBoxContainer/PanelContainer/VBoxContainer"
 const _ITEMS := [
-	["TextOnPath", "text_on_path", "Texto en trazado"],
-	["ReleaseTextOnPath", "release_text_on_path", "Separar texto del trazado"],
 	["EditShape", "edit_shape", "Forma de la figura…"],
 	["ToBezier", "to_bezier", "Convertir en trazado Bézier"],
 	# «Insertar tabla» está en el panel Texto (pedido del usuario: no en el clic derecho)
@@ -20,6 +18,11 @@ const _ITEMS := [
 	["MakeSymbol", "make_symbol", "Crear componente vinculado"],
 	["DetachSymbol", "detach_symbol", "Desvincular componente"],
 	["MakeBlend", "make_blend", "Crear fusión (Blend)"],
+	["MakeBlend3D", "make_blend_3d", "Fusión 3D Falso / Interpolación"],
+	["TextInShape", "text_in_shape", "Fluir texto dentro de forma"],
+	["ReleaseTextInShape", "release_text_in_shape", "Quitar texto de la forma"],
+	["UniversalTextOnPath", "universal_text_on_path", "Texto en trazado (Path)"],
+	["ReleaseUniversalTextOnPath", "release_universal_text_on_path", "Quitar texto del trazado"],
 	["MakeLayout", "make_layout", "Convertir en contenedor (Auto Layout)"],
 	["DataMerge", "data_merge", "Combinar datos (CSV)…"],
 	["InsertToc", "insert_toc", "Insertar índice de páginas"],
@@ -69,8 +72,6 @@ func _match_style(b: Button, ref: Button) -> void:
 		b.add_theme_stylebox_override(k, ref.get_theme_stylebox(k))
 
 func _applies(action: String) -> bool:
-	if action == "text_on_path":
-		return not ContextMenuActions.text_on_path_pair(_menu).is_empty()
 	var sel := ContextMenuActions.selection(_menu)
 	if action == "simplify_path":
 		return sel.any(func(n) -> bool: return n is VectorPath or n.find_children("*", "VectorPath", true, false).size() > 0)
@@ -92,6 +93,16 @@ func _applies(action: String) -> bool:
 		return ContextMenuActions.is_layout_selected(_menu)
 	if action == "make_blend":
 		return not ContextMenuActions.blend_parts(_menu).is_empty()
+	if action == "make_blend_3d":
+		return ContextMenuActions.can_make_blend_3d(_menu)
+	if action == "text_in_shape":
+		return not sel.is_empty() and not ContextMenuActions.is_area_text_selected(_menu)
+	if action == "release_text_in_shape":
+		return ContextMenuActions.is_area_text_selected(_menu)
+	if action == "universal_text_on_path":
+		return not sel.is_empty() and not ContextMenuActions.is_universal_path_text_selected(_menu)
+	if action == "release_universal_text_on_path":
+		return ContextMenuActions.is_universal_path_text_selected(_menu) or (sel.size() == 1 and sel[0] is Line2D and sel[0].has_meta("brush_ref"))
 	if action == "expand_blend":
 		return ContextMenuActions.is_blend_selected(_menu)
 	if action == "recolor":
