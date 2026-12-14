@@ -497,6 +497,27 @@ func _is_smart_layers_draggable() -> bool:
 	var gui := get_node_or_null("/root/GlobalUI")
 	return is_instance_valid(gui) and gui.has_method("is_smart_layers_draggable") and gui.is_smart_layers_draggable()
 
+## Regla moderna / minimalista (sin barra, 2026-12-14): la barra superior
+## Smart va a 10 px del borde de arriba de la pantalla y la del teclado a
+## 10 px del borde izquierdo, aprovechando el sitio de la barra de la regla.
+## Con la clásica vuelven a su sitio de siempre (34 px / 41 px).
+const SCREEN_GAP := 10.0
+func apply_ruler_gap() -> void:
+	var flush := false
+	var regla = windows_regla
+	if regla and "estilo" in regla and String(regla.estilo) != "clasica":
+		flush = true
+	if is_instance_valid(barra_visual_panel):
+		barra_visual_panel.offset_top = SCREEN_GAP if flush else 34.0
+		barra_visual_panel.offset_bottom = barra_visual_panel.offset_top + 26.0
+	if is_instance_valid(keyboard_node):
+		if not keyboard_node.has_meta("base_offset_lr"):
+			keyboard_node.set_meta("base_offset_lr", Vector2(keyboard_node.offset_left, keyboard_node.offset_right))
+		var b: Vector2 = keyboard_node.get_meta("base_offset_lr")
+		var left: float = SCREEN_GAP if flush else b.x
+		keyboard_node.offset_left = left
+		keyboard_node.offset_right = left + (b.y - b.x)
+
 ## Posiciona la barra superior Smart (Color, Efectos, Patrones, Vista previa, Zoom)
 ## a la izquierda, centro o derecha y sitúa el Logo en el lado contrario.
 func _position_smart_visual_bar() -> void:
@@ -2154,6 +2175,7 @@ func _theme_smart_floating_controls() -> void:
 		barra_visual_panel.offset_bottom = 60.0
 		barra_visual_panel.z_index = 100
 		_position_smart_visual_bar()
+		apply_ruler_gap()
 
 		var margin_container = barra_visual_panel.get_node_or_null("MarginContainer") as MarginContainer
 		if margin_container:

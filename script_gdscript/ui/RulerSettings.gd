@@ -6,6 +6,7 @@ var _check_guides: CheckButton
 var _check_snap: CheckButton
 var _regla_node: Node
 var _color_pickers: Dictionary = {}
+var _style_opt: OptionButton
 
 const CONFIG_PATH := "user://vectopen_ruler.cfg"
 ## Colores por defecto de guías y destellos (los mismos que regla.gd).
@@ -19,6 +20,7 @@ const DEFAULT_COLORS := {
 
 func _ready() -> void:
 	_load_checks()
+	_add_style_row()
 	_add_color_section()
 	_add_clear_button()
 	_load_config()
@@ -37,6 +39,33 @@ func _load_checks() -> void:
 					1: _check_v = cb
 					2: _check_guides = cb
 					3: _check_snap = cb
+
+## Estilo de la regla: Moderna (sin barra, rayas suaves) o Clásica (barra).
+func _add_style_row() -> void:
+	var row := HBoxContainer.new()
+	row.name = "RulerStyleRow"
+	row.custom_minimum_size = Vector2(0, 28)
+	add_child(row)
+	move_child(row, 0)
+	var lbl := Label.new()
+	lbl.text = tr("Estilo de regla")
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(lbl)
+	_style_opt = OptionButton.new()
+	_style_opt.name = "RulerStyle"
+	_style_opt.add_item(tr("Moderna (sin barra)"), 0)
+	_style_opt.set_item_metadata(0, "moderna")
+	_style_opt.add_item(tr("Clásica (con barra)"), 1)
+	_style_opt.set_item_metadata(1, "clasica")
+	_style_opt.add_item(tr("Minimalista (solo indicadores)"), 2)
+	_style_opt.set_item_metadata(2, "minimalista")
+	_style_opt.select(2)
+	row.add_child(_style_opt)
+	_style_opt.item_selected.connect(func(i: int) -> void:
+		var regla = _find_regla()
+		if regla and regla.has_method("set_ruler_style"):
+			regla.set_ruler_style(String(_style_opt.get_item_metadata(i)))
+		_save_config())
 
 func _add_color_section() -> void:
 	var header := Label.new()
@@ -114,6 +143,8 @@ func _load_config() -> void:
 	if _check_v: _check_v.button_pressed = cfg.get_value("ruler", "show_v", true)
 	if _check_guides: _check_guides.button_pressed = cfg.get_value("ruler", "show_guides", true)
 	if _check_snap: _check_snap.button_pressed = cfg.get_value("ruler", "snap_guides", false)
+	if _style_opt:
+		_style_opt.select({"moderna": 0, "clasica": 1, "minimalista": 2}.get(String(cfg.get_value("ruler", "style", "minimalista")), 2))
 	for prop in _color_pickers:
 		var saved = cfg.get_value("colors", prop, null)
 		if saved != null:
@@ -126,6 +157,7 @@ func _save_config() -> void:
 	if _check_v: cfg.set_value("ruler", "show_v", _check_v.button_pressed)
 	if _check_guides: cfg.set_value("ruler", "show_guides", _check_guides.button_pressed)
 	if _check_snap: cfg.set_value("ruler", "snap_guides", _check_snap.button_pressed)
+	if _style_opt: cfg.set_value("ruler", "style", String(_style_opt.get_item_metadata(_style_opt.selected)))
 	for prop in _color_pickers:
 		cfg.set_value("colors", prop, _color_pickers[prop].color)
 	cfg.save(CONFIG_PATH)
