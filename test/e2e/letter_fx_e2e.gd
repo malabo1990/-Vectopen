@@ -206,13 +206,17 @@ func _run() -> void:
 	_check(t.get_meta("letter_wave", {}).is_empty(), "'sin onda' quita el efecto")
 
 	# 4) Interletra progresiva: el texto se ensancha
-	var w0: int = (await _ink("4a", t))["rect"].size.x
+	# Se mide la CAJA del texto: la ventanita de letras puede tapar el final
+	# del texto ensanchado y la tinta visible saldría recortada.
+	await _ink("4a", t)
+	var w0: float = _shape_screen_rect(t).size.x
 	var re = pop._r_end
 	re.line_edit().text = "20"; re.line_edit().text_submitted.emit("20")
 	await _frames(3)
 	var ramp := await _ink("4_interletra", t)
-	print("  ancho %s → %s" % [w0, ramp["rect"].size.x])
-	_check(ramp["rect"].size.x > w0 + 60, "interletra 0→20: el texto se ensancha (%s → %s)" % [w0, ramp["rect"].size.x])
+	var w1: float = _shape_screen_rect(t).size.x
+	print("  ancho %s → %s" % [w0, w1])
+	_check(w1 > w0 + 60, "interletra 0→20: el texto se ensancha (%s → %s)" % [w0, w1])
 	_check(_shape_screen_rect(t).grow(4.0).encloses(Rect2(ramp["rect"])), "la caja crece con la interletra")
 
 	# 5) Editar no hornea los efectos; al salir vuelven

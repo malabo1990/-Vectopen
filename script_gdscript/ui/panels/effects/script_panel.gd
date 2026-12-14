@@ -48,6 +48,7 @@ var _api_popup: PopupPanel = null
 # complementos
 var _addon_list: VBoxContainer = null
 var _addon_filter: LineEdit = null
+var _addon_bar: HBoxContainer = null
 var _addon_menu: PopupMenu = null
 var _addon_menu_id := ""
 var _file_dialog: FileDialog = null
@@ -543,6 +544,7 @@ func _build_addons() -> Control:
 	var bar := HBoxContainer.new()
 	bar.add_theme_constant_override("separation", 6)
 	page.add_child(bar)
+	_addon_bar = bar
 	_addon_filter = LineEdit.new()
 	_addon_filter.placeholder_text = "Buscar complementos"
 	_addon_filter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -645,12 +647,24 @@ func _addon_card(a: Dictionary) -> Control:
 	title.text = String(a["name"])
 	title.add_theme_font_size_override("font_size", 13)
 	title.set_meta("card_title", true)
+	# Nombre y versión se recortan («…») en el inspector estrecho; el texto
+	# entero, en la ayuda. Antes ensanchaban la sección más que el inspector.
+	title.clip_text = true
+	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.size_flags_stretch_ratio = 1.4
+	title.tooltip_text = title.text
+	title.mouse_filter = Control.MOUSE_FILTER_PASS
 	head.add_child(title)
 	var meta := Label.new()
 	meta.text = ("v" + String(a["version"]) if String(a["version"]) != "" else "") + \
 		("  ·  " + String(a["category"])) + ("  ·  incluido" if bool(a["builtin"]) else "")
 	meta.add_theme_font_size_override("font_size", 10)
 	meta.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	meta.clip_text = true
+	meta.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	meta.tooltip_text = meta.text
+	meta.mouse_filter = Control.MOUSE_FILTER_PASS
 	meta.set_meta("muted", true)
 	head.add_child(meta)
 	var more := _button(head, "⋯", "Recargar, abrir carpeta, desinstalar")
@@ -961,3 +975,16 @@ func set_compact(on: bool) -> void:
 		(get("_name") as Control).custom_minimum_size.x = 50.0 if on else 120.0
 	if "_addon_filter" in self and get("_addon_filter") is Control:
 		(get("_addon_filter") as Control).custom_minimum_size.x = 50.0 if on else 120.0
+	# Complementos en el inspector: el buscador en su propia fila, encima de
+	# Instalar / Recargar / Carpeta (los cuatro juntos ensanchaban la sección
+	# más que el inspector y su cabecera quedaba fuera de la vista).
+	if is_instance_valid(_addon_bar) and is_instance_valid(_addon_filter):
+		var page_n := _addon_bar.get_parent()
+		if on and _addon_filter.get_parent() == _addon_bar:
+			_addon_bar.remove_child(_addon_filter)
+			page_n.add_child(_addon_filter)
+			page_n.move_child(_addon_filter, _addon_bar.get_index())
+		elif not on and _addon_filter.get_parent() != _addon_bar:
+			_addon_filter.get_parent().remove_child(_addon_filter)
+			_addon_bar.add_child(_addon_filter)
+			_addon_bar.move_child(_addon_filter, 0)

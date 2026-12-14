@@ -598,9 +598,12 @@ static func default_effect(effect_name: String) -> Dictionary:
 		"Inner Glow":
 			# Lo que el panel edita y el dibujo lee (antes "intensity", que
 			# ningún control tenía).
-			new_fx["color"] = Color.WHITE
-			new_fx["radius"] = 8.0
-			new_fx["opacity"] = 1.0
+			# Valores como Photoshop (amarillo pálido, 5 px, 75 %): ilumina los
+			# bordes por dentro sin tapar el relleno. Con blanco, 8 px y 100 %
+			# las letras finas quedaban blancas y huecas (2026-12-14).
+			new_fx["color"] = Color(1.0, 1.0, 0.75)
+			new_fx["radius"] = 5.0
+			new_fx["opacity"] = 0.75
 		"3D", "Bevel Emboss", "Extrusion":
 			new_fx.merge(FxLight.defaults(FxLight.canonical(effect_name)), true)
 		_:

@@ -82,7 +82,12 @@ func _ready() -> void:
 	name = "model3d"
 	custom_minimum_size = Vector2(290, 0)
 	_build()
+	var hm0 := get_node_or_null("/root/HistoryManager")
+	if hm0 and hm0.has_signal("before_history_step"):
+		hm0.before_history_step.connect(_flush_light_commit)
 	var ic := get_node_or_null("/root/InspectorCore")
+	if ic and ic.has_signal("before_write"):
+		ic.before_write.connect(_drop_preview)
 	if ic:
 		ic.changed.connect(func(_p) -> void:
 			# al seleccionar un modelo 3D (o su dibujo en edición) el panel se abre
@@ -439,7 +444,9 @@ func _build() -> void:
 		get_tree().create_timer(0.4).timeout.connect(func() -> void:
 			if tok == _light_commit_tok and is_instance_valid(_light_color):
 				_put("light_color", _light_color.color)))
-	_light_color.popup_closed.connect(func() -> void: _put("light_color", _light_color.color))
+	_light_color.popup_closed.connect(func() -> void:
+		_light_commit_tok += 1   # ya guardado: el temporizador pendiente no repite
+		_put("light_color", _light_color.color))
 	gl.add_child(_light_color)
 	_num_row(gl, "light_energy")
 	_num_row(gl, "ambient_energy")
@@ -638,6 +645,25 @@ func _preview(prop: String, v) -> void:
 	if not _live_orig.has(prop) or _live_orig[prop][0] != m.get_instance_id():
 		_live_orig[prop] = [m.get_instance_id(), _prop_of(m, prop)]
 	_set_raw(m, prop, v)
+
+## Otro control va a escribir `prop`: se retira la vista previa en vivo de
+## este panel (se repone el valor real), para que su «antes» sea el bueno.
+func _drop_preview(prop: String) -> void:
+	if _syncing or not _live_orig.has(prop):
+		return
+	var m := model()
+	if m and _live_orig[prop][0] == m.get_instance_id():
+		_set_raw(m, prop, _live_orig[prop][1])
+	_live_orig.erase(prop)
+	if prop == "light_color":
+		_light_commit_tok += 1
+
+## Color de luz elegido hace menos de 0,4 s: se guarda ya (antes de deshacer).
+func _flush_light_commit() -> void:
+	if not _live_orig.has("light_color") or not is_instance_valid(_light_color):
+		return
+	_light_commit_tok += 1   # el temporizador pendiente ya no hace nada
+	_put("light_color", _light_color.color)
 
 ## Un paso de deshacer (InspectorCore) desde el valor de antes de arrastrar.
 func _put(prop: String, v) -> void:

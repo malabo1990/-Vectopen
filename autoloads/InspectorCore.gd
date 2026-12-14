@@ -29,6 +29,10 @@ signal changed(props: Dictionary)
 ## Una propiedad se escribió desde la interfaz con su paso de deshacer
 ## (apply, apply_multi, commit_live…). Lo usan las pruebas de cobertura.
 signal prop_written(prop: String)
+## Antes de leer el «antes» de un cambio: quien tenga una vista previa en
+## vivo de esa propiedad (sin guardar) la retira, para que deshacer vuelva al
+## valor real y no a la vista previa.
+signal before_write(prop: String)
 signal selection_size_changed(count: int)
 
 ## Propiedades expuestas. Cada una: {value, mixed, editable}.
@@ -1258,6 +1262,12 @@ func _mesh_commit_point(shape, idx: int, before: Color, after: Color) -> void:
 	if ge and ge.has_signal("object_style_changed"):
 		ge.emit_safe("object_style_changed")
 
+## Propiedad → otras que su escritura cambia de paso (ver _write).
+const SIDE_EFFECT_PROPS := {
+	"text_orientation": ["text_language"],
+	"text_direction": ["text_align"],
+}
+
 func apply(prop: String, value) -> void:
 	if prop == "fill_color" and value is Color:
 		_sync_selection()
@@ -1276,6 +1286,7 @@ func apply(prop: String, value) -> void:
 	_sync_selection()
 	if _selection.is_empty() or not (prop in PROPS):
 		return
+	before_write.emit(prop)
 	var recs := []
 	for s in _selection:
 		var before = _read(s, prop)
@@ -1295,6 +1306,15 @@ func apply(prop: String, value) -> void:
 			var g = _geom_state(s)
 			if g != null:
 				rec["geom"] = g
+		# Propiedades que este cambio toca de paso (vertical → idioma japonés,
+		# derecha a izquierda → alinear a la derecha): deshacer las devuelve.
+		var side := {}
+		for sp in SIDE_EFFECT_PROPS.get(prop, []):
+			var sv = _read(s, sp)
+			if sv != null:
+				side[sp] = sv
+		if not side.is_empty():
+			rec["side"] = side
 		recs.append(rec)
 	if recs.is_empty():
 		return
@@ -1313,6 +1333,9 @@ func apply(prop: String, value) -> void:
 				_set_geom_state(r["s"], r["geom"])
 			else:
 				_write(r["s"], prop, r["before"])
+			if r.has("side"):
+				for sp in r["side"]:
+					_write(r["s"], sp, r["side"][sp])
 		_post_write()
 	var hm := get_node_or_null("/root/HistoryManager")
 	if hm and hm.has_method("register_action"):
@@ -1332,6 +1355,8 @@ func apply_multi(props_values: Dictionary, action_name: String = "Inspector · t
 	_sync_selection()
 	if _selection.is_empty() or props_values.is_empty():
 		return
+	for p in props_values:
+		before_write.emit(p)
 	var recs := []
 	for p in props_values:
 		if not (p in PROPS):

@@ -54,8 +54,9 @@ func _tam(s: Node) -> Vector2:
 	return Vector2(float(w) if w != null else 50.0, float(h) if h != null else 50.0)
 
 func _crear_panel() -> Control:
+	# 2 columnas (etiqueta | campo): con 4 no cabía en el inspector estrecho
 	var g := GridContainer.new()
-	g.columns = 4
+	g.columns = 2
 	g.add_theme_constant_override("h_separation", 6)
 	for spec in [["columnas", "Columnas", 1, 50, 1], ["filas", "Filas", 1, 50, 1],
 			["sep_x", "Hueco X", -500, 500, 1], ["sep_y", "Hueco Y", -500, 500, 1],
@@ -69,6 +70,7 @@ func _crear_panel() -> Control:
 		sb.step = spec[4]
 		sb.value = float(val(spec[0]))
 		sb.custom_minimum_size = Vector2(70, 0)
+		sb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		sb.value_changed.connect(func(v: float) -> void: set_setting(spec[0], v))
 		g.add_child(sb)
 	return g

@@ -66,7 +66,19 @@ func boot(mode: String = "modern") -> bool:
 	IEM = t.root.get_node_or_null("ImportExportManager")
 	CS = load("res://scripts/canvas/canvas_serializer.gd")
 	cont = api.artboard().get_parent() if api.artboard() else null
+	release_modifiers()
 	return canvas != null and cont != null
+
+## X11 puede arrancar con Ctrl/Meta «pulsadas» (estado heredado del
+## servidor): todo clic sería Ctrl+clic. Se sueltan al arrancar.
+func release_modifiers() -> void:
+	for kk in [KEY_CTRL, KEY_META, KEY_SHIFT, KEY_ALT]:
+		var ku := InputEventKey.new()
+		ku.keycode = kk
+		ku.physical_keycode = kk
+		ku.pressed = false
+		Input.parse_input_event(ku)
+	Input.flush_buffered_events()
 
 var _first_used := false
 

@@ -64,6 +64,14 @@ func _run() -> void:
 		K.check("%s: tiradores de margen y de los dos huecos" % mode, pts.has("pad") and pts.has("gap_0") and pts.has("gap_1"), str(pts.keys()))
 		var z: float = K.canvas.get_viewport().get_canvas_transform().get_scale().x
 		var pad0 := float(AL.params(g)["padding"])
+		# Pro: el panel Contenedor flota sobre el lienzo (por diseño) y puede
+		# tapar el tirador → desplazar la vista como haría el usuario
+		var fl := root.find_child("layout", true, false) as Control
+		if fl and fl.is_visible_in_tree() and fl.get_global_rect().has_point(scr(pts["pad"])):
+			var cam: Camera2D = K.canvas.camera
+			cam.position.x -= (fl.get_global_rect().end.x + 60.0 - scr(pts["pad"]).x) / z
+			await K.frames(4)
+			pts = mt._lyh.points()
 		await drag(scr(pts["pad"]), scr(pts["pad"]) + Vector2(10.0 * z, 0))
 		var pad1 := float(AL.params(g)["padding"])
 		K.check("%s: arrastrar el tirador del margen lo cambia (+20)" % mode, absf(pad1 - (pad0 + 20.0)) < 1.5, "%.1f → %.1f" % [pad0, pad1])
@@ -83,7 +91,7 @@ func _run() -> void:
 		# pieza seleccionada: sección Elemento del panel Contenedor
 		api.select([b])
 		await K.frames(6)
-		var card: Control = root.find_child("Card_" + tr("ELEMENTO"), true, false)
+		var card: Control = root.find_child("Card_" + tr("ELEMENTO SELECCIONADO"), true, false)
 		var lp: Control = root.find_child("layout", true, false)
 		K.check("%s: con una pieza seleccionada, el panel muestra «Elemento»" % mode, card != null and card.is_visible_in_tree(), "%s %s" % [card, lp.visible if lp else "-"])
 		var ic = root.get_node("InspectorCore")

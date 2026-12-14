@@ -73,11 +73,16 @@ func button_for(panel_name: String) -> BaseButton:
 func node(n: String) -> Control:
 	return main.find_child(n, true, false) as Control
 
+var _opened := {}
 func open_smart_panels() -> void:
+	_opened.clear()
 	for n in SMART_PANELS:
 		var b := button_for(n)
 		if b and b.is_visible_in_tree():
 			await click(b)
+		# se comprueba ya: el Alt+clic derecho de abajo abre otro panel y la
+		# app deja UN emergente a la vez (popups_clear_e2e)
+		_opened[n] = node(n) != null and node(n).visible
 	# Panel del clic derecho de Smart, sobre el lienzo vacío: desde
 	# 2026-12-14 se abre con Alt + clic derecho (el clic derecho normal es el
 	# acceso rápido y nunca abre este panel).
@@ -110,7 +115,7 @@ func _run() -> void:
 		await frames(20)
 		await open_smart_panels()
 		for n in SMART_PANELS:
-			check("smart: se abre %s con su botón" % n, node(n) != null and node(n).visible)
+			check("smart: se abre %s con su botón" % n, bool(_opened.get(n, false)))
 		var tim := node("tool_in_Mouse")
 		var tim_target: Control = tim.get("target_node") if tim else null
 		check("smart: se abre el panel del clic derecho", tim_target != null and tim_target.visible)

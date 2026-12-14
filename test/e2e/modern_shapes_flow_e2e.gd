@@ -12,6 +12,7 @@ extends SceneTree
 
 const UI_CFG := "user://vectopen_ui.cfg"
 const OUT := "user://modern_shapes_flow"
+const STAR_KIND := 1   # PanelPolygon.Kind.STAR
 const DVEC2_PATH := "res://script_gdscript/core/DVec2.gd"
 
 var fails := 0
@@ -166,11 +167,30 @@ func _run() -> void:
 			if tp and "_corners_block" in tp and not tp._corners_block.is_empty():
 				check("modern: un círculo no muestra esquinas TL/TR/BL/BR", not tp._corners_block[0].is_visible_in_tree())
 		await shot("modern_3_circulo_seleccionado")
+		# Geometría avanzada de la elipse: cada campo del panel escribe su
+		# propiedad (son las que la cobertura del inspector deja a este panel).
+		if is_instance_valid(shape):
+			await _advanced_fields(poly, shape, "elipse",
+				{"lame_exp": 3.0, "wave_freq": 6.0, "wave_amp": 5.0, "wave_phase": 30.0, "taper_x": 20.0, "taper_y": 15.0, "corner_round": 10.0})
 		if is_instance_valid(shape):
 			var hm = root.get_node_or_null("HistoryManager")
 			if hm and hm.has_method("undo"):
 				hm.undo()
 			await frames(5)
+
+	# Estrella: curvas, giro y puntas alternas desde el panel.
+	if poly:
+		await click(poly._tabs[STAR_KIND], "pestaña Estrella")
+		var star = poly.create_in_center()
+		await frames(10)
+		if is_instance_valid(star):
+			await _advanced_fields(poly, star, "estrella",
+				{"bulge": 20.0, "bulge_skew": 10.0, "twist": 15.0, "radial_twist": 12.0, "alt_radius": 30.0, "alt_angle": 10.0})
+			var hm2 = root.get_node_or_null("HistoryManager")
+			for i in 8:
+				if hm2 and is_instance_valid(star) and star.is_inside_tree():
+					hm2.undo()
+					await frames(2)
 
 	# Pestaña Formas: corazón, flecha, cruz, luna, rayo, bocadillo, nube.
 	if poly:
@@ -183,7 +203,7 @@ func _run() -> void:
 			var sel: Array = root.get_node("InspectorCore").selection()
 			if sel.size() == 1 and String(sel[0].get_meta("shape_kind", "")).begins_with("custom_"):
 				made.append(sel[0])
-		check("modern: se crean las 8 formas", made.size() == 8, str(made.size()))
+		check("modern: se crean todas las formas de la biblioteca", made.size() == poly._chips.size() and made.size() >= 8, "%d de %d" % [made.size(), poly._chips.size()])
 		var pw: Dictionary = root.get_node("InspectorCore").current_props()
 		check("modern: la forma creada tiene tamaño en el inspector (no 0×0)",
 			float(pw.get("width", {}).get("value", 0.0)) > 50.0 and float(pw.get("height", {}).get("value", 0.0)) > 50.0,
@@ -220,7 +240,8 @@ func _run() -> void:
 	var b_shapes := main.find_child("button_toolbshapes", true, false) as Button
 	var b_bez := main.find_child("button_toolbezier", true, false) as Button
 	await click(b_shapes, "pro: botón figuras")
-	check("pro: polígonos en el lateral derecho", poly != null and poly.is_visible_in_tree() and poly.get_global_rect().position.x > vw * 0.75)
+	# Pro (estilo Affinity, 2026-12-05): flota junto a Capas, a la izquierda
+	check("pro: polígonos se abre junto a Capas", poly != null and poly.is_visible_in_tree() and poly.get_global_rect().position.x < vw * 0.5)
 	if poly:
 		var fs2: int = poly._btn_create.get_theme_font_size("font_size")
 		check("pro: «Crear en el centro» con letra 11", fs2 == 11, str(fs2))
@@ -250,3 +271,21 @@ func _finish(ui_backup: String) -> void:
 		f.close()
 	print("RESULT: %s" % ("OK" if fails == 0 else "%d FAIL" % fails))
 	quit(1 if fails else 0)
+
+## Cada campo avanzado del panel de polígonos, con su control real
+## (NumField: value_changed), cambia la propiedad del objeto seleccionado.
+func _advanced_fields(poly, shape, what: String, want: Dictionary) -> void:
+	# Los campos avanzados están tras el interruptor «Avanzado» (clic real).
+	for b in poly._mode_btns:
+		if is_instance_valid(b) and bool(b.get_meta("adv", false)) and b.is_visible_in_tree():
+			await click(b, "%s: interruptor Avanzado" % what)
+			break
+	for key in want:
+		var f = poly._fields.get(key)
+		if f == null:
+			check("modern/%s: el panel tiene el campo %s" % [what, key], false)
+			continue
+		var before = shape.get(key)
+		f.value = float(want[key]) * float(f.get_meta("scale", 1.0))
+		await frames(3)
+		check("modern/%s: el campo %s cambia la figura" % [what, key], shape.get(key) != before, "%s → %s" % [before, shape.get(key)])

@@ -83,7 +83,42 @@ const EXCLUDED := {
 	"layout_columns": "contenedor: panel Contenedor (layout_panel_e2e)",
 	"layout_wrap_width": "contenedor: panel Contenedor (layout_panel_e2e)",
 	"layout_auto": "contenedor: panel Contenedor (layout_panel_e2e)",
+	"filters": "filtros: su sección del icono Filtros (filters_stack_e2e, filters_audit_e2e)",
+	"lame_exp": "elipse avanzada: panel Polígonos (modern_shapes_flow_e2e)",
+	"wave_freq": "elipse avanzada: panel Polígonos (modern_shapes_flow_e2e)",
+	"wave_amp": "elipse avanzada: panel Polígonos (modern_shapes_flow_e2e)",
+	"wave_phase": "elipse avanzada: panel Polígonos (modern_shapes_flow_e2e)",
+	"taper_x": "elipse avanzada: panel Polígonos (modern_shapes_flow_e2e)",
+	"taper_y": "elipse avanzada: panel Polígonos (modern_shapes_flow_e2e)",
+	"corner_round": "elipse avanzada: panel Polígonos (modern_shapes_flow_e2e)",
+	"bulge": "estrella avanzada: panel Polígonos (modern_shapes_flow_e2e)",
+	"bulge_skew": "estrella avanzada: panel Polígonos (modern_shapes_flow_e2e)",
+	"twist": "estrella avanzada: panel Polígonos (modern_shapes_flow_e2e)",
+	"radial_twist": "estrella avanzada: panel Polígonos (modern_shapes_flow_e2e)",
+	"alt_radius": "estrella avanzada: panel Polígonos (modern_shapes_flow_e2e)",
+	"alt_angle": "estrella avanzada: panel Polígonos (modern_shapes_flow_e2e)",
 }
+## Familias con PANEL PROPIO y su prueba (como EXCLUDED, por prefijo).
+const EXCLUDED_PREFIX := {
+	"extrude_": "vector → 3D: panel 3D (panel_3d_e2e, vector_to_3d_ui_e2e)",
+	"revolve_": "vector → 3D: panel 3D (panel_3d_e2e, Model3DBar_test)",
+	"mode3d": "vector → 3D: panel 3D (vector_to_3d_ui_e2e)",
+	"bevel_shape": "vector → 3D: panel 3D (panel_3d_e2e)",
+	"ground_shadow": "3D: sombra en el suelo, panel 3D (panel_3d_e2e, model3d_light_e2e)",
+	"blend_": "fusión: panel Fusión (blend_v3_e2e, blend_panel_e2e)",
+	"lamp_": "luz: panel Iluminación (light_targets_e2e, light_page_e2e)",
+	"group_shadow_joint": "luces de grupo (group_lights_e2e)",
+	"layout_": "contenedor: panel Contenedor (flex_grid_pro_e2e, layout_panel_e2e)",
+}
+
+static func _excluded(p: String) -> bool:
+	if EXCLUDED.has(p):
+		return true
+	for pre in EXCLUDED_PREFIX:
+		if p.begins_with(pre):
+			return true
+	return false
+
 ## Alias: escribir una cuenta como la otra (el color plano es un «paint» sólido).
 const ALIAS := {"fill_paint": "fill_color", "stroke_paint": "stroke_color"}
 ## Botones que no se pulsan (borran, abren diálogos, convierten el objeto…).
@@ -126,6 +161,10 @@ func _vis_sig(panel_root: Control) -> int:
 ## no tiene por qué hacer nada.
 func _judged(c: Control) -> bool:
 	if c is RichTextLabel or c is Label:
+		return false
+	# Rueda/cuadro de color: se arrastra; un clic en el mismo punto elige el
+	# mismo color, así que repetirlo «no hace nada» y es lo correcto.
+	if c.get_script() and String(c.get_script().resource_path).ends_with("hsl_colorpickr.gd"):
 		return false
 	return c is BaseButton or c is Range or c is LineEdit \
 			or c.has_signal("value_changed") or c.has_signal("color_changed")
@@ -677,7 +716,7 @@ func cover(mode: String, panel_root: Control, obj: Node2D, kind: String) -> void
 	var missing := []
 	for p in expected:
 		var key: String = ALIAS.get(p, p)
-		if EXCLUDED.has(p) or written.has(key):
+		if _excluded(p) or written.has(key):
 			continue
 		# El radio común es la vista de los cuatro radios de esquina.
 		if p == "corner_radius" and written.has("corner_tl"):
@@ -768,6 +807,7 @@ func cover(mode: String, panel_root: Control, obj: Node2D, kind: String) -> void
 		while hm.can_redo() and k < steps + 5:
 			hm.redo()
 			k += 1
+			await process_frame
 		await frames(4)
 		var rdiff := []
 		for p in after:
@@ -882,7 +922,7 @@ func _run() -> void:
 	if OS.has_environment("UX12_STRICT") and only == "":
 		var orphan := []
 		for p in root.get_node("InspectorCore").PROPS:
-			if not seen_props.has(p) and not EXCLUDED.has(p) and not ALIAS.has(p):
+			if not seen_props.has(p) and not _excluded(p) and not ALIAS.has(p):
 				orphan.append(p)
 		check("cada propiedad declarada en PROPS la tiene algún objeto", orphan.is_empty(), ", ".join(orphan))
 	var want := (9 if only == "" else only.split(",").size()) * modes.size()   # 9 objetos (con el marco de texto)

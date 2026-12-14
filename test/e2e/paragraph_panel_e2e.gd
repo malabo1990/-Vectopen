@@ -102,6 +102,12 @@ func _panel_size(mode: String) -> String:
 	var sl := _find_path(root, "Row_font_size/HSlider") as HSlider
 	if sl == null:
 		return ""
+	# el VISIBLE (en Modern, el de Tipografía del inspector; el del menú de
+	# Smart sigue en la escena, oculto)
+	for x in root.find_children("HSlider", "HSlider", true, false):
+		if String(x.get_parent().name) == "Row_font_size" and (x as Control).is_visible_in_tree():
+			sl = x
+			break
 	_show(sl)
 	await _frames(4)
 	var r := sl.get_global_rect()

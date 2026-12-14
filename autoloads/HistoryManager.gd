@@ -10,6 +10,10 @@ signal undo_performed(action_name: String)
 signal redo_performed(action_name: String)
 ## Se acaba de confirmar una acción (el cursor moderno destella en verde).
 signal action_committed(action_name: String)
+## Justo ANTES de deshacer/rehacer: quien tenga un cambio en vivo sin
+## guardar (p. ej. un color que se guarda al parar 0,4 s) lo guarda ya, para
+## que este paso lo incluya y no llegue tarde, después.
+signal before_history_step
 
 var _undo_redo: UndoRedoManager
 
@@ -58,6 +62,7 @@ func merge_last_two(first_name: String, new_name: String = "") -> bool:
 	return _undo_redo.merge_last_two(first_name, new_name)
 
 func undo() -> void:
+	before_history_step.emit()
 	if _undo_redo.can_undo():
 		_undo_redo.undo()
 		_Symbols.on_history_step(true)
@@ -72,6 +77,7 @@ func undo() -> void:
 			DataRepository.is_project_modified = true
 
 func redo() -> void:
+	before_history_step.emit()
 	if _undo_redo.can_redo():
 		_undo_redo.redo()
 		_Symbols.on_history_step(true)

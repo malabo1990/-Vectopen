@@ -230,8 +230,10 @@ func _scroll_to(c: Control) -> void:
 	var p := c.get_parent()
 	while p:
 		if p is ScrollContainer:
-			(p as ScrollContainer).ensure_control_visible(c)
 			# Que el principio de la sección quede arriba (no solo «a la vista»).
+			# Sin ensure_control_visible antes: movía el desplazamiento y la
+			# cuenta de abajo (con posiciones aún viejas) se pasaba y dejaba la
+			# cabecera cortada por arriba.
 			var sc := p as ScrollContainer
 			var top := c.get_global_rect().position.y - sc.get_global_rect().position.y
 			sc.scroll_vertical = int(sc.scroll_vertical + top)

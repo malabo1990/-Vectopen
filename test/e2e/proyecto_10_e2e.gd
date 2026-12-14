@@ -104,12 +104,17 @@ func _run() -> void:
 		# 4. Colocarlo 4 veces desde Recursos.
 		btn.queue_free()
 		await frames(2)
+		# Se cuentan los BOTONES por nombre: la app puede meter un momento un
+		# SubViewport (renderizado) en la página y descuadraba la cuenta.
+		var btns := func() -> Array:
+			return ab.get_children().filter(func(c): return c is Node2D and String(c.name).begins_with("Boton primario"))
 		for i in 4:
-			var before := ab.get_child_count()
+			var before: Array = btns.call()
 			assets.place_item(it, Vector2(195, 560 + i * 66), true)   # centro, en coordenadas de la página; vinculado (VAL-23)
 			await frames(3)
-			if ab.get_child_count() > before:
-				copies.append(ab.get_child(ab.get_child_count() - 1))
+			for c in btns.call():
+				if not before.has(c):
+					copies.append(c)
 	check("4 botones colocados desde Recursos", copies.size() == 4, str(copies.size()))
 	if copies.size() == 4:
 		var same := true

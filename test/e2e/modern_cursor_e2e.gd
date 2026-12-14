@@ -35,6 +35,10 @@ func _run() -> void:
 		var ab: Node2D = await K.artboard(Vector2(800, 600), "Cursor " + mode, Color(0.95, 0.3, 0.1))
 		await K.look_at(ab)
 		await K.frames(3)
+		# Crear la página es una acción: el cursor destella en verde 0,35 s
+		# (flash «confirm»). Se mira cuando el destello ha pasado.
+		await create_timer(0.5).timeout
+		await K.frames(2)
 		K.check("%s: cursor moderno instalado (normal)" % mode, sc._arrow_state == "normal", sc._arrow_state)
 		# gota de color
 		var eb: Button = root.find_child("BtnEyedropper", true, false)

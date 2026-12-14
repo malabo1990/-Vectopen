@@ -195,13 +195,15 @@ func use_palette(mode: String, pal: Control, pk: Control) -> void:
 		await process_frame
 	await button(to, false)
 	await frames(6)
-	var n := flow.get_children().filter(func(c): return not c.is_queued_for_deletion()).size()
+	# muestras visibles (cada una: muestra redondeada + su código en el tooltip)
+	var is_sw := func(c) -> bool: return not c.is_queued_for_deletion() and (c as Control).visible
+	var n := flow.get_children().filter(is_sw).size()
 	check("%s: arrastrar el deslizador da más colores" % mode, int(slider.value) == int(slider.max_value) and n == int(slider.max_value), "valor %d, %d muestras" % [int(slider.value), n])
-	var cells := flow.get_children().filter(func(c): return not c.is_queued_for_deletion())
+	var cells := flow.get_children().filter(is_sw)
 	if cells.size() < 3:
 		return
 	var cell: Control = cells[1]
-	var want: Color = (cell.get_child(0) as ColorRect).color
+	var want: Color = Color.html(String(cell.tooltip_text)) if Color.html_is_valid(String(cell.tooltip_text)) else Color.MAGENTA
 	var cc := cell.get_global_rect().get_center()
 	await motion(cc)
 	await button(cc, true)
@@ -241,7 +243,7 @@ func use_palette(mode: String, pal: Control, pk: Control) -> void:
 		if pals.size() == 1:
 			var cells2 := (pals[0] as Control).find_child("FlowContainer", true, false).get_children().filter(func(c): return not c.is_queued_for_deletion())
 			var c2: Control = cells2[cells2.size() - 2]
-			var want2: Color = (c2.get_child(0) as ColorRect).color
+			var want2: Color = Color.html(String(c2.tooltip_text)) if Color.html_is_valid(String(c2.tooltip_text)) else Color.MAGENTA
 			var at2 := c2.get_global_rect().get_center()
 			await motion(at2)
 			await button(at2, true)

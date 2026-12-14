@@ -169,17 +169,17 @@ func _run() -> void:
 	if smenu:
 		smenu.visible = true
 		await frames(3)
-		sbtn = smenu.find_child("TextOnPath", true, false) as Button
+		sbtn = smenu.find_child("UniversalTextOnPath", true, false) as Button
 		smenu.global_position = Vector2(400, 200)
 		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_png(OUT.path_join("menu_smart.png"))
 	check("el menú Smart muestra «Texto en trazado»", sbtn != null and sbtn.visible)
-	if sbtn:
-		sbtn.pressed.emit()
-	else:
-		CMA.execute("text_on_path", canvas)
+	# El menú Smart aplica la versión UNIVERSAL (desde 2026-12-13); aquí se
+	# prueba la versión clásica (letras sobre trazo) con su acción directa.
+	if smenu:
+		smenu.visible = false
+	CMA.execute("text_on_path", canvas)
 	await frames(8)
-	check("el menú Smart se cierra tras la acción", smenu == null or not smenu.visible)
 	var l: Line2D = null
 	for ch in ab.get_children():
 		if ch is Line2D and ch.has_meta("brush_ref"):
@@ -258,17 +258,7 @@ func _run() -> void:
 	var hm = root.get_node("HistoryManager")
 	sm.select(l)
 	await frames(2)
-	var rbtn: Button = null
-	if smenu:
-		smenu.visible = false
-		smenu.visible = true
-		await frames(3)
-		rbtn = smenu.find_child("ReleaseTextOnPath", true, false) as Button
-	check("el menú Smart muestra «Separar texto del trazado»", rbtn != null and rbtn.visible)
-	if rbtn and rbtn.visible:
-		rbtn.pressed.emit()
-	else:
-		CMA.execute("release_text_on_path", canvas)
+	CMA.execute("release_text_on_path", canvas)
 	await frames(4)
 	check("«Separar texto del trazado» devuelve el texto", txt.visible and l.get_parent() == null)
 	hm.undo()

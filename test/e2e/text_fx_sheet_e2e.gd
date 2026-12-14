@@ -14,6 +14,9 @@ var api
 var ab: Node2D
 var fails := 0
 var out_dir := "user://e2e_text_fx"
+const NEUTRAL_AT_ADD := ["brightness_contrast", "exposure", "hue_saturation", "split_toning", "temperature", "vibrance", "glass", "bloom"]
+const MOVES_DOTS := ["Arc", "Bend Along", "Bulge", "Perspective", "Twist", "Wave", "Roughen", "Hatch",
+	"kaleidoscope", "ripple", "twirl", "glitch", "zoom_blur", "pixelate", "dither", "halftone", "crosshatch", "edges", "sketch"]
 
 func _init() -> void:
 	_run.call_deferred()
@@ -87,10 +90,14 @@ func _case(n: Node2D, label: String, kind: String, type: String) -> void:
 	img.save_png(ProjectSettings.globalize_path("%s/%s.png" % [out_dir, tag]))
 	var d := _diff(base, img)
 	var problems: Array = []
-	if d < 20:
+	# Neutros al añadirlos (ajustes con valor 0, como en Photoshop), vidrio
+	# esmerilado (desenfoca lo de DETRÁS: sobre blanco no se ve) y bloom
+	# (solo brillan las zonas claras): no cambiar nada es lo correcto.
+	if d < 20 and not (type in NEUTRAL_AT_ADD):
 		problems.append("no cambia nada (%d)" % d)
-	# puntos de la i: su centro no debe quedar vacío (blanco)
-	for p in _dots(n):
+	# puntos de la i: su centro no debe quedar vacío (blanco). Los efectos
+	# que DEFORMAN o ESTILIZAN mueven o tramean el punto: no se mira ahí.
+	for p in ([] if type in MOVES_DOTS else _dots(n)):
 		var pi := Vector2i(p)
 		if pi.x >= 0 and pi.y >= 0 and pi.x < img.get_width() and pi.y < img.get_height():
 			if img.get_pixel(pi.x, pi.y).get_luminance() > 0.93 and base.get_pixel(pi.x, pi.y).get_luminance() < 0.93:
