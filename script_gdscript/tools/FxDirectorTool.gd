@@ -731,7 +731,7 @@ func _draw_bar(c: Node2D, n: Node2D, bb: Rect2, k: float, font: Font) -> void:
 			c.draw_texture(eye_ic, eye.get_center() - Vector2(7, 7))
 		if not en:
 			c.draw_line(eye.get_center() + Vector2(-6, 6), eye.get_center() + Vector2(6, -6), BAR_MUTED, 1.4, true)
-		var x_ic := _ui_icon("res://icon/UI/x.svg", BAR_MUTED if _hover_chip != "del:%d" % i else Color(0.85, 0.25, 0.2), 12)
+		var x_ic := _ui_icon("res://icon/UI/close.svg", BAR_MUTED if _hover_chip != "del:%d" % i else Color(0.85, 0.25, 0.2), 12)
 		if x_ic:
 			c.draw_texture(x_ic, dl.get_center() - Vector2(6, 6))
 		y += ROW_H

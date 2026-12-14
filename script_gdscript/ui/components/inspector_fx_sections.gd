@@ -159,7 +159,16 @@ func _sync_visibility() -> void:
 				visible = true
 				break
 	elif kind == FILTERS:
-		visible = not sel.is_empty()
+		# 2026-12-14 (petición del usuario): oculto como Shader y Material;
+		# solo si el objeto YA tiene filtros (o se abre a mano). Se añaden
+		# desde el botón Efectos / Filtros de la barra.
+		visible = false
+		for n in sel:
+			if is_instance_valid(n):
+				var fl = ic._read(n, "filters") if ic.has_method("_read") else null
+				if fl is Array and not (fl as Array).is_empty():
+					visible = true
+					break
 	else:
 		var has_img := false
 		for n in sel:

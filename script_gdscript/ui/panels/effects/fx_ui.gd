@@ -257,12 +257,10 @@ static func style_empty(l: Label) -> void:
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 
 static func style_scroll(sc: ScrollContainer) -> void:
-	var bar := sc.get_v_scroll_bar()
-	if bar:
-		bar.add_theme_stylebox_override("scroll", flat(Color(0, 0, 0, 0), 3, Color(0, 0, 0, 0), 2, 0))
-		bar.add_theme_stylebox_override("grabber", flat(c("SCROLLBAR_GRAB"), 3))
-		bar.add_theme_stylebox_override("grabber_highlight", flat(c("BORDER_STRONG"), 3))
-		bar.add_theme_stylebox_override("grabber_pressed", flat(c("ACCENT"), 3))
+	# la barra fina común de la app (ThemeManager.scrollbar_styles)
+	var tm = Engine.get_main_loop().root.get_node_or_null("ThemeManager") if Engine.get_main_loop() else null
+	if tm and tm.has_method("style_scrollbar"):
+		tm.style_scrollbar(sc.get_v_scroll_bar())
 
 ## Campo numérico pro (si no existe ya) en lugar de un SpinBoxValue antiguo.
 static func upgrade_spin(sb: Control) -> Control:

@@ -446,6 +446,20 @@ func _ready() -> void:
 func _on_node_added(n: Node) -> void:
 	if n is ColorPickerButton and not n.has_meta("keep_godot_picker"):
 		_attach_vectopen_picker.call_deferred(n)
+	elif n is CheckBox and not n.has_meta("toggle_left"):
+		_toggle_to_right.call_deferred(n)
+
+## Interruptores SIEMPRE a la derecha del texto (2026-12-14, petición del
+## usuario): las casillas son interruptores en toda la app y Godot pone el
+## icono a la izquierda. Diseño de derecha a izquierda + texto de izquierda a
+## derecha + alineación «derecha» (en RTL se refleja): texto a la izquierda,
+## interruptor a la derecha. `set_meta("toggle_left", true)` lo evita.
+func _toggle_to_right(cb: CheckBox) -> void:
+	if not is_instance_valid(cb) or cb.text.is_empty():
+		return
+	cb.layout_direction = Control.LAYOUT_DIRECTION_RTL
+	cb.text_direction = Control.TEXT_DIRECTION_LTR
+	cb.alignment = HORIZONTAL_ALIGNMENT_RIGHT
 
 func _attach_vectopen_picker(cp: ColorPickerButton) -> void:
 	if not is_instance_valid(cp) or cp.has_meta("text_color_popover"):
@@ -486,6 +500,53 @@ func set_mode(mode: String) -> void:
 
 func toggle() -> void:
 	set_mode("light" if is_dark() else "dark")
+
+
+## Estilos de la barra de desplazamiento fina de Vectopen: pista
+## transparente de 4 px (separada 10 px del contenido) y asa redondeada en gris del tema (claro sobre
+## oscuro, oscuro sobre claro); un poco más marcada al pasar o arrastrar.
+## La usan el tema global y los paneles que fijan la suya (FxUI, fuentes).
+const SCROLL_GAP := 10
+func scrollbar_styles(vertical: bool = true) -> Dictionary:
+	var ink := Color.WHITE if is_dark() else Color.BLACK
+	var mk := func(col: Color) -> StyleBoxFlat:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = col
+		sb.set_corner_radius_all(2)
+		sb.anti_aliasing = true
+		if vertical:
+			sb.content_margin_left = 2
+			sb.content_margin_right = 2
+			sb.content_margin_top = 12     # largo mínimo del asa
+			sb.content_margin_bottom = 12
+		else:
+			sb.content_margin_top = 2
+			sb.content_margin_bottom = 2
+			sb.content_margin_left = 12
+			sb.content_margin_right = 12
+		return sb
+	var track := StyleBoxFlat.new()
+	track.bg_color = Color(0, 0, 0, 0)
+	if vertical:
+		track.content_margin_left = 2
+		track.content_margin_right = 2
+	else:
+		track.content_margin_top = 2
+		track.content_margin_bottom = 2
+	return {
+		"scroll": track, "scroll_focus": track,
+		"grabber": mk.call(Color(ink, 0.28)),
+		"grabber_highlight": mk.call(Color(ink, 0.45)),
+		"grabber_pressed": mk.call(Color(ink, 0.58)),
+	}
+
+## Aplica la barra fina a una barra concreta (paneles con estilo propio).
+func style_scrollbar(bar: ScrollBar) -> void:
+	if bar == null:
+		return
+	var st := scrollbar_styles(bar is VScrollBar)
+	for k in st:
+		bar.add_theme_stylebox_override(k, st[k])
 
 func is_dark() -> bool:
 	return current_mode not in ["light", "blanco", "colorblind_light", "high_contrast_light"]
@@ -618,6 +679,14 @@ func _apply_theme_resource() -> void:
 			for ic in ["checked", "unchecked"]:
 				if theme.has_icon(ic, t):
 					base.set_icon(ic, t, theme.get_icon(ic, t))
+		# barras de desplazamiento finas también en esos paneles, y separadas
+		# del contenido (antes pegadas a los campos)
+		base.set_constant("scrollbar_h_separation", "ScrollContainer", SCROLL_GAP)
+		base.set_constant("scrollbar_v_separation", "ScrollContainer", SCROLL_GAP)
+		for vertical in [true, false]:
+			var st := scrollbar_styles(vertical)
+			for k in st:
+				base.set_stylebox(k, "VScrollBar" if vertical else "HScrollBar", st[k])
 		get_tree().root.propagate_notification(Control.NOTIFICATION_THEME_CHANGED)
 	_apply_tooltip_fallback(theme)
 	for n in get_tree().get_nodes_in_group(UI_THEME_GROUP):
@@ -772,17 +841,16 @@ func _build_theme() -> Theme:
 	theme.set_font_size("font_size", "Tree", 13)
 
 	# --- Scrollbars ---
-	theme.set_constant("scrollbar_h_separation", "ScrollContainer", 8)
-	theme.set_constant("scrollbar_v_separation", "ScrollContainer", 8)
-	var grab_sb := StyleBoxFlat.new()
-	grab_sb.bg_color = get_color(Slot.SCROLLBAR_GRAB)
-	grab_sb.set_corner_radius_all(8)
-	var grab_hover := grab_sb.duplicate() as StyleBoxFlat
-	grab_hover.bg_color = get_color(Slot.SCROLLBAR_GRAB).lightened(0.15)
-	theme.set_stylebox("scroll", "ScrollBar", _flat(Color(0, 0, 0, 0), 0, Color(0, 0, 0, 0)))
-	theme.set_stylebox("scroll_focus", "ScrollBar", _flat(Color(0, 0, 0, 0), 0, Color(0, 0, 0, 0)))
-	theme.set_stylebox("grab", "ScrollBar", grab_sb)
-	theme.set_stylebox("grab_highlight", "ScrollBar", grab_hover)
+	theme.set_constant("scrollbar_h_separation", "ScrollContainer", SCROLL_GAP)
+	theme.set_constant("scrollbar_v_separation", "ScrollContainer", SCROLL_GAP)
+	# Barras FINAS (6 px) y del mismo color en toda la app (2026-12-14). Antes
+	# se escribía "grab"/"grab_highlight", que ScrollBar no usa (se llaman
+	# grabber…): salía la barra gruesa de Godot y cada panel ponía la suya.
+	for vertical in [true, false]:
+		var st := scrollbar_styles(vertical)
+		var tn := "VScrollBar" if vertical else "HScrollBar"
+		for k in st:
+			theme.set_stylebox(k, tn, st[k])
 
 	# --- Tooltips (todos los modos): cápsula negra, texto blanco en negrita y
 	# borde fino blanco (se distingue igual en tema claro y oscuro) ---

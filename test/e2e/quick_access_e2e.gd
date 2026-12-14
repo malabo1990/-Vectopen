@@ -590,12 +590,44 @@ func _run() -> void:
 	await close_card()
 	K.check("si no se suelta, al cerrar vuelve el de antes", RenderingServer.get_default_clear_color().is_equal_approx(cc0))
 	RenderingServer.set_default_clear_color(cc0)
+	# Tema y color del tema desde la tarjeta Lienzo (se deja todo como estaba)
+	var tmq = root.get_node("ThemeManager")
+	var mode0: String = tmq.current_mode
+	var had_acc: bool = tmq._overrides.has(tmq.Slot.ACCENT)
+	var acc0: Color = tmq.get_color(tmq.Slot.ACCENT)
+	await right_click(o + Vector2(-200, -150))
+	var otm: OptionButton = card().find_child("O_theme_mode", true, false) if card() else null
+	K.check("Lienzo: lista de temas", otm != null and otm.item_count >= 2)
+	if otm:
+		var want_mode := "dark" if mode0 != "dark" else "light"
+		for i in otm.item_count:
+			if String(otm.get_item_metadata(i)) == want_mode:
+				otm.select(i)
+				otm.item_selected.emit(i)
+		await K.frames(4)
+		K.check("elegir tema lo cambia al momento", tmq.current_mode == want_mode, tmq.current_mode)
+		var ab3: Button = card().find_child("Accent_3", true, false) if card() else null
+		K.check("Lienzo: muestras de color del tema", ab3 != null)
+		if ab3:
+			ab3.pressed.emit()
+			await K.frames(4)
+			K.check("elegir un color cambia el acento", tmq.get_color(tmq.Slot.ACCENT).is_equal_approx(Color("ff375f")), str(tmq.get_color(tmq.Slot.ACCENT)))
+		await K.shot("tarjeta_lienzo_tema")
+	await close_card()
+	if had_acc:
+		tmq.set_custom_color(tmq.Slot.ACCENT, acc0)
+	else:
+		tmq.reset_custom_color(tmq.Slot.ACCENT)
+	tmq.set_mode(mode0)
+	await K.frames(3)
 	# REGLA: sin Alt, el clic derecho NUNCA abre el inspector
 	var insp := root.find_child("tool_in_Mouse", true, false) as Control
 	for tool_name in ["rectangle", "ellipse", "text", "brush", "bezier"]:
 		K.canvas.switch_tool(tool_name)
 		await K.frames(4)
-		await right_click(o + Vector2(900, 80))
+		# zona libre de la página (abajo a la izquierda): los paneles
+		# flotantes de herramienta pueden quedar a la derecha
+		await right_click(o + Vector2(120, 620))
 		K.check("con «%s»: tarjeta general y sin inspector" % tool_name, card_kind() == "page" and not insp.visible, "%s inspector=%s" % [card_kind(), insp.visible])
 		await close_card()
 	# Bézier DIBUJANDO: el clic derecho es suyo (termina el trazo)
@@ -608,7 +640,7 @@ func _run() -> void:
 	K.api.select([])
 	K.canvas.switch_tool("nodeselection")
 	await K.frames(4)
-	await right_click(o + Vector2(900, 80))
+	await right_click(o + Vector2(120, 620))
 	K.check("nodos lejos de nodos: tarjeta (página o trazado) y sin inspector", card_kind() in ["page", "path"] and not insp.visible, card_kind())
 	await close_card()
 	K.canvas.switch_tool("move")

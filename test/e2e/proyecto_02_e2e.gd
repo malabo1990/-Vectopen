@@ -89,6 +89,9 @@ func _run() -> void:
 	check("la pestaña Páginas tiene la retícula", grid != null)
 	if grid:
 		check("«todas las páginas» marcado por defecto", grid.chk_all.button_pressed)
+		check("la retícula va en px por defecto, como el editor", grid.unit == "px" or FileAccess.file_exists("user://vectopen_ui.cfg"), grid.unit)
+		grid.unit = "mm"   # esta prueba trabaja en mm (sin guardarlo)
+		grid._apply_unit_ui()
 		await set_field(grid.f_margin, 15.0)
 		await set_field(grid.f_columns, 3.0)
 		await set_field(grid.f_gutter, 5.0)

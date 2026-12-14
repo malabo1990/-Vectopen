@@ -540,6 +540,7 @@ func _build_ui() -> void:
 
 	# ── SECCION H: EXPORTAR (SOLO CUANDO HAY ELEMENTO SELECCIONADO) ──
 	_build_export_section()
+	_apply_section_order()
 	# Tipografía, Trazo y Efectos completos (~130 ms) y los módulos plegables:
 	# al arrancar no hay selección y esas secciones están ocultas → se
 	# construyen JUSTO DESPUÉS del primer fotograma (antes, en una prueba o si
@@ -548,6 +549,25 @@ func _build_ui() -> void:
 		ensure_full_panels.call_deferred()
 	else:
 		RenderingServer.frame_post_draw.connect(ensure_full_panels, CONNECT_ONE_SHOT | CONNECT_DEFERRED)
+
+## Orden de las secciones (2026-12-14, petición del usuario): primero lo que
+## se usa para DISEÑAR — 1 Alinear y booleanas, 2 Relleno, 3 Trazo,
+## 4 Tipografía, 5 Efectos y debajo Apariencia (opacidad), 6 Filtros (oculto
+## si el objeto no tiene; y el resto de FX) — y al
+## FINAL los paramétricos y la medida / posición / rotación, que ya se
+## cambian arrastrando la caja de selección. Exportar, lo último.
+func _apply_section_order() -> void:
+	var order: Array = [sec_canvas, sec_tool, sec_align, sec_fill, sec_stroke,
+		sec_typography, sec_effects, sec_appearance]
+	for nm in ["SecFilters", "SecVectorize", "SecMaterial", "SecShader", "SecScript"]:
+		order.append(content_container.get_node_or_null(nm))
+	order += [sec_parametric_circle, sec_parametric_star, sec_parametric_rect, sec_parametric_polygon,
+		sec_3d_model, content_container.get_node_or_null("ExtraGroup"), transform_panel, sec_export]
+	var i := 0
+	for n in order:
+		if is_instance_valid(n) and n.get_parent() == content_container:
+			content_container.move_child(n, i)
+			i += 1
 
 var _full_panels_done := false
 

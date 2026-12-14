@@ -118,6 +118,8 @@ func _run() -> void:
 	var grid: Node = find_cls("PageLayoutSection")
 	check("Modern: la pestaña Páginas tiene márgenes y sangrado", grid != null)
 	if grid:
+		grid.unit = "mm"   # esta prueba trabaja en mm (sin guardarlo)
+		grid._apply_unit_ui()
 		await set_field(grid.f_margin, 4.0)
 		await set_field(grid.f_bleed, 3.0)
 	check("márgenes 4 mm y sangrado 3 mm", is_equal_approx(ab.layout_margin, 4.0 * MM) and is_equal_approx(ab.bleed, 3.0 * MM),

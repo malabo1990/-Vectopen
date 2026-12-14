@@ -25,7 +25,15 @@ func _live_selection() -> Array[Node2D]:
 		out.assign(sm.get_selected())
 	if out.is_empty() and is_instance_valid(move_tool_reference):
 		out.assign(move_tool_reference.selected_shapes)
-	return out
+	# Una PÁGINA seleccionada (desde Capas) no lleva caja de objeto: tiene sus
+	# propias asas y medida (antes: recuadro de 40×40 en su esquina).
+	var res: Array[Node2D] = []
+	for n in out:
+		# los ya borrados pasan tal cual (el resto del script ya los descarta);
+		# `is` sobre un objeto liberado es un error
+		if not is_instance_valid(n) or not (n is ArtboardEditor):
+			res.append(n)
+	return res
 var target_node: Node2D = null # SOLUCIÓN AL CRASH: Satisface la verificación del controlador externo
 var _is_dragging_canvas_area: bool = false
 var _pool_initialized: bool = false

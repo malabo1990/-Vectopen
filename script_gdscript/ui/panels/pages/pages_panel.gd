@@ -802,7 +802,7 @@ func restyle() -> void:
 		ProUIStyle.style_line_edit(_goto)
 	var zs := find_child("ThumbSize", true, false) as HSlider
 	if zs:
-		ProUIStyle.style_slider(zs)
+		ProUIStyle.style_slider_soft(zs)
 	if grid:
 		grid.queue_redraw()
 

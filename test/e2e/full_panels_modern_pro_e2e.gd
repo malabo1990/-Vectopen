@@ -160,7 +160,15 @@ func run_mode(mode: String, bar: Control, side_name: String, text: Node2D, rect:
 	var fe := side.find_child("FullEffects", true, false) as Control
 	check("%s: figura → lista COMPLETA de efectos en el lateral" % mode, fe != null and fe.is_visible_in_tree())
 	var sf := side.find_child("SecFilters", true, false) as Control
-	check("%s: sección Filtros visible con selección" % mode, sf != null and sf.is_visible_in_tree())
+	# 2026-12-14: Filtros oculto si el objeto no tiene filtros; se abre con
+	# su icono de la barra (fijado)
+	check("%s: sección Filtros oculta si el objeto no tiene filtros" % mode, sf != null and not sf.is_visible_in_tree())
+	if sf:
+		sf.set_pinned("filters", true)
+		sf._sync_visibility()
+		await process_frame
+		await process_frame
+		check("%s: fijada desde la barra, Filtros se ve" % mode, sf.is_visible_in_tree())
 	var sv := side.find_child("SecVectorize", true, false) as Control
 	check("%s: Vectorizar oculto si no hay imagen" % mode, sv != null and not sv.is_visible_in_tree())
 	if sf:
@@ -171,6 +179,8 @@ func run_mode(mode: String, bar: Control, side_name: String, text: Node2D, rect:
 		await shot("%s_efectos_filtros" % mode)
 		await click(sf.get_node("Header") as Control, "%s: plegar Filtros" % mode)
 		check("%s: Filtros se pliega" % mode, fc == null or not fc.is_visible_in_tree())
+		sf.set_pinned("filters", false)
+		sf._sync_visibility()
 	no_smart_floating(mode)
 
 	# IMAGEN → Vectorizar.

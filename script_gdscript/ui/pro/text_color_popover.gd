@@ -81,7 +81,7 @@ func _ready() -> void:
 	close.focus_mode = Control.FOCUS_NONE
 	close.tooltip_text = tr("Cerrar")
 	close.custom_minimum_size = Vector2(22, 22)
-	close.icon = ProUIStyle.icon("res://icon/UI/xmark.svg", ProUIStyle.col("TEXT_SECONDARY"), 14) if ResourceLoader.exists("res://icon/UI/xmark.svg") else null
+	close.icon = ProUIStyle.icon("res://icon/UI/close.svg", ProUIStyle.col("TEXT_SECONDARY"), 14)
 	if close.icon == null:
 		close.text = "✕"
 	close.pressed.connect(hide_popover)

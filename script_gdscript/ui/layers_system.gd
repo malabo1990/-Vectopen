@@ -756,6 +756,9 @@ func _style_tabs_fusion() -> void:
 	# con el ratón encima, casi blanco; la activa, blanca con borde de acento.
 	# El texto siempre oscuro (claro en el tema oscuro).
 	var hover_bg: Color = button_bg.lerp(surface_raised, 0.6) if not (tm and tm.is_dark()) else button_bg.lightened(0.08)
+	# Opacidad: el mismo slider suave que Páginas y Recursos
+	if is_instance_valid(_slider_opacity):
+		ProUIStyle.style_slider_soft(_slider_opacity)
 	for pair in [[_tab_capas_btn, "capas"], [_tab_paginas_btn, "paginas"], [_tab_recursos_btn, "recursos"]]:
 		var tb: Button = pair[0]
 		if not is_instance_valid(tb):

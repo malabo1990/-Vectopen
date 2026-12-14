@@ -88,11 +88,16 @@ func _init(icon_path: String = "", glyph: String = "", tip: String = "") -> void
 		l.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE)
 		_lead = l
 	_lead.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Sin icono ni letra: un margen pequeño en vez de 18 px vacíos
+	if _icon_path == "" and _glyph == "":
+		_lead.custom_minimum_size.x = 6
 	row.add_child(_lead)
 	_edit = LineEdit.new()
 	_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_edit.custom_minimum_size = Vector2(24, H - 2)
 	_edit.flat = true
+	# Valor CENTRADO en su caja (2026-12-14: antes pegado a la izquierda)
+	_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	# Por defecto LineEdit reserva 4 caracteres: en filas de 3 campos
 	# estrechas (192 px) desbordaba el panel.
 	_edit.add_theme_constant_override("minimum_character_width", 2)

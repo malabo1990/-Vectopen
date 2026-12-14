@@ -236,6 +236,7 @@ func _values_row(kind: String) -> void:
 	if kind == "canvas":
 		l.text = tr("Lienzo")
 		_color_row(row, "canvas_color")
+		_theme_rows()
 		return
 	if kind == "stroke_full":
 		# Trazo de la figura en UNA fila: color (iris) · grosor · tipo
@@ -248,6 +249,81 @@ func _values_row(kind: String) -> void:
 		row.add_child(ob)
 		return
 	_color_row(row, "fill_color" if kind == "fill" else "stroke_color")
+
+## Fuera de la página: TEMA de la interfaz y su COLOR (acento) para cambiar
+## rápido (2026-12-14). Igual que en Configuración › Tema y colores.
+const ACCENTS := [Color("0a84ff"), Color("5e5ce6"), Color("bf5af2"), Color("ff375f"),
+	Color("ff9f0a"), Color("30d158"), Color("64d2ff")]
+func _theme_rows() -> void:
+	var tm := get_node_or_null("/root/ThemeManager")
+	if tm == null:
+		return
+	var row := HBoxContainer.new()
+	row.name = "V_theme"
+	row.add_theme_constant_override("separation", 4)
+	var l := Label.new()
+	l.custom_minimum_size = Vector2(LABEL_W, 0)
+	l.add_theme_color_override("font_color", ProUIStyle.col("TEXT_SECONDARY"))
+	l.text = tr("Tema")
+	row.add_child(l)
+	var ob := OptionButton.new()
+	ob.name = "O_theme_mode"
+	ob.focus_mode = Control.FOCUS_NONE
+	ob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ob.fit_to_longest_item = false
+	ob.clip_text = true
+	var i := 0
+	for m in tm.THEME_LABELS:
+		ob.add_item(tr(String(tm.THEME_LABELS[m])), i)
+		ob.set_item_metadata(i, m)
+		if m == tm.current_mode:
+			ob.select(i)
+		i += 1
+	ProUIStyle.style_option(ob)
+	ob.item_selected.connect(func(idx: int) -> void:
+		tm.set_mode(String(ob.get_item_metadata(idx)))
+		_rebuild.call_deferred())
+	row.add_child(ob)
+	_vbox.add_child(row)
+	# Color del tema (acento): muestras + volver al del tema
+	var row2 := HBoxContainer.new()
+	row2.name = "V_accent"
+	row2.add_theme_constant_override("separation", 4)
+	var l2 := Label.new()
+	l2.custom_minimum_size = Vector2(LABEL_W, 0)
+	l2.add_theme_color_override("font_color", ProUIStyle.col("TEXT_SECONDARY"))
+	l2.text = tr("Color")
+	row2.add_child(l2)
+	var cur: Color = tm.get_color(tm.Slot.ACCENT)
+	for k in ACCENTS.size():
+		var c: Color = ACCENTS[k]
+		# mismas muestras cuadradas de 14 px que las del Lienzo
+		var b := Button.new()
+		b.name = "Accent_%d" % k
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(14, 14)
+		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		b.tooltip_text = tr("Color del tema")
+		var sel_border: Color = ProUIStyle.col("PANEL_TEXT") if c.is_equal_approx(cur) else ProUIStyle.col("BORDER")
+		b.add_theme_stylebox_override("normal", ProUIStyle.flat(c, 4, sel_border))
+		b.add_theme_stylebox_override("hover", ProUIStyle.flat(c, 4, ProUIStyle.col("ACCENT")))
+		b.add_theme_stylebox_override("pressed", ProUIStyle.flat(c, 4, ProUIStyle.col("ACCENT")))
+		b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+		b.pressed.connect(func() -> void:
+			tm.set_custom_color(tm.Slot.ACCENT, c)
+			_rebuild.call_deferred())
+		row2.add_child(b)
+	var rb := Button.new()
+	rb.name = "AccentReset"
+	rb.focus_mode = Control.FOCUS_NONE
+	rb.flat = true
+	rb.text = "↺"
+	rb.tooltip_text = tr("Color original del tema")
+	rb.pressed.connect(func() -> void:
+		tm.reset_custom_color(tm.Slot.ACCENT)
+		_rebuild.call_deferred())
+	row2.add_child(rb)
+	_vbox.add_child(row2)
 
 ## Parámetros del objeto en rejilla de 2 columnas: [etiqueta][campo] ×2.
 func _params_grid(params: Array) -> void:

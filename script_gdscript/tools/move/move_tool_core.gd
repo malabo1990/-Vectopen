@@ -513,7 +513,10 @@ func _on_external_selection_changed(nueva: Array = []) -> void:
 		return
 	selected_shapes.clear()
 	for s in nueva:
-		if is_instance_valid(s) and s is Node2D:
+		# Una PÁGINA seleccionada en Capas no lleva caja de objeto: tiene sus
+		# propias asas y medida; antes salía un recuadro de 40×40 en su
+		# esquina (artboard vacío) y sus asas escalaban la página (2026-12-14).
+		if is_instance_valid(s) and s is Node2D and not (s is ArtboardEditor):
 			selected_shapes.append(s)
 	_update_macro_rect()
 	if is_instance_valid(canvas):

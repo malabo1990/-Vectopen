@@ -583,7 +583,7 @@ func restyle() -> void:
 		_components.restyle(FxUI.c("TEXT_SECONDARY"), FxUI.c("PANEL_TEXT"))
 	ProUIStyle.style_option(_cat)
 	ProUIStyle.style_line_edit(_search)
-	ProUIStyle.style_slider(_zoom)
+	ProUIStyle.style_slider_soft(_zoom)
 	for b in find_children("*", "Button", true, false):
 		if b == _add_btn:
 			FxUI.style_add_button(b)

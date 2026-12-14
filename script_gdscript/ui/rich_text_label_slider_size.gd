@@ -1103,7 +1103,7 @@ func _theme_font_browser(tc: Dictionary) -> void:
 		_font_count_lbl.add_theme_color_override("font_color", tc["text_secondary"])
 	if is_instance_valid(_font_close_btn):
 		# Chip de icono como los de la barra de Capas (28 px, radio 7, sin borde).
-		_font_close_btn.icon = ProUIStyle.icon("res://icon/UI/x.svg", tc["icon_primary"], 14)
+		_font_close_btn.icon = ProUIStyle.icon("res://icon/UI/close.svg", tc["icon_primary"], 14)
 		for st in ["normal", "hover", "pressed"]:
 			var cb := StyleBoxFlat.new()
 			cb.bg_color = {"normal": tc["input_bg"], "hover": tc["btn_hover"], "pressed": tc["btn_pressed"]}[st]
@@ -1138,21 +1138,10 @@ func _theme_font_browser(tc: Dictionary) -> void:
 		prev.add_theme_color_override("default_color", tc["text"])
 	var scroll := get_node_or_null(_FONT_LIST).get_parent() as ScrollContainer if get_node_or_null(_FONT_LIST) else null
 	if scroll:
-		var bar := scroll.get_v_scroll_bar()
-		var grab := StyleBoxFlat.new()
-		grab.bg_color = Color(tc["text_secondary"], 0.45)
-		grab.set_corner_radius_all(3)
-		grab.content_margin_left = 3
-		grab.content_margin_right = 3
-		grab.content_margin_top = 14     # largo mínimo: con 150+ fuentes era un punto
-		grab.content_margin_bottom = 14
-		var grab_h := grab.duplicate() as StyleBoxFlat
-		grab_h.bg_color = Color(tc["text_secondary"], 0.7)
-		bar.add_theme_stylebox_override("grabber", grab)
-		bar.add_theme_stylebox_override("grabber_highlight", grab_h)
-		bar.add_theme_stylebox_override("grabber_pressed", grab_h)
-		bar.add_theme_stylebox_override("scroll", StyleBoxEmpty.new())
-		bar.custom_minimum_size.x = 6
+		# la barra fina común de la app (ThemeManager.scrollbar_styles)
+		var tmb = get_node_or_null("/root/ThemeManager")
+		if tmb and tmb.has_method("style_scrollbar"):
+			tmb.style_scrollbar(scroll.get_v_scroll_bar())
 	if is_instance_valid(_font_preview_caption):
 		_font_preview_caption.add_theme_color_override("font_color", tc["text_secondary"])
 		_font_preview_caption.add_theme_font_size_override("font_size", 11)

@@ -81,6 +81,16 @@ func _on_pressed() -> void:
 			phases.ensure(_path_target_name())
 		if not is_instance_valid(target_panel):
 			target_panel = _resolve_path_target()
+	# La ventana de Configuración se abre siempre por la misma vía (compacta
+	# 680 × 480 y centrada, como en Modern y Pro). Antes el engranaje de la
+	# esquina de las reglas (Smart) solo la mostraba: salía pegada arriba a la
+	# izquierda (2026-12-14).
+	if (not target_panel_path.is_empty() and _path_target_name() == "MANAGER WINDWS_REGLA") or (is_instance_valid(target_panel) and target_panel.name == "MANAGER WINDWS_REGLA"):
+		var ge := get_node_or_null("/root/GlobalEvents")
+		if ge and ge.has_signal("request_settings_dialog"):
+			ge.emit_safe("request_settings_dialog") if ge.has_method("emit_safe") else ge.request_settings_dialog.emit()
+			_sync_state()
+			return
 	if is_instance_valid(target_panel):
 		target_panel.visible = not target_panel.visible
 

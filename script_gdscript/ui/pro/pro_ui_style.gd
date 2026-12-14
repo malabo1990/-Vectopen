@@ -253,6 +253,74 @@ static func style_slider(s: Slider) -> void:
 	s.add_theme_icon_override("grabber_disabled", knob)
 	s.add_theme_constant_override("center_grabber", 0)
 
+## Slider SUAVE (2026-12-14) para Capas / Páginas / Recursos: el mismo en
+## las tres pestañas (antes uno era el de Godot y otro una raya de 2 px).
+## Pensado para baja visión: pista redondeada de 6 px, la parte llena en el
+## color de acento, botón redondo de 16 px con aro de acento y bordes
+## suavizados; al pasar el ratón el aro se engorda.
+static func style_slider_soft(s: Slider) -> void:
+	s.focus_mode = Control.FOCUS_NONE
+	var vertical := s is VSlider
+	if vertical:
+		s.custom_minimum_size.x = maxf(s.custom_minimum_size.x, 22)
+	else:
+		s.custom_minimum_size.y = maxf(s.custom_minimum_size.y, 22)
+	var acc := col("ACCENT")
+	var track_col := Color(col("PANEL_TEXT"), 0.16)
+	var track := flat(track_col, 3)
+	var fill := flat(acc, 3)
+	for sb in [track, fill]:
+		(sb as StyleBoxFlat).anti_aliasing = true
+		if vertical:
+			sb.content_margin_left = 3
+			sb.content_margin_right = 3
+		else:
+			sb.content_margin_top = 3
+			sb.content_margin_bottom = 3
+	s.add_theme_stylebox_override("slider", track)
+	s.add_theme_stylebox_override("grabber_area", fill)
+	s.add_theme_stylebox_override("grabber_area_highlight", fill)
+	var face := Color.WHITE
+	s.add_theme_icon_override("grabber", _soft_knob(face, acc, 2.0))
+	s.add_theme_icon_override("grabber_highlight", _soft_knob(face, acc, 3.5))
+	s.add_theme_icon_override("grabber_disabled", _soft_knob(Color(face, 0.5), Color(acc, 0.5), 2.0))
+	s.add_theme_constant_override("center_grabber", 0)
+	s.add_theme_constant_override("grabber_offset", 0)
+
+## Botón redondo de 16 px con aro, bordes suavizados (antialias por cobertura).
+static func _soft_knob(face: Color, ring: Color, ring_w: float) -> Texture2D:
+	var key := "softknob|%s|%s|%.1f" % [face.to_html(), ring.to_html(), ring_w]
+	if _icon_cache.has(key):
+		return _icon_cache[key]
+	var n := 16
+	var r_out := 7.5
+	var r_in := r_out - ring_w
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	var c := Vector2(n / 2.0, n / 2.0)
+	for y in n:
+		for x in n:
+			# 4×4 muestras por píxel
+			var cov_all := 0.0
+			var cov_face := 0.0
+			for sy in 4:
+				for sx in 4:
+					var d := Vector2(x + (sx + 0.5) / 4.0, y + (sy + 0.5) / 4.0).distance_to(c)
+					if d <= r_out:
+						cov_all += 1.0
+						if d <= r_in:
+							cov_face += 1.0
+			cov_all /= 16.0
+			cov_face /= 16.0
+			if cov_all <= 0.0:
+				continue
+			var k: float = cov_face / cov_all
+			var px: Color = ring.lerp(face, k)
+			px.a *= cov_all
+			img.set_pixel(x, y, px)
+	var tex := ImageTexture.create_from_image(img)
+	_icon_cache[key] = tex
+	return tex
+
 static func _knob_texture(fill_col: Color, ring: Color) -> Texture2D:
 	var key := "knob|%s|%s" % [fill_col.to_html(), ring.to_html()]
 	if _icon_cache.has(key):
