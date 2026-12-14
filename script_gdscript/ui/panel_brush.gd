@@ -370,6 +370,7 @@ func _build_ui() -> void:
 	_keep_on_screen.call_deferred()
 
 var _scroll: ScrollContainer
+var _last_fit_y := -99999.0
 var _grade_row: HBoxContainer
 var _grade_buttons: Dictionary = {}
 const BrushStrokeRenderScript = preload("res://script_gdscript/shapes/brush_stroke_render.gd")
@@ -728,7 +729,19 @@ func _keep_on_screen() -> void:
 	var vp := get_viewport_rect().size
 	var content := _scroll.get_child(0) as Control
 	var want := content.get_combined_minimum_size().y if content else size.y
+	if _is_docked():
+		# acoplado: se desplaza el inspector; una barra propia lo ensanchaba
+		# y sobresalía por la derecha
+		_scroll.custom_minimum_size.y = want
+		return
 	var room := vp.y - 16.0
+	# Espacio REAL: desde donde lo coloca su contenedor (bajo la barra de
+	# arriba) hasta el borde inferior. Con la ventana entera, el gestor lo
+	# volvía a bajar y sobresalía por abajo (1024×600 al 85 %).
+	var frame_pad := maxf(size.y - _scroll.size.y, 0.0)
+	var below := vp.y - 8.0 - global_position.y - frame_pad
+	if below >= 240.0:
+		room = minf(room, below + 4.0)
 	_scroll.custom_minimum_size.y = minf(want, room - 4.0)
 	reset_size()
 	var r := get_global_rect()
@@ -739,6 +752,12 @@ func _keep_on_screen() -> void:
 		dy = 8.0 - r.position.y
 	if dy != 0.0:
 		global_position.y += dy
+	_last_fit_y = global_position.y
+
+## Acoplado en el inspector (Modern): lo coloca y desplaza su contenedor.
+func _is_docked() -> bool:
+	var p := get_parent()
+	return p != null and p.get_parent() is ToolPanelDock
 
 func _set_pressure(prop: String, v: Variant) -> void:
 	if _syncing:
@@ -765,6 +784,10 @@ func _sync_pressure_ui(tool) -> void:
 func _process(_dt: float) -> void:
 	if not visible or not is_instance_valid(_pressure_bar):
 		return
+	# Su contenedor lo ha movido en vertical (p. ej. bajo la barra de Smart):
+	# recalcular el alto para que no sobresalga por abajo.
+	if absf(global_position.y - _last_fit_y) > 1.0 and not _is_docked():
+		_keep_on_screen()
 	var tool = _get_brush_tool()
 	if tool == null:
 		_pressure_status.text = tr("Pincel no activo")

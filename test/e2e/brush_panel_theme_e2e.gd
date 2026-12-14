@@ -53,7 +53,18 @@ func extra_checks(panel: Control, theme: String, mode: String) -> void:
 	await frames(4)
 	var vp: Vector2 = root.get_visible_rect().size
 	var pr: Rect2 = panel.get_global_rect()
-	check("%s/%s: el panel cabe entero en la ventana" % [theme, mode], pr.position.y >= 0.0 and pr.end.y <= vp.y + 0.5 and pr.position.x >= 0.0 and pr.end.x <= vp.x + 0.5, "%s en %s" % [pr, vp])
+	if mode == "modern":
+		# acoplado en el inspector, que se desplaza: basta con que quepa a lo
+		# ancho y que el inspector pueda llevarlo a la vista
+		var isc: ScrollContainer = null
+		var a: Node = panel.get_parent()
+		while a and isc == null:
+			if a is ScrollContainer:
+				isc = a
+			a = a.get_parent()
+		check("%s/%s: el panel cabe a lo ancho y el inspector lo desplaza" % [theme, mode], pr.position.x >= 0.0 and pr.end.x <= vp.x + 0.5 and isc != null, "%s en %s" % [pr, vp])
+	else:
+		check("%s/%s: el panel cabe entero en la ventana" % [theme, mode], pr.position.y >= 0.0 and pr.end.y <= vp.y + 0.5 and pr.position.x >= 0.0 and pr.end.x <= vp.x + 0.5, "%s en %s" % [pr, vp])
 	var last := panel.find_child("FieldPressureSmooth", true, false) as Control
 	var sc := panel.find_child("Scroll", true, false) as ScrollContainer
 	var reach := last != null and (pr.encloses(last.get_global_rect()) or (sc != null and sc.get_v_scroll_bar().visible))

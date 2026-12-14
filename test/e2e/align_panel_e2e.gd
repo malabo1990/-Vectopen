@@ -80,9 +80,20 @@ func _run() -> void:
 		api.select([a, b, c])
 		await K.frames(8)
 		var p := panel()
-		if mode == "modern" and p == null:
-			# Modern: sección del inspector
-			pass
+		# Ya no se abre solo al elegir varios (AUTO_OPEN desactivado
+		# 2026-12-14): se abre como lo haría el usuario.
+		if p == null and mode == "professional":
+			var bp := root.find_child("BtnAlignPopover", true, false) as Button
+			if bp:
+				bp.pressed.emit()
+				await K.frames(6)
+			p = panel()
+		elif p == null and mode == "smart":
+			for n in root.find_children("*", "Control", true, false):
+				if n.get_script() and String(n.get_script().resource_path).ends_with("panel_align_smart.gd"):
+					(n as Control).visible = true
+			await K.frames(6)
+			p = panel()
 		K.check("%s: el panel Alinear y distribuir está a la vista" % mode, p != null)
 		if p == null:
 			continue
@@ -141,7 +152,8 @@ func _run() -> void:
 		if mode == "smart":
 			api.select([a])
 			await K.frames(6)
-			K.check("smart: con un solo objeto el panel se cierra (se abrió solo)", panel() == null)
+			# abierto por el usuario (ya no se abre solo): no se cierra por bajar a 1
+			K.check("smart: abierto a mano, sigue abierto con un solo objeto", panel() != null)
 	_restore_align_to()
 	print("RESULT: %s" % ("OK" if K.fails == 0 else "%d FAIL" % K.fails))
 	quit(1 if K.fails else 0)

@@ -115,7 +115,7 @@ func _run() -> void:
 			var m = ps.get("_drop_marker")
 			marker_seen[0] = m != null and (m as Control).visible)
 	check("durante el arrastre se ve la marca de inserción", marker_seen[0])
-	check("arrastrar reordena (Efectos primero)", ps.tab_order("b") == ["Efectos", "Transformar", "Texto"], str(ps.tab_order("b")))
+	check("arrastrar reordena (Efectos primero)", ps.tab_order("b") == ["Efectos", "Transformar", "Texto", "Patrones"], str(ps.tab_order("b")))
 	check("la pestaña activa no cambia", ps._tab_b == 1 and active_page.visible, "tab_b=%d" % ps._tab_b)
 	await shot("reordenado")
 	# ── Flotar ───────────────────────────────────────────────────────────────
@@ -135,7 +135,7 @@ func _run() -> void:
 	ps._rebuild()
 	await frames(12)
 	ps = studio()
-	check("tras reconstruir conserva el orden", ps.tab_order("b") == ["Efectos", "Transformar", "Texto"], str(ps.tab_order("b")))
+	check("tras reconstruir conserva el orden", ps.tab_order("b") == ["Efectos", "Transformar", "Texto", "Patrones"], str(ps.tab_order("b")))
 	check("tras reconstruir sigue flotando", ps.is_tab_floating("Muestras"))
 	win = root.find_child("ProTab_Muestras", true, false) as Window
 	check("la ventana flotante vuelve con su nombre", win != null)
@@ -153,7 +153,7 @@ func _run() -> void:
 		check("acoplada con el mismo nodo de página", is_instance_valid(page_now) and ps._pages_a[1] == page_now and not (page_now.get_parent() is Window) and page_now.is_visible_in_tree())
 	var cf := ConfigFile.new()
 	cf.load(TABS_CFG)
-	check("lo guardado: orden y ninguna flotante", str(cf.get_value("order", "b", [])) == str(["Efectos", "Transformar", "Texto"]) and (cf.get_value("float", "tabs", {}) as Dictionary).is_empty(), "%s / %s" % [cf.get_value("order", "b", []), cf.get_value("float", "tabs", {})])
+	check("lo guardado: orden y ninguna flotante", str(cf.get_value("order", "b", [])) == str(["Efectos", "Transformar", "Texto", "Patrones"]) and (cf.get_value("float", "tabs", {}) as Dictionary).is_empty(), "%s / %s" % [cf.get_value("order", "b", []), cf.get_value("float", "tabs", {})])
 	await shot("reacoplado")
 	_finish(ui_backup, tabs_backup)
 

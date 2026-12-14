@@ -93,8 +93,10 @@ func open_tool(mode: String) -> void:
 		if bar.size() > 0:
 			bar[0]._buttons[TOOL_ID].pressed.emit()
 	else:
+		# el botón abre Y CIERRA el panel: solo pulsar si está cerrado
+		var p0 := find_panel()
 		var b := current_scene.find_child("button_tool" + TOOL_ID, true, false) as Button
-		if b:
+		if b and not (p0 and p0.is_visible_in_tree()):
 			b.pressed.emit()
 	await frames(10)
 	if cv and cv.current_tool == null:

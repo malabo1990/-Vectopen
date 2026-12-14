@@ -151,8 +151,10 @@ func checks_new(mode: String, what: String, before: Array, img0: Image, zone: Re
 
 func draw_brush(mode: String) -> Node:
 	await select_tool(mode, "brush")
-	var a := free_point(Vector2(0.30, 0.40))
-	var b := free_point(Vector2(0.50, 0.55))
+	# zona libre en los tres modos: en Pro el panel del pincel flota junto a
+	# Capas (x≈354–664) y en Smart a la derecha (x≈1115–1425)
+	var a := free_point(Vector2(0.40, 0.40))
+	var b := free_point(Vector2(0.55, 0.55))
 	var zone := Rect2i(Vector2i(a) - Vector2i(30, 30), Vector2i(b - a) + Vector2i(60, 60))
 	var before := shapes()
 	var img0 := await grab()

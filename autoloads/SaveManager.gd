@@ -26,6 +26,7 @@ var _quit_after_save := false
 ## miles de figuras) guardar cuesta segundos: se espacia para que el
 ## autoguardado no ocupe más de ~1/8 del tiempo de trabajo.
 var _last_autosave_ms := 0
+var _mod_serial := 0   # sube con cada cambio: un guardado en segundo plano no borra cambios posteriores
 
 func _ready() -> void:
 	load_prefs()
@@ -93,8 +94,42 @@ func _on_autosave_timeout() -> void:
 			_autosave_timer.start(1.0)
 			return
 	var t0 := Time.get_ticks_msec()
+	if _autosave_in_background(t0):
+		return
 	autosave_now()
 	_last_autosave_ms = Time.get_ticks_msec() - t0
+
+## Documento .vtp con nombre: comprimir y escribir en OTRO HILO (500 000
+## figuras: antes ~6 s con la app congelada; ahora ~1 s de reunir datos).
+func _autosave_in_background(t0: int) -> bool:
+	if current_path == "" or current_path.get_extension().to_lower() != "vtp":
+		return false
+	var pm := get_node_or_null("/root/ProjectManager")
+	if pm == null or not pm.has_method("save_project_async"):
+		return false
+	var CS = load("res://scripts/canvas/canvas_serializer.gd")
+	if CS.is_async_saving():
+		_autosave_timer.start(1.0)
+		return true
+	var serial := _mod_serial
+	var path := current_path
+	return pm.save_project_async(path, func(saved: String) -> void:
+		_last_autosave_ms = Time.get_ticks_msec() - t0
+		if saved.is_empty():
+			var ge := get_node_or_null("/root/GlobalEvents")
+			if ge and ge.has_signal("user_notice"):
+				ge.user_notice.emit("error", "No se pudo guardar «%s». El documento sigue con cambios sin guardar." % path.get_file())
+			return
+		current_path = saved
+		project_saved.emit(saved)
+		# Cambios hechos MIENTRAS se guardaba: siguen pendientes.
+		if _mod_serial == serial:
+			is_modified = false
+			if _autosave_timer:
+				_autosave_timer.stop()
+			save_state_changed.emit(false)
+		elif autosave_enabled and _autosave_timer:
+			_autosave_timer.start(_autosave_delay()))
 
 ## Espera tras el último cambio: 2 s normalmente; más si guardar es lento.
 func _autosave_delay() -> float:
@@ -117,6 +152,9 @@ func _notification(what: int) -> void:
 ## pregunta Guardar / No guardar / Cancelar. Antes de preguntar deja una copia
 ## en Recuperar por si el sistema cierra la app de golpe (apagado).
 func request_quit() -> void:
+	# Un autoguardado en segundo plano termina antes de salir (si no, el
+	# archivo quedaría a medias en el .tmp).
+	load("res://scripts/canvas/canvas_serializer.gd").flush_async()
 	if not is_modified:
 		get_tree().quit()
 		return
@@ -304,6 +342,7 @@ func _clean_canvas_for_new_project() -> void:
 		canvas.queue_redraw()
 
 func mark_modified() -> void:
+	_mod_serial += 1
 	is_modified = true
 	save_state_changed.emit(true)
 	if autosave_enabled and _autosave_timer and _autosave_timer.is_inside_tree():

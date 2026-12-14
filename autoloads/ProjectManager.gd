@@ -272,6 +272,36 @@ func save_project(path: String = "") -> String:
 	return ""
 
 
+func _doc_header() -> Dictionary:
+	return {
+		"version": 3,
+		"project": project.serialize(),
+		"session": SessionManager.session.serialize(),
+		"timestamp": Time.get_unix_time_from_system(),
+		"app_version": "Vectopen 1.0",
+	}
+
+## Guardar SIN congelar la app (autoguardado de documentos grandes): la
+## compresión y la escritura van en otro hilo; `done(ruta)` llega en el hilo
+## principal ("" si falló). Solo para .vtp; devuelve false si no pudo empezar
+## (entonces se puede usar save_project normal).
+func save_project_async(path: String, done: Callable) -> bool:
+	if not project:
+		return false
+	var save_path := normalized_doc_path(path if not path.is_empty() else project.file_path)
+	if save_path.is_empty() or not save_path.ends_with(DOC_EXT):
+		return false
+	var c := _canvas_container()
+	if c == null:
+		return false
+	return _CanvasSerializer.write_vtc_async(save_path, c, _doc_header(), func(ok: bool) -> void:
+		if ok and project:
+			project.file_path = save_path
+			is_project_modified = false
+			if GlobalEvents:
+				GlobalEvents.emit_safe("data_project_saved")
+		done.call(save_path if ok else ""))
+
 func _save_to_path(path: String) -> bool:
 	if not project:
 		return false
@@ -279,13 +309,7 @@ func _save_to_path(path: String) -> bool:
 	# Asegurar extensión
 	path = normalized_doc_path(path)
 
-	var header := {
-		"version": 3,
-		"project": project.serialize(),
-		"session": SessionManager.session.serialize(),
-		"timestamp": Time.get_unix_time_from_system(),
-		"app_version": "Vectopen 1.0",
-	}
+	var header := _doc_header()
 
 	# .vtc = contenedor ZIP (manifest.json + un chunk por artboard) → lazy-read
 	# a nivel de archivo. El contenido real del lienzo son los NODOS de escena

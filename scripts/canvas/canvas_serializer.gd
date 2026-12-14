@@ -716,39 +716,87 @@ static func _grad_from_dict(gd: Dictionary) -> Gradient:
 ## `rebase_lazy` = false para copias (recuperación): las páginas sin cargar
 ## siguen leyendo del documento original.
 static func write_vtc(path: String, container: Node, header_extra: Dictionary = {}, rebase_lazy := true) -> bool:
-	if not is_instance_valid(container):
+	flush_async()   # un autoguardado en curso termina antes (mismo .tmp)
+	var job := _vtc_prepare(path, container, header_extra)
+	if job.is_empty():
 		return false
-	# PASO 1: reunir los bytes COMPRIMIDOS de cada chunk (todavía sin tocar el
-	# archivo destino, por si guardamos sobre el mismo path).
+	_vtc_compress_write(job)
+	return _vtc_commit(job, rebase_lazy)
+
+## Igual que write_vtc, pero COMPRIME Y ESCRIBE EN OTRO HILO (autoguardado de
+## documentos enormes: 500 000 figuras = 4,7 s solo de gzip, con la app
+## congelada). Reunir los datos y reemplazar el archivo siguen en el hilo
+## principal (rápido); el formato del archivo no cambia. `done(ok)` se llama
+## en el hilo principal. Devuelve false si no pudo empezar.
+static var _async_busy := false
+static var _async_job: Dictionary = {}
+static func write_vtc_async(path: String, container: Node, header_extra: Dictionary, done: Callable, rebase_lazy := true) -> bool:
+	if _async_busy:
+		return false
+	var job := _vtc_prepare(path, container, header_extra)
+	if job.is_empty():
+		return false
+	_async_busy = true
+	var th := Thread.new()
+	job["thread"] = th
+	job["rebase"] = rebase_lazy
+	job["done_cb"] = done
+	_async_job = job
+	th.start(func() -> void:
+		_vtc_compress_write(job)
+		_vtc_async_done.call_deferred(job, rebase_lazy, done))
+	return true
+
+static func is_async_saving() -> bool:
+	return _async_busy
+
+static func _vtc_async_done(job: Dictionary, rebase_lazy: bool, done: Callable) -> void:
+	if bool(job.get("finished", false)):
+		return   # ya lo cerró flush_async
+	job["finished"] = true
+	var th: Thread = job.get("thread")
+	if th:
+		th.wait_to_finish()
+	var ok := _vtc_commit(job, rebase_lazy)
+	_async_busy = false
+	_async_job = {}
+	if done.is_valid():
+		done.call(ok)
+
+## Espera a que termine el guardado en segundo plano (si lo hay) y lo cierra.
+static func flush_async() -> void:
+	if _async_busy and not _async_job.is_empty():
+		_vtc_async_done(_async_job, bool(_async_job.get("rebase", true)), _async_job.get("done_cb", Callable()))
+
+## FASE 1 (hilo principal): reunir los datos de cada página. Las páginas sin
+## tocar aportan sus bytes ya comprimidos; las demás, su JSON sin comprimir.
+static func _vtc_prepare(path: String, container: Node, header_extra: Dictionary) -> Dictionary:
+	if not is_instance_valid(container):
+		return {}
 	var arts: Array = []          # {name,pos,size} por artboard
-	var comp_chunks: Array = []   # PackedByteArray comprimido, en orden
-	var raw_lens: Array = []      # tamaño sin comprimir de cada chunk
+	var chunks: Array = []        # [bytes, raw_len, ya_comprimido]
 	var lazy_abs: Array = []      # artboard → seguirá perezoso tras guardar
 	var loose: Array = []
 	for child in container.get_children():
 		if child is ArtboardEditor:
-			var pair := _artboard_chunk_compressed(child)   # [comp_bytes, raw_len] o []
-			if pair.is_empty():
+			var part := _artboard_chunk_parts(child)
+			if part.is_empty():
 				# No se pudo leer la página del archivo original: NO guardar
 				# (guardar la escribiría vacía y se perdería para siempre).
 				_notice("error", "No se pudo guardar: la página «%s» no se puede leer del archivo original. El documento no se ha modificado." % child.name)
-				return false
+				return {}
 			arts.append({
 				"name": String(child.name),
 				"pos": [child.position.x, child.position.y],
 				"size": [child.artboard_size.x, child.artboard_size.y],
 				"page": _page_props(child).get("page", {}),
 			})
-			comp_chunks.append(pair[0])
-			raw_lens.append(pair[1])
+			chunks.append(part)
 			lazy_abs.append(child if (child.is_dormant and not child.get_lazy_source().is_empty()) else null)
 		elif child is Node2D:
 			var e := _serialize_element(child)
 			if not e.is_empty():
 				loose.append(e)
-	close_reader_cache()   # soltar el handle de lectura antes de reemplazar
-
-	# Manifest con los offsets ya calculados (dentro de la región de datos).
 	var manifest := header_extra.duplicate(true)
 	manifest["v"] = V
 	manifest["loose"] = loose
@@ -772,26 +820,42 @@ static func write_vtc(path: String, container: Node, header_extra: Dictionary = 
 		manifest["patterns"] = _pt
 	else:
 		manifest.erase("patterns")
+	return {"path": path, "arts": arts, "chunks": chunks, "lazy_abs": lazy_abs,
+		"manifest": manifest, "ok": false, "err": ""}
+
+## FASE 2 (cualquier hilo: sin nodos ni señales): comprimir lo que falte y
+## escribir el temporal junto al destino, comprobando su tamaño.
+static func _vtc_compress_write(job: Dictionary) -> void:
+	var path: String = job["path"]
+	var comp_chunks: Array = []
 	var headers: Array = []
 	var off := 0
+	var arts: Array = job["arts"]
+	var chunks: Array = job["chunks"]
 	for i in arts.size():
-		var h: Dictionary = arts[i]
+		var part: Array = chunks[i]
+		var bytes: PackedByteArray = part[0] if bool(part[2]) else (part[0] as PackedByteArray).compress(_COMP)
+		comp_chunks.append(bytes)
+		var h: Dictionary = (arts[i] as Dictionary).duplicate()
 		h["off"] = off
-		h["len"] = comp_chunks[i].size()
-		h["rlen"] = raw_lens[i]
+		h["len"] = bytes.size()
+		h["rlen"] = int(part[1])
 		headers.append(h)
-		off += comp_chunks[i].size()
+		off += bytes.size()
+	job["chunks"] = []   # soltar la memoria sin comprimir cuanto antes
+	var manifest: Dictionary = job["manifest"]
 	manifest["artboards"] = headers
-
-	# PASO 2: guardado ATÓMICO. Se escribe un temporal junto al destino, se
-	# comprueba, y solo entonces reemplaza al archivo. Si algo falla (disco
+	job["headers"] = headers
+	# Guardado ATÓMICO: se escribe un temporal junto al destino, se comprueba
+	# y solo entonces (fase 3) reemplaza al archivo. Si algo falla (disco
 	# lleno, corte de luz, cuelgue) el documento anterior sigue intacto.
 	var mbytes := JSON.stringify(manifest).to_utf8_buffer().compress(_COMP)
 	var tmp := path + ".tmp"
+	job["tmp"] = tmp
 	var f := FileAccess.open(tmp, FileAccess.WRITE)
 	if f == null:
-		_notice("error", "No se pudo guardar en «%s» (%s)." % [path.get_file(), error_string(FileAccess.get_open_error())])
-		return false
+		job["err"] = "No se pudo guardar en «%s» (%s)." % [path.get_file(), error_string(FileAccess.get_open_error())]
+		return
 	f.store_buffer(_MAGIC.to_ascii_buffer())
 	f.store_32(mbytes.size())
 	f.store_buffer(mbytes)
@@ -801,18 +865,41 @@ static func write_vtc(path: String, container: Node, header_extra: Dictionary = 
 	var write_err := f.get_error()
 	f.close()
 	var expected := 8 + mbytes.size() + off
-	if write_err != OK or not _vtc_file_ok(tmp, expected, headers.size()):
+	job["expected"] = expected
+	var size_ok := false
+	var rf := FileAccess.open(tmp, FileAccess.READ)
+	if rf:
+		size_ok = rf.get_length() == expected and rf.get_buffer(4).get_string_from_ascii() == _MAGIC
+		rf.close()
+	if write_err != OK or not size_ok:
+		DirAccess.remove_absolute(tmp)
+		job["err"] = "No se pudo guardar «%s»: la escritura no se completó (¿disco lleno?). El documento anterior no se ha modificado." % path.get_file()
+		return
+	job["ok"] = true
+
+## FASE 3 (hilo principal): reemplazar el archivo y apuntar las páginas que
+## siguen sin cargar a sus nuevas posiciones.
+static func _vtc_commit(job: Dictionary, rebase_lazy: bool) -> bool:
+	var path: String = job["path"]
+	if not bool(job.get("ok", false)):
+		if String(job.get("err", "")) != "":
+			_notice("error", job["err"])
+		return false
+	var tmp: String = job["tmp"]
+	var headers: Array = job["headers"]
+	if not _vtc_file_ok(tmp, int(job.get("expected", -1)), headers.size()):
 		DirAccess.remove_absolute(tmp)
 		_notice("error", "No se pudo guardar «%s»: la escritura no se completó (¿disco lleno?). El documento anterior no se ha modificado." % path.get_file())
 		return false
+	close_reader_cache()   # soltar el handle de lectura antes de reemplazar
 	if _replace_file(tmp, path) != OK:
 		DirAccess.remove_absolute(tmp)
 		_notice("error", "No se pudo reemplazar «%s». El documento anterior no se ha modificado." % path.get_file())
 		return false
-
-	# PASO 3: las páginas que siguen sin cargar apuntan ahora al archivo NUEVO
-	# (sus posiciones han cambiado). Antes se quedaban con las viejas y al
+	# Las páginas que siguen sin cargar apuntan ahora al archivo NUEVO (sus
+	# posiciones han cambiado). Antes se quedaban con las viejas y al
 	# despertarlas o volver a guardar salían vacías.
+	var lazy_abs: Array = job["lazy_abs"]
 	for i in (lazy_abs.size() if rebase_lazy else 0):
 		var ab = lazy_abs[i]
 		if ab != null and is_instance_valid(ab):
@@ -870,16 +957,23 @@ static func _notice(level: String, msg: String) -> void:
 ## [bytes comprimidos, tamaño sin comprimir] del chunk de un artboard.
 ## Página intacta y perezosa → se copia el chunk comprimido tal cual (O(1)).
 static func _artboard_chunk_compressed(ab: ArtboardEditor) -> Array:
+	var part := _artboard_chunk_parts(ab)
+	if part.is_empty():
+		return []
+	return [part[0] if bool(part[2]) else (part[0] as PackedByteArray).compress(_COMP), part[1]]
+
+## [bytes, tamaño sin comprimir, ya_comprimido] del chunk de una página.
+static func _artboard_chunk_parts(ab: ArtboardEditor) -> Array:
 	# Página dañada al abrir y sin contenido nuevo: se conservan SUS bytes
 	# originales tal cual (no se sustituye por una página vacía).
 	if ab.is_damaged() and ab.damaged_raw().size() > 0 and serialize_elements(ab).is_empty():
-		return [ab.damaged_raw(), ab.damaged_rlen()]
+		return [ab.damaged_raw(), ab.damaged_rlen(), true]
 	if ab.is_dormant and ab.has_method("get_lazy_source"):
 		var src: Dictionary = ab.get_lazy_source()
 		if not src.is_empty() and src.get("len", 0) > 0:
 			var comp := read_vtc_chunk_compressed(src.get("vtc", ""), src.get("off", 0), src.get("len", 0))
 			if comp.size() == int(src.get("len", 0)):
-				return [comp, int(src.get("rlen", 0))]   # copia cruda
+				return [comp, int(src.get("rlen", 0)), true]   # copia cruda
 			return []   # no se puede leer del original → no guardar (ver write_vtc)
 	var elements: Array
 	if ab.is_dormant:
@@ -889,11 +983,11 @@ static func _artboard_chunk_compressed(ab: ArtboardEditor) -> Array:
 		elements.append_array(ab.pending_wake_data())
 	elif _has_bulk(ab):
 		var rawj := serialize_elements_json(ab).to_utf8_buffer()
-		return [rawj.compress(_COMP), rawj.size()]
+		return [rawj, rawj.size(), false]
 	else:
 		elements = serialize_elements(ab)
 	var raw := JSON.stringify(elements).to_utf8_buffer()
-	return [raw.compress(_COMP), raw.size()]
+	return [raw, raw.size(), false]
 
 ## Como serialize_elements pero ya en texto JSON: los LOTES aportan su trozo
 ## de JSON guardado tal cual (500 000 figuras: sin convertir una a una).

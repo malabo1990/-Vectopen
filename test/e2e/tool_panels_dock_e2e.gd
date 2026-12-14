@@ -64,7 +64,8 @@ func _run() -> void:
 			await frames(10)
 			var r := panel.get_global_rect()
 			var parent_name := String(panel.get_parent().name)
-			if mode == "smart":
+			# Smart y Pro (estilo Affinity, 2026-12-05): flotan junto a Capas
+			if mode == "smart" or mode == "professional":
 				check("%s: %s flota en la columna Herramientas" % [mode, key],
 					parent_name == "Herramientas" and panel.is_visible_in_tree(), parent_name)
 				check("%s: %s conserva su marco flotante" % [mode, key],
@@ -78,7 +79,7 @@ func _run() -> void:
 			panel.visible = false
 			await frames(5)
 		# Sin herramienta abierta, la sección Herramienta no ocupa sitio.
-		if mode != "smart":
+		if mode == "modern":
 			var docks := 0
 			var any_dock_visible := false
 			for d in root.find_children("*", "VBoxContainer", true, false):

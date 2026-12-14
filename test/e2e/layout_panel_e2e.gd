@@ -129,7 +129,9 @@ func _run() -> void:
 		await K.frames(4)
 		K.check("%s: un Ctrl+Z deshace el arrastre entero" % mode, absf(items[1].global_position.x - x1_before) < 1.0, "%.1f vs %.1f" % [items[1].global_position.x, x1_before])
 		# alineación cruzada: centro
-		await press(p, "cross_center")
+		# matriz 3×3 (antes botones «cross_*»): en Fila, la vertical es la
+		# alineación cruzada → celda izquierda/centro
+		await press(p, "AlignCell_0_1")
 		K.check("%s: alineación cruzada «centro»" % mode, String(AL.read_prop(g, "layout_cross")) == "center")
 		# quitar contenedor
 		await press(p, "Release")
