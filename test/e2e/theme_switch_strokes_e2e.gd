@@ -67,7 +67,10 @@ func _run() -> void:
 	if menu == null:
 		quit(1)
 		return
-	for tip in ["Oscuro", "Claro", "Oscuro"]:
+	# nombres reales de los temas (el claro se llama «Blanco»)
+	var lbl_dark: String = tr(String(tm.THEME_LABELS.get("dark", "Dark")))
+	var lbl_light: String = tr(String(tm.THEME_LABELS.get("light", "Blanco")))
+	for tip in [lbl_dark, lbl_light, lbl_dark]:
 		menu._build_theme_switcher()
 		await frames(2)
 		var b: Button = null
@@ -81,7 +84,7 @@ func _run() -> void:
 		b.pressed.emit()
 		await frames(3)
 		var dt := Time.get_ticks_msec() - t0
-		var want := "dark" if tip == "Oscuro" else "light"
+		var want := "dark" if tip == lbl_dark else "light"
 		check("tema «%s» aplicado sin congelarse" % tip, tm.current_mode == want and dt < 3000, "%s, %d ms" % [tm.current_mode, dt])
 	print("RESULT: %s" % ("OK" if fails == 0 else "%d FAIL" % fails))
 	quit(1 if fails else 0)

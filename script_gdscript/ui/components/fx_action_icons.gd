@@ -14,17 +14,22 @@
 # =============================================================================
 extends HBoxContainer
 
+const GROUP := &"vectopen_fx_action_icons"
+
 const InspectorFxSections = preload("res://script_gdscript/ui/components/inspector_fx_sections.gd")
 
 ## [id, icono, texto de ayuda, sección del inspector, pestaña de Smart]
 const ITEMS := [
+	# Filtros: ocultos en el inspector si el objeto no tiene ninguno; este
+	# icono (o «Filtros…» del menú + de Efectos) los abre (2026-12-14)
+	["filters", "res://icon/UI/filter-list.svg", "Filtros", InspectorFxSections.FILTERS, "ButtonFilters"],
 	["material", "res://icon/UI/menu/mat_gold.svg", "Material", InspectorFxSections.MATERIAL, "ButtonMaterial"],
 	["shader", "res://icon/UI/circle-spark.svg", "Shader", InspectorFxSections.SHADER, "ButtonShader"],
 	["script", "res://icon/UI/code.svg", "Script", InspectorFxSections.SCRIPT, "ButtonScript"],
 	["vectorize", "res://icon/UI/magic-wand.svg", "Vectorizar", InspectorFxSections.VECTORIZE, "ButtonVectorize"],
 	["plugins", "res://icon/UI/puzzle.svg", "Complementos", InspectorFxSections.SCRIPT, "ButtonScript"],
 ]
-const SECTION_NODE := {"material": "SecMaterial", "shader": "SecShader", "script": "SecScript", "vectorize": "SecVectorize", "plugins": "SecScript"}
+const SECTION_NODE := {"filters": "SecFilters", "material": "SecMaterial", "shader": "SecShader", "script": "SecScript", "vectorize": "SecVectorize", "plugins": "SecScript"}
 
 var buttons := {}               # id → Button
 ## Fábrica de botones del sitio donde se coloca (para que se vean como sus
@@ -42,6 +47,7 @@ static func create(factory: Callable = Callable(), size := Vector2(28, 24)) -> C
 	return s
 
 func _ready() -> void:
+	add_to_group(GROUP)
 	add_theme_constant_override("separation", 4)
 	for it in ITEMS:
 		var id := String(it[0])
@@ -241,7 +247,7 @@ func _smart_window() -> Control:
 	return _smart_cache
 
 func _smart_host(id: String) -> String:
-	return {"shader": "Shader", "script": "Script", "plugins": "Script", "vectorize": "Vectorizar"}[id]
+	return String({"shader": "Shader", "script": "Script", "plugins": "Script", "vectorize": "Vectorizar", "filters": "Filters", "material": "Material"}.get(id, ""))
 
 func _open_smart(id: String) -> void:
 	var win := _smart_window()

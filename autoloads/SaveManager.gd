@@ -22,6 +22,10 @@ var _autosave_timer: Timer = null
 var _quiet_frames := 0          # abrir / nuevo: el historial se vacía, no es un cambio
 var _quit_dialog: CanvasLayer = null   # unsaved_changes_dialog.gd
 var _quit_after_save := false
+## Lo que tardó el último autoguardado (ms). Con documentos enormes (cientos de
+## miles de figuras) guardar cuesta segundos: se espacia para que el
+## autoguardado no ocupe más de ~1/8 del tiempo de trabajo.
+var _last_autosave_ms := 0
 
 func _ready() -> void:
 	load_prefs()
@@ -82,7 +86,19 @@ func _on_autosave_timeout() -> void:
 	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
 		_autosave_timer.start(0.5)
 		return
+	# Una página aún cargándose por partes: guardar ahora la obligaría a
+	# terminar de golpe (2026-12-14: 4,5 s congelado al abrir 200 000 figuras).
+	for ab in get_tree().get_nodes_in_group("artboards"):
+		if ab.has_method("has_pending_wake") and ab.has_pending_wake():
+			_autosave_timer.start(1.0)
+			return
+	var t0 := Time.get_ticks_msec()
 	autosave_now()
+	_last_autosave_ms = Time.get_ticks_msec() - t0
+
+## Espera tras el último cambio: 2 s normalmente; más si guardar es lento.
+func _autosave_delay() -> float:
+	return maxf(AUTOSAVE_DELAY, _last_autosave_ms * 8.0 / 1000.0)
 
 ## Guarda ya (sin diálogos): en su .vtp si tiene nombre; si no, una copia en
 ## Recuperar. Devuelve la ruta escrita o "".
@@ -291,4 +307,4 @@ func mark_modified() -> void:
 	is_modified = true
 	save_state_changed.emit(true)
 	if autosave_enabled and _autosave_timer and _autosave_timer.is_inside_tree():
-		_autosave_timer.start(AUTOSAVE_DELAY)
+		_autosave_timer.start(_autosave_delay())

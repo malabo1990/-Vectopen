@@ -398,9 +398,14 @@ func _aplicar_tema_panel() -> void:
 
 	var title := find_child("Title", true, false) as Label
 	if title:
-		title.add_theme_color_override("font_color", tm.get_color(S.TEXT_SECONDARY))
+		# título de panel unificado: 13 px, color de texto, sin mayúsculas
+		title.add_theme_color_override("font_color", tm.get_color(S.PANEL_TEXT))
 		title.remove_theme_stylebox_override("normal")
-		title.add_theme_font_size_override("font_size", 12)
+		title.add_theme_font_size_override("font_size", 13)
+		title.uppercase = false
+		if title.text.strip_edges() == title.text.strip_edges().to_upper() and title.text.strip_edges().length() > 1:
+			var tt := title.text.strip_edges()
+			title.text = tt.substr(0, 1) + tt.substr(1).to_lower()
 
 	var barra := find_child("ButtonsBar", true, false)
 	if barra:

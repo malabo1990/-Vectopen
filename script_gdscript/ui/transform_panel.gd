@@ -472,7 +472,10 @@ func _ready() -> void:
 	if ic and ic.has_signal("changed") and not ic.changed.is_connected(_on_props):
 		ic.changed.connect(_on_props)
 	var tm := get_node_or_null("/root/ThemeManager")
-	if tm and tm.has_signal("theme_changed") and not tm.theme_changed.is_connected(_on_theme_changed):
+	if tm and tm.has_method("connect_lazy") and not has_meta("_lazy_theme"):
+		set_meta("_lazy_theme", true)
+		tm.connect_lazy(self, _on_theme_changed.bind(""))   # oculto: al mostrarse
+	elif tm and not tm.has_method("connect_lazy") and tm.has_signal("theme_changed") and not tm.theme_changed.is_connected(_on_theme_changed):
 		tm.theme_changed.connect(_on_theme_changed)
 	_refresh()
 

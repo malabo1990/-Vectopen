@@ -73,11 +73,12 @@ static func style_text(l: Label) -> void:
 static func style_card(pc: PanelContainer) -> void:
 	if not is_instance_valid(pc):
 		return
-	# sección plana: solo una línea fina arriba (como el panel Texto)
+	# sección plana, SIN línea: los apartados se separan solo con aire
+	# (diseño limpio, 2026-12-14)
 	var sb := StyleBoxFlat.new()
 	sb.draw_center = false
-	sb.border_color = ProUIStyle.col("BORDER")
-	sb.border_width_top = 1
+	sb.bg_color = Color(0, 0, 0, 0)
+	sb.border_color = Color(0, 0, 0, 0)
 	sb.content_margin_left = 0
 	sb.content_margin_right = 0
 	sb.content_margin_top = 8

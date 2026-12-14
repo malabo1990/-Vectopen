@@ -176,7 +176,7 @@ func _run() -> void:
 			check("%s: hay iconos de acciones" % mode, ic != null)
 			if ic == null:
 				continue
-			check("%s: los cuatro iconos" % mode, ic.get_child_count() == 4, str(ic.get_child_count()))
+			check("%s: todos los iconos de acciones" % mode, ic.get_child_count() == ic.ITEMS.size(), "%d de %d" % [ic.get_child_count(), ic.ITEMS.size()])
 			check("%s: pegados a Exportar" % mode, export_next_to(ic) != null)
 			for id in IDS:
 				var b := ic.get_node_or_null("Fx_" + id) as Button

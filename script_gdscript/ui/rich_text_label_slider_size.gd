@@ -694,11 +694,11 @@ func _build_font_browser_ui() -> void:
 	header.add_theme_constant_override("separation", 6)
 	var title := Label.new()
 	title.name = "Title"
-	# Título como el de Capas: mayúsculas, 12 px, color secundario.
-	title.text = tr("TIPOGRAFÍAS")
+	# Título de panel unificado: 13 px, color de texto, sin mayúsculas.
+	title.text = tr("Tipografías")
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 12)
+	title.add_theme_font_size_override("font_size", 13)
 	header.add_child(title)
 	_font_count_lbl = Label.new()
 	_font_count_lbl.name = "Count"
@@ -810,13 +810,26 @@ func _place_font_popup() -> void:
 	var popup := get_node_or_null(_FONT_POPUP) as Control
 	if popup == null or not popup.visible:
 		return
+	# Por encima de todo: dentro del inspector de Modern (con desplazamiento,
+	# que recorta lo que sale de su marco) la lista se abría pero no se veía.
+	popup.top_level = true
 	popup.size = Vector2(_FONT_W, _FONT_H)
 	var vp := popup.get_viewport_rect().size
 	var anchor := _menu_anchor().get_global_rect()
+	# Dentro del inspector acoplado de Modern: el hueco se mide desde el MARCO
+	# del inspector (antes quedaba pegado a él), a 10 px.
+	var gap := 8.0
+	var n: Node = get_parent()
+	while n:
+		if n is Control and String(n.name) == "DockedInspector":
+			anchor = (n as Control).get_global_rect()
+			gap = 10.0
+			break
+		n = n.get_parent()
 	var btn := get_node_or_null(_FONT_BTN) as Control
-	var x := anchor.position.x - _FONT_W - 8.0
+	var x := anchor.position.x - _FONT_W - gap
 	if x < 8.0:
-		x = anchor.end.x + 8.0
+		x = anchor.end.x + gap
 	if x + _FONT_W > vp.x - 8.0:
 		x = maxf(8.0, vp.x - _FONT_W - 8.0)
 	var y := (btn.get_global_rect().position.y if btn else anchor.position.y) - 40.0
@@ -1098,7 +1111,7 @@ func _theme_font_browser(tc: Dictionary) -> void:
 		return
 	var title := popup.find_child("Title", true, false) as Label
 	if title:
-		title.add_theme_color_override("font_color", tc["text_secondary"])
+		title.add_theme_color_override("font_color", tc.get("text", tc.get("text_primary", tc["text_secondary"])))
 	if is_instance_valid(_font_count_lbl):
 		_font_count_lbl.add_theme_color_override("font_color", tc["text_secondary"])
 	if is_instance_valid(_font_close_btn):

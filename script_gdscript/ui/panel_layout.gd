@@ -87,7 +87,9 @@ func _ready() -> void:
 				_auto_opened = false
 			_sync_soon())
 	var tm := get_node_or_null("/root/ThemeManager")
-	if tm and tm.has_signal("theme_changed"):
+	if tm and tm.has_method("connect_lazy"):
+		tm.connect_lazy(self, _apply_theme)   # oculto: se re-estila al mostrarse
+	elif tm and tm.has_signal("theme_changed"):
 		tm.theme_changed.connect(func(_m) -> void: _apply_theme())
 	visibility_changed.connect(func() -> void:
 		if visible:

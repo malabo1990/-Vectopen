@@ -74,7 +74,9 @@ func _ready() -> void:
 	_load()
 	rebuild()
 	var tm := get_node_or_null("/root/ThemeManager")
-	if tm and tm.has_signal("theme_changed"):
+	if tm and tm.has_method("connect_lazy"):
+		tm.connect_lazy(self, rebuild)   # oculto: se re-estila al mostrarse
+	elif tm and tm.has_signal("theme_changed"):
 		tm.theme_changed.connect(func(_m) -> void: rebuild())
 
 ## Lugares del sistema que existen en este equipo.

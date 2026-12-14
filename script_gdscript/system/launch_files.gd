@@ -62,7 +62,11 @@ static func open_startup_files(tree: SceneTree) -> int:
 			opened += 1
 			print("Vectopen: abierto desde el sistema: ", f)
 		else:
-			GlobalEvents.emit_safe("user_notice", "error", "No se pudo abrir «%s»: %s" % [f.get_file(), String(res.get("error", ""))])
+			# por ruta, no por nombre global: así compila aunque se cargue
+			# antes que los autoloads (pruebas, herramientas)
+			var ge := tree.root.get_node_or_null("GlobalEvents")
+			if ge:
+				ge.emit_safe("user_notice", "error", "No se pudo abrir «%s»: %s" % [f.get_file(), String(res.get("error", ""))])
 	StartupPhases.perf("abrir archivos del arranque: termina (%d)" % opened)
 	# Recién abierto desde el sistema: nada que guardar todavía.
 	var sm := tree.root.get_node_or_null("SaveManager")

@@ -753,6 +753,8 @@ PÁGINA,PAGE,PÁGINA,PAGE,SEITE,PÁGINA,СТРАНИЦА,页面,ページ,الص
 PÁGINAS,PAGES,PÁGINAS,PAGES,SEITEN,PÁGINAS,СТРАНИЦЫ,页面,ページ,الصفحات,पेज
 Página,Page,Página,Page,Seite,Página,Страница,页面,ページ,الصفحة,पेज
 Párrafo,Paragraph,Párrafo,Paragraphe,Absatz,Parágrafo,Абзац,段落,段落,فقرة,पैराग्राफ़
+Propiedades del objeto,Object properties,Propiedades del objeto,Propriétés de l’objet,Objekteigenschaften,Propriedades do objeto,Свойства объекта,对象属性,オブジェクトのプロパティ,خصائص الكائن,ऑब्जेक्ट गुण
+Filtros…,Filters…,Filtros…,Filtres…,Filter…,Filtros…,Фильтры…,滤镜…,フィルター…,المرشحات…,फ़िल्टर…
 Píxeles,Pixels,Píxeles,Pixels,Pixel,Pixels,Пиксели,像素,ピクセル,بكسلات,पिक्सेल
 Quitar,Remove,Quitar,Retirer,Entfernen,Remover,Убрать,移除,削除,إزالة,हटाएँ
 Quitar de Favoritos,Remove from Favorites,Quitar de Favoritos,Retirer des favoris,Aus Favoriten entfernen,Remover dos Favoritos,Убрать из избранного,从收藏中移除,お気に入りから削除,إزالة من المفضلة,पसंदीदा से हटाएँ
@@ -860,6 +862,7 @@ Switch UI: Pro Panel,Switch UI: Pro,Cambiar interfaz: Pro,Changer d'interface : 
 Switch UI: Smart Panel (Canvas First),Switch UI: Smart (canvas first),Cambiar interfaz: Smart (el lienzo primero),Changer d'interface : Smart (canevas d'abord),Oberfläche wechseln: Smart (Leinwand zuerst),Mudar interface: Smart (tela primeiro),Сменить интерфейс: Smart (холст в центре),切换界面：Smart（画布优先）,UI 切替：Smart（キャンバス優先）,تبديل الواجهة: Smart (اللوحة أولًا),UI बदलें: Smart (पहले कैनवास)
 Sólido,Solid,Sólido,Uni,Vollton,Sólido,Сплошной,纯色,単色,صلب,ठोस
 TIPOGRAFÍAS,FONTS,TIPOGRAFÍAS,POLICES,SCHRIFTEN,FONTES,ШРИФТЫ,字体,フォント,الخطوط,फ़ॉन्ट
+Tipografías,Fonts,Tipografías,Polices,Schriften,Fontes,Шрифты,字体,フォント,الخطوط,फ़ॉन्ट
 Tabloide (Tabloid),Tabloid,Tabloide,Tabloïd,Tabloid,Tabloide,Таблоид,小报 (Tabloid),タブロイド,تابلويد,टैब्लॉइड
 Tamaño de Elemento / Página,Element / page size,Tamaño de elemento / página,Taille de l'élément / page,Element-/Seitengröße,Tamanho do elemento / página,Размер элемента / страницы,元素 / 页面尺寸,要素 / ページのサイズ,حجم العنصر / الصفحة,तत्व / पेज आकार
 Tamaño de fuente,Font size,Tamaño de fuente,Taille de police,Schriftgröße,Tamanho da fonte,Размер шрифта,字号,フォントサイズ,حجم الخط,फ़ॉन्ट आकार

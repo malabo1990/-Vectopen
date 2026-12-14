@@ -20,6 +20,9 @@ var _fields: Dictionary = {}
 var _sections: Array[Control] = []
 var _section_titles: Array[Label] = []
 var _separators: Array[ColorRect] = []
+## Filas que en el inspector de Modern se repiten en Tipografía / Diseño
+var _row_dims: Control = null
+var _row_cols: Control = null
 var _buttons: Array[Button] = []          # botones de icono con estado
 var _action_btns: Array[Button] = []      # acciones (sin estado activo)
 var _align_btns: Array[Button] = []
@@ -77,7 +80,12 @@ func _ready() -> void:
 		ge.data_tool_changed.connect(_on_tool_changed)
 	var tm := get_node_or_null("/root/ThemeManager")
 	if tm and tm.has_signal("theme_changed") and not tm.theme_changed.is_connected(_apply_theme):
-		tm.theme_changed.connect(_apply_theme)
+		if tm.has_method("connect_lazy"):
+			if not has_meta("_lazy_theme"):
+				set_meta("_lazy_theme", true)
+				tm.connect_lazy(self, _apply_theme.bind(""))   # oculto: se re-estila al mostrarse
+		else:
+			tm.theme_changed.connect(_apply_theme)
 	visibility_changed.connect(_on_visibility_sync)
 	_apply_theme()
 	_sync({})
@@ -94,7 +102,7 @@ func _on_selection_size_changed(_count: int) -> void:
 func _apply_theme(_mode: String = "") -> void:
 	for sep in _separators:
 		if is_instance_valid(sep):
-			sep.color = ProUIStyle.col("BORDER")
+			sep.color = Color(0, 0, 0, 0)   # solo aire, sin línea
 	for tl in _section_titles:
 		if is_instance_valid(tl):
 			tl.add_theme_color_override("font_color", ProUIStyle.col("PANEL_TEXT"))
@@ -245,7 +253,9 @@ func _keep_on_screen() -> void:
 func _section(title: String) -> VBoxContainer:
 	if not _sections.is_empty():
 		var sep := ColorRect.new()
-		sep.custom_minimum_size = Vector2(0, 1)
+		# sin línea: solo aire entre apartados (diseño limpio, 2026-12-14)
+		sep.custom_minimum_size = Vector2(0, 4)
+		sep.color = Color(0, 0, 0, 0)
 		sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_separators.append(sep)
 		add_child(sep)
@@ -343,9 +353,11 @@ func _build_ui() -> void:
 	# ── Marco y flujo ──
 	var sec_frame := _section("Marco y flujo")
 	var row_dims := _row(sec_frame)
+	_row_dims = row_dims
 	_num(row_dims, "", "W", 40.0, 4000.0, "Ancho del marco", "width", 1.0, "px")
 	_num(row_dims, "", "H", 20.0, 4000.0, "Alto del marco", "height", 1.0, "px")
 	var row_cols := _row(sec_frame)
+	_row_cols = row_cols
 	_num(row_cols, "txt_columns", "", 1.0, 16.0, "Número de columnas", "columns", 1.0, "")
 	_num(row_cols, "txt_gutter", "", 0.0, 200.0, "Medianil (espacio entre columnas)", "column_gap", 1.0, "px")
 	var row_actions := _row(sec_frame, 4)
@@ -488,4 +500,28 @@ func _sync(props: Dictionary = {}) -> void:
 		_mark(_align_btns, _ALIGNS.find(String(props["text_align"].get("value", "left"))))
 	if props.has("text_valign") and not bool(props["text_valign"].get("mixed", false)):
 		_mark(_valign_btns, _VALIGNS.find(String(props["text_valign"].get("value", "top"))))
+	_dedupe_in_inspector(props)
 	_syncing = false
+
+## Modern (inspector acoplado) con un texto seleccionado: el párrafo, las
+## columnas y el tamaño del marco ya están en Tipografía y en Diseño → aquí
+## solo queda lo de CREAR (modo, acciones, ortografía). Un solo sitio para
+## cada cosa (2026-12-14).
+func _dedupe_in_inspector(props: Dictionary) -> void:
+	var docked := false
+	var n: Node = get_parent()
+	while n:
+		if String(n.name) == "DockedInspector":
+			docked = true
+			break
+		n = n.get_parent()
+	var editing := docked and props.has("text_align")
+	if not _sections.is_empty() and is_instance_valid(_sections[0]):
+		(_sections[0] as Control).visible = not editing
+		if _separators.size() > 0 and is_instance_valid(_separators[0]):
+			_separators[0].visible = not editing
+	for r in [_row_dims, _row_cols]:
+		if is_instance_valid(r):
+			(r as Control).visible = not editing
+	if is_instance_valid(_hint):
+		_hint.visible = not docked

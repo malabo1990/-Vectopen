@@ -86,7 +86,7 @@ func _apply_theme() -> void:
 	var title_lbl := get_node_or_null("MarginContainer/VBoxContainer/Header/Title") as Label
 	if title_lbl:
 		title_lbl.add_theme_color_override("font_color", text_col)
-		title_lbl.add_theme_font_size_override("font_size", 12)
+		title_lbl.add_theme_font_size_override("font_size", 13)   # título de panel unificado
 
 	var reset_all_btn := get_node_or_null("MarginContainer/VBoxContainer/Header/ResetAll") as Button
 	if reset_all_btn:
@@ -867,8 +867,9 @@ func _on_close_pressed() -> void:
 
 func _on_apply_clicked() -> void:
 	_save_prefs()
-	if has_node("/root/GlobalEvents"):
-		GlobalEvents.object_style_changed.emit()
+	var ge := get_node_or_null("/root/GlobalEvents")
+	if ge:
+		ge.object_style_changed.emit()
 
 func _on_toggle_theme() -> void:
 	var tm = get_node_or_null("/root/ThemeManager")

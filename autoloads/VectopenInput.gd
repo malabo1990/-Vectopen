@@ -167,7 +167,9 @@ func _input(event: InputEvent) -> void:
 	# Editor de texto NATIVO editando: UN Escape sale de la edición (como
 	# Illustrator). El editor, con texto seleccionado, se lo quedaba para
 	# quitar la selección y hacía falta un segundo Escape (text_format_e2e).
-	if fo.has_method("is_editing") and fo.is_editing():
+	# (LineEdit / TextEdit también tienen is_editing() en Godot 4.4+: no son
+	# el editor del lienzo; antes Escape no soltaba los campos del inspector)
+	if not (fo is LineEdit or fo is TextEdit or fo is SpinBox) and fo.has_method("is_editing") and fo.is_editing():
 		var canvas := get_tree().get_first_node_in_group("_vectopen_canvas")
 		var tool = canvas.current_tool if canvas and "current_tool" in canvas else null
 		if tool and tool.has_method("handle_input") and tool.handle_input(event):

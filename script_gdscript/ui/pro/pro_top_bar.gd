@@ -49,7 +49,9 @@ func _ready() -> void:
 	resized.connect(_update_responsive)
 	get_viewport().size_changed.connect(_update_responsive)
 	var tm := get_node_or_null("/root/ThemeManager")
-	if tm and tm.has_signal("theme_changed"):
+	if tm and tm.has_method("connect_lazy"):
+		tm.connect_lazy(self, _build)   # fuera de Pro está oculta
+	elif tm and tm.has_signal("theme_changed"):
 		tm.theme_changed.connect(func(_m): _build())
 	var sc := get_tree().root.get_node_or_null("UIScaleService") if get_tree() else null
 	if sc and sc.has_signal("changed"):

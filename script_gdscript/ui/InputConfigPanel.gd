@@ -793,7 +793,7 @@ func _restyle() -> void:
 	add_theme_stylebox_override("panel", sb)
 	if _title:
 		_title.add_theme_color_override("font_color", text)
-		_title.add_theme_font_size_override("font_size", 12)
+		_title.add_theme_font_size_override("font_size", 13)   # título de panel unificado
 	var hover := surface.lerp(text, 0.08)
 	for k in _tabs:
 		var b: Button = _tabs[k]

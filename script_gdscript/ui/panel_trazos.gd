@@ -123,7 +123,11 @@ func _ready() -> void:
 		_on_inspector_changed(ic.current_props())
 
 	var tm := get_node_or_null("/root/ThemeManager")
-	if tm and tm.has_signal("theme_changed"):
+	if tm and tm.has_method("connect_lazy"):
+		if not has_meta("_lazy_theme"):
+			set_meta("_lazy_theme", true)
+			tm.connect_lazy(self, _on_theme_changed.bind(""))   # oculto: al mostrarse
+	elif tm and tm.has_signal("theme_changed"):
 		if not tm.theme_changed.is_connected(_on_theme_changed):
 			tm.theme_changed.connect(_on_theme_changed)
 
@@ -235,7 +239,7 @@ func _aplicar_estilos_generales() -> void:
 	var title := find_child("LabelTitle", true, false) as Label
 	if title:
 		title.add_theme_color_override("font_color", _COLOR_TEXT_PRIMARY)
-		title.add_theme_font_size_override("font_size", 12)
+		title.add_theme_font_size_override("font_size", 13)   # título de panel unificado
 
 	for l in find_children("", "Label", true, false):
 		if l != title and l is Label:

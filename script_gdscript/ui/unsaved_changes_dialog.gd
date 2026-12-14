@@ -64,6 +64,8 @@ func _build() -> void:
 	icon.custom_minimum_size = Vector2(36, 36)
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	# reducido con mipmaps: el logo (200 px) se ve nítido a 22–36 px
+	icon.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	if ResourceLoader.exists("res://icon/logo/logo_vectopen.png"):
 		icon.texture = load("res://icon/logo/logo_vectopen.png")
 	icon.size_flags_vertical = Control.SIZE_SHRINK_BEGIN

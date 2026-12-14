@@ -260,6 +260,12 @@ func _run() -> void:
 	var saved: String = dr.save_project(path)
 	bench("guardar_ms", Time.get_ticks_msec() - t0)
 	bench("archivo_mb", snappedf(FileAccess.get_file_as_bytes(saved).size() / 1048576.0, 0.01) if saved != "" else -1)
+	if OS.has_environment("VECTOPEN_PERF"):
+		# qué temporizadores saltan mientras se abre (parones ajenos al despertar)
+		for tm_n in root.find_children("*", "Timer", true, false):
+			var tn: Timer = tm_n
+			tn.timeout.connect(func() -> void:
+				print("[perf] temporizador %s (t=%d)" % [tn.get_path(), Time.get_ticks_msec()]))
 	t0 = Time.get_ticks_msec()
 	var ok: bool = dr.load_project(saved) if saved != "" else false
 	bench("cargar_archivo_ms", Time.get_ticks_msec() - t0)

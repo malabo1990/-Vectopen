@@ -117,6 +117,15 @@ var _dormant: Array = []
 ## contenido de la página no se lee del .vtc hasta que despierta.
 var _lazy_src: Dictionary = {}
 var _waking_queue: Array = []
+## Cursor de la cola de despertar: lo ya creado es _waking_queue[0.._wake_pos)
+## (antes se copiaba la cola entera con slice en cada fotograma).
+var _wake_pos: int = 0
+## Figuras sencillas por milisegundo al despertar en lotes (se mide y se ajusta)
+var _wake_rate: float = 60.0
+## Tiempo de despertar por fotograma: la interfaz sigue fluida mientras carga
+## (12 ms si se está dibujando/arrastrando; 30 ms en reposo, carga más rápido).
+const WAKE_FRAME_MS := 12.0
+const WAKE_FRAME_IDLE_MS := 30.0
 var _is_edited: bool = false   # tocado desde la última carga (ver streaming/undo)
 var _restoring: bool = false   # true mientras wake()/set_dormant reconstruye
 
@@ -147,12 +156,24 @@ func dormant_content() -> Array:
 ## Elementos guardados de una página dormida (sin leer el archivo: una página
 ## aún sin cargar cuenta 0 hasta que se lee).
 func dormant_count() -> int:
-	return _dormant.size() + _waking_queue.size()
+	return _dormant.size() + _wake_left().size()
 
 func has_pending_wake() -> bool:
-	return not _waking_queue.is_empty()
+	return _wake_pos < _waking_queue.size()
 
 func pending_wake_data() -> Array:
+	return _wake_left()
+
+## Lo que falta por despertar (vacía la cola si ya no queda nada).
+func _wake_left() -> Array:
+	if _wake_pos >= _waking_queue.size():
+		if not _waking_queue.is_empty():
+			_waking_queue = []
+			_wake_pos = 0
+		return []
+	if _wake_pos > 0:
+		_waking_queue = _waking_queue.slice(_wake_pos)
+		_wake_pos = 0
 	return _waking_queue
 
 ## Marca el artboard como dormido con este contenido (usado al CARGAR).
@@ -242,10 +263,14 @@ func sleep() -> void:
 			return
 	# Contenido = figuras instanciadas + las que aún estaban en cola de wake.
 	_dormant = _CS.serialize_elements(self)
-	if not _waking_queue.is_empty():
-		_dormant.append_array(_waking_queue)
+	if has_pending_wake():
+		_dormant.append_array(_wake_left())
 		_waking_queue = []
+		_wake_pos = 0
 		set_process(false)
+	else:
+		_waking_queue = []
+		_wake_pos = 0
 	# Detach inmediato + free diferido: el árbol queda limpio ya (sin choques
 	# de nombres al despertar) y la memoria se libera al final del frame.
 	for child in get_children():
@@ -289,6 +314,7 @@ func wake(immediate: bool = false) -> void:
 		return
 	# Amortizado: encolar y drenar en _process
 	_waking_queue = _dormant
+	_wake_pos = 0
 	_dormant = []
 	set_process(true)
 
@@ -305,40 +331,54 @@ func _post_wake() -> void:
 func wake_now() -> void:
 	if is_dormant:
 		wake(true)
-	elif not _waking_queue.is_empty():
+	elif has_pending_wake():
 		_restoring = true
-		_CS.instantiate_elements(self, _waking_queue)
+		_CS.instantiate_elements(self, _wake_left())
 		_restoring = false
 		_waking_queue = []
+		_wake_pos = 0
 		set_process(false)
 		queue_redraw()
 		_post_wake()
 
 func _process(_delta: float) -> void:
-	if _waking_queue.is_empty():
+	if not has_pending_wake():
+		_waking_queue = []
+		_wake_pos = 0
 		set_process(false)
 		return
-	# Un tramo de figuras sencillas va de una vez en LOTES (es barato).
+	# Un tramo de figuras sencillas va en LOTES, pero solo las que caben en
+	# ~WAKE_FRAME_MS (2026-12-14: tramos fijos de 32 768 congelaban 0,65–1,9 s
+	# cada uno; ahora la interfaz sigue fluida mientras se abre el archivo).
 	var take := WAKE_BUDGET
 	var all_bulk := false
 	if _BulkGeomA.enabled:
-		var run := _BulkGeomA.run_length(_waking_queue, 0, 32768)
+		var budget := WAKE_FRAME_MS if Input.is_anything_pressed() else WAKE_FRAME_IDLE_MS
+		var want := clampi(int(_wake_rate * budget / _BulkGeomA.TILE) * _BulkGeomA.TILE, _BulkGeomA.TILE, 32768)
+		var run := _BulkGeomA.run_length(_waking_queue, _wake_pos, want)
 		if run >= _BulkGeomA.MIN_RUN:
 			take = run
 			all_bulk = true
-	var batch: Array = _waking_queue.slice(0, take)
-	_waking_queue = _waking_queue.slice(take)
-	var _t0 := Time.get_ticks_msec()
+	take = mini(take, _waking_queue.size() - _wake_pos)
+	var batch: Array = _waking_queue.slice(_wake_pos, _wake_pos + take)
+	_wake_pos += take
+	var _t0 := Time.get_ticks_usec()
 	_restoring = true
 	if all_bulk:   # ya comprobadas: directo a los lotes
 		_CS._instantiate_bulk(self, batch, true)
 	else:
 		_CS.instantiate_elements(self, batch)
 	_restoring = false
-	if OS.has_environment("VECTOPEN_PERF") and take > WAKE_BUDGET:
-		print("[perf] despertar %d figuras: %d ms (t=%d)" % [take, Time.get_ticks_msec() - _t0, Time.get_ticks_msec()])
+	var dt_ms := maxf((Time.get_ticks_usec() - _t0) / 1000.0, 0.05)
+	if all_bulk:
+		# media suave de la velocidad real de esta máquina
+		_wake_rate = clampf(lerpf(_wake_rate, take / dt_ms, 0.5), 8.0, 4000.0)
+	if OS.has_environment("VECTOPEN_PERF") and all_bulk:
+		print("[perf] despertar %d figuras: %.1f ms (t=%d)" % [take, dt_ms, Time.get_ticks_msec()])
 	queue_redraw()
-	if _waking_queue.is_empty():
+	if not has_pending_wake():
+		_waking_queue = []
+		_wake_pos = 0
 		set_process(false)
 		_post_wake()
 

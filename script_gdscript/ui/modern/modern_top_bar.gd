@@ -46,7 +46,12 @@ func _connect_events() -> void:
 	var tm = get_node_or_null("/root/ThemeManager")
 	if tm and tm.has_signal("theme_changed"):
 		if not tm.theme_changed.is_connected(_on_theme_changed):
-			tm.theme_changed.connect(_on_theme_changed)
+			if tm.has_method("connect_lazy"):
+				if not has_meta("_lazy_theme"):
+					set_meta("_lazy_theme", true)
+					tm.connect_lazy(self, _on_theme_changed.bind(""))   # oculto: se re-estila al mostrarse
+			else:
+				tm.theme_changed.connect(_on_theme_changed)
 	var sc = get_tree().root.get_node_or_null("UIScaleService") if get_tree() else null
 	if sc and sc.has_signal("icon_scale_changed"):
 		if not sc.icon_scale_changed.is_connected(_on_icon_scale_changed):

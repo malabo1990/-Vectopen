@@ -66,13 +66,15 @@ func _run() -> void:
 			sbs.bg_color.is_equal_approx(Color("1e7d45")) and contrast(sbs.bg_color, bs.get_theme_color("font_color")) >= 4.5)
 		var bc := d.find_child("BtnCancel", true, false) as Button
 		var sbc := bc.get_theme_stylebox("normal") as StyleBoxFlat
-		check("%s: Cancelar con borde ámbar y texto legible (%.1f)" % [theme, contrast(card_bg, bc.get_theme_color("font_color"))],
-			sbc.border_color.is_equal_approx(Color("d99a00")) and contrast(card_bg, bc.get_theme_color("font_color")) >= 4.5)
+		# diseño actual: Cancelar neutro (fondo del tema), texto legible
+		check("%s: Cancelar neutro y texto legible (%.1f)" % [theme, contrast(sbc.bg_color, bc.get_theme_color("font_color"))],
+			contrast(sbc.bg_color, bc.get_theme_color("font_color")) >= 4.5)
 		var bd := d.find_child("BtnDiscard", true, false) as Button
 		var sbd := bd.get_theme_stylebox("normal") as StyleBoxFlat
-		var red_txt: Color = bd.get_theme_color("font_color")
-		check("%s: No guardar en rojo (borde y texto) legible (%.1f)" % [theme, contrast(card_bg, red_txt)],
-			red_txt.r > red_txt.g * 1.5 and sbd.border_color == red_txt and contrast(card_bg, red_txt) >= 4.5)
+		# diseño actual: No guardar = rojo macizo con texto blanco
+		var red_bg: Color = sbd.bg_color
+		check("%s: No guardar rojo macizo legible (%.1f)" % [theme, contrast(red_bg, bd.get_theme_color("font_color"))],
+			red_bg.r > red_bg.g * 1.5 and contrast(red_bg, bd.get_theme_color("font_color")) >= 4.5)
 		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_png(OUT.path_join("%s.png" % theme))
 		var ev := InputEventKey.new()

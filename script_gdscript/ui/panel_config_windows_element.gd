@@ -42,7 +42,8 @@ var preset_buttons: Array[Button]:
 ## UX-22: cuadrícula de tarjetas (miniatura proporcional + nombre + medida),
 ## como el «Nuevo documento» de los editores profesionales.
 const COLUMNS := 3
-const PANEL_SIZE := Vector2(452, 560)
+## Compacto y minimalista (2026-12-14: antes 452 × 560, tarjetas de 128 px).
+const PANEL_SIZE := Vector2(392, 436)
 const MODULE_ICONS := {"papel": "res://icon/UI/preset_paper.svg", "dispositivos": "res://icon/UI/preset_devices.svg",
 	"red_social": "res://icon/UI/preset_social.svg", "logo": "res://icon/UI/preset_logo.svg", "icono": "res://icon/UI/preset_icon.svg"}
 var _grid: GridContainer = null
@@ -133,7 +134,12 @@ func _ready() -> void:
 
 	var tm := get_node_or_null("/root/ThemeManager")
 	if tm and tm.has_signal("theme_changed") and not tm.theme_changed.is_connected(_on_theme_changed):
-		tm.theme_changed.connect(_on_theme_changed)
+		if tm.has_method("connect_lazy"):
+			if not has_meta("_lazy_theme"):
+				set_meta("_lazy_theme", true)
+				tm.connect_lazy(self, _on_theme_changed.bind(""))   # oculto: se re-estila al mostrarse
+		else:
+			tm.theme_changed.connect(_on_theme_changed)
 	_apply_theme_colors()
 
 func _on_theme_changed(_mode: String) -> void:
@@ -142,7 +148,7 @@ func _on_theme_changed(_mode: String) -> void:
 	_populate_presets()
 
 func _apply_theme_colors() -> void:
-	var sb := ProUIStyle.flat(ProUIStyle.col("PANEL_BG"), 12, ProUIStyle.col("BORDER"), 14, 14)
+	var sb := ProUIStyle.flat(ProUIStyle.col("PANEL_BG"), 10, ProUIStyle.col("BORDER"), 12, 12)
 	sb.set_border_width_all(1)
 	sb.shadow_color = Color(0, 0, 0, 0.32 if ProUIStyle.is_dark() else 0.14)
 	sb.shadow_size = 18
@@ -150,7 +156,7 @@ func _apply_theme_colors() -> void:
 	add_theme_stylebox_override("panel", sb)
 	if title_label:
 		title_label.add_theme_color_override("font_color", ProUIStyle.col("PANEL_TEXT"))
-		title_label.add_theme_font_size_override("font_size", 14)
+		title_label.add_theme_font_size_override("font_size", 13)
 	for l in find_children("*", "Label", true, false):
 		if l == title_label or (is_instance_valid(_grid) and _grid.is_ancestor_of(l)):
 			continue
@@ -164,14 +170,14 @@ func _apply_theme_colors() -> void:
 		btn_close.flat = true
 		btn_close.icon = ProUIStyle.icon("res://icon/UI/close.svg", ProUIStyle.col("TEXT_SECONDARY"), 14)
 		btn_close.tooltip_text = tr("Cerrar")
-		btn_close.custom_minimum_size = Vector2(28, 28)
+		btn_close.custom_minimum_size = Vector2(24, 24)
 		btn_close.focus_mode = Control.FOCUS_NONE
 		for st in ["normal", "hover", "pressed", "focus"]:
 			btn_close.add_theme_stylebox_override(st, ProUIStyle.flat(ProUIStyle.col("BUTTON_HOVER") if st == "hover" else Color(0, 0, 0, 0), 6, Color(0, 0, 0, 0)))
 	if search_edit:
 		search_edit.placeholder_text = tr("Buscar tamaño (A4, Instagram, 1080…)")
 		search_edit.right_icon = ProUIStyle.icon("res://icon/UI/input-search.svg", ProUIStyle.col("TEXT_SECONDARY"), 14)
-		search_edit.custom_minimum_size.y = 30
+		search_edit.custom_minimum_size.y = 26
 		for k in ["theme_override_styles/normal", "theme_override_styles/focus"]:
 			pass
 		search_edit.remove_theme_stylebox_override("normal")
@@ -188,7 +194,7 @@ func _apply_theme_colors() -> void:
 			le.remove_theme_stylebox_override("normal")
 			le.remove_theme_stylebox_override("focus")
 			le.remove_theme_color_override("font_color")
-			le.custom_minimum_size = Vector2(76, 28)
+			le.custom_minimum_size = Vector2(68, 26)
 			le.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	if target_option:
 		target_option.remove_theme_stylebox_override("normal")
@@ -200,8 +206,8 @@ func _apply_theme_colors() -> void:
 		var acc := ProUIStyle.col("ACCENT")
 		for st in ["normal", "hover", "pressed"]:
 			var bg: String = {"normal": "BUTTON_BG", "hover": "BUTTON_HOVER", "pressed": "BUTTON_PRESSED"}[st]
-			var sbb := ProUIStyle.flat(ProUIStyle.col(bg), 6, acc, 14, 5)
-			sbb.set_border_width_all(2)
+			var sbb := ProUIStyle.flat(ProUIStyle.col(bg), 6, acc, 12, 4)
+			sbb.set_border_width_all(1)
 			btn_apply_custom.add_theme_stylebox_override(st, sbb)
 		for k in ["font_color", "font_hover_color", "font_pressed_color"]:
 			btn_apply_custom.add_theme_color_override(k, ProUIStyle.col("PANEL_TEXT"))
@@ -217,7 +223,7 @@ func _build_layout() -> void:
 	size = PANEL_SIZE
 	var vb := get_node_or_null("MarginContainer/VBoxContainer") as BoxContainer
 	if vb:
-		vb.add_theme_constant_override("separation", 10)
+		vb.add_theme_constant_override("separation", 8)
 	var mc := get_node_or_null("MarginContainer") as MarginContainer
 	if mc:
 		for side in ["margin_left", "margin_top", "margin_right", "margin_bottom"]:
@@ -232,8 +238,8 @@ func _build_layout() -> void:
 		_grid.name = "PresetsGrid"
 		_grid.columns = COLUMNS
 		_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_grid.add_theme_constant_override("h_separation", 8)
-		_grid.add_theme_constant_override("v_separation", 8)
+		_grid.add_theme_constant_override("h_separation", 6)
+		_grid.add_theme_constant_override("v_separation", 6)
 		presets_container.add_child(_grid)
 	var bar := find_child("ModulesBar", true, false) as BoxContainer
 	if bar:
@@ -250,10 +256,10 @@ func _build_layout() -> void:
 		btn_orientation.flat = false
 		btn_orientation.focus_mode = Control.FOCUS_NONE
 		btn_orientation.alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		btn_orientation.custom_minimum_size = Vector2(112, 28)
+		btn_orientation.custom_minimum_size = Vector2(100, 24)
 		_orient_glyph = _PageThumb.new()
 		_orient_glyph.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_orient_glyph.position = Vector2(8, 5)
+		_orient_glyph.position = Vector2(8, 3)
 		_orient_glyph.size = Vector2(18, 18)
 		btn_orientation.add_child(_orient_glyph)
 
@@ -313,11 +319,14 @@ func _update_tab_styles() -> void:
 		btn.focus_mode = Control.FOCUS_NONE
 		btn.expand_icon = false
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.custom_minimum_size.y = 30
-		btn.add_theme_font_size_override("font_size", 11)
-		btn.set_meta("pro_icon_path", MODULE_ICONS[k])
+		btn.custom_minimum_size = Vector2(0, 24)
+		btn.add_theme_font_size_override("font_size", 10)
+		btn.clip_text = true
+		# solo texto: pestañas limpias que caben en el panel compacto
+		if btn.has_meta("pro_icon_path"):
+			btn.remove_meta("pro_icon_path")
+		btn.icon = null
 		ProUIStyle.style_toggle(btn, on)
-		btn.icon = ProUIStyle.icon(MODULE_ICONS[k], ProUIStyle.col("ACCENT") if on else ProUIStyle.col("TEXT_SECONDARY"), 14)
 
 func _toggle_orientation() -> void:
 	is_landscape = !is_landscape
@@ -407,17 +416,17 @@ func _populate_presets() -> void:
 func _create_preset_card(title: String, subtitle: String, w: float, h: float) -> Button:
 	var btn := Button.new()
 	btn.name = "Preset_" + title.validate_node_name()
-	btn.custom_minimum_size = Vector2(0, 128)
+	btn.custom_minimum_size = Vector2(0, 82)
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	btn.focus_mode = Control.FOCUS_NONE
 	btn.tooltip_text = "%s
 %s" % [title, subtitle]
 	var acc := ProUIStyle.col("ACCENT")
-	var normal := ProUIStyle.flat(ProUIStyle.col("PANEL_SURFACE"), 8, ProUIStyle.col("BORDER"), 6, 6)
-	normal.set_border_width_all(1)
-	var hover := ProUIStyle.flat(ProUIStyle.col("BUTTON_HOVER"), 8, acc, 6, 6)
-	hover.set_border_width_all(2)
+	# sin borde en reposo (minimalista); el acento solo al pasar el ratón
+	var normal := ProUIStyle.flat(ProUIStyle.col("PANEL_SURFACE"), 6, Color(0, 0, 0, 0), 4, 4)
+	var hover := ProUIStyle.flat(ProUIStyle.col("BUTTON_HOVER"), 6, acc, 4, 4)
+	hover.set_border_width_all(1)
 	btn.add_theme_stylebox_override("normal", normal)
 	btn.add_theme_stylebox_override("hover", hover)
 	btn.add_theme_stylebox_override("pressed", hover)
@@ -425,14 +434,14 @@ func _create_preset_card(title: String, subtitle: String, w: float, h: float) ->
 
 	var vb := VBoxContainer.new()
 	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 8)
-	vb.add_theme_constant_override("separation", 3)
+	vb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 6)
+	vb.add_theme_constant_override("separation", 1)
 	btn.add_child(vb)
 	var thumb := _PageThumb.new()
 	thumb.name = "Thumb"
 	thumb.kind = current_module
 	thumb.aspect = h / maxf(w, 1.0)
-	thumb.custom_minimum_size = Vector2(0, 66)
+	thumb.custom_minimum_size = Vector2(0, 36)
 	thumb.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	thumb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vb.add_child(thumb)

@@ -25,6 +25,8 @@ func _init() -> void:
 	logo.custom_minimum_size = LOGO_SIZE
 	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	# reducido con mipmaps: el logo (200 px) se ve nítido a 22–36 px
+	logo.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	logo.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	if ResourceLoader.exists(LOGO):
 		logo.texture = load(LOGO)

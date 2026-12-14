@@ -388,7 +388,7 @@ func _build_ui() -> void:
 	lbl_title = Label.new()
 	lbl_title.text = "Inspector"
 	lbl_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lbl_title.add_theme_font_size_override("font_size", 12)
+	lbl_title.add_theme_font_size_override("font_size", 13)   # título de panel unificado
 	lbl_title.add_theme_color_override("font_color", _C_TEXT)
 	lbl_title.add_theme_font_override("font", _semibold())
 	lbl_title.clip_text = true
@@ -498,10 +498,14 @@ func _build_ui() -> void:
 	extra_group.name = "ExtraGroup"
 	extra_group.add_theme_constant_override("separation", 10)
 	content_container.add_child(extra_group)
-	extra_group.add_child(InspectorExtraProps.create(["corner_style",
-		"is_regular", "poly_angle", "poly_aspect", "inner_corner_radius", "star_angle",
-		"drop_curvature", "text_align", "text_valign", "indent_left", "indent_right", "indent_first",
-		"columns", "column_gap", "light_rotation_x", "light_rotation_y",
+	# 2026-12-14: antes era un bloque SIN cabecera justo debajo de Apariencia
+	# (párrafo, esquinas, luces, tablas…): parecía de Apariencia y no se
+	# plegaba con nada. Ahora: sección propia con título; el párrafo y el
+	# texto avanzado van en Tipografía y las esquinas en Apariencia.
+	extra_group.add_child(_create_section_header("Propiedades del objeto"))
+	var main_props := InspectorExtraProps.create(["is_regular", "poly_angle", "poly_aspect", "inner_corner_radius", "star_angle",
+		"drop_curvature",
+		"light_rotation_x", "light_rotation_y",
 		"path_text_content", "path_text_size", "path_text_spacing",
 		"path_text_align", "path_text_offset", "path_text_start", "path_text_end",
 		"path_text_valign", "path_text_reverse", "path_text_flip",
@@ -514,10 +518,38 @@ func _build_ui() -> void:
 		"lamp_type", "lamp_color", "lamp_energy", "lamp_radius", "lamp_angle", "lamp_falloff", "lamp_mode", "lamp_shadows",
 		"lamp_cone", "lamp_shadow_color", "lamp_shadow_soft", "lamp_shadow_length", "lamp_shadow_fade", "lamp_height", "casts_shadow", "group_shadow_joint",
 		"table_header", "table_zebra", "table_font_size", "table_row_h", "table_border", "table_align",
-		"table_header_bg", "table_header_fg", "table_cell_bg", "table_zebra_bg", "table_text_color", "table_border_color"], "ExtraProps"))
-	extra_group.add_child(_fold("Tipo por esquina", InspectorExtraProps.create(["corner_style_tl", "corner_style_tr", "corner_style_br", "corner_style_bl"], "ExtraCornerTypes")))
+		"table_header_bg", "table_header_fg", "table_cell_bg", "table_zebra_bg", "table_text_color", "table_border_color"], "ExtraProps")
+	extra_group.add_child(main_props)
+	extra_group.visible = false
+	main_props.rows_changed.connect(func(any: bool) -> void:
+		if extra_group.visible != any:
+			extra_group.visible = any
+			if any:
+				_reapply_collapsed.call_deferred())
+	# Esquinas → dentro de Apariencia (en _apply_section_order)
+	_extra_corner = VBoxContainer.new()
+	_extra_corner.name = "ExtraCornerBlock"
+	_extra_corner.add_theme_constant_override("separation", 8)
+	_extra_corner.add_child(InspectorExtraProps.create(["corner_style"], "ExtraCorner"))
+	_extra_corner.add_child(_fold("Tipo por esquina", InspectorExtraProps.create(["corner_style_tl", "corner_style_tr", "corner_style_br", "corner_style_bl"], "ExtraCornerTypes")))
+	content_container.add_child(_extra_corner)
+	# Párrafo + texto avanzado → dentro de Tipografía
+	_extra_text = VBoxContainer.new()
+	_extra_text.name = "ExtraTextBlock"
+	_extra_text.add_theme_constant_override("separation", 8)
+	var par_lbl := Label.new()
+	par_lbl.name = "ParagraphTitle"
+	par_lbl.text = tr("Párrafo")
+	par_lbl.add_theme_font_size_override("font_size", 11)
+	par_lbl.add_theme_color_override("font_color", _C_MUTED)
+	par_lbl.visible = false
+	_extra_text.add_child(par_lbl)
+	var par := InspectorExtraProps.create(["text_align", "text_valign", "indent_left", "indent_right", "indent_first", "columns", "column_gap"], "ExtraParagraph")
+	par.rows_changed.connect(func(any: bool) -> void: par_lbl.visible = any)
+	_extra_text.add_child(par)
 	# dirección, idioma y funciones OpenType: poco usadas → plegadas
-	extra_group.add_child(_fold("Texto avanzado", InspectorExtraProps.create(["text_orientation", "text_direction", "text_language", "ot_liga", "ot_dlig", "ot_smcp", "ot_onum", "ot_tnum", "ot_frac", "ot_zero", "ot_ss01", "ot_swsh"], "ExtraTextAdvanced")))
+	_extra_text.add_child(_fold("Texto avanzado", InspectorExtraProps.create(["text_orientation", "text_direction", "text_language", "ot_liga", "ot_dlig", "ot_smcp", "ot_onum", "ot_tnum", "ot_frac", "ot_zero", "ot_ss01", "ot_swsh"], "ExtraTextAdvanced")))
+	content_container.add_child(_extra_text)
 
 	# ── SECCION E: RELLENO (FILL - FILA COMPACTA) ──
 	_build_fill_section()
@@ -556,7 +588,27 @@ func _build_ui() -> void:
 ## si el objeto no tiene; y el resto de FX) — y al
 ## FINAL los paramétricos y la medida / posición / rotación, que ya se
 ## cambian arrastrando la caja de selección. Exportar, lo último.
+var _extra_corner: VBoxContainer = null
+var _extra_text: VBoxContainer = null
+
 func _apply_section_order() -> void:
+	_place_module_blocks()
+	_apply_section_order_main()
+
+## Bloques que van DENTRO de su módulo (se pliegan con él). Se repite tras
+## montar los paneles completos: _embed_full guarda lo anterior en un
+## contenedor oculto (LegacyHidden).
+func _place_module_blocks() -> void:
+	for pr in [[_extra_corner, sec_appearance], [_extra_text, sec_typography]]:
+		var blk: Control = pr[0]
+		var host: Control = pr[1]
+		if is_instance_valid(blk) and is_instance_valid(host) and blk.get_parent() != host:
+			blk.get_parent().remove_child(blk)
+			host.add_child(blk)
+		elif is_instance_valid(blk) and is_instance_valid(host):
+			host.move_child(blk, -1)
+
+func _apply_section_order_main() -> void:
 	var order: Array = [sec_canvas, sec_tool, sec_align, sec_fill, sec_stroke,
 		sec_typography, sec_effects, sec_appearance]
 	for nm in ["SecFilters", "SecVectorize", "SecMaterial", "SecShader", "SecScript"]:
@@ -579,6 +631,7 @@ func ensure_full_panels() -> void:
 	_embed_full(sec_typography, "res://scenes/ui/panel_tooltext.tscn", "FullTypography")
 	_embed_full(sec_stroke, "res://scenes/ui/panel_trazos.tscn", "FullStroke")
 	_embed_full(sec_effects, "res://scenes/ui/panels/effects/effects.tscn", "FullEffects")
+	_place_module_blocks()
 	_hook_full_stroke_color()
 	_effects_header_add()
 	_stroke_header_add()
@@ -710,11 +763,16 @@ var _fold_heads: Array = []
 const PAD_L := 14
 const PAD_R := 10
 const SECTION_GAP := 22
+const SECTION_LINES := false
 
 ## Líneas entre secciones (como Figma): de borde a borde del panel, a mitad
 ## del hueco entre una sección visible y la siguiente. Los plegables y las
 ## piezas que van con la sección anterior no llevan línea.
 func _draw_section_lines() -> void:
+	# Sin líneas: las secciones se separan solo con aire (SECTION_GAP); el
+	# usuario prefiere una estructura limpia, sin rayas (2026-12-14).
+	if not SECTION_LINES:
+		return
 	var first := true
 	var col := _C_BORDER_INPUT
 	for c in content_container.get_children():
@@ -749,7 +807,8 @@ func _setup_collapsibles() -> void:
 			saved = {}
 	_collapsed = (saved as Dictionary).duplicate() if saved is Dictionary else {}
 	var pairs: Array = [[sec_canvas, "page"], [sec_tool, "tool"], [sec_align, "align"], [sec_appearance, "appearance"],
-		[sec_typography, "typography"], [sec_fill, "fill"], [sec_stroke, "stroke"], [sec_effects, "effects"], [sec_export, "export"]]
+		[sec_typography, "typography"], [sec_fill, "fill"], [sec_stroke, "stroke"], [sec_effects, "effects"], [sec_export, "export"],
+		[content_container.get_node_or_null("ExtraGroup"), "object"]]
 	for pr in pairs:
 		var sec: Control = pr[0]
 		if is_instance_valid(sec) and sec.get_child_count() > 0:
@@ -974,11 +1033,8 @@ func _add_section_header(title: String, on_add: Callable = Callable()) -> void:
 	content_container.add_child(_create_section_header(title, on_add))
 
 func _style_separator(sep: HSeparator) -> void:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = _C_BORDER_INPUT
-	sb.border_width_top = 1
-	sb.border_color = _C_BORDER_INPUT
-	sep.add_theme_stylebox_override("separator", sb)
+	# sin línea: solo aire (diseño limpio, 2026-12-14)
+	sep.add_theme_stylebox_override("separator", StyleBoxEmpty.new())
 
 # ── PROPIEDADES DE PÁGINA (ESTADO "NO SELECTION") ──
 func _build_canvas_section() -> void:

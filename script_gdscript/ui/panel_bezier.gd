@@ -62,7 +62,12 @@ func _connect_theme() -> void:
 	var tm = get_node_or_null("/root/ThemeManager")
 	if tm:
 		if tm.has_signal("theme_changed") and not tm.theme_changed.is_connected(_on_theme_changed):
-			tm.theme_changed.connect(_on_theme_changed)
+			if tm.has_method("connect_lazy"):
+				if not has_meta("_lazy_theme"):
+					set_meta("_lazy_theme", true)
+					tm.connect_lazy(self, _on_theme_changed.bind(""))   # oculto: se re-estila al mostrarse
+			else:
+				tm.theme_changed.connect(_on_theme_changed)
 		if tm.has_signal("color_slot_changed") and not tm.color_slot_changed.is_connected(_on_color_slot_changed):
 			tm.color_slot_changed.connect(_on_color_slot_changed)
 

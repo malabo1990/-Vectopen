@@ -23,6 +23,8 @@ const BLEND_ID := 900
 const ENVELOPE_ID := 901
 const TOPO_ID := 902
 const BLEND3D_ID := 903
+## «Filtros…»: abre la sección de filtros (cristal, grano, duotono, neón…)
+const FILTERS_ID := 904
 
 const EFFECT_SCENES := {
 	"Blur": preload(FX_DIR + "blur.tscn"),
@@ -276,7 +278,8 @@ func _rebuild_column_popup() -> void:
 	var ic_col: Color = ProUIStyle.col("ICON_PRIMARY")
 
 	var hbox := HBoxContainer.new()
-	hbox.add_theme_constant_override("separation", 12)
+	# columnas separadas por aire, sin líneas (diseño limpio, 2026-12-14)
+	hbox.add_theme_constant_override("separation", 22)
 	_col_popup.add_child(hbox)
 
 	# Columna 1: Deformación (PathFx deform + Envolvente + Topología)
@@ -293,8 +296,6 @@ func _rebuild_column_popup() -> void:
 	var ic_topo: Texture2D = ProUIStyle.icon("res://icon/UI/menu/topology_mesh.svg", ic_col, 15) if ResourceLoader.exists("res://icon/UI/menu/topology_mesh.svg") else null
 	_add_col_btn(col1, tr("Quitar topología") if topo_on else tr("Topología (Pins)"), ic_topo, TOPO_ID, not shape_ok, tr("Deformación inteligente con pins, simetría y zonas protegidas"))
 
-	hbox.add_child(VSeparator.new())
-
 	# Columna 2: Trazado y Repetición
 	var col2 := _make_fx_col(hbox, tr("TRAZADO Y REPETIR"))
 	for nm2 in _COL_PATH:
@@ -304,18 +305,23 @@ func _rebuild_column_popup() -> void:
 			var dis2 := (not shape_ok) or (closed_only and any_open)
 			_add_col_btn(col2, ui.t(nm2), FxIcons.icon(nm2, ic_col, 15), SHAPE_ID0 + idx2, dis2, "")
 
-	hbox.add_child(VSeparator.new())
-
 	# Columna 3: Apariencia y Objetos (Sombras, 3D, Bisel, Fusiones)
 	var col3 := _make_fx_col(hbox, tr("APARIENCIA Y OBJETOS"))
 	for i in range(EFFECT_ORDER.size()):
 		var nm3: String = EFFECT_ORDER[i]
 		_add_col_btn(col3, ui.t(nm3), FxIcons.icon(nm3, ic_col, 15), i, sel.is_empty(), "")
-	col3.add_child(HSeparator.new())
+	var gap3 := Control.new()
+	gap3.custom_minimum_size = Vector2(0, 8)
+	col3.add_child(gap3)
 	var why_b := blend_unavailable(sel)
 	_add_col_btn(col3, ui.t("Blend"), FxIcons.icon("tool_blend", ic_col, 15), BLEND_ID, why_b != "", ui.t(why_b) if why_b != "" else tr("Crea pasos intermedios entre 2+ objetos"))
 	var tb3d: Texture2D = ProUIStyle.icon("res://icon/UI/menu/blend_3d.svg", ic_col, 15) if ResourceLoader.exists("res://icon/UI/menu/blend_3d.svg") else FxIcons.icon("tool_blend", ic_col, 15)
 	_add_col_btn(col3, tr("Fusión 3D (1 objeto)"), tb3d, BLEND3D_ID, not ContextMenuActions.can_make_blend_3d(self), tr("Extrusión / interpolación 3D falsa sin capas intermedias"))
+	var gap4 := Control.new()
+	gap4.custom_minimum_size = Vector2(0, 8)
+	col3.add_child(gap4)
+	var tfl: Texture2D = ProUIStyle.icon("res://icon/UI/filter-list.svg", ic_col, 15)
+	_add_col_btn(col3, tr("Filtros…"), tfl, FILTERS_ID, sel.is_empty(), tr("Cristal, grano, duotono, neón, pixelado… (se apilan sobre el objeto)"))
 
 func _make_fx_col(parent: Control, title: String) -> VBoxContainer:
 	var vb := VBoxContainer.new()
@@ -327,7 +333,9 @@ func _make_fx_col(parent: Control, title: String) -> VBoxContainer:
 	lbl.add_theme_font_size_override("font_size", 10)
 	lbl.add_theme_color_override("font_color", ProUIStyle.col("TEXT_SECONDARY"))
 	vb.add_child(lbl)
-	vb.add_child(HSeparator.new())
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(0, 4)
+	vb.add_child(gap)
 	return vb
 
 func _add_col_btn(parent: Control, text: String, icon_tex: Texture2D, action_id: int, disabled: bool, tip: String) -> void:
@@ -540,6 +548,11 @@ func _on_popup_id_pressed(id: int) -> void:
 		return
 	if id == BLEND3D_ID:
 		ContextMenuActions.execute("make_blend_3d", self)
+		return
+	if id == FILTERS_ID:
+		var icons := get_tree().get_first_node_in_group(&"vectopen_fx_action_icons")
+		if icons and icons.has_method("open"):
+			icons.open("filters")
 		return
 	if id >= SHAPE_ID0 and id - SHAPE_ID0 < PathFx.ORDER.size():
 		_add_new_effect(PathFx.ORDER[id - SHAPE_ID0])

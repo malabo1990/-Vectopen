@@ -117,7 +117,9 @@ func _ready() -> void:
 	_patch_timer.timeout.connect(_commit_patch)
 	add_child(_patch_timer)
 	var tm := get_node_or_null("/root/ThemeManager")
-	if tm and tm.has_signal("theme_changed"):
+	if tm and tm.has_method("connect_lazy"):
+		tm.connect_lazy(self, _apply_theme)   # oculto: se re-estila al mostrarse
+	elif tm and tm.has_signal("theme_changed"):
 		tm.theme_changed.connect(func(_m: String) -> void: _apply_theme())
 	var ic := get_node_or_null("/root/InspectorCore")
 	if ic and ic.has_signal("changed"):

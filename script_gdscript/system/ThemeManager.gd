@@ -443,6 +443,30 @@ func _ready() -> void:
 	# todos abren el selector de color de Vectopen (TextColorPopover).
 	get_tree().node_added.connect(_on_node_added)
 
+## Re-estilar un panel al cambiar el tema SOLO si se ve; si está oculto, al
+## mostrarse (2026-12-14: los paneles ocultos se llevaban casi 1 s de cada
+## cambio de tema o de color). Uso: `tm.connect_lazy(self, _apply_theme)`.
+func connect_lazy(node: CanvasItem, restyle: Callable) -> void:
+	if not is_instance_valid(node):
+		return
+	var holder: Array = []
+	var f := func(_m) -> void:
+		if not is_instance_valid(node):
+			# el panel ya no existe: la conexión se quita sola
+			if theme_changed.is_connected(holder[0]):
+				theme_changed.disconnect(holder[0])
+			return
+		if node.is_visible_in_tree():
+			restyle.call()
+		else:
+			node.set_meta("_theme_dirty", true)
+	holder.append(f)
+	theme_changed.connect(f)
+	node.visibility_changed.connect(func() -> void:
+		if node.get_meta("_theme_dirty", false) and node.is_visible_in_tree():
+			node.set_meta("_theme_dirty", false)
+			restyle.call())
+
 func _on_node_added(n: Node) -> void:
 	if n is ColorPickerButton and not n.has_meta("keep_godot_picker"):
 		_attach_vectopen_picker.call_deferred(n)
@@ -623,12 +647,15 @@ func _apply_tooltip_fallback(theme: Theme) -> void:
 	var d := ThemeDB.get_default_theme()
 	if d == null:
 		return
+	# sin avisar a todos los controles en cada cambio (840 ms → nada)
+	d.set_block_signals(true)
 	d.set_stylebox("panel", "TooltipPanel", theme.get_stylebox("panel", "TooltipPanel"))
 	for k in ["font_color", "font_shadow_color"]:
 		d.set_color(k, "TooltipLabel", theme.get_color(k, "TooltipLabel"))
 	d.set_font_size("font_size", "TooltipLabel", theme.get_font_size("font_size", "TooltipLabel"))
 	if theme.has_font("font", "TooltipLabel"):
 		d.set_font("font", "TooltipLabel", theme.get_font("font", "TooltipLabel"))
+	d.set_block_signals(false)
 
 func adopt(c: Control) -> void:
 	if not is_instance_valid(c):
@@ -656,6 +683,10 @@ func _apply_theme_resource() -> void:
 	# tamaños de paneles que se apoyan en el de por defecto.
 	var base := ThemeDB.get_default_theme()
 	if base:
+		# RENDIMIENTO (2026-12-14): cada set_* sobre el tema por defecto
+		# avisaba a TODOS los controles (cientos de cambios → 25 s por cambio
+		# de tema). Se bloquean los avisos durante la copia y se avisa UNA vez.
+		base.set_block_signals(true)
 		for t in theme.get_color_type_list():
 			for c in theme.get_color_list(t):
 				base.set_color(c, t, theme.get_color(c, t))
@@ -687,8 +718,11 @@ func _apply_theme_resource() -> void:
 			var st := scrollbar_styles(vertical)
 			for k in st:
 				base.set_stylebox(k, "VScrollBar" if vertical else "HScrollBar", st[k])
-		get_tree().root.propagate_notification(Control.NOTIFICATION_THEME_CHANGED)
+		_separators_as_space(base)
+		base.set_block_signals(false)
 	_apply_tooltip_fallback(theme)
+	# un solo aviso, al final, para todos los controles
+	get_tree().root.propagate_notification(Control.NOTIFICATION_THEME_CHANGED)
 	for n in get_tree().get_nodes_in_group(UI_THEME_GROUP):
 		if n is Control and is_instance_valid(n):
 			(n as Control).theme = theme
@@ -696,6 +730,13 @@ func _apply_theme_resource() -> void:
 # ============================================================================
 #                        CONSTRUCCIÓN DEL THEME
 # ============================================================================
+
+const SEPARATOR_GAP := 8
+
+static func _separators_as_space(t: Theme) -> void:
+	for ty in ["HSeparator", "VSeparator"]:
+		t.set_stylebox("separator", ty, StyleBoxEmpty.new())
+		t.set_constant("separation", ty, SEPARATOR_GAP)
 
 func _build_theme() -> Theme:
 	var theme := Theme.new()
@@ -894,6 +935,9 @@ func _build_theme() -> Theme:
 		for c in theme.get_color_list("Button"):
 			if not theme.has_color(c, t):
 				theme.set_color(c, t, theme.get_color(c, "Button"))
+	# Sin líneas separadoras (diseño limpio, 2026-12-14): un separador es
+	# solo aire. Los de los menús desplegables (PopupMenu) no cambian.
+	_separators_as_space(theme)
 	return theme
 
 func _load_sized(path: String, width: int, height: int) -> Texture2D:

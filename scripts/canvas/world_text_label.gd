@@ -1162,6 +1162,16 @@ func _get_triangle_polys() -> Array:
 ## desplazados respecto al texto. Se guarda en el espacio del contorno
 ## (÷ k), como la propia, para que todos los consumidores sigan igual.
 var _native_k := -1.0
+## (1/k) × inversa de la escala de la etiqueta: lo que usa _bake_native. Al hacer
+## zoom cambian k y la escala A LA VEZ y el producto queda igual → mismos
+## polígonos. Antes se comparaba solo k: cada paso de zoom rehacía las letras y
+## los efectos (sombra, contorno, 3D) se deshorneaban y repintaban en vivo
+## (2026-12-14: 130 ms/fotograma de zoom con 100 textos con efectos).
+var _native_inv := -1.0
+
+func _native_invariant() -> float:
+	# escala(1/k) × inversa(escala de la etiqueta) = 1 / (k × escala)
+	return 1.0 / maxf(_current_k() * get_transform().get_scale().x, 0.000001)
 var _native_used := false
 
 func _native_vrt() -> Control:
@@ -1185,7 +1195,8 @@ func _native_signature(v: Control) -> int:
 func _check_native() -> void:
 	if not _polys_baked or not _native_used:
 		return
-	if not is_equal_approx(_current_k(), _native_k):
+	var inv := _native_invariant()
+	if _native_inv <= 0.0 or absf(inv - _native_inv) > 0.0005 * maxf(absf(_native_inv), 0.000001):
 		_polys_baked = false
 		return
 	var v := _native_vrt()
@@ -1254,6 +1265,7 @@ func _bake_native() -> bool:
 		for poly in _triangulate_contours(contours):
 			_cached_polys.append({"poly": poly, "run": run_idx})
 	_native_k = k
+	_native_inv = _native_invariant()
 	_native_sig = _native_signature(v)
 	return true
 

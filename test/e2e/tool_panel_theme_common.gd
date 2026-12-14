@@ -114,8 +114,10 @@ func probe(theme: String, mode: String) -> void:
 		var ctl := c as Control
 		if not ctl.is_visible_in_tree():
 			continue
+		# una muestra de color enseña el color ELEGIDO por el usuario, no el tema
+		var is_swatch := String(ctl.name).contains("Swatch")
 		for st in ["panel", "normal", "hover", "pressed"]:
-			if ctl.has_theme_stylebox_override(st):
+			if not is_swatch and ctl.has_theme_stylebox_override(st):
 				var sb := ctl.get_theme_stylebox(st)
 				if sb is StyleBoxFlat:
 					var f := sb as StyleBoxFlat

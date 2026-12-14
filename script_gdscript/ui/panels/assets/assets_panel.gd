@@ -165,7 +165,9 @@ func _ready() -> void:
 	if iem and "drop_routers" in iem:
 		iem.drop_routers.append(_route_os_drop)
 	var tm := get_node_or_null("/root/ThemeManager")
-	if tm and tm.has_signal("theme_changed"):
+	if tm and tm.has_method("connect_lazy"):
+		tm.connect_lazy(self, restyle)   # oculto: se re-estila al mostrarse
+	elif tm and tm.has_signal("theme_changed"):
 		tm.theme_changed.connect(func(_m) -> void: restyle())
 	var cfg := ConfigFile.new()
 	cfg.load(CFG)

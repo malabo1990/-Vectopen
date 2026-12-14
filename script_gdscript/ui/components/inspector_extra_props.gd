@@ -54,8 +54,9 @@ const SPECS := {
 	"ot_zero": ["Cero con barra", "check"],
 	"ot_ss01": ["Conjunto estilístico 1", "check"],
 	"ot_swsh": ["Floreos (swash)", "check"],
-	"text_align": ["Alineación", "option", [["left", "Izquierda"], ["center", "Centro"], ["right", "Derecha"], ["fill", "Justificado"]]],
-	"text_valign": ["Vertical", "option", [["top", "Arriba"], ["middle", "Centro"], ["bottom", "Abajo"]]],
+	# botones de icono (como la herramienta Texto), no menús desplegables
+	"text_align": ["Alineación", "seg", [["left", "txt_align_left", "Alinear a la izquierda"], ["center", "txt_align_center", "Centrar"], ["right", "txt_align_right", "Alinear a la derecha"], ["fill", "txt_align_justify", "Justificar"]]],
+	"text_valign": ["Vertical", "seg", [["top", "text_valign_top", "Alinear arriba"], ["middle", "text_valign_middle", "Centrar verticalmente"], ["bottom", "text_valign_bottom", "Alinear abajo"]]],
 	"indent_left": ["Sangría izq.", "num", 0, 1000, 1, " px", 1.0],
 	"indent_right": ["Sangría der.", "num", 0, 1000, 1, " px", 1.0],
 	"indent_first": ["1.ª línea", "num", -1000, 1000, 1, " px", 1.0],
@@ -148,6 +149,10 @@ const SPECS := {
 const STROKE_MODES := [["start", "Inicio", "Punta y remate del inicio"], ["end", "Fin", "Punta y remate del final"],
 	["style", "Estilo", "Sólido, discontinuo, punteado, doble; guion y hueco"], ["profile", "Perfil", "Perfil de grosor del trazo"]]
 
+## Tras cada sincronización: ¿hay alguna fila que aplique a la selección?
+## (el inspector muestra u oculta la cabecera de su sección con esto)
+signal rows_changed(any: bool)
+var has_rows := false
 var props: Array = []
 var _rows := {}        # prop -> HBoxContainer
 var _ctrls := {}       # prop -> control
@@ -277,6 +282,33 @@ func _build_row(prop: String) -> void:
 			le.focus_exited.connect(func() -> void: commit.call(le.text))
 			row.add_child(le)
 			_ctrls[prop] = le
+		"seg":
+			var box := HBoxContainer.new()
+			box.name = "Seg_" + prop
+			box.add_theme_constant_override("separation", 2)
+			box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			box.alignment = BoxContainer.ALIGNMENT_END
+			var vals: Array = []
+			for it in spec[2]:
+				var val := String(it[0])
+				vals.append(val)
+				var b := Button.new()
+				b.name = "Seg_" + val
+				b.toggle_mode = true
+				b.focus_mode = Control.FOCUS_NONE
+				b.tooltip_text = tr(String(it[2]))
+				b.custom_minimum_size = Vector2(28, 24)
+				b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				b.set_meta("seg_icon", "res://icon/UI/%s.svg" % String(it[1]))
+				b.pressed.connect(func() -> void:
+					if not _syncing and _ic():
+						_ic().apply(prop, val)
+					_mark_seg(box, val))
+				box.add_child(b)
+			box.set_meta("seg_values", vals)
+			row.add_child(box)
+			_ctrls[prop] = box
+			_style_seg(box)
 		"option":
 			var ob := OptionButton.new()
 			ob.name = "Option_" + prop
@@ -440,6 +472,8 @@ func _sync(cur: Dictionary) -> void:
 		elif c is LineEdit:
 			if not (c as LineEdit).has_focus():
 				(c as LineEdit).text = str(v)
+		elif c is HBoxContainer and (c as Node).has_meta("seg_values"):
+			_mark_seg(c, String(v))
 		elif c is OptionButton:
 			var ob := c as OptionButton
 			for i in ob.item_count:
@@ -452,11 +486,34 @@ func _sync(cur: Dictionary) -> void:
 		(cb[0] as Control).visible = shown
 	visible = any
 	_syncing = false
+	has_rows = any
+	rows_changed.emit(any)
 
 func _apply_theme() -> void:
+	for k in _ctrls:
+		var c = _ctrls[k]
+		if c is HBoxContainer and (c as Node).has_meta("seg_values"):
+			_style_seg(c)
 	var tm := get_node_or_null("/root/ThemeManager")
 	var S = tm.Slot if tm else null
 	var muted: Color = tm.get_color(S.TEXT_SECONDARY) if (tm and S) else Color(0.6, 0.6, 0.65)
 	for l in _labels:
 		if is_instance_valid(l):
 			l.add_theme_color_override("font_color", muted)
+
+## Grupo de iconos: marca el valor activo.
+func _mark_seg(box: Control, val: String) -> void:
+	for b in box.get_children():
+		if b is Button:
+			(b as Button).set_pressed_no_signal(String(b.name) == "Seg_" + val)
+	_style_seg(box)
+
+func _style_seg(box: Control) -> void:
+	for b in box.get_children():
+		if not (b is Button):
+			continue
+		var on := (b as Button).button_pressed
+		ProUIStyle.style_toggle(b, on)
+		var path := String(b.get_meta("seg_icon", ""))
+		if ResourceLoader.exists(path):
+			(b as Button).icon = ProUIStyle.icon(path, ProUIStyle.col("ACCENT") if on else ProUIStyle.col("ICON_PRIMARY"), 14)
