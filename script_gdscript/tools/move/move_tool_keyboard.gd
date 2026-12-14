@@ -72,6 +72,12 @@ func _handle_key_shortcuts(keycode: int, shift_pressed: bool = false) -> bool:
 		if current_key_mode != KeyMode.NONE:
 			_cancel_key_transform()
 			return true
+		# Dentro de un grupo/contenedor: Esc SUBE al padre (como Figma);
+		# en el primer nivel, Esc quita la selección.
+		var up := _common_user_parent()
+		if up != null:
+			_select_only([up])
+			return true
 		# Sin nada en curso: Esc QUITA LA SELECCIÓN (como Inkscape, Figma,
 		# Illustrator). Antes no hacía nada.
 		if selected_shapes.size() > 0 and has_method("_clear_selection"):
@@ -81,6 +87,32 @@ func _handle_key_shortcuts(keycode: int, shift_pressed: bool = false) -> bool:
 			return true
 
 	if selected_shapes.size() == 0:
+		return false
+
+	# Navegar por niveles sin el ratón (como Figma):
+	#   Intro        → texto: editarlo · grupo/contenedor: elegir sus hijos
+	#   Mayús+Intro  → elegir el padre
+	if (keycode == KEY_ENTER or keycode == KEY_KP_ENTER) and current_key_mode == KeyMode.NONE \
+			and not Input.is_key_pressed(KEY_CTRL) and not Input.is_key_pressed(KEY_META):
+		if shift_pressed:
+			var par := _common_user_parent()
+			if par != null:
+				_select_only([par])
+				return true
+			return false
+		if selected_shapes.size() == 1 and is_instance_valid(selected_shapes[0]):
+			var s0: Node2D = selected_shapes[0]
+			if String(s0.get_meta("shape_type", "")).begins_with("text"):
+				return has_method("_on_double_click") and call("_on_double_click", _global_rect(s0).get_center())
+			if _es_grupo_movetool(s0):
+				var kids: Array = []
+				for c in s0.get_children():
+					if c is Node2D and (c as Node2D).visible and not _is_internal_child(c) \
+							and not c.has_meta("layout_bg"):
+						kids.append(c)
+				if not kids.is_empty():
+					_select_only(kids)
+					return true
 		return false
 
 	match keycode:
@@ -200,3 +232,31 @@ func _cancel_key_transform() -> void:
 func _clear_key_transform() -> void:
 	current_key_mode = KeyMode.NONE
 	current_axis = AxisLock.NONE
+
+## Padre COMÚN de la selección cuando es un grupo/contenedor del usuario
+## (no la mesa de trabajo ni el lienzo). null en el primer nivel.
+func _common_user_parent() -> Node2D:
+	var par: Node = null
+	for s in selected_shapes:
+		if not is_instance_valid(s):
+			continue
+		var p: Node = s.get_parent()
+		if par == null:
+			par = p
+		elif p != par:
+			return null
+	if par == null or not (par is Node2D) or par is ArtboardEditor:
+		return null
+	var nm := String(par.name)
+	if nm == "VectorDrawingLayer" or nm == "ArtboardsContainer" or nm.begins_with("_"):
+		return null
+	return par as Node2D if _es_grupo_movetool(par) else null
+
+func _select_only(nodes: Array) -> void:
+	if has_method("_clear_selection"):
+		call("_clear_selection")
+	for n in nodes:
+		_select(n)
+	_update_bounding_box()
+	if is_instance_valid(canvas):
+		canvas.queue_redraw()

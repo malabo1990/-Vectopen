@@ -355,6 +355,13 @@ func _on_double_click(gm: Vector2) -> bool:
 	# Usamos is_instance_valid para mayor seguridad de memoria en Godot 4
 	if not is_instance_valid(hit): 
 		return false
+	# EN CONTEXTO (2026-12-14): ya se ha elegido un hijo dentro de este
+	# grupo/contenedor y el doble clic cae sobre él → se EDITA ese hijo
+	# (texto, nodos, celda…). Antes se miraba siempre el objeto de primer
+	# nivel: un texto dentro de un grupo no se podía editar desde el lienzo.
+	var ctx_child := _context_child_at(hit, gm)
+	if ctx_child != null:
+		hit = ctx_child
 
 	# TEXTO CONVERTIDO A CURVAS: doble clic = nodos Bézier de la letra bajo el
 	# cursor, directamente (antes: un doble clic para entrar al grupo y otro
@@ -373,7 +380,7 @@ func _on_double_click(gm: Vector2) -> bool:
 	# la cara). Antes entraba al grupo y seleccionaba el hijo sin editar: había
 	# que adivinar más clics. Al terminar, la fusión, su contorno y sus
 	# filtros se rehacen solos (historial → Blend.sync_now).
-	var forced_text: Node2D = null
+	var forced_text: Node2D = ctx_child if (ctx_child != null and String(ctx_child.get_meta("shape_type", "")).begins_with("text")) else null
 	var bl: Node2D = hit if _BlendEditRef.is_blend(hit) else _BlendEditRef.blend_of(hit)
 	if is_instance_valid(bl):
 		var ks: Array = _BlendEditRef.keys(bl)
@@ -495,6 +502,44 @@ func _on_double_click(gm: Vector2) -> bool:
 		return true
 
 	return false
+
+## Lo que un clic sencillo en `gm` elegiría a partir del grupo de primer
+## nivel `top` (mismas reglas que _on_press).
+func _context_target(top: Node2D, gm: Vector2) -> Node2D:
+	var ctrl_k: bool = Input.is_key_pressed(KEY_CTRL) or Input.is_key_pressed(KEY_META)
+	if ctrl_k != _SelectPrefs.deep_select():
+		var actual: Node2D = top
+		while true:
+			var h: Node2D = _hijo_bajo_punto(actual, gm)
+			if not is_instance_valid(h) or h == actual:
+				break
+			actual = h
+		return actual
+	var sel_dentro := _primer_seleccionado_en_rama(top)
+	if sel_dentro != null and sel_dentro != top:
+		var ctx: Node = sel_dentro.get_parent()
+		var tope: Node = top.get_parent()
+		while is_instance_valid(ctx) and ctx != tope:
+			var bajo: Node2D = _hijo_bajo_punto(ctx, gm)
+			if is_instance_valid(bajo):
+				return bajo
+			ctx = ctx.get_parent()
+	return top
+
+## Hijo YA seleccionado dentro de la rama de `top` que está bajo `gm` y no
+## tiene nada más hondo bajo el cursor (es lo que el diseñador quiere editar).
+func _context_child_at(top: Node2D, gm: Vector2) -> Node2D:
+	if not _es_grupo_movetool(top):
+		return null
+	var s := _primer_seleccionado_en_rama(top)
+	if s == null or s == top:
+		return null
+	var is_text := String(s.get_meta("shape_type", "")).begins_with("text")
+	if _es_grupo_movetool(s) and not is_text:
+		return null   # un grupo dentro: el doble clic sigue bajando de nivel
+	if not _node_contains_point(s, gm):
+		return null
+	return s
 
 ## Alt+doble clic: selecciona directamente la figura MÁS PROFUNDA bajo `gm`
 ## (sin ir nivel a nivel). Devuelve true si seleccionó algo por debajo del
@@ -1049,6 +1094,10 @@ func _on_motion(gm: Vector2, mods: Dictionary = {}) -> bool:
 func _update_hover_shape(gm: Vector2) -> void:
 	var busy := is_resizing or is_rotating or is_dragging_shape or is_marquee or current_key_mode != KeyMode.NONE
 	var hit: Node2D = null if busy else _shape_at_hover(gm)   # rejilla: rápido con miles
+	# El resaltado marca LO QUE COGERÁ EL CLIC: dentro de un grupo, el
+	# hermano bajo el cursor; con Ctrl (o «Selección directa»), la hoja.
+	if hit and _es_grupo_movetool(hit) and not hit.has_meta("table"):
+		hit = _context_target(hit, gm)
 	if hit and selected_shapes.has(hit):
 		hit = null
 	if hit != _hover_shape:

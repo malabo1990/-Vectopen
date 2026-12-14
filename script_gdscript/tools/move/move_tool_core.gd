@@ -872,6 +872,11 @@ func _node_contains_point(node: Node2D, gpos: Vector2) -> bool:
 	return _global_rect(node).has_point(gpos)
 
 func _rama_contiene_punto(nodo: Node, gpos: Vector2) -> bool:
+	# MÁSCARA: lo que tapa no existe para el ratón (2026-12-14). Antes un clic
+	# en la parte oculta de una foto enmascarada cogía la máscara y no dejaba
+	# llegar a lo que había debajo.
+	if _is_clip_mask(nodo) and not _mask_covers(nodo as Node2D, gpos):
+		return false
 	# El CUERPO propio del nodo cuenta (una figura-contenedor sigue siendo
 	# clicable sobre su propio relleno, no solo sobre sus hijos).
 	if _tiene_cuerpo_propio(nodo) and _node_contains_point(nodo, gpos):
@@ -884,6 +889,21 @@ func _rama_contiene_punto(nodo: Node, gpos: Vector2) -> bool:
 				return true
 		elif _node_contains_point(c, gpos):
 			return true
+	return false
+
+static func _is_clip_mask(n: Node) -> bool:
+	return n is CanvasItem and (n.has_meta("clip_mask") \
+			or (n as CanvasItem).clip_children != CanvasItem.CLIP_CHILDREN_DISABLED)
+
+## ¿El punto cae dentro de la zona VISIBLE de la máscara `m`?
+func _mask_covers(m: Node2D, gpos: Vector2) -> bool:
+	if not is_instance_valid(m):
+		return true
+	if _node_contains_point(m, gpos):
+		return true
+	if "size" in m:   # máscara sin relleno: su forma, no solo el borde
+		var sz: Vector2 = m.get("size")
+		return Rect2(-sz * 0.5, sz).has_point(m.to_local(gpos))
 	return false
 
 # ── Cálculo Dinámico del Bounding Box Pro (Soporte Títulos y Párrafos) ─────────

@@ -184,10 +184,13 @@ func handle_input(event: InputEvent) -> bool:
 									canvas.current_tool._check_and_trigger_edit_at(frame.to_local(gm))
 						return true
 					
-					var shape_edited: Node2D = current_editing_shape
 					commit_text_edit(true)
-					if is_instance_valid(hit_other) and hit_other != shape_edited:
-						SelectionManager.select(hit_other)
+					# El MISMO clic sigue en Mover: selecciona lo clicado (con su
+					# contexto: un hermano dentro del grupo) y permite arrastrarlo ya.
+					# Antes la selección se quedaba en el texto editado.
+					var nt = canvas.current_tool if is_instance_valid(canvas) else null
+					if nt != null and nt != self and nt.has_method("handle_input"):
+						nt.handle_input(event)
 					return true 
 
 				return false
