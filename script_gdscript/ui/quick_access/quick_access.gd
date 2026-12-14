@@ -47,13 +47,25 @@ const LABELS := {
 	"qa_tool_move": "Terminar",
 	"qa_select_all": "Seleccionar todo", "qa_fit": "Ver página", "qa_tool_rectangle": "Rectángulo",
 	"qa_tool_ellipse": "Elipse", "qa_tool_text": "Texto", "qa_tool_brush": "Pincel",
-	"qa_tool_pen": "Pluma",
+	"qa_tool_pen": "Bézier (pluma de nodos)", "qa_tool_star": "Estrella", "qa_tool_pentagon": "Polígono",
+	"qa_brush_pencil": "Lápiz", "qa_brush_pen": "Pluma (tinta)", "qa_brush_marker": "Marcador",
+	"qa_brush_airbrush": "Aerógrafo", "qa_brush_calligraphy": "Caligráfico", "qa_brush_eraser": "Goma",
+	"qa_stroke_double": "Doble", "qa_text_italic": "Cursiva", "redo": "Rehacer",
+	"qa_panel_typography": "Panel Tipografía", "qa_panel_stroke": "Panel Trazos",
 }
 const ICONS := {
 	"qa_select_all": "res://icon/UI/frame-select.svg", "qa_fit": "res://icon/UI/zoom-in.svg",
-	"qa_tool_rectangle": "res://icon/UI/square.svg", "qa_tool_ellipse": "res://icon/UI/pointer_circle.svg",
+	"qa_tool_rectangle": "res://icon/UI/square.svg", "qa_tool_ellipse": "res://icon/UI/quick/ellipse.svg",
 	"qa_tool_text": "res://icon/UI/text-square.svg", "qa_tool_brush": "res://icon/UI/draw.svg",
-	"qa_tool_pen": "res://icon/UI/pen.svg", "undo": "res://icon/UI/menu/back_2d.svg",
+	"qa_tool_pen": "res://icon/UI/design_nodoblack.svg", "undo": "res://icon/UI/quick/undo.svg",
+	"redo": "res://icon/UI/quick/redo.svg", "qa_tool_star": "res://icon/UI/quick/star.svg",
+	"qa_tool_pentagon": "res://icon/UI/quick/polygon.svg",
+	# Iconos de pincel: Lucide (ISC, icon/UI/quick/LICENSE-lucide.txt)
+	"qa_brush_pencil": "res://icon/UI/quick/brush_pencil.svg", "qa_brush_pen": "res://icon/UI/quick/brush_pen.svg",
+	"qa_brush_marker": "res://icon/UI/quick/brush_marker.svg", "qa_brush_airbrush": "res://icon/UI/quick/brush_airbrush.svg",
+	"qa_brush_calligraphy": "res://icon/UI/quick/brush_calligraphy.svg", "qa_brush_eraser": "res://icon/UI/quick/brush_eraser.svg",
+	"qa_stroke_double": "res://icon/UI/quick/stroke_double.svg",
+	"qa_panel_typography": "res://icon/UI/txt_size.svg", "qa_panel_stroke": "res://icon/UI/stroke-width-tool.svg", "qa_text_italic": "res://icon/UI/txt_italic.svg",
 	"boolean_union": "res://icon/UI/boolean_union.svg",
 	"qa_node_sharp": "res://icon/UI/nodes/node_cusp.svg", "qa_node_smooth": "res://icon/UI/nodes/node_smooth.svg",
 	"qa_node_symmetric": "res://icon/UI/nodes/node_symmetric.svg", "qa_node_retract": "res://icon/UI/nodes/node_retract.svg",
@@ -63,6 +75,10 @@ const ICONS := {
 	"qa_seg_curve": "res://icon/UI/stroke_curve.svg", "qa_seg_add": "res://icon/UI/pen.svg",
 	"qa_path_close": "res://icon/UI/nodes/node_close.svg", "qa_path_open": "res://icon/UI/nodes/node_split.svg",
 	"qa_nodes_all": "res://icon/UI/frame-select.svg",
+	"qa_stroke_solid": "res://icon/UI/style_solid.svg", "qa_stroke_dashed": "res://icon/UI/style_dashed.svg",
+	"qa_stroke_dotted": "res://icon/UI/style_dotted.svg", "qa_align_inside": "res://icon/UI/line_interior.svg",
+	"qa_align_center": "res://icon/UI/line_medio.svg", "qa_align_outside": "res://icon/UI/line_exterior.svg",
+	"qa_corner_reset": "res://icon/UI/cap_square.svg", "qa_tool_move": "res://icon/UI/pointer_square.svg",
 }
 ## Título de cada contexto.
 const TITLES := {
@@ -71,10 +87,13 @@ const TITLES := {
 	"stroke": "Trazo", "corner": "Esquina",
 	"node": "Nodo", "segment": "Tramo", "handle": "Tirador", "path": "Trazado",
 }
+## Tipos de pincel (estilos de la herramienta Pincel): elegir uno cambia a
+## esa herramienta con ese estilo, listo para dibujar.
+const BRUSH_ACTIONS := ["qa_brush_pencil", "qa_brush_pen", "qa_brush_marker", "qa_brush_calligraphy", "qa_brush_airbrush", "qa_brush_eraser"]
 ## Acciones «qa_» que son un valor de propiedad: [prop, valor].
 const PROP_ACTIONS := {
 	"qa_stroke_solid": ["stroke_style", 0], "qa_stroke_dashed": ["stroke_style", 1],
-	"qa_stroke_dotted": ["stroke_style", 2], "qa_align_center": ["stroke_align", 0],
+	"qa_stroke_dotted": ["stroke_style", 2], "qa_stroke_double": ["stroke_style", 4], "qa_align_center": ["stroke_align", 0],
 	"qa_align_inside": ["stroke_align", 1], "qa_align_outside": ["stroke_align", 2],
 	"qa_corner_reset": ["corner_radius", 0.0],
 }
@@ -90,6 +109,12 @@ static func resolve(canvas: Node, gm: Vector2) -> Dictionary:
 	var mt = CMA.move_tool(canvas)
 	var sel: Array = CMA.selection(canvas)
 	var hit: Node2D = mt._shape_at(gm) if mt and mt.has_method("_shape_at") else null
+	if mt == null:
+		# Otra herramienta (Bézier, pincel…): el objeto SELECCIONADO bajo el
+		# ratón (p.ej. el trazo recién dibujado); antes salía siempre «Página».
+		hit = _selected_under(sel, gm)
+		if hit == null and sel.is_empty() and "selection_before_tool_change" in canvas:
+			hit = _selected_under(canvas.selection_before_tool_change, gm)
 	var sm := canvas.get_node_or_null("/root/SelectionManager")
 	# Varios seleccionados y el clic cae en uno de ellos (o dentro de su caja)
 	if sel.size() > 1 and (sel.has(hit) or (hit == null and _sel_bounds(sel, mt).has_point(gm))):
@@ -127,8 +152,11 @@ static func node_tool(host: Node) -> Object:
 ## Contexto con la herramienta de nodos: tirador, nodo, tramo o el trazado.
 ## Selecciona el nodo tocado (como un clic). {} si no hay trazado en edición.
 static func resolve_nodes(nt: Object, gm: Vector2) -> Dictionary:
-	var p: Path2D = nt.edit_path
-	if not is_instance_valid(p) or not (p.curve is Curve2D):
+	if nt.has_method("_drop_stale_path"):
+		nt._drop_stale_path()
+	var pv = nt.edit_path
+	var p: Path2D = pv if is_instance_valid(pv) else null
+	if p == null or not (p.curve is Curve2D):
 		var hit: Path2D = nt._find_path_at_global(gm)
 		if not is_instance_valid(hit):
 			return {}
@@ -241,6 +269,33 @@ static func _run_node(id: String, ctx: Dictionary, nt: Object) -> void:
 	if is_instance_valid(nt.canvas):
 		nt.canvas.queue_redraw()
 
+static func _selected_under(sel: Array, gm: Vector2) -> Node2D:
+	for i in range(sel.size() - 1, -1, -1):
+		var n = sel[i]
+		if not (n is Node2D) or not is_instance_valid(n):
+			continue
+		var r := _outline_rect(n)
+		if r.grow(6.0).has_point(gm):
+			return n
+	return null
+
+## Caja global por el contorno real (sirve para cualquier objeto).
+static func _outline_rect(n: Node2D) -> Rect2:
+	var to_g: Transform2D = n.get_global_transform() * n.transform.affine_inverse()
+	var r := Rect2()
+	var first := true
+	for ring in _BlendRef.rings(n):
+		for pt in (ring as PackedVector2Array):
+			var g: Vector2 = to_g * pt
+			if first:
+				r = Rect2(g, Vector2.ZERO)
+				first = false
+			else:
+				r = r.expand(g)
+	if first and n.has_method("get_global_rect"):
+		return n.get_global_rect()
+	return r
+
 ## Parte de la figura bajo el ratón: {"kind": "corner", "corner": "tl"|…|""}
 ## si está junto a una esquina (figuras con radio de esquina), {"kind":
 ## "stroke"} si está sobre el borde, o {} (relleno).
@@ -335,17 +390,18 @@ static func actions_for(ctx: Dictionary, host: Node) -> Array:
 		return _node_actions(ctx, nt) if nt and is_instance_valid(nt.edit_path) else []
 	match String(ctx.get("kind", "")):
 		"page":
-			ids = ["paste", "qa_select_all", "qa_tool_rectangle", "qa_tool_ellipse", "qa_tool_text", "qa_tool_brush", "qa_tool_pen", "qa_fit"]
+			ids = ["paste", "qa_select_all", "qa_fit", "qa_tool_rectangle", "qa_tool_ellipse", "qa_tool_pentagon",
+				"qa_tool_star", "qa_tool_text", "qa_tool_pen"] + BRUSH_ACTIONS
 		"outside":
-			ids = ["paste", "qa_select_all", "qa_fit", "undo"]
+			ids = ["paste", "qa_select_all", "qa_fit"]
 		"shape":
-			ids = ["duplicate", "delete", "to_bezier", "invert_fill_stroke", "flip_h", "rotate_cw", "bring_to_front", "send_backward"]
+			ids = ["duplicate", "delete", "to_bezier", "invert_fill_stroke", "flip_h", "rotate_cw", "bring_to_front", "send_backward", "qa_panel_stroke"]
 			if CMA.can_make_blend_3d(host):
 				ids.append("make_blend_3d")
 			if CMA.can_outline_stroke(host):
 				ids.append("outline_stroke")
 		"text":
-			ids = ["align_text_left", "align_text_center", "align_text_right", "text_to_curves", "duplicate", "delete", "make_blend_3d", "universal_text_on_path"]
+			ids = ["align_text_left", "align_text_center", "align_text_right", "qa_text_italic", "text_to_curves", "duplicate", "delete", "make_blend_3d", "universal_text_on_path"]
 		"image":
 			ids = ["duplicate", "delete", "flip_h", "flip_v", "rotate_cw", "bring_to_front", "send_backward", "copy"]
 		"group":
@@ -357,12 +413,12 @@ static func actions_for(ctx: Dictionary, host: Node) -> Array:
 		"blend":
 			ids = ["duplicate", "delete", "expand_blend", "flip_h", "bring_to_front", "send_backward", "copy"]
 		"stroke":
-			ids = ["qa_stroke_solid", "qa_stroke_dashed", "qa_stroke_dotted", "outline_stroke",
+			ids = ["qa_panel_stroke", "qa_stroke_solid", "qa_stroke_dashed", "qa_stroke_dotted", "qa_stroke_double", "outline_stroke",
 				"qa_align_inside", "qa_align_center", "qa_align_outside", "invert_fill_stroke"]
 		"corner":
 			ids = ["qa_corner_reset", "edit_shape", "to_bezier", "duplicate", "delete"]
 		"brush":
-			ids = ["duplicate", "delete", "text_to_curves", "flip_h", "flip_v", "bring_to_front", "send_backward", "universal_text_on_path"]
+			ids = BRUSH_ACTIONS + ["duplicate", "delete", "text_to_curves", "flip_h", "bring_to_front", "send_backward", "universal_text_on_path"]
 		"multi":
 			ids = ["align_left", "align_center_h", "align_right", "align_top", "align_middle", "align_bottom", "dist_h", "dist_v", "group", "boolean_union"]
 			if not CMA.blend_parts(host).is_empty():
@@ -372,21 +428,190 @@ static func actions_for(ctx: Dictionary, host: Node) -> Array:
 
 ## Fila de valores rápidos del contexto: "fill" (colores), "opacity",
 ## "font_size", "stroke" (color de pincel) o "".
+## Filas de COLOR de la tarjeta ("fill" / "stroke").
 static func values_for(ctx: Dictionary) -> Array:
 	match String(ctx.get("kind", "")):
 		"shape":
-			return ["fill", "opacity"]
-		"text":
-			return ["font_size", "fill"]
-		"image", "group", "blend":
-			return ["opacity"]
-		"brush":
-			return ["stroke_width", "stroke"]
-		"stroke":
-			return ["stroke_width", "stroke"]
-		"corner":
-			return ["corner_radius", "corner_this"] if ctx.has("corner") and String(ctx["corner"]) != "" else ["corner_radius"]
+			return ["fill", "stroke_full"]   # relleno + trazo (color, grosor, tipo)
+		"multi":
+			return ["fill"]
+		"outside":
+			return ["canvas"]   # color del lienzo (fuera de la página)
+		"brush", "stroke":
+			return ["stroke"]
 	return []
+
+## Parámetros que se pueden ajustar en este contexto, SEGÚN EL OBJETO
+## (lados de un polígono, puntas y radio interior de una estrella, ángulos
+## de un arco, pasos de una fusión, luz…). Solo los que el objeto tiene
+## (InspectorCore._read != null). (2026-12-13: antes solo había opacidad y
+## el usuario veía figuras «sin nada que cambiar».)
+static func params_for(ctx: Dictionary, host: Node) -> Array:
+	var ic := host.get_node_or_null("/root/InspectorCore")
+	var t = ctx.get("target")
+	if ic == null:
+		return []
+	var cands: Array = []
+	match String(ctx.get("kind", "")):
+		"shape":
+			cands = ["width", "height", "sides", "points_count", "inner_radius_ratio", "corner_radius",
+				"poly_angle", "star_angle", "shape_mode", "start_angle_deg", "end_angle_deg",
+				"drop_curvature", "lamp_energy", "lamp_radius", "lamp_cone", "lamp_angle",
+				"layout_gap", "layout_padding", "table_font_size", "table_row_h",
+				"extrude_depth", "camera_fov", "opacity"]
+			# Trazados Bézier: tipos de trazo (unión; extremos y flechas si es abierto)
+			if t is Path2D:
+				cands += ["stroke_join"]
+				if _is_open(t):
+					cands += ["stroke_caps", "stroke_pointer_start", "stroke_pointer_end"]
+		"text":
+			cands = ["opacity"]   # la tipografía completa va en el panel incrustado
+		"page":
+			cands = ["page_format", "width", "height"]
+		"image":
+			cands = ["width", "height", "opacity"]
+		"group":
+			cands = ["layout_gap", "layout_padding", "opacity"]
+		"blend":
+			cands = ["blend_steps", "blend_spacing", "opacity"]
+		"brush":
+			cands = ["brush_style", "brush_geo", "brush_texture", "stroke_width", "opacity", "brush_nib_angle"]
+		"stroke":
+			cands = ["stroke_width"]
+			if t is Node2D and int(_rd(ic, t, "stroke_style", 0)) in [1, 2]:
+				cands += ["stroke_dash_len", "stroke_dash_gap"]
+			cands += ["stroke_join"]
+			# extremos y flechas: solo en trazos ABIERTOS (líneas, curvas)
+			if _is_open(t):
+				cands += ["stroke_caps", "stroke_pointer_start", "stroke_pointer_end"]
+		"corner":
+			cands = ["corner_radius", "inner_corner_radius"]
+			if String(ctx.get("corner", "")) != "":
+				cands.append("corner_" + String(ctx["corner"]))
+		"multi":
+			cands = ["opacity"]
+	var out: Array = []
+	for prop in cands:
+		if spec(prop).is_empty():
+			continue
+		if not (t is Node2D):
+			out.append(prop)   # varios: se aplica a toda la selección
+			continue
+		if _rd(ic, t, prop, null) == null:
+			continue
+		# Ancho/alto: no en polígonos ni trazados Bézier (petición del usuario:
+		# se cambian con lados/radio o con los nodos)
+		if prop in ["width", "height"] and (t is VectorPolygon or t is Path2D or t is Line2D):
+			continue
+		# Solo lo que tiene sentido para la forma actual de la elipse
+		if prop in ["start_angle_deg", "end_angle_deg"] and String(_rd(ic, t, "shape_mode", "whole")) == "whole":
+			continue
+		if prop == "inner_radius_ratio" and "shape_mode" in t and String(_rd(ic, t, "shape_mode", "")) != "donut":
+			continue
+		if prop == "blend_spacing" and String(_rd(ic, t, "blend_step_mode", "steps")) != "distance":
+			continue
+		out.append(prop)
+	return out
+
+static func _rd(ic: Node, t, prop: String, dflt):
+	var v = read_prop(ic, t, prop)
+	return dflt if v == null else v
+
+## Lee una propiedad (incluye las virtuales de la tarjeta).
+static func read_prop(ic: Node, t, prop: String):
+	if prop == "stroke_caps":
+		return ic._read(t, "stroke_cap_end")
+	if prop == "brush_style":
+		return String(t.get_meta("brush_style", "pen")) if t is Line2D else null
+	if prop == "page_format":
+		return "custom" if "artboard_size" in t else null
+	return ic._read(t, prop)
+
+static func _is_open(t) -> bool:
+	if t is Line2D:
+		return true
+	if t is Path2D:
+		return not ("closed" in t and bool(t.closed))
+	return false
+
+## Tipografías para la lista: la actual, las del documento, las incluidas y
+## unas cuantas comunes del sistema (la lista completa está en «Más opciones»).
+static func font_items(host: Node, current: String) -> Array:
+	var fc := host.get_node_or_null("/root/FontCore")
+	var names: Array = []
+	if current != "":
+		names.append(current)
+	var ic := host.get_node_or_null("/root/InspectorCore")
+	var canvas := host.get_tree().get_first_node_in_group("_vectopen_canvas")
+	if ic and canvas:
+		for n in canvas.find_children("*", "Node2D", true, false):
+			if ic._is_text(n):
+				names.append(String(n.get_meta("font_family", "Inter")))
+	if fc and fc.has_method("list_families"):
+		var all: PackedStringArray = fc.list_families()
+		for f in all:
+			if fc.is_bundled(f):
+				names.append(f)
+		for f in ["Inter", "Roboto", "Open Sans", "Noto Sans", "Noto Serif", "DejaVu Sans", "DejaVu Serif",
+				"Liberation Serif", "Liberation Mono", "Arial", "Georgia", "Times New Roman", "Courier New"]:
+			if all.has(f):
+				names.append(f)
+	var out: Array = []
+	for nm in names:
+		if nm != "" and not out.has([nm, nm]):
+			out.append([nm, nm])
+	return out
+
+## Descripción de un parámetro: [etiqueta, "num"|"option", …] (la misma
+## tabla que el inspector, más los propios de la tarjeta).
+const _EXTRA_SPECS := {
+	"width": ["Ancho", "num", 0.5, 20000, 1, " px", 1.0],
+	"height": ["Alto", "num", 0.5, 20000, 1, " px", 1.0],
+	"font_size": ["Tamaño", "num", 1, 999, 1, " pt", 1.0],
+	"letter_spacing": ["Letras", "num", -100, 500, 0.5, " px", 1.0],
+	"line_spacing": ["Líneas", "num", -200, 500, 0.5, " px", 1.0],
+	"stroke_width": ["Grosor", "num", 0, 500, 0.5, " px", 1.0],
+	"stroke_dash_len": ["Guion", "num", 0.5, 500, 0.5, " px", 1.0],
+	"stroke_dash_gap": ["Hueco", "num", 0, 500, 0.5, " px", 1.0],
+	"font_family": ["Tipografía", "option", []],   # lista dinámica: font_items()
+	"font_weight": ["Peso", "option", [[100, "Fina"], [300, "Light"], [400, "Regular"], [500, "Medium"], [600, "Semibold"], [700, "Bold"], [800, "Extrabold"], [900, "Black"]]],
+	"stroke_style": ["Tipo de trazo", "option", [[0, "Sólido"], [1, "Guiones"], [2, "Puntos"], [4, "Doble"]]],
+	"stroke_join": ["Unión", "option", [[0, "Inglete"], [1, "Redonda"], [2, "Bisel"]]],
+	"stroke_caps": ["Extremos", "option", [[0, "Plano"], [1, "Redondo"], [2, "Cuadrado"]]],
+	"stroke_pointer_start": ["Inicio", "option", [[0, "Ninguna"], [1, "Flecha"], [2, "Triángulo"], [5, "Afilada"], [3, "Círculo"], [4, "Cuadrado"], [6, "Rombo"], [7, "Barra"], [8, "Anillo"]]],
+	"stroke_pointer_end": ["Fin", "option", [[0, "Ninguna"], [1, "Flecha"], [2, "Triángulo"], [5, "Afilada"], [3, "Círculo"], [4, "Cuadrado"], [6, "Rombo"], [7, "Barra"], [8, "Anillo"]]],
+	"brush_style": ["Estilo de pincel", "option", [["pencil", "Lápiz"], ["pen", "Pluma (tinta)"], ["marker", "Marcador"], ["calligraphy", "Caligráfico"], ["airbrush", "Aerógrafo"]]],
+	"page_format": ["Formato", "option", [["custom", "Personalizado"], ["794x1123", "A4 vertical"], ["1123x794", "A4 horizontal"], ["816x1056", "Carta"], ["1080x1080", "Cuadrado 1080"], ["1920x1080", "Pantalla 1920×1080"], ["1080x1920", "Vertical 1080×1920"], ["1200x628", "Banner 1200×628"]]],
+	"brush_geo": ["Forma", "option", [["none", "Normal"], ["wave", "Ondulado"], ["zigzag", "Zigzag"], ["rough", "Rugoso"]]],
+	"brush_texture": ["Textura", "option", [["none", "Ninguna"], ["canvas", "Lienzo"], ["paper", "Papel"], ["stripes", "Rayas"], ["dots", "Puntos"]]],
+}
+## Etiquetas cortas para la tarjeta (la del inspector va en el tooltip).
+const _SHORT := {
+	"inner_radius_ratio": "Interior", "inner_corner_radius": "Valles", "corner_radius": "Radio",
+	"start_angle_deg": "Inicio", "end_angle_deg": "Fin", "lamp_energy": "Intens.",
+	"lamp_radius": "Alcance", "lamp_cone": "Apertura", "lamp_angle": "Direc.",
+	"layout_padding": "Margen", "table_font_size": "Letra", "table_row_h": "Fila",
+	"extrude_depth": "Fondo", "camera_fov": "Visión", "drop_curvature": "Curva",
+	"corner_tl": "Esta", "corner_tr": "Esta", "corner_br": "Esta", "corner_bl": "Esta",
+	"opacity": "Opacidad", "font_family": "Letra", "brush_nib_angle": "Plumilla",
+	"brush_style": "Estilo", "page_format": "Formato",
+}
+static var _specs_cache: Dictionary = {}
+
+static func spec(prop: String) -> Array:
+	if _EXTRA_SPECS.has(prop):
+		return _EXTRA_SPECS[prop]
+	if _specs_cache.is_empty():
+		var sc = load("res://script_gdscript/ui/components/inspector_extra_props.gd")
+		_specs_cache = sc.SPECS if sc else {"_": []}
+	var sp = _specs_cache.get(prop, [])
+	return sp if sp is Array and sp.size() >= 2 and String(sp[1]) in ["num", "option"] else []
+
+static func short_label(prop: String) -> String:
+	if _SHORT.has(prop):
+		return String(_SHORT[prop])
+	var sp := spec(prop)
+	return String(sp[0]) if not sp.is_empty() else prop
 
 static func label(id: String) -> String:
 	return String(LABELS.get(id, id.capitalize()))
@@ -402,6 +627,9 @@ static func run(id: String, ctx: Dictionary, host: Node) -> void:
 	var canvas := host.get_tree().get_first_node_in_group("_vectopen_canvas")
 	if PROP_ACTIONS.has(id):
 		apply_value(String(PROP_ACTIONS[id][0]), PROP_ACTIONS[id][1], host)
+		return
+	if id.begins_with("qa_brush_"):
+		brush_style(id.trim_prefix("qa_brush_"), host)
 		return
 	if id.begins_with("qa_node_") or id.begins_with("qa_seg_") or id.begins_with("qa_handle_") or id.begins_with("qa_path_") or id == "qa_nodes_all":
 		var nt := node_tool(host)
@@ -420,16 +648,106 @@ static func run(id: String, ctx: Dictionary, host: Node) -> void:
 				ab = mgr.get_active_artboard() if mgr else null
 			if canvas and is_instance_valid(ab) and canvas.has_method("frame_artboard"):
 				canvas.frame_artboard(ab)
-		"qa_tool_rectangle", "qa_tool_ellipse", "qa_tool_text", "qa_tool_brush", "qa_tool_pen", "qa_tool_move":
+		"qa_tool_rectangle", "qa_tool_ellipse", "qa_tool_text", "qa_tool_brush", "qa_tool_pen", "qa_tool_move", "qa_tool_star", "qa_tool_pentagon":
 			if canvas and canvas.has_method("switch_tool"):
-				canvas.switch_tool(id.trim_prefix("qa_tool_"))
+				# la «pluma» de nodos de la barra es la herramienta Bézier
+				canvas.switch_tool("bezier" if id == "qa_tool_pen" else id.trim_prefix("qa_tool_"))
+		"qa_text_italic":
+			var ic := host.get_node_or_null("/root/InspectorCore")
+			var sel := CMA.selection(host)
+			if ic and not sel.is_empty():
+				apply_value("font_italic", not bool(_rd(ic, sel[0], "font_italic", false)), host)
 		_:
 			CMA.execute(id, host)
+
+## Cambia a la herramienta Pincel con el estilo `style` (lápiz, pluma, goma…)
+## y lo marca en el panel del pincel.
+static func brush_style(style: String, host: Node) -> void:
+	var canvas := host.get_tree().get_first_node_in_group("_vectopen_canvas")
+	if canvas == null or not canvas.has_method("switch_tool"):
+		return
+	canvas.switch_tool("brush")
+	var t = canvas.get_current_tool()
+	if t and t.has_method("apply_brush_style"):
+		t.apply_brush_style(style)
+	for pnl in host.get_tree().get_nodes_in_group("brush_panel"):
+		if pnl.has_method("_update_active_style_button"):
+			pnl._update_active_style_button(style)
+
+## Propiedades de la tarjeta que no son del inspector (con su deshacer).
+const CUSTOM_PROPS := ["brush_style", "page_format"]
+
+static func apply_custom(prop: String, value, targets: Array, host: Node) -> void:
+	var hm := host.get_node_or_null("/root/HistoryManager")
+	var ic := host.get_node_or_null("/root/InspectorCore")
+	match prop:
+		"brush_style":
+			# Estilo de un trazo de pincel YA dibujado (lápiz, tinta, marcador…)
+			var before := {}
+			for t in targets:
+				if t is Line2D:
+					before[t] = String(t.get_meta("brush_style", "pen"))
+			if before.is_empty():
+				return
+			var setter := func(vals: Dictionary) -> void:
+				for l in vals:
+					if is_instance_valid(l):
+						l.set_meta("brush_style", vals[l])
+						var r = load("res://script_gdscript/shapes/brush_stroke_render.gd").of(l)
+						if r:
+							r.queue_redraw()
+						l.queue_redraw()
+			var after := {}
+			for l in before:
+				after[l] = String(value)
+			setter.call(after)   # (el historial registra; no ejecuta el «do»)
+			if hm:
+				hm.register_action("Estilo de pincel")
+				hm.add_do(setter.bind(after))
+				hm.add_undo(setter.bind(before))
+				hm.commit()
+		"page_format":
+			var v := String(value)
+			if v == "custom" or not v.contains("x") or ic == null:
+				return
+			var w := float(v.get_slice("x", 0))
+			var h := float(v.get_slice("x", 1))
+			var pb := {"width": {}, "height": {}}
+			for t in targets:
+				if t is Node2D and "artboard_size" in t:
+					pb["width"][t] = ic._read(t, "width")
+					pb["height"][t] = ic._read(t, "height")
+					ic._write(t, "width", w)
+					ic._write(t, "height", h)
+			ic.commit_live_multi(pb, "Formato de página")
+
+## Color del lienzo (lo de fuera de la página): color de fondo de la ventana.
+const CANVAS_CFG := "user://vectopen_canvas.cfg"
+
+static func canvas_color() -> Color:
+	return RenderingServer.get_default_clear_color()
+
+static func set_canvas_color(c: Color, save := true) -> void:
+	RenderingServer.set_default_clear_color(c)
+	if save:
+		var cf := ConfigFile.new()
+		cf.load(CANVAS_CFG)
+		cf.set_value("canvas", "color", c)
+		cf.save(CANVAS_CFG)
+
+## Al arrancar: el color de lienzo guardado (si el usuario eligió uno).
+static func apply_saved_canvas_color() -> void:
+	var cf := ConfigFile.new()
+	if cf.load(CANVAS_CFG) == OK and cf.has_section_key("canvas", "color"):
+		RenderingServer.set_default_clear_color(cf.get_value("canvas", "color"))
 
 ## Valor rápido: propiedad del inspector sobre la selección (un paso de
 ## deshacer, como cambiarlo en el inspector).
 static func apply_value(prop: String, value, host: Node) -> void:
 	var ic := host.get_node_or_null("/root/InspectorCore")
+	if prop == "stroke_caps" and ic and ic.has_method("apply_multi"):
+		ic.apply_multi({"stroke_cap_start": value, "stroke_cap_end": value}, "Extremos del trazo")
+		return
 	if ic and ic.has_method("apply"):
 		ic.apply(prop, value)
 

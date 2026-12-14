@@ -36,7 +36,7 @@ func frames(n: int = 2) -> void:
 	for i in n:
 		await process_frame
 
-func push_mouse(at: Vector2, pressed: Variant = null, btn: int = MOUSE_BUTTON_LEFT) -> void:
+func push_mouse(at: Vector2, pressed: Variant = null, btn: int = MOUSE_BUTTON_LEFT, alt := false) -> void:
 	var ev: InputEvent
 	if pressed == null:
 		var mm := InputEventMouseMotion.new()
@@ -49,6 +49,7 @@ func push_mouse(at: Vector2, pressed: Variant = null, btn: int = MOUSE_BUTTON_LE
 		mb.global_position = at
 		mb.button_index = btn
 		mb.pressed = pressed
+		mb.alt_pressed = alt
 		ev = mb
 	root.push_input(ev)
 	await process_frame
@@ -77,11 +78,13 @@ func open_smart_panels() -> void:
 		var b := button_for(n)
 		if b and b.is_visible_in_tree():
 			await click(b)
-	# Panel del clic derecho de Smart, sobre el lienzo vacío.
+	# Panel del clic derecho de Smart, sobre el lienzo vacío: desde
+	# 2026-12-14 se abre con Alt + clic derecho (el clic derecho normal es el
+	# acceso rápido y nunca abre este panel).
 	var spot := Vector2(main.size.x * 0.45, main.size.y * 0.6)
 	await push_mouse(spot)
-	await push_mouse(spot, true, MOUSE_BUTTON_RIGHT)
-	await push_mouse(spot, false, MOUSE_BUTTON_RIGHT)
+	await push_mouse(spot, true, MOUSE_BUTTON_RIGHT, true)
+	await push_mouse(spot, false, MOUSE_BUTTON_RIGHT, true)
 	await frames(6)
 
 func _run() -> void:

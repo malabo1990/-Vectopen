@@ -1,12 +1,13 @@
 # =============================================================================
 # RUTA: res://script_gdscript/ui/panel_align_smart.gd
-# Smart: el panel «Selector» (antes vacío) es ALINEAR Y DISTRIBUIR. Se abre
-# solo al seleccionar 2 o más objetos (como Tabla / Luz / Fusión con los
+# Smart: el panel «Selector» (antes vacío) es ALINEAR Y DISTRIBUIR. Antes se abría
+# solo al seleccionar 2 o más objetos (desactivado 2026-12-14, AUTO_OPEN) (como Tabla / Luz / Fusión con los
 # suyos) y se cierra al bajar de 2 si se abrió solo.
 # =============================================================================
 extends PanelContainer
 
 var _auto_opened := false
+const AUTO_OPEN := false
 
 func _ready() -> void:
 	var box := get_node_or_null("MarginContainer/BoxContainer") as BoxContainer
@@ -82,7 +83,10 @@ func _on_props(_p = null) -> void:
 	if get_parent() != null:
 		var cp := get_parent().get_node_or_null("cad") as Control
 		cad_open = is_instance_valid(cp) and cp.visible
-	if n >= 2 and not visible and moving and not cad_open:
+	# 2026-12-14: ya NO se abre solo al seleccionar varios (petición del
+	# usuario): alinear y distribuir están en la tarjeta de acceso rápido
+	# (clic derecho). Se puede abrir a mano igual que antes.
+	if AUTO_OPEN and n >= 2 and not visible and moving and not cad_open:
 		var ge := get_node_or_null("/root/GlobalEvents")
 		if ge and ge.has_method("emit_safe"):
 			ge.emit_safe("request_tool_panel", "Selector")

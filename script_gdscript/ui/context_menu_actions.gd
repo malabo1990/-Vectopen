@@ -730,15 +730,41 @@ static func flip(host: Node, horizontal: bool) -> void:
 			nodes.append(n)
 	if nodes.is_empty():
 		return
+	# Voltear alrededor del CENTRO VISUAL (2026-12-14): antes se invertía la
+	# escala alrededor del origen del nodo; en un trazo de pincel (origen en
+	# la esquina de la página, puntos lejos) el trazo saltaba a otro sitio.
 	var toggle := func() -> void:
 		for n in nodes:
 			if is_instance_valid(n):
+				var c0 := _visual_center(n)
 				if horizontal:
 					n.scale.x = -n.scale.x
 				else:
 					n.scale.y = -n.scale.y
+				n.global_position += c0 - _visual_center(n)
 		_after_change(host)
 	_commit(host, "Voltear horizontal" if horizontal else "Voltear vertical", toggle, toggle)
+
+## Centro (global) del contorno real del objeto; si no tiene, su posición.
+static func _visual_center(n: Node2D) -> Vector2:
+	var to_g: Transform2D = n.get_global_transform() * n.transform.affine_inverse()
+	var r := Rect2()
+	var first := true
+	for ring in _BlendRef.rings(n):
+		for pt in (ring as PackedVector2Array):
+			var g: Vector2 = to_g * pt
+			if first:
+				r = Rect2(g, Vector2.ZERO)
+				first = false
+			else:
+				r = r.expand(g)
+	if first and n is Line2D and (n as Line2D).get_point_count() > 0:
+		var l := n as Line2D
+		r = Rect2(l.to_global(l.points[0]), Vector2.ZERO)
+		for p in l.points:
+			r = r.expand(l.to_global(p))
+		first = false
+	return n.global_position if first else r.get_center()
 
 ## Locks/unlocks shapes (meta "locked", honoured by SelectionManager and the
 ## layers panel) as one undoable step. Locked shapes leave the selection.

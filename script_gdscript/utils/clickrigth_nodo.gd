@@ -21,6 +21,11 @@ const _ACCIONES := {
 }
 
 func _ready() -> void:
+	# Color del lienzo elegido por el usuario (tarjeta «Lienzo» / inspector)
+	_QuickAccess.apply_saved_canvas_color()
+	var ge := get_node_or_null("/root/GlobalEvents")
+	if ge and ge.has_signal("request_canvas_color_change") and not ge.request_canvas_color_change.is_connected(_on_canvas_color_request):
+		ge.request_canvas_color_change.connect(_on_canvas_color_request)
 	if target_node:
 		target_node.visible = false
 	var tcp = get_node_or_null("ThemeConfigPanel")
@@ -779,38 +784,52 @@ func _input(event: InputEvent) -> void:
 
 	# ACCESO RÁPIDO (2026-12-13): clic derecho = tarjeta con las acciones de
 	# lo que hay bajo el ratón; Alt + clic derecho = este panel de siempre.
-	if not event.alt_pressed and _open_quick_access():
-		get_viewport().set_input_as_handled()
+	# REGLA (2026-12-14, petición del usuario): sin Alt el clic derecho NUNCA
+	# abre el inspector. Antes, si la tarjeta no podía abrirse (otra
+	# herramienta, fallo al detectar…) aparecía el inspector como «plan B».
+	if event.alt_pressed:
+		_toggle_smart_panel()
 		return
-	_toggle_smart_panel()
+	if target_node and target_node.visible:
+		target_node.visible = false
+	if _open_quick_access():
+		get_viewport().set_input_as_handled()
 
 # ── Acceso rápido (Smart) ───────────────────────────────────────────────────
 const _QuickAccess = preload("res://script_gdscript/ui/quick_access/quick_access.gd")
 const _QuickCard = preload("res://script_gdscript/ui/quick_access/quick_access_card.gd")
 var _quick_card: Control
 
-## Abre la tarjeta si se puede: herramienta de mover sin una transformación
-## por teclado (G/R/S) a medias ni un arrastre. Con otras herramientas (pluma,
-## Bézier… que usan el clic derecho para terminar) sigue lo de siempre.
+## Abre la tarjeta si se puede. No la abre (y tampoco el inspector) con una
+## transformación G/R/S o un arrastre a medias, ni mientras la pluma o el
+## Bézier están dibujando (su clic derecho termina el trazo).
 func _open_quick_access() -> bool:
 	var canvas := get_tree().get_first_node_in_group("_vectopen_canvas") as Node2D
 	if canvas == null:
 		return false
 	var ctx := {}
+	var gm := canvas.get_global_mouse_position()
 	var mt = ContextMenuActions.move_tool(self)
 	var nt = _QuickAccess.node_tool(self)
+	var ct = canvas.get_current_tool() if canvas.has_method("get_current_tool") else null
 	if mt:
 		if int(mt.get("current_key_mode")) != 0 or bool(mt.get("is_dragging_shape")) or bool(mt.get("is_marquee")):
-			return false
-		ctx = _QuickAccess.resolve(canvas, canvas.get_global_mouse_position())
+			return false   # el clic derecho cancela / pertenece a la transformación
+		ctx = _QuickAccess.resolve(canvas, gm)
 	elif nt:
 		# Herramienta de nodos: nodo, tramo, tirador o trazado (fase 3).
 		if int(nt.current_mode) != 0:
 			return false
-		ctx = _QuickAccess.resolve_nodes(nt, canvas.get_global_mouse_position())
+		ctx = _QuickAccess.resolve_nodes(nt, gm)
 		if ctx.is_empty():
-			return false
+			ctx = _QuickAccess.resolve(canvas, gm)   # sin trazado: tarjeta de página
 	else:
+		# Pluma / Bézier DIBUJANDO: el clic derecho termina el trazo (es suyo).
+		if ct and (ct.get("is_creating") == true or is_instance_valid(ct.get("active_line"))):
+			return false
+		# Cualquier otra herramienta: tarjeta general (página / lienzo).
+		ctx = _QuickAccess.resolve(canvas, gm)
+	if ctx.is_empty():
 		return false
 	if target_node and target_node.visible:
 		target_node.visible = false
@@ -820,8 +839,23 @@ func _open_quick_access() -> bool:
 	var host: Node = get_parent() if get_parent() else self
 	host.add_child(_quick_card)
 	_quick_card.on_more = func() -> void: _toggle_smart_panel()
+	_quick_card.on_panel_tab = func(idx: int) -> void: open_smart_panel_tab(idx)
 	_quick_card.open(ctx, get_viewport().get_mouse_position())
 	return true
+
+## El selector «Lienzo» del inspector acoplado emitía esta señal y nadie la
+## escuchaba: ahora cambia (y guarda) el color de fuera de la página.
+func _on_canvas_color_request(c: Color) -> void:
+	_QuickAccess.set_canvas_color(c, true)
+
+## Abre el panel de siempre directamente en la pestaña `idx` (4 =
+## Tipografía, 5 = Trazos), desde los botones de la tarjeta de acceso rápido.
+func open_smart_panel_tab(idx: int) -> void:
+	if not target_node:
+		return
+	target_node.visible = false
+	_last_chosen_tab = idx
+	_toggle_smart_panel()
 
 ## El panel flotante de siempre (Alt + clic derecho, o «Más opciones»).
 func _toggle_smart_panel() -> void:
