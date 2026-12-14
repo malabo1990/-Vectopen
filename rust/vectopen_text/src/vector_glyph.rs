@@ -39,8 +39,12 @@ struct GlyphMesh {
     /// Vértices en unidades REF_SIZE (origen = punto de la línea base).
     verts: Vec<Vector2>,
     indices: Vec<i32>,
-    /// Aristas del borde (pares de índices) para el antialias.
-    edges: Vec<i32>,
+    /// Borde de la malla encadenado en polilíneas (índices; cerradas repiten
+    /// el primero) para el antialias. Antes eran aristas sueltas en una
+    /// multilínea: con antialias Godot la parte en UNA orden por arista
+    /// (~100 por letra) y 100 copias de un texto con trazo (Fusión 3D)
+    /// sumaban 1,5 millones de objetos por fotograma (32 ms de dibujo).
+    edges: Vec<Vec<i32>>,
     bounds: Rect2,
 }
 
@@ -115,19 +119,22 @@ pub fn draw_glyph(
         // Borde antialiasado de ~1 px de pantalla (el relleno de triángulos no
         // tiene antialias y a este tamaño se verían escalones).
         if !mesh.edges.is_empty() {
-            let mut lines = PackedVector2Array::new();
-            lines.resize(mesh.edges.len());
-            {
-                let sl = lines.as_mut_slice();
-                for (o, &i) in sl.iter_mut().zip(&mesh.edges) {
-                    *o = pts.as_slice()[i as usize];
-                }
-            }
             let px_local = font_size.max(1) as f32 / screen_px.max(1.0);
-            rs.canvas_item_add_multiline_ex(canvas_rid, &lines, &cols)
-                .width(px_local)
-                .antialiased(true)
-                .done();
+            let src = pts.as_slice();
+            for chain in &mesh.edges {
+                let mut line = PackedVector2Array::new();
+                line.resize(chain.len());
+                {
+                    let sl = line.as_mut_slice();
+                    for (o, &i) in sl.iter_mut().zip(chain) {
+                        *o = src[i as usize];
+                    }
+                }
+                rs.canvas_item_add_polyline_ex(canvas_rid, &line, &cols)
+                    .width(px_local)
+                    .antialiased(true)
+                    .done();
+            }
         }
     });
 }
@@ -168,7 +175,7 @@ fn build_mesh(ts: &Gd<TextServer>, font_rid: Rid, index: i64, tol: f32, stroke_r
     }
 
     let indices: Vec<i32> = buf.indices.iter().map(|&i| i as i32).collect();
-    let edges = boundary_edges(&indices);
+    let edges = boundary_chains(&indices);
     let mut min = buf.vertices[0];
     let mut max = buf.vertices[0];
     for v in &buf.vertices {
@@ -176,6 +183,38 @@ fn build_mesh(ts: &Gd<TextServer>, font_rid: Rid, index: i64, tol: f32, stroke_r
         max = Vector2::new(max.x.max(v.x), max.y.max(v.y));
     }
     Some(GlyphMesh { verts: buf.vertices, indices, edges, bounds: Rect2::new(min, max - min) })
+}
+
+/// Borde de la malla en polilíneas: aristas de un solo triángulo, unidas
+/// por sus vértices compartidos (cerradas: el primer índice se repite).
+fn boundary_chains(indices: &[i32]) -> Vec<Vec<i32>> {
+    let flat = boundary_edges(indices);
+    let mut adj: HashMap<i32, Vec<usize>> = HashMap::with_capacity(flat.len());
+    let n_edges = flat.len() / 2;
+    for e in 0..n_edges {
+        adj.entry(flat[2 * e]).or_default().push(e);
+        adj.entry(flat[2 * e + 1]).or_default().push(e);
+    }
+    let mut used = vec![false; n_edges];
+    let mut chains = Vec::new();
+    for start_e in 0..n_edges {
+        if used[start_e] {
+            continue;
+        }
+        used[start_e] = true;
+        let first = flat[2 * start_e];
+        let mut chain = vec![first, flat[2 * start_e + 1]];
+        let mut cur = flat[2 * start_e + 1];
+        while cur != first {
+            let next = adj.get(&cur).and_then(|es| es.iter().copied().find(|&e| !used[e]));
+            let Some(e) = next else { break };
+            used[e] = true;
+            cur = if flat[2 * e] == cur { flat[2 * e + 1] } else { flat[2 * e] };
+            chain.push(cur);
+        }
+        chains.push(chain);
+    }
+    chains
 }
 
 /// Aristas que pertenecen a un solo triángulo = borde de la malla.

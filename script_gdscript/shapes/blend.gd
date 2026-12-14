@@ -1236,17 +1236,27 @@ static func _text_single_step(a: Node2D, step_xf: Transform2D, t: float, use_col
 		# en las figuras; antes el trazo del texto quedaba sin sombrear)
 		# lo último escrito se guarda en el paso: leer por el inspector 48
 		# veces por movimiento costaba ~5 ms
+		# Solo si el color cambia DE VERDAD: con un paso más (cápsula de pasos)
+		# cada copia cambia ~2/255 o menos y reescribirlo rehacía la
+		# maquetación de las 100 copias (~110 ms por fotograma al arrastrar).
 		if ca is Color:
 			var want_f: Color = mix_col(ca, end_col, t) if use_col else ca
-			if not reused or n.get_meta(&"_b3d_f", null) != want_f:
+			if not reused or not _col_close(n.get_meta(&"_b3d_f", null), want_f):
 				ic._write_prop(n, "fill_color", want_f)
 				n.set_meta(&"_b3d_f", want_f)
 		if cs is Color and (cs as Color).a > 0.01:
 			var want_s: Color = mix_col(cs, end_col, t) if use_col else cs
-			if not reused or n.get_meta(&"_b3d_s", null) != want_s:
+			if not reused or not _col_close(n.get_meta(&"_b3d_s", null), want_s):
 				ic._write_prop(n, "stroke_color", want_s)
 				n.set_meta(&"_b3d_s", want_s)
 	return n
+
+## ¿Colores iguales a la vista? (diferencia < 2,5/255 por canal)
+static func _col_close(a, b: Color) -> bool:
+	if not (a is Color):
+		return false
+	var c := a as Color
+	return absf(c.r - b.r) < 0.01 and absf(c.g - b.g) < 0.01 and absf(c.b - b.b) < 0.01 and absf(c.a - b.a) < 0.01
 
 ## Un paso (trazado o polígono con degradado) entre las piezas `a` y `b`.
 static func _step_node(a: Node2D, b: Node2D, pts: PackedVector2Array, t: float, closed: bool) -> Node2D:

@@ -174,6 +174,12 @@ func _run() -> void:
 			ic._write(t, "stroke_width", 32.75)
 			K.api.add_effect(t, "Outline", {"color": Color(1, 0.05, 0.05), "width": 15.0})
 			return t,
+		"texto_trazo_fino": func():   # el caso del usuario (2026-12-14)
+			var t = K.api.add_text(c - Vector2(250, 40), "Título Corvo", 13, Color.BLACK)
+			var ic = root.get_node("InspectorCore")
+			ic._write(t, "stroke_color", Color(1, 0, 0))
+			ic._write(t, "stroke_width", 6.5)
+			return t,
 		"estrella_15": func(): return _heavy(K.api.add_star(c, 90.0, 5, 0.5)),
 		"bezier_15": func(): return _heavy(K.api.add_path(PackedVector2Array([c + Vector2(-150, 40), c + Vector2(-50, -80), c + Vector2(60, 60), c + Vector2(160, -40)]), false)),
 		"texto_15": func(): return _heavy(K.api.add_text(c - Vector2(250, 40), "Título Corporativo", 68, Color(1, 0, 0))),
@@ -214,6 +220,9 @@ func _run() -> void:
 		check("%s: la fusión queda seleccionada" % k, g != null, str(sel.map(func(x): return x.name)))
 		if g == null:
 			continue
+		if OS.has_environment("B3D_STEPS"):   # diagnóstico: otro número de pasos
+			B.set_params(g, {"steps": int(OS.get_environment("B3D_STEPS"))})
+			await K.frames(4)
 		if OS.has_environment("B3D_STEPNOSTROKE"):
 			for st in g.get_children():
 				if st.has_meta(B.STEP_META) and st.has_meta(&"_txt_step"):
