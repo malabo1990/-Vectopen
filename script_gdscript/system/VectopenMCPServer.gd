@@ -11,9 +11,10 @@ extends Node
 ##
 ## Solo escucha en 127.0.0.1 (nunca 0.0.0.0) y solo si el usuario lo activa
 ## explícitamente (Preferencias > Integraciones, persistido en
-## user://vectopen_mcp.cfg). Deliberadamente NO expone ejecución/creación de
-## scripts arbitrarios ni edición de otros proyectos — solo las operaciones
-## estructuradas listadas en `_build_tools()`.
+## user://vectopen_mcp.cfg). Expone las operaciones de `_build_tools()` y,
+## desde 0.2.0, las de `mcp_tools_ext.gd` (API de scripts, acciones del menú,
+## ajustes, complementos). Ejecutar SCRIPTS por MCP va aparte y apagado por
+## defecto («Permitir scripts», `allow_scripts`): un script es código libre.
 ##
 ## ENDURECIMIENTO (localhost NO es lo mismo que "seguro"): cualquier pestaña
 ## de navegador abierta en la máquina puede intentar golpear un puerto local
@@ -40,7 +41,8 @@ const MAX_CONNS := 16
 const TOKEN_BYTES := 32
 const PROTOCOL_VERSION := "2024-11-05"
 const SERVER_NAME := "vectopen"
-const SERVER_VERSION := "0.1.1"
+const SERVER_VERSION := "0.2.0"
+const ToolsExt = preload("res://script_gdscript/system/mcp_tools_ext.gd")
 
 class _Conn:
 	var peer: StreamPeerTCP
@@ -58,6 +60,8 @@ var _enabled: bool = false
 var _token: String = ""
 var _conns: Array[_Conn] = []
 var _tools: Dictionary = {}
+var _allow_scripts: bool = false
+var _ext = null   # mcp_tools_ext.gd
 
 func _ready() -> void:
 	_build_tools()
@@ -75,6 +79,7 @@ func _load_config() -> void:
 		_enabled = bool(cfg.get_value("mcp", "enabled", false))
 		_port = int(cfg.get_value("mcp", "port", DEFAULT_PORT))
 		_token = String(cfg.get_value("mcp", "token", ""))
+		_allow_scripts = bool(cfg.get_value("mcp", "allow_scripts", false))
 	else:
 		_enabled = false
 		_port = DEFAULT_PORT
@@ -88,6 +93,7 @@ func _save_config() -> void:
 	cfg.set_value("mcp", "enabled", _enabled)
 	cfg.set_value("mcp", "port", _port)
 	cfg.set_value("mcp", "token", _token)
+	cfg.set_value("mcp", "allow_scripts", _allow_scripts)
 	cfg.save(CONFIG_PATH)
 
 func _generate_token() -> String:
@@ -117,6 +123,15 @@ func set_enabled(v: bool) -> void:
 
 func is_enabled() -> bool:
 	return _enabled
+
+## «Permitir scripts» (Preferencias): deja que un agente ejecute código en la
+## pestaña Script. Solo desde la interfaz (no hay herramienta MCP que lo active).
+func set_scripts_allowed(v: bool) -> void:
+	_allow_scripts = v
+	_save_config()
+
+func scripts_allowed() -> bool:
+	return _allow_scripts
 
 func is_listening() -> bool:
 	return is_instance_valid(_server) and _server.is_listening()
@@ -362,17 +377,13 @@ func _active_artboard(artboard_index: int = -1) -> Node2D:
 func _selection_manager() -> Node:
 	return get_node_or_null("/root/SelectionManager")
 
+## Acepta rutas absolutas («/root/…») e ids cortos («@Página/Objeto»).
 func _resolve_nodes(paths: Array) -> Array:
-	var out: Array = []
-	var root := get_tree().root if get_tree() else null
-	for p in paths:
-		var n := root.get_node_or_null(String(p)) if root else null
-		if n:
-			out.append(n)
-	return out
+	return _ext.resolve_many(paths) if _ext else []
 
 # ------------------------------------------------------------------ tool registry
 func _build_tools() -> void:
+	_ext = ToolsExt.new(self)
 	_tools = {
 		"get_project_info": {
 			"description": "Devuelve info del proyecto actual: artboards, deshacer/rehacer disponibles, modificado.",
@@ -486,6 +497,7 @@ func _build_tools() -> void:
 			"handler": Callable(self, "_tool_export_artboard"),
 		},
 	}
+	_tools.merge(_ext.tools())
 
 # ------------------------------------------------------------------ tool handlers
 func _tool_get_project_info(_args: Dictionary) -> Dictionary:
@@ -525,7 +537,7 @@ func _tool_get_canvas_tree(args: Dictionary) -> Dictionary:
 	return {"artboard": String(ab.name), "children": out}
 
 func _node_summary(n: Node, root: Node) -> Dictionary:
-	var d := {"name": String(n.name), "type": n.get_class(), "path": String(root.get_path_to(n))}
+	var d := {"name": String(n.name), "type": n.get_class(), "path": String(root.get_path_to(n)), "id": _ext.id_of(n) if _ext else ""}
 	if n is Node2D:
 		d["position"] = {"x": n.position.x, "y": n.position.y}
 		d["rotation"] = n.rotation
@@ -580,7 +592,8 @@ func _tool_set_property(args: Dictionary) -> Dictionary:
 	var prop: String = String(args.get("prop", ""))
 	if not (prop in InspectorCore.PROPS):
 		return _err("Propiedad desconocida: %s. Válidas: %s" % [prop, ", ".join(InspectorCore.PROPS)])
-	var value = _coerce_value(prop, args.get("value"))
+	var cur = InspectorCore._read(InspectorCore.selection()[0], prop)
+	var value = _ext.coerce(args.get("value"), cur, TYPE_NIL, prop) if cur != null else _coerce_value(prop, args.get("value"))
 	InspectorCore.apply(prop, value)
 	return {"applied": prop}
 
@@ -645,7 +658,7 @@ func _tool_create_shape(args: Dictionary) -> Dictionary:
 	var sm := _selection_manager()
 	if sm:
 		sm.select(new_shape)
-	return {"name": String(new_shape.name), "path": String(get_tree().root.get_path_to(new_shape))}
+	return {"name": String(new_shape.name), "path": String(get_tree().root.get_path_to(new_shape)), "id": _ext.id_of(new_shape)}
 
 func _tool_create_text(args: Dictionary) -> Dictionary:
 	var kind: String = String(args.get("type", "title"))

@@ -803,6 +803,25 @@ func _populate_mcp_section() -> void:
 	_btn_regen_token.pressed.connect(_on_regen_token_pressed)
 	token_row.add_child(_btn_regen_token)
 
+	# Ejecutar scripts por MCP: código libre, así que va aparte y apagado.
+	var scr_row := HBoxContainer.new()
+	scr_row.name = "McpScriptsRow"
+	_slot_container.add_child(scr_row)
+	var lbl_scr := Label.new()
+	lbl_scr.text = tr("Permitir scripts")
+	lbl_scr.tooltip_text = tr("Deja que el agente de IA ejecute scripts de la pestaña Script. Un script es código: actívalo solo con agentes de confianza.")
+	lbl_scr.mouse_filter = Control.MOUSE_FILTER_PASS
+	lbl_scr.size_flags_horizontal = SIZE_EXPAND | SIZE_FILL
+	scr_row.add_child(lbl_scr)
+	var chk_scr := CheckBox.new()
+	chk_scr.name = "McpAllowScripts"
+	chk_scr.tooltip_text = lbl_scr.tooltip_text
+	chk_scr.button_pressed = srv.scripts_allowed() if srv.has_method("scripts_allowed") else false
+	chk_scr.toggled.connect(func(on: bool) -> void:
+		if srv.has_method("set_scripts_allowed"):
+			srv.set_scripts_allowed(on))
+	scr_row.add_child(chk_scr)
+
 	_mcp_status = Label.new()
 	_mcp_status.add_theme_font_size_override("font_size", 10)
 	_mcp_status.autowrap_mode = TextServer.AUTOWRAP_WORD
