@@ -38,7 +38,7 @@ func test_exportar_png_svg_pdf() -> void:
 	r.fill_color = Color.RED
 	api.add_slice(Rect2(50, 50, 120, 100), "Icono")
 	api.add_slice(Rect2(300, 300, 40, 40), "Vacío")
-	var paths := api.export_slices(dir, ["png", "svg", "pdf"], [1.0, 2.0])
+	var paths: Array = await api.export_slices(dir, ["png", "svg", "pdf"], [1.0, 2.0])
 	assert_int(paths.size()).is_equal(2 * 4)
 	var img := Image.load_from_file(dir.path_join("Icono.png"))
 	assert_int(img.get_width()).is_equal(120)

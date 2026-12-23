@@ -84,9 +84,55 @@ func test_guardado_automatico_en_su_vtp() -> void:
 	assert_bool(SaveManager.is_modified).is_true()
 	assert_bool(SaveManager._autosave_timer.is_stopped()).is_false()   # programado
 	SaveManager._on_autosave_timeout()
+	await _guardado()   # se escribe en segundo plano
 	assert_bool(FileAccess.file_exists(path)).is_true()
 	assert_bool(SaveManager.is_modified).is_false()
+	assert_int(await _rects(path)).is_equal(1)
 	DirAccess.remove_absolute(path)
+
+## Un cambio hecho MIENTRAS se guarda sigue pendiente y entra en el siguiente.
+func test_cambio_durante_el_guardado_automatico_no_se_pierde() -> void:
+	var path := ProjectSettings.globalize_path("user://test_autosave2.vtp")
+	DirAccess.remove_absolute(path)
+	SaveManager.current_path = path
+	SaveManager.autosave_enabled = true
+	PluginManager.api.add_rect(Vector2(10, 10), Vector2(40, 40))
+	SaveManager._on_autosave_timeout()
+	PluginManager.api.add_rect(Vector2(90, 90), Vector2(40, 40))
+	await _guardado(false)
+	assert_bool(SaveManager.is_modified).is_true()
+	assert_bool(SaveManager._autosave_timer.is_stopped()).is_false()
+	SaveManager._on_autosave_timeout()
+	await _guardado()
+	assert_bool(SaveManager.is_modified).is_false()
+	assert_int(await _rects(path)).is_equal(2)
+	DirAccess.remove_absolute(path)
+
+## Espera a que acabe de escribir (y, con `clean`, a que quede sin cambios).
+func _guardado(clean := true) -> void:
+	var CS = load("res://scripts/canvas/canvas_serializer.gd")
+	var t := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t < 8000 and (CS.is_async_saving() or (clean and SaveManager.is_modified)):
+		await get_tree().process_frame
+	await get_tree().process_frame
+
+## Rectángulos que aparecen al ABRIR el archivo guardado.
+func _rects(path: String) -> int:
+	var pm := get_node("/root/ProjectManager")
+	if not pm.load_project(path):
+		return -1
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var n := 0
+	for ab in get_tree().get_nodes_in_group("artboards"):
+		if ab.is_queued_for_deletion():
+			continue
+		if ab.has_method("wake"):
+			ab.wake()
+		for c in ab.get_children():
+			if String(c.get_meta("shape_type", "")).contains("rect") or c is VectorRectangle:
+				n += 1
+	return n
 
 func test_salir_sin_nombre_pregunta() -> void:
 	PluginManager.api.add_rect(Vector2(10, 10), Vector2(40, 40))

@@ -23,6 +23,8 @@ const DEFAULTS: Dictionary = {
 	"canvas_zoom_in": [{"key": KEY_EQUAL, "ctrl": true}],
 	"canvas_zoom_out": [{"key": KEY_MINUS, "ctrl": true}],
 	"canvas_reset_zoom": [{"key": KEY_5}],
+	"toggle_rulers": [{"key": KEY_R, "ctrl": true}],
+	"toggle_guides": [{"key": KEY_SEMICOLON, "ctrl": true}],
 	# --- Archivo ---
 	"save": [{"key": KEY_S, "ctrl": true}],
 	"new_project": [{"key": KEY_N, "ctrl": true}],

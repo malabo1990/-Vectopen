@@ -13,6 +13,7 @@ signal action_triggered(action_id: String)
 var _ids: Array[String] = []
 var _sub_arrange: PopupMenu
 var _sub_align: PopupMenu
+var _sub_boolean: PopupMenu
 var _sub_transform: PopupMenu
 
 func _ready() -> void:
@@ -21,6 +22,7 @@ func _ready() -> void:
 	id_pressed.connect(func(i: int): _on_id(self, i))
 	_sub_arrange = _make_submenu("SubArrange")
 	_sub_align = _make_submenu("SubAlign")
+	_sub_boolean = _make_submenu("SubBoolean")
 	_sub_transform = _make_submenu("SubTransform")
 	_apply_style()
 	var tm := get_node_or_null("/root/ThemeManager")
@@ -35,7 +37,7 @@ func _make_submenu(node_name: String) -> PopupMenu:
 	return sub
 
 func _apply_style() -> void:
-	for p in [self, _sub_arrange, _sub_align, _sub_transform]:
+	for p in [self, _sub_arrange, _sub_align, _sub_boolean, _sub_transform]:
 		if is_instance_valid(p):
 			ProUIStyle.style_popup(p)
 
@@ -53,7 +55,7 @@ func popup_at(pos: Vector2) -> void:
 func rebuild() -> void:
 	_ids.clear()
 	clear()
-	for sub in [_sub_arrange, _sub_align, _sub_transform]:
+	for sub in [_sub_arrange, _sub_align, _sub_boolean, _sub_transform]:
 		sub.clear()
 	var kind := ContextMenuActions.selected_kind(self)
 
@@ -105,6 +107,12 @@ func rebuild() -> void:
 				_add(self, "release_text_on_path", "Separar texto del trazado")
 			add_separator()
 		"multi":
+			_add(_sub_boolean, "boolean_union", "Unir")
+			_add(_sub_boolean, "boolean_subtract", "Restar")
+			_add(_sub_boolean, "boolean_intersect", "Intersecar")
+			_add(_sub_boolean, "boolean_exclude", "Excluir")
+			_add_submenu("Combinar", _sub_boolean, true)
+			add_separator()
 			_add(self, "universal_text_on_path", "Texto en trazado (Path)")
 			_add(self, "text_in_shape", "Fluir texto dentro de forma")
 			if not ContextMenuActions.blend_parts(self).is_empty():
@@ -115,6 +123,10 @@ func rebuild() -> void:
 			if ContextMenuActions.can_to_3d(self):
 				_add(self, "to_3d", "Convertir en 3D")
 		"none":
+			_add(self, "toggle_rulers", "Mostrar / ocultar reglas", KEY_R | KEY_MASK_CTRL)
+			_add(self, "toggle_guides", "Mostrar / ocultar guías")
+			_add(self, "ruler_settings", "Configurar reglas…")
+			add_separator()
 			_add(self, "insert_toc", "Insertar índice de páginas")
 			if ContextMenuActions.has_slices(self):
 				_add(self, "export_slices", "Exportar sectores…")
@@ -179,7 +191,7 @@ func _add(menu: PopupMenu, action_id: String, text: String, accel: int = 0) -> v
 	menu.add_item(tr(text), idx, accel)
 	var item := menu.get_item_index(idx)
 	# icono propio de la acción (los mismos que en Modern y Smart)
-	var own := "res://icon/UI/menu/%s.svg" % action_id
+	var own: String = load("res://script_gdscript/ui/quick_access/quick_access.gd").icon_path(action_id)
 	if ResourceLoader.exists(own):
 		var tm := get_node_or_null("/root/ThemeManager")
 		var raw: Texture2D = load(own)

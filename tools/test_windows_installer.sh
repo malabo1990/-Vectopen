@@ -19,7 +19,7 @@ timeout 240 wineboot -i >/dev/null 2>&1
 for d in "$WINEPREFIX"/drive_c/users/*/*; do
 	[ -L "$d" ] && rm "$d" && mkdir "$d"
 done
-P="$(ls -d "$WINEPREFIX"/drive_c/users/*/ | grep -v Public | head -1)AppData/Local/Programs/Vectopen"
+P="$(ls -d "$WINEPREFIX"/drive_c/users/*/ | grep -vE '/(Public|Default)/' | head -1)AppData/Local/Programs/Vectopen"
 q() { timeout 60 wine reg query "$1" 2>/dev/null | tr -d '\r'; }
 timeout 240 wine "$SETUP" /S >/dev/null 2>&1
 ok "instala sin administrador en Programs\\Vectopen" '[ -f "$P/Vectopen.exe" ] && [ -f "$P/Uninstall.exe" ]'

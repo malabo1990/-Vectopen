@@ -221,6 +221,7 @@ func _draw() -> void:
 					else:
 						var cols := PackedColorArray([sp[1]])
 						if has_gradient_stroke():
+							StrokePaint.refine(m, stroke_gradient, stroke_gradient_type, stroke_gradient_angle)
 							cols = stroke_colors_for(m["points"])
 						RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), m["indices"], m["points"], cols)
 	elif is_full_ring():
@@ -333,7 +334,10 @@ func _draw_full_ring(target_size: Vector2) -> void:
 		var uvs := _ring_cache_uvs if has_gradient_fill() else PackedVector2Array()
 		var tex := RID()
 		if has_gradient_fill():
-			var t: Texture2D = _ensure_grad_tex()
+			var t: Texture2D = _ensure_grad_tex(_points_bounds(_ring_cache_rings[0]).size)
+			var k := grad_uv_scale()
+			if k != Vector2.ONE:
+				uvs = Transform2D(Vector2(k.x, 0), Vector2(0, k.y), Vector2.ZERO) * uvs
 			if t:
 				tex = t.get_rid()
 		RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), _ring_cache_idx, _ring_cache_pts, cols, uvs, PackedInt32Array(), PackedFloat32Array(), tex)

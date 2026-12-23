@@ -109,7 +109,7 @@ func _run() -> void:
 		# Guardar PDF
 		var pdf := ProjectSettings.globalize_path("user://print_dialog/cartel_%s.pdf" % mode)
 		DirAccess.make_dir_recursive_absolute(pdf.get_base_dir())
-		K.check("%s: guardar PDF" % mode, d.save_pdf(pdf))
+		K.check("%s: guardar PDF" % mode, await d.save_pdf(pdf))
 		var txt := FileAccess.get_file_as_bytes(pdf).get_string_from_ascii()
 		K.check("%s: PDF válido con 9 hojas" % mode, txt.begins_with("%PDF-") and txt.count("/Type /Page ") == 9, str(txt.count("/Type /Page ")))
 		# imprimir: 2 copias, A4, doble cara, ajustar

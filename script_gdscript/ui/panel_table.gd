@@ -62,8 +62,11 @@ func _ready() -> void:
 	visibility_changed.connect(func() -> void:
 		if visible:
 			sync())
-	_apply_theme()
-	sync()
+	if is_visible_in_tree():
+		_apply_theme()
+		sync()
+	else:
+		set_meta("_theme_dirty", true)   # oculto: se pinta al abrirse (ARRANQUE)
 
 ## ¿Hay otro panel de herramienta abierto a la vez (p. ej. «Bézier y nodos»)?
 func _others_visible() -> bool:

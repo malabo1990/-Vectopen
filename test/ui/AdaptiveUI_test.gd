@@ -184,7 +184,7 @@ func _orchestration() -> void:
 	# 2. Conmutar a Modern: Inspector First (inspector visible a la derecha, capas a la izquierda)
 	GlobalUI.set_ui_mode(GlobalUI.MODE_MODERN)
 	assert_that(inspector.visible).is_true()
-	assert_that(inspector.custom_minimum_size.x).is_equal(268.0)
+	assert_that(inspector.custom_minimum_size.x).is_equal(AdaptiveUIManager.RIGHT_MIN_W)
 	assert_that(layout.anchor_left).is_equal(0.0)
 
 	# 3. Conmutar a Professional: Alta densidad (ProStudio visible a la derecha, docked_inspector oculto)

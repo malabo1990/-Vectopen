@@ -17,6 +17,10 @@
 # ProjectManager y los tests, para no depender del cache de clases global.
 # ==========================================
 extends RefCounted
+## Lista, letra capital y tabuladores de un texto: clave → valor de ejemplo (fija el tipo al abrir)
+const LIST_KEYS := {"list_type": "", "list_start": 1, "list_indent": 0.0, "list_base": 0, "list_cont": false,
+	"drop_cap": 0, "drop_cap_chars": 1, "drop_cap_gap": 0.0, "tab_stops": ""}
+
 const _Patterns = preload("res://script_gdscript/shapes/patterns.gd")
 const _BulkGeom = preload("res://script_gdscript/canvas/bulk_geom.gd")
 const StrokeProfile = preload("res://script_gdscript/shapes/stroke_profile.gd")
@@ -353,6 +357,10 @@ static func _serialize_element(node: Node2D) -> Dictionary:
 		if node.has_meta("indent_left"): base["indent_left"] = float(node.get_meta("indent_left"))
 		if node.has_meta("indent_right"): base["indent_right"] = float(node.get_meta("indent_right"))
 		if node.has_meta("indent_first"): base["indent_first"] = float(node.get_meta("indent_first"))
+		if node.has_meta("space_before"): base["space_before"] = float(node.get_meta("space_before"))
+		if node.has_meta("space_after"): base["space_after"] = float(node.get_meta("space_after"))
+		for lk: String in LIST_KEYS:
+			if node.has_meta(lk): base[lk] = node.get_meta(lk)
 		if node.has_meta("width"): base["width"] = float(node.get_meta("width"))
 		if node.has_meta("height"): base["height"] = float(node.get_meta("height"))
 		if node.has_meta("stroke_width"): base["stroke_width"] = float(node.get_meta("stroke_width"))
@@ -388,6 +396,8 @@ static func _serialize_element(node: Node2D) -> Dictionary:
 		var _tfx = node.get_meta("effects", [])
 		if _tfx is Array and not (_tfx as Array).is_empty():
 			base["fx"] = _enc_deep(_tfx)
+		if node.has_meta(_Patterns.META_FILL) and node.get_meta(_Patterns.META_FILL) is Dictionary:   # patrón en las letras (2026-12-21)
+			base["fill_pattern"] = (node.get_meta(_Patterns.META_FILL) as Dictionary).duplicate(true)
 		if node.has_meta("text_fill_grad"):   # relleno con degradado (encargo 17)
 			base["text_fill_grad"] = _enc_deep(node.get_meta("text_fill_grad"))
 		return base
@@ -800,6 +810,12 @@ static func _vtc_prepare(path: String, container: Node, header_extra: Dictionary
 	var manifest := header_extra.duplicate(true)
 	manifest["v"] = V
 	manifest["loose"] = loose
+	_doc_resources(container, manifest)
+	return {"path": path, "arts": arts, "chunks": chunks, "lazy_abs": lazy_abs,
+		"manifest": manifest, "ok": false, "err": ""}
+
+## Recursos del documento (estilos de texto, componentes, colores y patrones).
+static func _doc_resources(container: Node, manifest: Dictionary) -> void:
 	var _ts := TextStyles.to_data(container)   # estilos de texto con nombre (VAL-24)
 	if not _ts.is_empty():
 		manifest["text_styles"] = _ts
@@ -820,8 +836,38 @@ static func _vtc_prepare(path: String, container: Node, header_extra: Dictionary
 		manifest["patterns"] = _pt
 	else:
 		manifest.erase("patterns")
-	return {"path": path, "arts": arts, "chunks": chunks, "lazy_abs": lazy_abs,
-		"manifest": manifest, "ok": false, "err": ""}
+
+## EXPORTAR a .vtp: un documento NUEVO con las páginas indicadas, sin tocar el
+## abierto (ni su ruta, ni «sin guardar», ni sus páginas dormidas). Cada
+## entrada: {"artboard": nodo} o {"name", "size", "page", "elements"}.
+static func write_copy(path: String, container: Node, pages: Array) -> bool:
+	flush_async()
+	var arts: Array = []
+	var chunks: Array = []
+	var x := 0.0
+	for p: Dictionary in pages:
+		var ab = p.get("artboard")
+		var part: Array = []
+		var art := {}
+		if ab is ArtboardEditor:
+			part = _artboard_chunk_parts(ab)
+			art = {"name": String(ab.name), "size": [ab.artboard_size.x, ab.artboard_size.y], "page": _page_props(ab).get("page", {})}
+		else:
+			var raw := JSON.stringify(p["elements"]).to_utf8_buffer()
+			part = [raw, raw.size(), false]
+			art = {"name": String(p["name"]), "size": [p["size"].x, p["size"].y], "page": p.get("page", {})}
+		if part.is_empty():
+			return false
+		art["pos"] = [x, 0.0]
+		x += float(art["size"][0]) + 80.0
+		arts.append(art)
+		chunks.append(part)
+	var manifest := {"v": V, "version": 3, "loose": [], "timestamp": Time.get_unix_time_from_system(),
+		"app_version": "Vectopen " + str(ProjectSettings.get_setting("application/config/version", ""))}
+	_doc_resources(container, manifest)
+	var job := {"path": path, "arts": arts, "chunks": chunks, "lazy_abs": [], "manifest": manifest, "ok": false, "err": ""}
+	_vtc_compress_write(job)
+	return _vtc_commit(job, false)
 
 ## FASE 2 (cualquier hilo: sin nodos ni señales): comprimir lo que falte y
 ## escribir el temporal junto al destino, comprobando su tamaño.
@@ -1153,6 +1199,17 @@ static func _apply_transform(n: Node2D, d: Dictionary) -> void:
 			if cn:
 				n.add_child(cn)
 				_apply_transform(cn, cd)
+	# Máscara de TEXTO: recorta el propio texto (clip normal, rama de arriba) y
+	# el contenido son sus hijos. Compatibilidad con el formato de un día en
+	# que el contenido iba dentro de la etiqueta («label_children»).
+	if d.has("label_clip"):
+		for cd in d.get("label_children", []):
+			var cn := _element_from(cd)
+			if cn:
+				n.add_child(cn)
+				_apply_transform(cn, cd)
+		if "clip_children" in n:
+			n.clip_children = int(d["label_clip"]) as CanvasItem.ClipChildrenMode
 	# Máscara stencil de grupo/texto: el contenido ya se reconstruyó anidado bajo
 	# el nodo-máscara (rama "children" recursiva). Aquí solo restauramos las
 	# metas para que el panel de capas sepa que la máscara está activa.
@@ -1178,6 +1235,8 @@ static func _add_visual_state(d: Dictionary, node: CanvasItem) -> void:
 		d["layout_bg"] = true
 	if node.has_meta(_AutoLayout.ITEM_META):
 		d["layout_item"] = node.get_meta(_AutoLayout.ITEM_META)   # ajustes del hijo
+	if node.has_meta(_AutoLayout.NAT_META):
+		d["layout_nat"] = node.get_meta(_AutoLayout.NAT_META)   # tamaño propio si está estirado
 	if node.has_meta("toc"):
 		d["toc"] = true   # índice de páginas que se actualiza solo
 	if node.has_meta("export_slice"):
@@ -1303,6 +1362,8 @@ static func _read_visual_state(node: CanvasItem, d: Dictionary) -> void:
 		node.set_meta(_AutoLayout.BG_META, true)
 	if d.get("layout_item") is Dictionary:
 		node.set_meta(_AutoLayout.ITEM_META, d["layout_item"])
+	if d.get("layout_nat") is Dictionary:
+		node.set_meta(_AutoLayout.NAT_META, d["layout_nat"])
 	if bool(d.get("export_slice", false)):
 		node.set_meta("export_slice", true)
 	if bool(d.get("toc", false)):
@@ -1784,6 +1845,10 @@ static func _text_from(d: Dictionary) -> Node2D:
 	if d.has("indent_left"): cont.set_meta("indent_left", float(d["indent_left"]))
 	if d.has("indent_right"): cont.set_meta("indent_right", float(d["indent_right"]))
 	if d.has("indent_first"): cont.set_meta("indent_first", float(d["indent_first"]))
+	if d.has("space_before"): cont.set_meta("space_before", float(d["space_before"]))
+	if d.has("space_after"): cont.set_meta("space_after", float(d["space_after"]))
+	for lk: String in LIST_KEYS:
+		if d.has(lk): cont.set_meta(lk, type_convert(d[lk], typeof(LIST_KEYS[lk])))
 	if d.has("width"): cont.set_meta("width", d["width"])
 	if d.has("height"): cont.set_meta("height", d["height"])
 	if d.has("stroke_width"): cont.set_meta("stroke_width", float(d["stroke_width"]))
@@ -1850,6 +1915,9 @@ static func _text_from(d: Dictionary) -> Node2D:
 	# Efectos del panel Efectos (sombra, contorno…): su nodo de dibujo.
 	if cont.has_meta("effects"):
 		load("res://script_gdscript/text/text_fx.gd").sync(cont)
+	if d.get("fill_pattern") is Dictionary:
+		var tfp: Dictionary = d["fill_pattern"]
+		_Patterns.apply(cont, String(tfp.get("id", "")), tfp)
 	return cont
 
 

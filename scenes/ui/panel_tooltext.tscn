@@ -127,7 +127,7 @@ script = ExtResource("1_nw6td")
 [node name="Label" type="Label" parent="BoxContainer" unique_id=1768594166]
 layout_mode = 2
 theme_override_font_sizes/font_size = 12
-text = "TIPOGRAFÍA / TEXT"
+text = "TYPOGRAPHY"
 
 [node name="Panel" type="Panel" parent="BoxContainer" unique_id=820389485]
 custom_minimum_size = Vector2(192, 280)

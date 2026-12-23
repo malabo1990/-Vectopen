@@ -19,7 +19,7 @@ func test_user_notice_y_errores_de_exportar_importar_se_muestran() -> void:
 	assert_str(String(un.history[-1][1])).contains("SVG")
 	var box: Node = un.get_node("Notices")
 	assert_int(box.get_child_count()).is_greater(0)
-	assert_int(box.get_child_count()).is_equal(1)   # una cápsula cada vez (Dynamic Island)
+	assert_int(box.get_child_count()).is_equal(1)   # un aviso cada vez
 
 
 ## El idioma elegido se guarda en la carpeta del usuario (no en project.godot,

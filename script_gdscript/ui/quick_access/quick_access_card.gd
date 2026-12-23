@@ -13,16 +13,20 @@ signal closed
 const QA = preload("res://script_gdscript/ui/quick_access/quick_access.gd")
 const CMA = preload("res://script_gdscript/ui/context_menu_actions.gd")
 const FONT_PX := 10
-const COLS := 9          # iconos por fila
+const COLS := 8          # iconos por fila (petición del usuario 2026-12-21)
 const BTN := 26          # lado del botón de acción
 const LABEL_W := 50      # etiqueta de un parámetro
 const FIELD_W := 62      # campo numérico
+const CARD_W := 278      # ancho mínimo: rótulo + 8 iconos (todas iguales)
 
 var ctx: Dictionary = {}
 var action_ids: Array = []
 var on_more: Callable = Callable()    # abre el panel completo (Alt + clic derecho)
 var on_panel_tab: Callable = Callable()   # abre el panel completo en una pestaña (int)
-const PANEL_TABS := {"qa_panel_typography": 4, "qa_panel_stroke": 5}
+## Botones que abren el panel completo en su pestaña (tool_in_mouse.tscn):
+## 1 Alineación · 2 Disposición / Transformación · 3 Color y relleno ·
+## 4 Tipografía · 5 Trazos.
+const PANEL_TABS := {"qa_panel_align": 1, "qa_panel_transform": 2, "qa_panel_fill": 3, "qa_panel_typography": 4, "qa_panel_stroke": 5}
 var _vbox: VBoxContainer
 var _title: Label
 var _hint: Label
@@ -58,6 +62,9 @@ func open(context: Dictionary, screen_pos: Vector2) -> void:
 	global_position = Vector2(maxf(8.0, p.x), maxf(8.0, p.y))
 
 func close() -> void:
+	var pop := _color_popover() if is_inside_tree() else null
+	if pop:
+		pop.hide_popover()   # su muestra se va con la tarjeta
 	_end_preview()
 	if not is_queued_for_deletion():
 		closed.emit()
@@ -80,11 +87,13 @@ func _build() -> void:
 	add_theme_stylebox_override("panel", sb)
 	_vbox = VBoxContainer.new()
 	_vbox.add_theme_constant_override("separation", 5)
+	_vbox.custom_minimum_size.x = CARD_W
 	add_child(_vbox)
-	# Cabecera: contexto (fuerte) + línea de ayuda (nombre / acción en hover)
-	var head := VBoxContainer.new()
-	head.add_theme_constant_override("separation", 0)
-	_vbox.add_child(head)
+	# Cabecera en UNA línea: contexto · nombre (o la acción bajo el ratón) ·
+	# deshacer / rehacer
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 6)
+	_vbox.add_child(top)
 	_title = Label.new()
 	_title.name = "Title"
 	var t := tr(String(QA.TITLES.get(ctx.get("kind", ""), "")))
@@ -92,32 +101,48 @@ func _build() -> void:
 		t += " · %d" % int(ctx["count"])
 	_title.text = t
 	_title.add_theme_color_override("font_color", ProUIStyle.col("PANEL_TEXT"))
-	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	# Fila del título: título + deshacer / rehacer fijos arriba a la derecha
-	var top := HBoxContainer.new()
-	top.add_theme_constant_override("separation", 0)
-	head.add_child(top)
 	top.add_child(_title)
-	top.add_child(_history_button("undo", tr("Deshacer  ·  Ctrl+Z")))
-	top.add_child(_history_button("redo", tr("Rehacer  ·  Ctrl+Mayús+Z")))
 	_hint = Label.new()
 	_hint.name = "Hint"
 	_hint_default = String(ctx.get("name", "")) if int(ctx.get("count", 0)) <= 1 else ""
 	_hint.text = _hint_default
-	_hint.custom_minimum_size = Vector2(0, 13)
+	_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_hint.clip_text = true
 	_hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_hint.add_theme_color_override("font_color", ProUIStyle.col("TEXT_SECONDARY"))
-	head.add_child(_hint)
-	# Acciones: iconos compactos
-	var grid := GridContainer.new()
-	grid.name = "Actions"
-	grid.columns = clampi(action_ids.size(), 1, COLS)
-	grid.add_theme_constant_override("h_separation", 2)
-	grid.add_theme_constant_override("v_separation", 2)
-	_vbox.add_child(grid)
-	for i in action_ids.size():
-		grid.add_child(_action_button(String(action_ids[i]), i))
+	top.add_child(_hint)
+	top.add_child(_history_button("undo", tr("Deshacer  ·  Ctrl+Z")))
+	top.add_child(_history_button("redo", tr("Rehacer  ·  Ctrl+Mayús+Z")))
+	# Acciones: una fila por tipo con su RÓTULO a la izquierda, en la misma
+	# columna que «Opacidad», «Relleno»… (2026-12-22). Las teclas 1-9 siguen
+	# el orden en que se ven.
+	var groups: Array = QA.action_groups(action_ids)
+	action_ids = []
+	var rows := VBoxContainer.new()
+	rows.name = "Actions"
+	rows.add_theme_constant_override("separation", 1)
+	_vbox.add_child(rows)
+	for ri in groups.size():
+		var row := HBoxContainer.new()
+		row.name = "ActionsRow%d" % ri
+		row.add_theme_constant_override("separation", 4)
+		rows.add_child(row)
+		var rl := Label.new()
+		rl.name = "GroupLabel"
+		rl.text = tr(String(QA.GROUP_TITLES.get(QA.group_of(String(groups[ri][0])), "")))
+		rl.custom_minimum_size = Vector2(LABEL_W, BTN)
+		rl.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		rl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		rl.add_theme_color_override("font_color", ProUIStyle.col("TEXT_SECONDARY"))
+		row.add_child(rl)
+		var grid := GridContainer.new()
+		grid.columns = COLS
+		grid.add_theme_constant_override("h_separation", 2)
+		grid.add_theme_constant_override("v_separation", 2)
+		row.add_child(grid)
+		for id in groups[ri]:
+			grid.add_child(_action_button(String(id), action_ids.size()))
+			action_ids.append(String(id))
 	# Texto: el panel TIPOGRAFÍA completo dentro de la tarjeta (fuente, peso,
 	# estilo, tamaño, interlineado, espaciado, B/I/U, color, mayúsculas,
 	# letras avanzadas) — el mismo que el de Alt + clic derecho.
@@ -168,6 +193,7 @@ func _history_button(id: String, tip: String) -> Button:
 	b.focus_mode = Control.FOCUS_NONE
 	b.custom_minimum_size = Vector2(22, 20)
 	b.tooltip_text = tip
+	b.accessibility_name = tip
 	b.icon = ProUIStyle.icon(QA.icon_path(id), ProUIStyle.col("TEXT_SECONDARY"), 14)
 	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var surface := ProUIStyle.col("PANEL_SURFACE")
@@ -201,11 +227,18 @@ func _action_button(id: String, i: int) -> Button:
 	var lbl := tr(QA.label(id))
 	var key := ("  ·  %d" % (i + 1)) if i < 9 else ""
 	b.tooltip_text = lbl + key
+	b.accessibility_name = lbl
 	b.set_meta("qa_label", lbl)
 	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	b.expand_icon = false
 	var ip := QA.icon_path(id)
-	if ip != "":
+	var drawn: Texture2D = QA.icon_texture(id)
+	if drawn != null:
+		b.icon = drawn   # dibujo del tipo de esquina (blanco, teñido aquí)
+		var tint := ProUIStyle.col("PANEL_TEXT")
+		for k in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]:
+			b.add_theme_color_override(k, tint)
+	elif ip != "":
 		b.icon = ProUIStyle.icon(ip, ProUIStyle.col("PANEL_TEXT"), 16)
 	else:
 		# Sin icono: abreviatura (nunca un botón vacío)
@@ -499,7 +532,7 @@ func _color_row(row: HBoxContainer, prop: String, recents := 6) -> void:
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(2, 0)
 	row.add_child(gap)
-	for c in (QA.swatches(self, recents) if recents > 0 else []):
+	for c in (QA.swatches(self, recents, cur) if recents > 0 else []):
 		row.add_child(_swatch(c, prop, Vector2(14, 14)))
 	var iris := Panel.new()
 	iris.name = "Iris_" + prop
@@ -656,7 +689,21 @@ func _typing() -> bool:
 func _contains_point(p: Vector2) -> bool:
 	if get_global_rect().has_point(p):
 		return true
+	# el selector de color de la app (color del texto / del trazo) vive en su
+	# propia capa, fuera de la tarjeta: pulsar o arrastrar en él la cerraba,
+	# y con ella su muestra → el arrastre se cortaba (2026-12-21)
+	var pop := _color_popover()
+	if pop and ProUIStyle.hit_deep(pop, p):
+		return true
 	return _child_has_point(self, p)
+
+## El selector de color compartido, si está abierto para algo de esta tarjeta.
+func _color_popover() -> Control:
+	var pop := get_tree().root.get_node_or_null("TextColorPopoverLayer/TextColorPopover") as Control
+	if pop == null or not pop.is_visible_in_tree() or not pop.has_method("current_target"):
+		return null
+	var tg = pop.current_target()
+	return pop if is_instance_valid(tg) and is_ancestor_of(tg) else null
 
 func _child_has_point(n: Node, p: Vector2) -> bool:
 	for c in n.get_children():

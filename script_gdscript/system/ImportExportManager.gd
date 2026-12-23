@@ -50,7 +50,8 @@ enum ExportFormat {
 	TSCN,
 	SCN,
 	VOP,
-	JSON
+	JSON,
+	VTP
 }
 
 enum ImportFormat {
@@ -349,6 +350,7 @@ func _format_name_to_enum(format_str: String) -> int:
 		"SCN": return ExportFormat.SCN
 		"VOP": return ExportFormat.VOP
 		"JSON": return ExportFormat.JSON
+		"VTP": return ExportFormat.VTP
 		_: return ExportFormat.SVG
 
 func _format_extension(format_str: String) -> String:
@@ -364,6 +366,7 @@ func _format_extension(format_str: String) -> String:
 		"SCN": return "scn"
 		"VOP": return "vop"
 		"JSON": return "json"
+		"VTP": return "vtp"
 		_: return "svg"
 
 func _on_btn_export_pressed() -> void:
@@ -460,20 +463,27 @@ func export_artboard(artboard: Node, format: ExportFormat, path: String, setting
 	var quality := float(settings.get("quality", 90.0))
 	var transparent := bool(settings.get("transparent", false))
 	var err: Error = OK
+	var raster := {}   # efectos, filtros, 3D…: imágenes en su sitio
+	if format_name in VECTOR_FORMATS:
+		raster = await ExportRaster.prepare(artboard, [], format_name, settings)
+		if not is_instance_valid(artboard):
+			return ERR_INVALID_DATA
 	match format:
+		ExportFormat.VTP:
+			err = _write_vtp(artboard, [], path, settings)
 		ExportFormat.SVG:
-			var sd = VectorExport.collect(artboard, transparent)
+			var sd = VectorExport.collect(artboard, transparent, [], raster)
 			if bool(settings.get("text_curves", false)):
 				sd = VectorExport.texts_to_curves(sd)
 			err = _write_text(path, VectorExport.to_svg(sd))
 		ExportFormat.PDF:
-			var pd = VectorExport.collect(artboard, transparent)
+			var pd = VectorExport.collect(artboard, transparent, [], raster)
 			# VAL-19: el PDF de imprenta lleva el sangrado de la página (si lo hay).
 			if bool(settings.get("bleed", true)) and "bleed" in artboard:
 				pd = VectorExport.with_bleed(pd, float(artboard.bleed))
 			err = _write_bytes(path, VectorExport.to_pdf(pd))
 		ExportFormat.EPS:
-			err = _write_text(path, VectorExport.to_eps(VectorExport.collect(artboard, transparent)))
+			err = _write_text(path, VectorExport.to_eps(VectorExport.collect(artboard, transparent, [], raster)))
 		ExportFormat.PNG:
 			err = await artboard.export_to_png(path, scale, transparent)
 		ExportFormat.JPEG:
@@ -481,7 +491,7 @@ func export_artboard(artboard: Node, format: ExportFormat, path: String, setting
 		ExportFormat.WEBP:
 			err = await artboard.export_to_webp(path, scale, quality, transparent)
 		ExportFormat.TSCN, ExportFormat.SCN:
-			err = _save_scene(VectorExport.to_godot_scene(VectorExport.collect(artboard, transparent), String(artboard.name)), path)
+			err = _save_scene(VectorExport.to_godot_scene(VectorExport.collect(artboard, transparent, [], raster), String(artboard.name)), path)
 		ExportFormat.VOP, ExportFormat.JSON:
 			err = _write_text(path, JSON.stringify(vop_data(artboard), "\t"))
 		_:
@@ -509,7 +519,10 @@ func export_pdf_pages(artboards: Array, path: String, settings: Dictionary = {})
 	for ab in list:
 		if ab.has_method("wake_now"):
 			ab.wake_now()   # las páginas dormidas no tienen nodos que recorrer
-		var pd = VectorExport.collect(ab, transparent)
+		var raster: Dictionary = await ExportRaster.prepare(ab, [], "PDF", settings)
+		if not is_instance_valid(ab):
+			continue
+		var pd = VectorExport.collect(ab, transparent, [], raster)
 		if bool(settings.get("bleed", true)) and "bleed" in ab:
 			pd = VectorExport.with_bleed(pd, float(ab.bleed))
 		pages.append(pd)
@@ -550,8 +563,10 @@ func _export_done(fmt: String, path: String, err: Error, chk: Dictionary) -> voi
 
 # ── exportar elementos sueltos, importar, convertir ─────────────────────────
 ## Formatos que el panel ofrece (JPEG XL no: Godot no sabe escribirlo).
-const EXPORT_FORMATS := ["SVG", "PDF", "EPS", "PNG", "JPEG", "WEBP", "VOP", "TSCN", "SCN"]
+const EXPORT_FORMATS := ["SVG", "PDF", "EPS", "PNG", "JPEG", "WEBP", "VTP", "VOP", "TSCN", "SCN"]
 const RASTER_FORMATS := ["PNG", "JPEG", "WEBP"]
+## Formatos donde los efectos van como imágenes en su sitio (export_raster.gd).
+const VECTOR_FORMATS := ["SVG", "PDF", "EPS", "TSCN", "SCN"]
 const IMPORT_EXTS := ["svg", "af", "afdesign", "afphoto", "afpub", "aftemplate", "eps", "ai", "pdf", "ps", "png", "jpg", "jpeg", "webp", "vop", "tscn", "scn", "glb", "gltf", "vtp", "vtc", "vectopen"]
 
 ## Exporta solo `nodes` (hijos directos de `artboard`), recortado a su caja.
@@ -562,8 +577,17 @@ func export_nodes(artboard: Node, nodes: Array, format: String, path: String, se
 		return ERR_UNAVAILABLE
 	if nodes.is_empty():
 		return await export_artboard(artboard, ExportFormat[fmt], path, settings)
+	# en el orden en que se apilan, no en el que se seleccionaron
+	nodes = nodes.filter(func(n) -> bool: return is_instance_valid(n))
+	nodes.sort_custom(func(a: Node, b: Node) -> bool: return b.is_greater_than(a))
 	var transparent := bool(settings.get("transparent", true))
-	var data = VectorExport.collect(artboard, true, nodes)
+	var pre := settings
+	if fmt in RASTER_FORMATS:   # aquí solo hace falta saber cuánto ocupan los efectos
+		pre = {"effects_scale": 1.0}
+	var raster: Dictionary = await ExportRaster.prepare(artboard, nodes, "PDF" if fmt in RASTER_FORMATS else fmt, pre) if not (fmt in ["VOP", "VTP"]) else {}
+	if not is_instance_valid(artboard):
+		return ERR_INVALID_DATA
+	var data = VectorExport.collect(artboard, true, nodes, raster)
 	var box = VectorExport.bounds(data)
 	if not box.has_area():
 		GlobalEvents.emit_safe("export_error", fmt, "la selección no tiene nada visible que exportar")
@@ -589,17 +613,58 @@ func export_nodes(artboard: Node, nodes: Array, format: String, path: String, se
 			else:
 				var q := clampf(float(settings.get("quality", 90.0)) / 100.0, 0.1, 1.0)
 				match fmt:
-					"PNG": err = img.save_png(path)
-					"JPEG": err = img.save_jpg(path, q)
+					"PNG": err = artboard._save_image_safely(img, path, "png")
+					"JPEG": err = artboard._save_image_safely(img, path, "jpg", q)
 					# «Sin pérdida» (ajustes de WEBP) o calidad 100 → sin pérdida
-					"WEBP": err = img.save_webp(path, q < 1.0 and not bool(settings.get("lossless", false)), q)
+					"WEBP": err = artboard._save_image_safely(img, path, "webp", q, q < 1.0 and not bool(settings.get("lossless", false)))
 		"VOP":
 			err = _write_text(path, JSON.stringify(vop_data(artboard, nodes), "\t"))
+		"VTP":
+			err = _write_vtp(artboard, nodes, path, settings)
 		"TSCN", "SCN":
 			var d2 = VectorExport.offset(data, -box.position, box.size)
 			err = _save_scene(VectorExport.to_godot_scene(d2, path.get_file().get_basename()), path)
 	_export_done(fmt, path, err, chk)
 	return err
+
+## .vtp nuevo y editable con la página (y su maestra, si usa una) o con
+## `nodes` en una página de su tamaño. settings.document: todas las páginas.
+## El documento abierto no se toca.
+func _write_vtp(artboard: Node, nodes: Array, path: String, settings: Dictionary = {}) -> Error:
+	var container := artboard.get_parent()
+	var pages: Array = []
+	if not nodes.is_empty():
+		var box: Rect2 = VectorExport.bounds(VectorExport.collect(artboard, true, nodes))
+		var inv: Transform2D = artboard.get_global_transform().affine_inverse()
+		var elements: Array = []
+		for n: Node2D in nodes:
+			var e := CanvasSerializer._serialize_element(n)
+			if e.is_empty():
+				continue
+			var t: Transform2D = n.transform if n.get_parent() == artboard else inv * n.get_global_transform()
+			e["pos"] = [t.origin.x - box.position.x, t.origin.y - box.position.y]
+			if n.get_parent() != artboard:
+				e["rot"] = t.get_rotation()
+				e["scale"] = [t.get_scale().x, t.get_scale().y]
+			elements.append(e)
+		if elements.is_empty():
+			return ERR_INVALID_DATA
+		var page := {}
+		if bool(settings.get("transparent", false)):
+			page["fill"] = CanvasSerializer._col(Color(1, 1, 1, 0))
+		elif "fill_color" in artboard:
+			page["fill"] = CanvasSerializer._col(artboard.fill_color)
+		pages.append({"name": String(nodes[0].name) if nodes.size() == 1 else tr("Selección"), "size": box.size.max(Vector2.ONE), "page": page, "elements": elements})
+	else:
+		var list: Array = [artboard]
+		if bool(settings.get("document", false)):
+			list = container.get_children().filter(func(c) -> bool: return "artboard_size" in c)
+		for ab: Node in list.duplicate():
+			var m: Node = load("res://script_gdscript/shapes/master_pages.gd").master_of(ab)
+			if m and not (m in list):
+				list.append(m)
+		pages = list.map(func(ab) -> Dictionary: return {"artboard": ab})
+	return OK if CanvasSerializer.write_copy(ProjectSettings.globalize_path(path), container, pages) else ERR_FILE_CANT_WRITE
 
 ## Ruta libre: "nombre.ext", "nombre (2).ext"… (nunca sobrescribe).
 static func unique_path(dir: String, base_name: String, ext: String) -> String:
@@ -746,7 +811,7 @@ func _import_pages(path: String, pdata: Dictionary, api) -> Dictionary:
 		if pg.get("bg") is Color:
 			ab.fill_color = pg["bg"]
 		if not (pg["items"] as Array).is_empty():
-			var g := SvgImport.build({"items": pg["items"]}, String(pg.get("name", path.get_file().get_basename())))
+			var g: Node2D = SvgImport.build({"items": pg["items"]}, String(pg.get("name", path.get_file().get_basename())))
 			api.add(g, ab)
 		created += 1
 		if first == null:
@@ -789,7 +854,7 @@ func convert_file(src: String, format: String, out_dir: String = "", settings: D
 			var data := NativeIO.parse_file(src)
 			tmp.artboard_size = data["size"]
 			tmp.fill_color = Color(1, 1, 1, 0)
-			var g := SvgImport.build(data)
+			var g: Node2D = SvgImport.build(data)
 			for c in g.get_children():
 				g.remove_child(c)
 				tmp.add_child(c)
@@ -801,7 +866,7 @@ func convert_file(src: String, format: String, out_dir: String = "", settings: D
 			else:
 				tmp.artboard_size = pdata["size"]
 				tmp.fill_color = Color(1, 1, 1, 0)
-				var g3 := SvgImport.build(pdata)
+				var g3: Node2D = SvgImport.build(pdata)
 				for c in g3.get_children():
 					g3.remove_child(c)
 					tmp.add_child(c)
@@ -817,7 +882,7 @@ func convert_file(src: String, format: String, out_dir: String = "", settings: D
 				sp.texture = ImageTexture.create_from_image(img)
 				sp.centered = false
 				tmp.add_child(sp)
-				if not (fmt in RASTER_FORMATS):
+				if not (fmt in RASTER_FORMATS) and fmt != "VTP":
 					var g2: Node2D = await _vectorize_sprite(sp, String(settings.get("preset", "Ilustración")))
 					if g2 == null:
 						error = "No se pudo vectorizar la imagen"
@@ -1162,10 +1227,12 @@ var VectorExport:   # exportador bajo demanda (no se compila al arrancar)
 	get:
 		return load("res://script_gdscript/system/vector_export.gd")
 const _CS = preload("res://scripts/canvas/canvas_serializer.gd")
-const PsImport = preload("res://script_gdscript/system/ps_import.gd")
 const NativeIO = preload("res://script_gdscript/system/native_io.gd")
+const ExportRaster = preload("res://script_gdscript/system/export_raster.gd")
 const IoGuard = preload("res://script_gdscript/system/io_guard.gd")
-const SvgImport = preload("res://script_gdscript/system/svg_import.gd")
+var SvgImport:   # solo al importar
+	get:
+		return load("res://script_gdscript/system/svg_import.gd")
 const _BulkGeomI = preload("res://script_gdscript/canvas/bulk_geom.gd")
 
 ## SVG con LOTES NATIVOS (rust/vectopen_io: fast_svg.rs + bulk.rs): las
@@ -1221,7 +1288,7 @@ func _import_svg_bulk(path: String, artboard: Node) -> Node2D:
 				n_tiles += 1
 		else:
 			for it in seg.get("items", []):
-				var n := SvgImport._item_node(it)
+				var n: Node2D = SvgImport._item_node(it)
 				if n:
 					n.name = NameUtils.unique_name_in(taken, String(n.name))
 					g.add_child(n)

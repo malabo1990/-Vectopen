@@ -41,8 +41,9 @@ func _ready() -> void:
 		if visible:
 			_apply_theme()
 			sync())
-	_apply_theme()
-	sync()
+	if is_visible_in_tree():   # oculto: se pinta y se pone al día al abrirse
+		_apply_theme()
+		sync()
 
 func _build() -> void:
 	var margin := MarginContainer.new()

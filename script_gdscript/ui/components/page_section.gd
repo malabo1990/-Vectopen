@@ -109,15 +109,24 @@ func artboard() -> Node2D:
 	return null
 
 ## Lee la página activa (color y tamaño reales).
-func refresh() -> void:
+var _last_refresh: Array = []
+
+func refresh(force: bool = true) -> void:
 	var ab := artboard()
 	if ab == null:
 		return
-	_guard = true
+	# Solo escribir lo que cambió: esto se relee cada 15 fotogramas y volver a
+	# poner el mismo texto/color repintaba la ventana 2 veces por segundo en
+	# reposo (cada repintado cuenta como cambio y despierta al motor).
 	var c: Color = ab.get("fill_color")
+	var s: Vector2 = ab.get("artboard_size")
+	var key: Array = [c, s]
+	if not force and key == _last_refresh:
+		return
+	_last_refresh = key
+	_guard = true
 	swatch.color = c
 	_hex.text = "#" + c.to_html(false).to_upper()
-	var s: Vector2 = ab.get("artboard_size")
 	field_w.set_value_silent(s.x)
 	field_h.set_value_silent(s.y)
 	_guard = false
@@ -131,7 +140,7 @@ func _process(_d: float) -> void:
 		var ic := get_node_or_null("/root/InspectorCore")
 		visible = ic != null and ic.has_method("selection") and (ic.selection() as Array).is_empty()
 	if is_visible_in_tree():
-		refresh()
+		refresh(false)
 
 func _on_color(c: Color) -> void:
 	if _guard:

@@ -33,7 +33,7 @@ func screen_center(n: Node2D) -> Vector2:
 	return n.get_global_transform_with_canvas() * (size / 2.0)
 
 func _send(ev: InputEvent) -> void:
-	if ev is InputEventMouse:
+	if ev is InputEventMouse and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		Input.warp_mouse((ev as InputEventMouse).position)
 	Input.parse_input_event(ev)
 	Input.flush_buffered_events()

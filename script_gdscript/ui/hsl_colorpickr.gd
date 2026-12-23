@@ -373,21 +373,31 @@ func _gui_input(event: InputEvent) -> void:
 			DragTarget.ALPHA:
 				_pick_alpha(mm.position)
 
+## Elegir un tono partiendo de «transparente» lo hace opaco: antes el color se
+## aplicaba con opacidad 0 y no se veía nada (2026-12-22).
+func _make_visible() -> void:
+	if current_a < 0.01:
+		current_a = 1.0
+
 func _pick_ring(p: Vector2) -> void:
+	_make_visible()
 	current_h = fposmod((p - center).angle() + PI / 2.0, TAU) / TAU
 	_emit()
 
 func _pick_square(p: Vector2) -> void:
+	_make_visible()
 	current_s = clampf((p.x - _sq.position.x) / _sq.size.x, 0.0, 1.0)
 	current_v = clampf(1.0 - (p.y - _sq.position.y) / _sq.size.y, 0.0, 1.0)
 	_emit()
 
 func _pick_figma_sv(p: Vector2) -> void:
+	_make_visible()
 	current_s = clampf((p.x - _figma_sv_rect.position.x) / _figma_sv_rect.size.x, 0.0, 1.0)
 	current_v = clampf(1.0 - (p.y - _figma_sv_rect.position.y) / _figma_sv_rect.size.y, 0.0, 1.0)
 	_emit()
 
 func _pick_figma_hue(p: Vector2) -> void:
+	_make_visible()
 	current_h = clampf((p.x - _figma_hue_rect.position.x) / _figma_hue_rect.size.x, 0.0, 1.0)
 	_emit()
 
@@ -401,6 +411,7 @@ func _pick_figma_alpha(p: Vector2) -> void:
 	_pick_alpha(p)
 
 func _pick_triangle(p: Vector2) -> void:
+	_make_visible()
 	var b := _barycentric(p, _tri_v0, _tri_v1, _tri_v2)
 	# Limitar al triángulo
 	var w0: float = clampf(b.x, 0.0, 1.0)

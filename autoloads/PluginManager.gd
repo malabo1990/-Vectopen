@@ -53,11 +53,25 @@ func _ready() -> void:
 
 func _start_addons() -> void:
 	if DisplayServer.get_name() != "headless" and is_inside_tree():
-		await RenderingServer.frame_post_draw
+		await _startup_done()
+		if not is_inside_tree():
+			return
 	refresh()
 	for id in _addons:
 		if _wants_enabled(id):
 			enable(id, false)
+
+## Espera a que la ventana y los paneles estén listos y compila la API a
+## trozos: hacerlo tras el primer fotograma lo retrasaba ~300 ms.
+func _startup_done() -> void:
+	await get_tree().process_frame
+	while is_inside_tree() and not Engine.has_meta(&"vectopen_startup_done") \
+			and get_tree().get_first_node_in_group(&"vectopen_startup_phases") != null:
+		await get_tree().process_frame
+	if is_inside_tree():
+		_api_script = await preload("res://script_gdscript/system/sliced_load.gd").fetch(get_tree(), _API_PATH)
+
+var _api_script: Script = null   # referencia: que no se descargue
 
 # ── descubrimiento ───────────────────────────────────────────────────────────
 ## Vuelve a leer las carpetas (no activa ni desactiva nada).

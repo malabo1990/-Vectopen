@@ -225,6 +225,26 @@ func _run() -> void:
 	K.check("«Esta esquina» redondea solo esa esquina", is_equal_approx(float(rect.corner_tl), 16.0) and float(rect.corner_br) < 16.0, "tl=%s br=%s" % [rect.corner_tl, rect.corner_br])
 	K.api.undo()
 	await K.frames(3)
+	# Tipos de esquina con su dibujo en la tarjeta (2026-12-21): en una
+	# esquina concreta cambian solo esa.
+	await right_click(gx * Vector2(-hs.x + 3.0, -hs.y + 3.0))
+	var ch_b := card().find_child("A_qa_corner_chamfer", true, false) as Button if card() else null
+	K.check("la tarjeta «Esquina» trae los tipos de esquina con icono", ch_b != null and ch_b.icon != null and card().find_child("A_qa_corner_sawtooth", true, false) != null)
+	if ch_b:
+		ch_b.pressed.emit()
+		await K.frames(4)
+	K.check("«Chaflán» en esa esquina cambia solo esa", int(rect.corner_styles[0]) == 2 and int(rect.corner_styles[2]) == 0, str(rect.corner_styles))
+	K.api.undo()
+	await K.frames(3)
+	K.check("y se deshace", int(rect.corner_styles[0]) == 0, str(rect.corner_styles))
+	# 8 iconos por fila como máximo
+	await right_click(gx * Vector2.ZERO)
+	var max_row := 0
+	if card():
+		for arow in card().find_children("ActionsRow*", "HBoxContainer", true, false):
+			max_row = maxi(max_row, arow.find_children("A_*", "Button", true, false).size())
+	K.check("como mucho 8 iconos por fila", max_row > 0 and max_row <= 8, str(max_row))
+	await close_card()
 	# centro = relleno
 	await right_click(gx * Vector2.ZERO)
 	K.check("el centro sigue siendo «Figura» (relleno)", card_kind() == "shape", "%s size=%s corner=%s" % [card_kind(), rect.size, card().ctx.get("corner", "") if card() else ""])
@@ -381,7 +401,7 @@ func _run() -> void:
 	K.check("página vacía → «Página» con Pegar y herramientas", card_kind() == "page" and card().find_child("A_qa_tool_rectangle", true, false) != null, card_kind())
 	K.check("página: Bézier, polígono, estrella y tipos de pincel (lápiz, pluma, goma)", card().find_child("A_qa_tool_pen", true, false) != null and card().find_child("A_qa_brush_pencil", true, false) != null and card().find_child("A_qa_brush_pen", true, false) != null and card().find_child("A_qa_brush_eraser", true, false) != null and card().find_child("A_qa_tool_star", true, false) != null)
 	var all_icons := true
-	for b in card().find_child("Actions", true, false).get_children():
+	for b in card().find_child("Actions", true, false).find_children("A_*", "Button", true, false):
 		if (b as Button).icon == null:
 			all_icons = false
 			print("sin icono: ", b.name)

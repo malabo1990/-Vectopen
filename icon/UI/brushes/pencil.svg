@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="304" height="224" viewBox="0 0 76 56">
+<defs><linearGradient id="w" gradientUnits="userSpaceOnUse" x1="-6" y1="0" x2="6" y2="0"><stop offset="0" stop-color="#f3d3a8"/><stop offset="1" stop-color="#d6a26a"/></linearGradient><clipPath id="paper"><rect x="0" y="0" width="76" height="56" rx="5.6"/></clipPath></defs>
+<g clip-path="url(#paper)">
+<g transform="translate(39.2 46.6) rotate(45)" fill="#1b1f2a" fill-opacity="0.16"><path d="M0 0 L-6.5 -17 V-80 H6.5 V-17 Z"/></g>
+<g transform="translate(37 45) rotate(45)">
+<path d="M-6.5 -17 L0 0 L6.5 -17 Z" fill="url(#w)"/>
+<path d="M-2.1 -5.6 L0 0 L2.1 -5.6 Q0 -4.6 -2.1 -5.6 Z" fill="#33363f"/>
+<path d="M-6.5 -80 V-17 Q-4.4 -14.4 -2.2 -17 V-80 Z" fill="#ffd45e"/>
+<path d="M-2.2 -80 V-17 Q0 -14 2.2 -17 V-80 Z" fill="#f9b62f"/>
+<path d="M2.2 -80 V-17 Q4.4 -14.4 6.5 -17 V-80 Z" fill="#d88a1c"/>
+<path d="M-5 -78 V-19" stroke="#fff3c9" stroke-width="0.9" fill="none"/>
+</g>
+</g>
+</svg>

@@ -763,6 +763,10 @@ func _input(event: InputEvent) -> void:
 	var gui := get_node_or_null("/root/GlobalUI")
 	if gui != null and gui.is_mouse_over_ui:
 		return
+	# En la regla: su propio menú (utils/regla.gd), en los tres modos.
+	var regla := get_tree().get_first_node_in_group(&"regla_lienzo")
+	if regla and regla.sobre_regla(event.position):
+		return
 
 	# Modern UI: Menú contextual vertical estilo Figma / Penpot
 	if gui != null and gui.has_method("is_modern_mode") and gui.is_modern_mode():

@@ -77,6 +77,14 @@ var show_overlay: bool = false
 ## refresco mientras nadie mira ni toca.
 @export var idle_render_enabled: bool = true
 const IDLE_FPS: int = 30
+## Reposo profundo: si en reposo no se ha dibujado nada durante
+## DEEP_IDLE_AFTER_MS, el bucle baja a DEEP_IDLE_FPS (≈1 % de CPU en vez de
+## ≈2 %). En cuanto algo vuelve a dibujarse (animación por código, progreso)
+## sube otra vez a IDLE_FPS; la primera entrada vuelve al ritmo normal.
+const DEEP_IDLE_FPS: int = 10
+const DEEP_IDLE_AFTER_MS: int = 1500
+var _idle_drawn: int = -1
+var _idle_quiet_since: int = 0
 const IDLE_DELAY_MS: int = 3000
 const STARTUP_GRACE_PERIOD_MS: int = 5000
 var _boot_time_ms: int = 0
@@ -201,6 +209,7 @@ func _input(event: InputEvent) -> void:
 		_is_idle = false
 		Engine.max_fps = target_fps
 		OS.low_processor_usage_mode = false
+		_freeze_cameras(false)
 	if event is InputEventMouseButton:
 		if event.pressed and event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_MIDDLE, MOUSE_BUTTON_RIGHT]:
 			_drag_release_at = 0
@@ -229,6 +238,7 @@ func mark_activity(_a: Variant = null, _b: Variant = null, _c: Variant = null) -
 		_is_idle = false
 		Engine.max_fps = target_fps
 		OS.low_processor_usage_mode = false
+		_freeze_cameras(false)
 
 func _process(_delta: float) -> void:
 	if _drag_fast and _drag_release_at > 0 and Time.get_ticks_msec() >= _drag_release_at:
@@ -237,7 +247,10 @@ func _process(_delta: float) -> void:
 			and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) \
 			and not Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE):
 		_set_interacting(false)
-	if not idle_render_enabled or _is_idle:
+	if _is_idle:
+		_deep_idle_tick()
+		return
+	if not idle_render_enabled:
 		return
 	var now := Time.get_ticks_msec()
 	# Período de gracia inicial para permitir arranque y transición fluidos
@@ -246,11 +259,44 @@ func _process(_delta: float) -> void:
 	if now - _last_activity_ms > IDLE_DELAY_MS:
 		_is_idle = true
 		Engine.max_fps = IDLE_FPS
+		_idle_drawn = -1
 		# Quieto: solo se redibuja si algo cambia (antes, 30 fps de todo el
 		# lienzo sin parar: ~40 % de un núcleo en reposo y ~70 % con 500 000
 		# figuras). Lo que se mueva por código pide su repintado igual, y la
 		# primera entrada (o mark_activity) vuelve al ritmo normal.
 		OS.low_processor_usage_mode = true
+		_freeze_cameras(true)
+
+func _deep_idle_tick() -> void:
+	var now := Time.get_ticks_msec()
+	var drawn := Engine.get_frames_drawn()
+	if drawn != _idle_drawn:
+		_idle_drawn = drawn
+		_idle_quiet_since = now
+		if Engine.max_fps == DEEP_IDLE_FPS:
+			Engine.max_fps = IDLE_FPS
+	elif Engine.max_fps == IDLE_FPS and now - _idle_quiet_since > DEEP_IDLE_AFTER_MS:
+		Engine.max_fps = DEEP_IDLE_FPS
+		_trim_memory()
+
+## Al entrar en reposo profundo se devuelve al sistema la memoria ya liberada
+## (~80 MB tras arrancar). Nunca mientras se trabaja, y como mucho una vez
+## cada TRIM_EVERY_MS.
+const TRIM_EVERY_MS: int = 60000
+var _last_trim_ms: int = -TRIM_EVERY_MS
+var last_trim_cost_ms: float = -1.0
+
+func _trim_memory() -> void:
+	var now := Time.get_ticks_msec()
+	if now - _last_trim_ms < TRIM_EVERY_MS:
+		return
+	_last_trim_ms = now
+	var io: Object = load("res://script_gdscript/system/native_io.gd").native()
+	if io and io.has_method("trim_memory"):
+		var t0 := Time.get_ticks_usec()
+		io.trim_memory()
+		last_trim_cost_ms = (Time.get_ticks_usec() - t0) / 1000.0
+		preload("res://script_gdscript/system/perf_mark.gd").mark("memoria devuelta al sistema (%.1f ms)" % last_trim_cost_ms)
 
 func set_idle_render(enabled: bool) -> void:
 	idle_render_enabled = enabled
@@ -259,6 +305,35 @@ func set_idle_render(enabled: bool) -> void:
 		_is_idle = false
 		Engine.max_fps = target_fps
 		OS.low_processor_usage_mode = false
+		_freeze_cameras(false)
+
+## Cámaras 2D quietas en reposo. Godot procesa cada Camera2D en cada paso
+## (aunque no se mueva) y reenvía su transformación al motor: eso cuenta como
+## cambio y obligaba a redibujar todo 30 veces por segundo sin tocar nada.
+## Sin ese proceso, mover o hacer zoom por código se sigue aplicando al
+## instante (Camera2D lo hace al cambiar su posición o su zoom); el suavizado
+## y los márgenes de arrastre vuelven con la primera entrada.
+var _frozen_cameras: Array = []
+
+func _freeze_cameras(freeze: bool) -> void:
+	if freeze:
+		_frozen_cameras.clear()
+		if not is_inside_tree():
+			return
+		for c in get_tree().root.find_children("*", "Camera2D", true, false):
+			var cam := c as Camera2D
+			if cam.position_smoothing_enabled or cam.rotation_smoothing_enabled:
+				continue
+			_frozen_cameras.append([cam, cam.is_processing_internal(), cam.is_physics_processing_internal()])
+			cam.set_process_internal(false)
+			cam.set_physics_process_internal(false)
+	else:
+		for entry in _frozen_cameras:
+			var cam2 = entry[0]
+			if is_instance_valid(cam2):
+				cam2.set_process_internal(entry[1])
+				cam2.set_physics_process_internal(entry[2])
+		_frozen_cameras.clear()
 
 func _detect_everything() -> void:
 	_detect_renderer()

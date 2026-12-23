@@ -258,7 +258,7 @@ func _run() -> void:
 		var step_v: float = spec[3]
 		var rr := await timed("texto_%s_arrastrar" % String(spec[0]).replace(" ", "_"), 60, func(i): set_card_value(hc, key, base_v + step_v * float(i % 12)))
 		hard.append(rr)
-		await create_timer(0.3).timeout
+		await create_timer(0.6).timeout   # el gesto se confirma a los 0,45 s; antes, el panel aún ignora cambios
 	t.set_meta("effects", [])
 	t.visible = false
 

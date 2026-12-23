@@ -45,6 +45,8 @@ var active_editing_object: Node2D = null
 
 func set_active_editing_object(obj: Node2D) -> void:
 	active_editing_object = obj
+	if is_instance_valid(obj):
+		load("res://script_gdscript/text/text_edit_overlay.gd").begin(obj)
 
 func get_active_editing_object() -> Node2D:
 	if is_instance_valid(active_editing_object):

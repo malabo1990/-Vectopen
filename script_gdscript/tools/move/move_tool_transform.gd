@@ -136,21 +136,53 @@ func _apply_resize(gm: Vector2, mods: Dictionary = {}) -> void:
 	if abs(sx) < 0.01: sx = 0.01 * sign(sx)
 	if abs(sy) < 0.01: sy = 0.01 * sign(sy)
 
+	_scale_targets(pivot, sx, sy, shift, alt, ctrl, is_image_only)
+
+const _AutoLayoutT = preload("res://script_gdscript/shapes/auto_layout.gd")
+
+## Lo que de verdad cambia de tamaño: en un GRUPO, sus piezas (también las de
+## los grupos de dentro). El nodo del grupo no tiene tamaño propio y escalarlo
+## no hacía nada. Tablas y contenedores tienen su propio sistema.
+func _resize_targets() -> Array:
+	var out: Array = []
+	for s in selected_shapes:
+		if is_instance_valid(s):
+			_add_resize_target(s, out)
+	return out
+
+func _add_resize_target(n: Node, out: Array) -> void:
+	if String(n.get_meta("shape_type", "")) != "group" or n.has_meta("table") or _AutoLayoutT.is_layout(n):
+		out.append(n)
+		return
+	for c in n.get_children():
+		if c is Node2D and not c.has_meta(&"_vectopen_internal") and not _is_internal_child(c):
+			_add_resize_target(c, out)
+
+## Escala los objetos desde `pivot` a partir de su foto inicial
+## (transform_initial_states). La usan los tiradores, la escala con teclado
+## (Mayús+S) y los campos W/H del inspector en grupos.
+func _scale_targets(pivot: Vector2, sx: float, sy: float, shift := false, alt := false, ctrl := false, is_image_only := false) -> void:
 	var scale_vec: Vector2 = Vector2(sx, sy)
 	live_scale = scale_vec
 	live_pivot = pivot
+	var targets := _resize_targets()
+	var in_group: bool = targets.size() != selected_shapes.size() or targets != selected_shapes
 
-	for shape in selected_shapes:
+	for shape in targets:
 		if not is_instance_valid(shape) or not transform_initial_states.has(shape):
 			continue
 		var snap: Dictionary = transform_initial_states[shape]
+
+		if snap.has("layout"):
+			_resize_layout(shape, snap["layout"], pivot, scale_vec.abs(), targets.size() == 1)
+			continue
 
 		if shape.has_meta("shape_type") and (shape.get_meta("shape_type") in ["text_paragraph", "text_title"]):
 			var orig_gpos: Vector2 = snap["gpos"]
 			# TÍTULO (texto artístico): CUALQUIER tirador escala las letras en
 			# proporción (lados incluidos: antes solo cambiaban el marco
 			# invisible y no se veía nada). La caja crece igual en los dos ejes.
-			if String(shape.get_meta("shape_type")) == "text_title" and selected_shapes.size() == 1:
+			if String(shape.get_meta("shape_type")) == "text_title" and targets.size() == 1:
 				var u: float = 1.0
 				if resize_handle in ["rc", "lc"]:
 					u = absf(sx)
@@ -189,7 +221,7 @@ func _apply_resize(gm: Vector2, mods: Dictionary = {}) -> void:
 			# el snapshot (font_size via _restore_transform).
 			var new_font_size: int = -1
 			var st: String = str(shape.get_meta("shape_type"))
-			var is_corner_handle: bool = resize_handle in ["tl", "tr", "bl", "br"]
+			var is_corner_handle: bool = resize_handle in ["tl", "tr", "bl", "br"] or (in_group and absf(sx - sy) < 0.001)
 			if ctrl or (st == "text_title" and is_corner_handle):
 				var w_ratio: float = abs(sx)
 				if st == "text_title" and is_corner_handle and not ctrl:
@@ -313,7 +345,7 @@ func _apply_resize(gm: Vector2, mods: Dictionary = {}) -> void:
 			var orig_gpos: Vector2 = snap["gpos"]
 			var orig_scale: Vector2 = snap["scale"]
 			var s_vec: Vector2 = scale_vec
-			if not ctrl and not is_image_only:
+			if not ctrl and not is_image_only and not in_group:   # en un grupo, como las demás piezas
 				var u: float = 1.0
 				if resize_handle in ["rc", "lc"]:
 					u = abs(s_vec.x)
@@ -325,6 +357,44 @@ func _apply_resize(gm: Vector2, mods: Dictionary = {}) -> void:
 			shape.global_position = pivot + (orig_gpos - pivot) * s_vec
 			shape.scale = orig_scale * s_vec
 			shape.queue_redraw()
+
+## Contenedor: cambia SU ancho / alto y recoloca lo de dentro (en «salto» caben
+## más o menos por fila); los elementos no se deforman.
+func _resize_layout(g: Node2D, st: Dictionary, pivot: Vector2, s: Vector2, alone: bool) -> void:
+	var o: Rect2 = st["outer"]
+	var anchor := Vector2(0.5, 0.5)
+	var want := o
+	if is_resizing:
+		var m := transform_macro_rect
+		anchor = ((pivot - m.position) / m.size.max(Vector2.ONE)).clamp(Vector2.ZERO, Vector2.ONE)
+		if alone:
+			# el borde sigue al ratón aunque la caja de selección no incluya el margen
+			want.size = (o.size + (s - Vector2.ONE) * m.size / g.global_scale.abs().max(Vector2(0.001, 0.001))).max(Vector2.ONE)
+			want.position = o.position - (want.size - o.size) * anchor
+		else:
+			want.size = o.size * s
+			want.position = g.to_local(pivot + (g.to_global(o.position) - pivot) * s)
+	else:
+		var sel: Rect2 = st["sel"]
+		for i in 2:
+			if not is_equal_approx(s[i], 1.0):
+				want.size[i] = sel.size[i] * s[i]
+				want.position[i] = sel.get_center()[i] - want.size[i] * 0.5
+	_AutoLayoutT.resize_to(g, st, want, anchor)
+
+## W/H del inspector en un grupo.
+func scale_group(g: Node2D, pivot: Vector2, sx: float, sy: float) -> void:
+	var keep_sel := selected_shapes
+	var keep_st: Dictionary = transform_initial_states
+	var one: Array[Node2D] = [g]
+	selected_shapes = one
+	transform_initial_states = {}
+	for t in _resize_targets():
+		transform_initial_states[t] = _snapshot(t)
+	_scale_targets(pivot, sx, sy)
+	transform_initial_states = keep_st
+	selected_shapes = keep_sel
+	live_scale = Vector2.ONE
 
 # ── Lógica de Rotación Pro ──────────────────────────────────────────────────
 

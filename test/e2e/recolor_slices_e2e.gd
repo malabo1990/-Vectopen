@@ -92,7 +92,7 @@ func _run() -> void:
 		api.select([])
 		await K.frames(3)
 		K.check("%s: «Exportar sectores» aparece sin selección" % mode, CMA.has_slices(host))
-		var out: Array = api.export_slices("user://recolor_slices/sectores_" + mode, ["png"], [1.0, 2.0])
+		var out: Array = await api.export_slices("user://recolor_slices/sectores_" + mode, ["png"], [1.0, 2.0])
 		K.check("%s: exporta el sector a 1× y 2×" % mode, out.size() == 2, str(out))
 		await K.shot("%s_sector" % mode)
 	print("RESULT: %s" % ("OK" if K.fails == 0 else "%d FAIL" % K.fails))

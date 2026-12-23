@@ -245,6 +245,10 @@ func _build_level_2_contextual_items(kind: String) -> void:
 				_add_menu_item("release_text_on_path", "Separar texto del trazado", "")
 			_add_separator()
 		"none":
+			_add_menu_item("toggle_rulers", "Mostrar / ocultar reglas", "Ctrl+R")
+			_add_menu_item("toggle_guides", "Mostrar / ocultar guías", "")
+			_add_menu_item("ruler_settings", "Configurar reglas…", "")
+			_add_separator()
 			_add_menu_item("insert_toc", "Insertar índice de páginas", "")
 			if ContextMenuActions.has_slices(self):
 				_add_menu_item("export_slices", "Exportar sectores…", "")
@@ -264,6 +268,11 @@ func _build_level_2_contextual_items(kind: String) -> void:
 			_add_menu_item("ungroup_all", "Desagrupar todo", "Ctrl+Shift+G")
 			_add_separator()
 		"multi":
+			_add_menu_item("boolean_union", "Unir", "")
+			_add_menu_item("boolean_subtract", "Restar", "")
+			_add_menu_item("boolean_intersect", "Intersecar", "")
+			_add_menu_item("boolean_exclude", "Excluir", "")
+			_add_separator()
 			_add_menu_item("universal_text_on_path", "Texto en trazado (Path)", "")
 			_add_menu_item("text_in_shape", "Fluir texto dentro de forma", "")
 			if not ContextMenuActions.blend_parts(self).is_empty():
@@ -437,6 +446,8 @@ func _add_menu_item(id: String, label: String, shortcut: String, icon_override: 
 	icon_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var icon_key: String = icon_override if icon_override != "" else String(_ICON_ALIASES.get(id, id))
 	var icon_path: String = _MENU_ICON_DIR + icon_key + ".svg"
+	if not ResourceLoader.exists(icon_path):   # booleanas, reglas…: el de la tarjeta rápida
+		icon_path = load("res://script_gdscript/ui/quick_access/quick_access.gd").icon_path(id)
 	icon_rect.texture = ProUIStyle.icon(icon_path, icon_col, 16)
 	hbox.add_child(icon_rect)
 

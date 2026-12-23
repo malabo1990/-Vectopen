@@ -430,6 +430,7 @@ func _save_preset() -> void:
 	if n == "":
 		n = tr("Pincel %d") % (BrushPresets.list().size() + 1)
 	BrushPresets.add(n, tool)
+	get_tree().call_group("brush_shelf", "refresh_presets")
 	_preset_name.text = ""
 	_refresh_presets()
 
@@ -464,6 +465,7 @@ func _refresh_presets() -> void:
 		x.add_theme_font_size_override("font_size", 10)
 		x.pressed.connect(func() -> void:
 			BrushPresets.remove(nm)
+			get_tree().call_group("brush_shelf", "refresh_presets")
 			_refresh_presets())
 		chip.add_child(x)
 		_presets_flow.add_child(chip)

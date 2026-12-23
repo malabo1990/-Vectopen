@@ -57,6 +57,9 @@ func _ready() -> void:
 	_google.installed.connect(_on_google_installed)
 	# Carga inicial inmediata de fuentes empaquetadas (inicio instantáneo en < 1ms)
 	_families = _with_google(PackedStringArray(BUNDLED.keys()))
+	# La interfaz usa Inter Bold: prepararla ANTES de que haya controles. Hacerlo
+	# al crear el primer texto obligaba a recalcular toda la interfaz (~240 ms).
+	get_font(make_spec(DEFAULT_FAMILY, 700))
 	# Escaneo en segundo plano sin congelar el hilo principal del editor
 	WorkerThreadPool.add_task(_async_scan_system_fonts)
 

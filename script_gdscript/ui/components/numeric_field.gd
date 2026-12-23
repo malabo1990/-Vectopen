@@ -22,6 +22,12 @@ signal submitted(v: float)
 ## confirmar. Al cancelar (Esc) llega el valor de antes.
 signal live_value(v: float)
 var live_typing := false
+## Hueco a la izquierda para un icono dibujado dentro del campo.
+var lead_space := 0.0
+var corner_radius := 4
+## Ctrl + arrastrar = paso rápido (5×). El panel que use Ctrl para otra cosa
+## (igualar márgenes) lo apaga.
+var ctrl_fast := true
 
 @export var value: float = 0.0:
 	set(v):
@@ -167,8 +173,8 @@ func _update_theme_styles(is_hover: bool = false, is_focus: bool = false) -> voi
 	sb.bg_color = bg_col
 	sb.border_color = border_col
 	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(4)
-	sb.content_margin_left = 6
+	sb.set_corner_radius_all(corner_radius)
+	sb.content_margin_left = 6 + lead_space
 	sb.content_margin_right = 6
 	sb.content_margin_top = 2
 	sb.content_margin_bottom = 2
@@ -353,7 +359,7 @@ func _notification(what: int) -> void:
 func _get_modifier_factor(event: InputEvent) -> float:
 	if event is InputEventWithModifiers:
 		var e := event as InputEventWithModifiers
-		if e.shift_pressed or e.ctrl_pressed or e.meta_pressed:
+		if e.shift_pressed or (ctrl_fast and (e.ctrl_pressed or e.meta_pressed)):
 			return 10.0
 		if e.alt_pressed:
 			return 0.1

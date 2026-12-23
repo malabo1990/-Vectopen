@@ -169,7 +169,31 @@ static func action_button(text: String, icon_path: String = "", tooltip: String 
 	b.set_meta("pro_action", true)
 	return b
 
+## RENDIMIENTO: ¿`c` ya lleva puesto el estilo `kind` con los colores actuales?
+## Se comprueba que el estilo aplicado sigue siendo el MISMO objeto que se puso
+## (si otro código lo cambió, se vuelve a poner). Repintar sin cambios costaba
+## 60–90 ms por panel en cada edición. Tras pintar: mark_styled().
+static func is_styled(c: Control, kind: String, box: String = "normal") -> bool:
+	var m: Array = c.get_meta(&"_styled", [])
+	return m.size() == 2 and m[0] == kind + theme_stamp() and c.has_theme_stylebox_override(box) \
+		and is_same(m[1], c.get_theme_stylebox(box))
+
+static func mark_styled(c: Control, kind: String, box: String = "normal") -> void:
+	c.set_meta(&"_styled", [kind + theme_stamp(), c.get_theme_stylebox(box)])
+
+## Cambia cuando cambia algún color del tema.
+static func theme_stamp() -> String:
+	var t := tm()
+	return "|%s|%d" % [t.current_mode, t._overrides.hash()] if t else ""
+
+## Color de tema propio, solo si es distinto del que ya tiene.
+static func set_color(c: Control, key: String, value: Color) -> void:
+	if not c.has_theme_color_override(key) or c.get_theme_color(key) != value:
+		c.add_theme_color_override(key, value)
+
 static func style_line_edit(le: LineEdit) -> void:
+	if is_styled(le, "line"):
+		return
 	le.add_theme_stylebox_override("normal", flat(col("INPUT_BG"), 3, col("INPUT_BORDER"), 5, 1))
 	le.add_theme_stylebox_override("focus", flat(col("INPUT_BG"), 3, col("ACCENT"), 5, 1))
 	le.add_theme_stylebox_override("read_only", flat(col("INPUT_BG"), 3, col("INPUT_BORDER"), 5, 1))
@@ -179,8 +203,11 @@ static func style_line_edit(le: LineEdit) -> void:
 	le.add_theme_color_override("font_placeholder_color", col("TEXT_SECONDARY"))
 	le.add_theme_font_size_override("font_size", FONT_SIZE)
 	le.custom_minimum_size.y = ROW_H
+	mark_styled(le, "line")
 
 static func style_option(opt: OptionButton) -> void:
+	if is_styled(opt, "option"):
+		return
 	opt.focus_mode = Control.FOCUS_NONE
 	opt.custom_minimum_size.y = ROW_H
 	opt.add_theme_font_size_override("font_size", FONT_SIZE)
@@ -192,6 +219,7 @@ static func style_option(opt: OptionButton) -> void:
 		opt.add_theme_color_override(key, col("PANEL_TEXT"))
 	opt.add_theme_icon_override("arrow", icon("res://icon/UI/nav-arrow-down.svg", col("TEXT_SECONDARY"), 10))
 	style_popup(opt.get_popup())
+	mark_styled(opt, "option")
 
 ## Compact desktop-style popup menu, used by dropdowns and the Pro context menu.
 static func style_popup(pop: PopupMenu) -> void:
@@ -340,6 +368,8 @@ static func _knob_texture(fill_col: Color, ring: Color) -> Texture2D:
 	return tex
 
 static func style_check(cb: CheckBox) -> void:
+	if is_styled(cb, "check", "focus"):
+		return
 	cb.focus_mode = Control.FOCUS_NONE
 	cb.add_theme_font_size_override("font_size", FONT_SIZE)
 	for key in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
@@ -351,6 +381,7 @@ static func style_check(cb: CheckBox) -> void:
 	cb.add_theme_icon_override("checked", TPS._switch_tex(true, Vector2i(26, 16)))
 	cb.add_theme_icon_override("unchecked", TPS._switch_tex(false, Vector2i(26, 16)))
 	cb.add_theme_constant_override("h_separation", 8)
+	mark_styled(cb, "check", "focus")
 
 static func _check_texture(on: bool) -> Texture2D:
 	var box_bg := col("ACCENT") if on else col("INPUT_BG")

@@ -54,10 +54,8 @@ var _preview_cache: Dictionary = {}
 
 func _ready() -> void:
 	recent_files_tree = get_node_or_null("FileLibraryPanel/VBoxContainer/RecentFilesTree") as Tree
-	recent_search_bar = get_node_or_null("FileLibraryPanel/VBoxContainer/SearchBar") as LineEdit
-	view_label = get_node_or_null("FileLibraryPanel/VBoxContainer/ViewHeader/ViewLabel") as Label
-	if not view_label:
-		view_label = get_node_or_null("FileLibraryPanel/VBoxContainer/ViewLabel") as Label
+	recent_search_bar = get_node_or_null("FileLibraryPanel/VBoxContainer/ViewBar/HBoxContainer/SearchBar") as LineEdit
+	view_label = get_node_or_null("FileLibraryPanel/VBoxContainer/ViewBar/HBoxContainer/ViewLabel") as Label
 	_icon_list = get_node_or_null("FileLibraryPanel/VBoxContainer/RecentFilesGrid") as ItemList
 	format_selector = get_node_or_null("ExportPanel/VBoxContainer/FormatSelector") as OptionButton
 	path_line_edit = _get_export_node("FolderPathHBox/PathLineEdit") as LineEdit
@@ -91,6 +89,13 @@ func _ready() -> void:
 	var panel_root := get_parent().get_parent() if get_parent() else null
 	if panel_root:
 		panel_root.add_to_group("vectopen_overlay_panel")   # está ENCIMA de otros paneles
+		if panel_root is Control and not panel_root.has_node("HeightGrip"):
+			HeightGrip.attach(panel_root, "files", 370.0)
+	_dress_header()
+	var thm := get_node_or_null("/root/ThemeManager")
+	if thm:
+		thm.theme_changed.connect(func(_m: String) -> void: _dress_header.call_deferred())
+		thm.color_slot_changed.connect(func(_s: String, _c: Color) -> void: _dress_header.call_deferred())
 	_install_sidebar()
 	# Columna derecha: lista de exportación (diseño «smart export»).
 	var host := get_node_or_null("ExportPanel") as Control
@@ -98,6 +103,8 @@ func _ready() -> void:
 		ExportRows.install(host)
 
 const ExportRows = preload("res://script_gdscript/ui/panels/export/export_rows.gd")
+const FilesHeader = preload("res://script_gdscript/ui/panels/export/files_header.gd")
+const HeightGrip = preload("res://script_gdscript/ui/components/panel_height_grip.gd")
 const PlacesSidebar = preload("res://script_gdscript/ui/panels/export/places_sidebar.gd")
 var sidebar: Node = null
 
@@ -118,6 +125,9 @@ func _install_sidebar() -> void:
 	m.add_child(sidebar)
 	add_child(panel)
 	move_child(panel, 0)
+
+func _dress_header() -> void:
+	FilesHeader.dress(get_node_or_null("FileLibraryPanel/VBoxContainer/ViewBar") as PanelContainer)
 
 ## Vuelve a leer la vista actual (tras exportar/borrar archivos).
 func refresh_view() -> void:
@@ -335,6 +345,11 @@ func _on_icon_pressed() -> void:
 
 func set_details_mode(details: bool) -> void:
 	_details_mode = details
+	var bar := get_node_or_null("FileLibraryPanel/VBoxContainer/ViewBar/HBoxContainer")
+	if bar:
+		(bar.get_node("detalles") as Button).set_pressed_no_signal(details)
+		(bar.get_node("icono") as Button).set_pressed_no_signal(not details)
+		(bar.get_node("ZoomSlider") as Control).visible = not details   # solo cambia los iconos
 	if _icon_list:
 		_icon_list.visible = not details
 	recent_files_tree.visible = details
@@ -619,8 +634,12 @@ func _refresh_translated_texts() -> void:
 			"files": recent_search_bar.placeholder_text = tr("Search files...")
 	var view_bar := get_node_or_null("FileLibraryPanel/VBoxContainer/ViewBar/HBoxContainer")
 	if view_bar:
-		_set_button_text(view_bar.get_node_or_null("detalles"), tr("Details"))
-		_set_button_text(view_bar.get_node_or_null("icono"), tr("Icon"))
+		# Las flechas son para moverse por carpetas: en Recientes no pintan nada.
+		for n in ["BtnBack", "BtnForward", "BtnUp"]:
+			var nav := view_bar.get_node_or_null(n) as Button
+			if nav:
+				nav.visible = _view_mode == "files"
+		_dress_header()
 	var buttons_vbox := get_node_or_null("../QuickActionMenu/MarginContainer/ButtonsVBox")
 	if buttons_vbox:
 		_set_button_text(buttons_vbox.get_node_or_null("BtnNuevo"), tr("New"))

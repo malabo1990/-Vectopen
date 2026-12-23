@@ -16,6 +16,7 @@ const PREFIX := "_MaskStroke_"
 
 var mask: Node2D = null
 var _sig := 0
+var _text_polys_ref = null
 
 ## ¿`m` es una máscara de recorte con borde visible?
 static func wants(m: Node) -> bool:
@@ -26,10 +27,32 @@ static func wants(m: Node) -> bool:
 	# máscara de TRAZO: su línea ES el recorte; no se pinta encima
 	if String(m.get_meta("mask_by", "")) == "stroke":
 		return false
-	if not ("stroke_width" in m) or float(m.get("stroke_width")) <= 0.0:
+	# TEXTO: su trazo (por tramos) lo dibuja su etiqueta
+	var dl := _text_label(m)
+	if dl:
+		return dl.has_method("has_stroke") and dl.has_stroke()
+	# El texto (WorldTextLabel) tiene «stroke_width» sin valor numérico:
+	# float(null) rompía el recorte con texto como máscara.
+	var sw = m.get("stroke_width") if "stroke_width" in m else null
+	if not (sw is float or sw is int) or float(sw) <= 0.0:
 		return false
 	var c = m.get("stroke_color")
 	return c is Color and (c as Color).a > 0.0
+
+## Sitio del borde: justo DESPUÉS de la máscara (encima del contenido); el
+## de un texto, justo ANTES (detrás de las letras, como su trazo normal).
+static func _slot(m: Node, o: Node) -> int:
+	if _text_label(m):
+		var i := m.get_index()
+		return i - 1 if o.get_parent() == m.get_parent() and o.get_index() < i else i
+	return mini(m.get_index() + 1, m.get_parent().get_child_count() - 1)
+
+static func _text_label(m: Node) -> Node:
+	if String(m.get_meta("shape_type", "")).begins_with("text"):
+		var dl := m.get_node_or_null("DisplayLabel")
+		if dl and dl.has_method("draw_mask_stroke_on"):
+			return dl
+	return null
 
 static func outline(m: Node) -> PackedVector2Array:
 	if m is VectorPath:
@@ -57,7 +80,7 @@ static func refresh_under(root: Node) -> void:
 			o.mask = m
 			o.set_meta(&"_vectopen_internal", true)
 			m.get_parent().add_child(o)
-			m.get_parent().move_child(o, m.get_index() + 1)
+			m.get_parent().move_child(o, _slot(m, o))
 			o.sync()
 
 func _process(_d: float) -> void:
@@ -75,8 +98,20 @@ func sync() -> void:
 	visibility_layer = mask.visibility_layer
 	z_index = mask.z_index
 	light_mask = mask.light_mask
-	if get_index() != mask.get_index() + 1 and get_parent() == mask.get_parent():
-		get_parent().move_child(self, mini(mask.get_index() + 1, get_parent().get_child_count() - 1))
+	if get_parent() == mask.get_parent():
+		var want := _slot(mask, self)
+		if get_index() != want:
+			get_parent().move_child(self, want)
+	var tdl := _text_label(mask)
+	if tdl:
+		var sp: Array = tdl._get_stroke_polys()
+		var ts := hash([tdl._stroke_sig(), tdl.get_transform(), tdl.get_theme_font_size("font_size"), mask.modulate])
+		if ts != _sig or not is_same(sp, _text_polys_ref):
+			_text_polys_ref = sp
+			_sig = ts
+			modulate = mask.modulate
+			queue_redraw()
+		return
 	var pts := outline(mask)
 	var s := hash([pts, mask.get("stroke_width"), mask.get("stroke_color"), mask.modulate])
 	if s != _sig:
@@ -86,6 +121,10 @@ func sync() -> void:
 
 func _draw() -> void:
 	if not is_instance_valid(mask):
+		return
+	var tdl := _text_label(mask)
+	if tdl:
+		tdl.draw_mask_stroke_on(self)
 		return
 	var pts := outline(mask)
 	if pts.size() < 2:

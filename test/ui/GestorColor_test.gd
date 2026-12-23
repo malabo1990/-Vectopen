@@ -340,18 +340,21 @@ func test_euclidean_circle_gradient_on_oblong_shape() -> void:
 	shape.fill_gradient_p0 = Vector2(0.5, 0.5) # Centro en (200px, 100px)
 	shape.fill_gradient_p1 = Vector2(0.5 + 80.0 / 400.0, 0.5) # Radio = 80px hacia la derecha
 
-	var tex: ImageTexture = shape._ensure_grad_tex()
+	# La textura cubre un cuadrado del lado mayor: 1 px de textura mide lo mismo
+	# a lo ancho que a lo alto, y las UV de la figura usan solo su parte.
+	var tex: GradientTexture2D = shape._ensure_grad_tex(shape.size)
 	assert_that(tex).is_not_null()
+	assert_that(shape.grad_uv_scale()).is_equal(Vector2(1.0, 0.5))
 	var img := tex.get_image()
 
 	# En una elipse tradicional no compensada, la distancia horizontal y vertical daría valores distintos.
 	# En nuestro círculo euclidiano compensado, a 50px a la derecha y a 50px hacia abajo el color DEBE ser IDÉNTICO.
-	var center_uv := Vector2(0.5, 0.5)
+	var center_uv := Vector2(0.5, 0.5) * shape.grad_uv_scale()
 	var center_px := Vector2(center_uv.x * (img.get_width() - 1), center_uv.y * (img.get_height() - 1))
 
-	# Para una figura 400x200 (proporción 2:1), 32px en X equivalen exactamente a 64px en Y en espacio de textura
+	# 32 px de textura = 50 px de la figura en los dos sentidos
 	var dx_tex := 32
-	var dy_tex := 64
+	var dy_tex := 32
 
 	var col_h := img.get_pixel(int(center_px.x + dx_tex), int(center_px.y))
 	var col_v := img.get_pixel(int(center_px.x), int(center_px.y + dy_tex))
@@ -377,18 +380,20 @@ func test_reflected_gradient_symmetry() -> void:
 	assert_that(tex).is_not_null()
 	var img := tex.get_image()
 
-	# Puntos exactamente simétricos respecto al centro 255.5:
-	# (256 + k) y (255 - k) suman 511 y equidistan de 255.5 exactamente
-	var k := 60
-	var x_right := 256 + k
-	var x_left := 255 - k
-	var cy := 256
+	# Simétricos respecto al centro (antes con medidas de 512: leía fuera de la
+	# imagen de 256 y daba siempre por buena la prueba)
+	var half := img.get_width() / 2
+	var k := 30
+	var x_right := half + k
+	var x_left := half - 1 - k
+	var cy := half
 
 	var col_right := img.get_pixel(x_right, cy)
 	var col_left := img.get_pixel(x_left, cy)
 
 	# Reflejado simétrico: izquierda y derecha a igual distancia deben coincidir
 	assert_that(col_right.is_equal_approx(col_left)).is_true()
+	assert_bool(col_right.is_equal_approx(img.get_pixel(half, cy))).is_false()   # y hay degradado
 
 func test_checkerboard_rect_component() -> void:
 	var cr: CheckerboardRect = auto_free(CheckerboardRect.new())

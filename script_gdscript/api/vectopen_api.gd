@@ -99,9 +99,9 @@ const REFERENCE := [
 	["Páginas", "use_master_parity(maestra_pares, maestra_impares) -> void", "Maestras distintas para las páginas pares (izquierda) e impares (derecha), como un libro"],
 	["Archivo", "print_dialog() -> Window", "Abre el diálogo Imprimir (impresora o PDF, copias, páginas, papel, mosaico, marcas de corte)"],
 	["Archivo", "printers() -> Dictionary", "Impresoras del sistema: {list, default, error} (CUPS en Linux / macOS, cola de Windows)"],
-	["Archivo", "print_pages(impresora, ajustes = {}) -> Dictionary", "Imprime sin diálogo. ajustes: copies, pages (all/current/range), range, paper (A4…), orientation, scale (fit/actual/tile), marks, bleed, duplex"],
+	["Archivo", "print_pages(impresora, ajustes = {}) -> Dictionary", "Imprime sin diálogo, con efectos (await). ajustes: copies, pages (all/current/range), range, paper (A4…), orientation, scale (fit/actual/tile), marks, bleed, duplex"],
 	["Exportar", "add_slice(rect, nombre) -> Node2D", "Sector de exportación: una zona con nombre de la página (no se imprime ni sale al exportar la página)"],
-	["Exportar", "export_slices(carpeta, formatos = [\"png\"], escalas = [1, 2]) -> Array", "Exporta todos los sectores de la página activa (PNG a 1×, 2×…, SVG o PDF). Devuelve las rutas"],
+	["Exportar", "export_slices(carpeta, formatos = [\"png\"], escalas = [1, 2]) -> Array", "Exporta todos los sectores de la página activa (PNG a 1×, 2×…, SVG o PDF), con efectos (await). Devuelve las rutas"],
 	["Color", "artwork_colors(objetos) -> Array", "Recolorear: colores únicos de la selección (rellenos, bordes, degradados, textos) con cuántas veces salen"],
 	["Color", "recolor(objetos, mapa = {}, ajuste = {}) -> int", "Recolorear ilustración: mapa {\"#rrggbb\": Color} y/o ajuste {hue, saturation, lightness}; un deshacer. Devuelve cuántos cambios"],
 	["Edición de trazados", "knife(objetos, linea_global) -> Array", "Cuchillo: parte las figuras y trazados que cruza la línea (coordenadas globales). Devuelve las piezas"],
@@ -161,7 +161,7 @@ const REFERENCE := [
 	["Shaders", "get_shader(objeto) -> Dictionary", "Shader aplicado ({} si no hay)"],
 	["Documento", "add_artboard(tamaño, nombre) -> Node2D", "Artboard nuevo (y activo)"],
 	["Documento", "add_image(ruta_o_image, centro) -> Node2D", "Imagen"],
-	["Documento", "export(ruta, artboard = null, opciones = {}) -> bool", ".svg .pdf .eps .png .jpg .webp .vop .tscn .scn (await)"],
+	["Documento", "export(ruta, artboard = null, opciones = {}) -> bool", ".svg .pdf .eps .png .jpg .webp .vtp .vop .tscn .scn (await). opciones: scale, quality, transparent, text_curves, embed_effects, effects_scale, nodes (solo esos objetos), document (.vtp con todas las páginas)"],
 	["Documento", "export_pdf_pages(ruta, artboards = []) -> bool", "Todas las páginas (o las indicadas) en un PDF de varias páginas (await)"],
 	["Documento", "svg(artboard = null) -> String", "SVG del artboard como texto"],
 	["Documento", "vectorize_presets() -> Array", "Presets de vectorización"],
@@ -739,21 +739,7 @@ func duplicate(node: Node2D, offset: Vector2 = Vector2(20, 20)) -> Node2D:
 ## las propiedades que copia `duplicate()`: tras copiar, cada texto se vuelve
 ## a montar desde sus metas, como al abrir un archivo.
 static func _resync_texts(root_node: Node) -> void:
-	var stack: Array = [root_node]
-	while not stack.is_empty():
-		var n: Node = stack.pop_back()
-		if n is Node2D and String(n.get_meta("shape_type", "")).begins_with("text") and n.get_node_or_null("VectorRichText"):
-			# Uno nuevo (párrafo, columnas, fuentes, runs): la copia a medias
-			# perdía tamaño y ajuste de líneas.
-			var old: Node = n.get_node("VectorRichText")
-			var idx := old.get_index()
-			n.remove_child(old)
-			old.free()
-			var vrt = TextCore.ensure_vrt(n)
-			if vrt:
-				n.move_child(vrt, idx)
-			continue
-		stack.append_array(n.get_children())
+	TextCore.resync_texts(root_node)
 
 ## Agrupa objetos del mismo padre en un grupo nuevo.
 func group(nodes: Array, name: String = "Grupo") -> Node2D:
@@ -812,6 +798,14 @@ func text_to_curves(node: Node2D) -> Node2D:
 	var outlines: Array = vrt.get_glyph_outlines()
 	if outlines.is_empty():
 		return null
+	# Texto que es MÁSCARA: sus letras pasan a ser un grupo, que no recorta;
+	# el contenido desaparecía en silencio con el texto. Se avisa y no se toca.
+	if int(node.clip_children) != 0 and node.get_children().any(func(c) -> bool: return c is Node2D and not c.has_meta(&"_vectopen_internal") and not (String(c.name) in ["TextFxBack", "TextFxFront"])):
+		_notice("warning", "El texto es una máscara: quítala antes de convertirlo en curvas")
+		error("text_to_curves: el texto es una máscara de recorte")
+		return null
+	var P = load("res://script_gdscript/shapes/patterns.gd")
+	var pat: Dictionary = P.fill_of(node) if P.has_fill(node) else {}
 	var parent := node.get_parent()
 	var idx := node.get_index()
 	var g := Node2D.new()
@@ -848,6 +842,10 @@ func text_to_curves(node: Node2D) -> Node2D:
 		p.stroke_width = sw if sw > 0.001 else 0.0
 		p.stroke_color = o["stroke_color"] if sw > 0.001 else Color(0, 0, 0, 0)
 		g.add_child(p)
+		# el PATRÓN del texto pasa a cada letra, en el mismo sitio (las letras
+		# están en las coordenadas del texto); antes salían en su color
+		if not pat.is_empty():
+			P.apply(p, String(pat["id"]), pat)
 	if g.get_child_count() == 0:
 		g.free()
 		return null
@@ -1458,7 +1456,9 @@ func add_image(source: Variant, center: Vector2, name: String = "Imagen") -> Nod
 	return add(sp)
 
 ## Exporta un artboard según la extensión: .svg .pdf .eps .png .jpg .webp
-## .vop .tscn .scn. `options`: scale (imagen), quality 1-100, transparent.
+## .vtp .vop .tscn .scn. `options`: scale (imagen), quality 1-100, transparent,
+## text_curves (SVG), embed_effects / effects_scale (efectos como imagen en
+## SVG, PDF y EPS), nodes (solo esos objetos), document (.vtp entero).
 ## Usar con await. Devuelve true si se escribió.
 func export(path: String, ab: Node2D = null, options: Dictionary = {}) -> bool:
 	var a := ab if ab else artboard()
@@ -1467,12 +1467,12 @@ func export(path: String, ab: Node2D = null, options: Dictionary = {}) -> bool:
 		error("export: no hay artboard o exportador")
 		return false
 	var fmt := {"svg": "SVG", "pdf": "PDF", "eps": "EPS", "png": "PNG", "jpg": "JPEG", "jpeg": "JPEG",
-		"webp": "WEBP", "vop": "VOP", "tscn": "TSCN", "scn": "SCN"}
+		"webp": "WEBP", "vop": "VOP", "vtp": "VTP", "tscn": "TSCN", "scn": "SCN"}
 	var ext := path.get_extension().to_lower()
 	if not fmt.has(ext):
 		error("export: formato no soportado «.%s»" % ext)
 		return false
-	var err: Error = await iem.export_artboard(a, iem.ExportFormat[fmt[ext]], path, options)
+	var err: Error = await iem.export_nodes(a, options.get("nodes", []), fmt[ext], path, options)
 	if err != OK:
 		error("export: no se pudo escribir «%s» (%s)" % [path, error_string(err)])
 	return err == OK
@@ -1771,7 +1771,24 @@ func simplify_path(nodes: Variant, tolerance: float = 1.0) -> int:
 # ── máscaras de recorte ──────────────────────────────────────────────────────
 ## ¿Puede `n` recortar a sus hijos con su forma? (figuras, trazados, polígonos)
 static func _can_mask(n: Node) -> bool:
+	if _is_text_root(n):
+		return true
 	return is_instance_valid(n) and "clip_children" in n and (n is VectorShape or n is Path2D or n is Polygon2D or n.has_method("get_evaluated_geometry"))
+
+## Texto (título o párrafo) con su etiqueta: puede ser máscara (2026-12-21).
+static func _is_text_root(n: Node) -> bool:
+	return is_instance_valid(n) and n is Node2D and String(n.get_meta("shape_type", "")).begins_with("text_") \
+		and n.get_node_or_null("DisplayLabel") != null
+
+## Nodo que recorta: el propio objeto. Un texto recorta con sus letras
+## (las dibuja su etiqueta en el contenedor: world_text_label.gd).
+static func _clip_holder(n: Node) -> CanvasItem:
+	return n as CanvasItem
+
+static func _sync_text_mask(n: Node) -> void:
+	var dl := n.get_node_or_null("DisplayLabel") if _is_text_root(n) else null
+	if dl and dl.has_method("sync_text_mask"):
+		dl.sync_text_mask()
 
 ## ¿Crear esta máscara dejaría una máscara dentro de otra? (VAL-43)
 static func _nested_mask(mask_shape: Node, contents: Array) -> bool:
@@ -1818,8 +1835,10 @@ func make_mask(mask_shape: Node2D, nodes: Variant, by: String = "fill") -> bool:
 		error("make_mask: para recortar con el trazo, la máscara necesita grosor de trazo")
 		return false
 	if not _can_mask(mask_shape):
-		error("make_mask: la máscara tiene que ser una figura o un trazado")
+		error("make_mask: la máscara tiene que ser una figura, un trazado o un texto")
 		return false
+	var holder := _clip_holder(mask_shape)
+	var is_text := _is_text_root(mask_shape)
 	var list := _as_list(nodes).filter(func(n) -> bool: return is_instance_valid(n) and n != mask_shape and n is Node2D and not mask_shape.is_ancestor_of(n))
 	if list.is_empty():
 		error("make_mask: nada que recortar")
@@ -1829,8 +1848,8 @@ func make_mask(mask_shape: Node2D, nodes: Variant, by: String = "fill") -> bool:
 	var recs := []
 	for n in list:
 		recs.append({"n": n, "parent": n.get_parent(), "idx": n.get_index(), "xf": (n as Node2D).global_transform})
-	var mode: int = CanvasItem.CLIP_CHILDREN_ONLY if (by == "stroke" or ("fill_color" in mask_shape and (mask_shape.fill_color as Color).a <= 0.0)) else CanvasItem.CLIP_CHILDREN_AND_DRAW
-	var before_clip: int = int(mask_shape.clip_children)
+	var mode: int = CanvasItem.CLIP_CHILDREN_ONLY if (is_text or by == "stroke" or ("fill_color" in mask_shape and (mask_shape.fill_color as Color).a <= 0.0)) else CanvasItem.CLIP_CHILDREN_AND_DRAW
+	var before_clip: int = int(holder.clip_children)
 	var had_meta: bool = mask_shape.has_meta("clip_mask")
 	var do_fn := func() -> void:
 		for r in recs:
@@ -1838,12 +1857,14 @@ func make_mask(mask_shape: Node2D, nodes: Variant, by: String = "fill") -> bool:
 			if not is_instance_valid(n):
 				continue
 			n.get_parent().remove_child(n)
-			mask_shape.add_child(n)
+			holder.add_child(n)
 			n.global_transform = r["xf"]
 			if n is VectorShape:
 				n.doc_position = DVec2.from_v2(n.position)
-		mask_shape.clip_children = mode as CanvasItem.ClipChildrenMode
+		holder.clip_children = mode as CanvasItem.ClipChildrenMode
 		mask_shape.set_meta("clip_mask", true)
+		if is_text:
+			_sync_text_mask(mask_shape)
 		if by == "stroke":
 			mask_shape.set_meta("mask_by", "stroke")
 		mask_shape.queue_redraw()
@@ -1859,7 +1880,9 @@ func make_mask(mask_shape: Node2D, nodes: Variant, by: String = "fill") -> bool:
 			n.global_transform = r["xf"]
 			if n is VectorShape:
 				n.doc_position = DVec2.from_v2(n.position)
-		mask_shape.clip_children = before_clip as CanvasItem.ClipChildrenMode
+		holder.clip_children = before_clip as CanvasItem.ClipChildrenMode
+		if is_text:
+			_sync_text_mask(mask_shape)
 		if by == "stroke" and mask_shape.has_meta("mask_by"):
 			mask_shape.remove_meta("mask_by")
 		if had_meta: mask_shape.set_meta("clip_mask", before_clip != 0)
@@ -1874,26 +1897,32 @@ func make_mask(mask_shape: Node2D, nodes: Variant, by: String = "fill") -> bool:
 ## Suelta una máscara: sus hijos vuelven al padre de la máscara (encima de
 ## ella) con la misma posición en pantalla, y se quita el recorte.
 func release_mask(mask_shape: Node2D) -> Array:
-	if not is_instance_valid(mask_shape) or int(mask_shape.get("clip_children")) == 0:
+	if not is_instance_valid(mask_shape):
 		return []
-	var kids: Array = mask_shape.get_children().filter(func(c) -> bool: return c is Node2D and is_shape(c))
+	var holder := _clip_holder(mask_shape)
+	var is_text := _is_text_root(mask_shape)
+	if int(holder.get("clip_children")) == 0:
+		return []
+	var kids: Array = holder.get_children().filter(func(c) -> bool: return c is Node2D and is_shape(c))
 	var parent := mask_shape.get_parent()
 	var xfs := kids.map(func(c) -> Transform2D: return (c as Node2D).global_transform)
-	var before_clip: int = int(mask_shape.clip_children)
+	var before_clip: int = int(holder.clip_children)
 	var do_fn := func() -> void:
 		var at := mask_shape.get_index() + 1
 		for i in kids.size():
 			var c: Node2D = kids[i]
 			if not is_instance_valid(c):
 				continue
-			mask_shape.remove_child(c)
+			holder.remove_child(c)
 			parent.add_child(c)
 			parent.move_child(c, mini(at + i, parent.get_child_count() - 1))
 			c.global_transform = xfs[i]
 			if c is VectorShape:
 				c.doc_position = DVec2.from_v2(c.position)
-		mask_shape.clip_children = CanvasItem.CLIP_CHILDREN_DISABLED
+		holder.clip_children = CanvasItem.CLIP_CHILDREN_DISABLED
 		mask_shape.set_meta("clip_mask", false)
+		if is_text:
+			_sync_text_mask(mask_shape)
 		mask_shape.queue_redraw()
 	var undo_fn := func() -> void:
 		for i in kids.size():
@@ -1901,12 +1930,14 @@ func release_mask(mask_shape: Node2D) -> Array:
 			if not is_instance_valid(c):
 				continue
 			c.get_parent().remove_child(c)
-			mask_shape.add_child(c)
+			holder.add_child(c)
 			c.global_transform = xfs[i]
 			if c is VectorShape:
 				c.doc_position = DVec2.from_v2(c.position)
-		mask_shape.clip_children = before_clip as CanvasItem.ClipChildrenMode
+		holder.clip_children = before_clip as CanvasItem.ClipChildrenMode
 		mask_shape.set_meta("clip_mask", true)
+		if is_text:
+			_sync_text_mask(mask_shape)
 		mask_shape.queue_redraw()
 	do_fn.call()
 	_tx_dirty = true
@@ -2144,6 +2175,9 @@ func make_toc(pos: Vector2 = Vector2(60, 60)) -> Node2D:
 	var t := add_text_box(Rect2(pos, Vector2(maxf(w, 200.0), 30.0 * maxf(list.size(), 1))), "\n".join(lines), 16)
 	if t:
 		t.set_meta(PF.TOC_META, true)   # se actualiza solo (page_fields.refresh_tocs)
+		# título ........ número, con el número en el margen derecho
+		t.set_meta("tab_stops", "%d:right:." % int(maxf(w, 200.0)))
+		load("res://script_gdscript/text/text_core.gd").apply_paragraph_spacing(t, t.get_node_or_null("VectorRichText"))
 	return t
 
 ## Maestras distintas para páginas pares (izquierda) e impares (derecha).
@@ -2652,11 +2686,13 @@ func print_dialog() -> Window:
 func printers() -> Dictionary:
 	return _PrintS.printers()
 
+## Usar con await (los efectos, filtros y 3D se dibujan antes de imprimir).
 func print_pages(printer_name: String, settings: Dictionary = {}) -> Dictionary:
 	var mgr := ArtboardManager.find(_host.get_tree()) if _host else null
 	var all_p: Array = mgr.all_artboards() if mgr else []
 	var cur: Node = mgr.active_artboard if mgr else null
-	return _PrintS.print_document(_PrintS.pick_pages(all_p, cur, settings), printer_name, settings)
+	var pages := _PrintS.pick_pages(all_p, cur, settings)
+	return _PrintS.print_document(pages, printer_name, settings, await _PrintS.prepare(pages))
 
 
 # ── EDICIÓN DE TRAZADOS (path_cut.gd) ────────────────────────────────────────
@@ -3080,9 +3116,10 @@ func add_slice(rect: Rect2, slice_name: String = "Sector") -> Node2D:
 	r.visibility_layer = 2   # solo el editor lo dibuja (como las guías)
 	return add(r)
 
+## Usar con await. Lo mismo que «Exportar sectores…» del menú.
 func export_slices(dir: String, formats: Array = ["png"], scales: Array = [1.0, 2.0]) -> Array:
 	var ab := artboard()
 	if ab == null:
 		error("export_slices: no hay página activa")
 		return []
-	return _Slices.export_all(ab, ProjectSettings.globalize_path(dir) if dir.begins_with("user://") or dir.begins_with("res://") else dir, formats, scales)
+	return await _Slices.export_full(ab, ProjectSettings.globalize_path(dir) if dir.begins_with("user://") or dir.begins_with("res://") else dir, formats, scales)

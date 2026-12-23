@@ -157,7 +157,7 @@ var _internal_point_update: bool = false
 			return
 		fill_gradient_p0 = v
 		if _grad_tex is GradientTexture2D and fill_gradient_type in [0, 1, 2]:
-			(_grad_tex as GradientTexture2D).fill_from = get_gradient_p0_norm()
+			(_grad_tex as GradientTexture2D).fill_from = get_gradient_p0_norm() * grad_uv_scale()
 		else:
 			_grad_tex = null
 		queue_redraw()
@@ -168,10 +168,20 @@ var _internal_point_update: bool = false
 			return
 		fill_gradient_p1 = v
 		if _grad_tex is GradientTexture2D and fill_gradient_type in [0, 1, 2]:
-			(_grad_tex as GradientTexture2D).fill_to = get_gradient_p1_norm()
+			(_grad_tex as GradientTexture2D).fill_to = get_gradient_p1_norm() * grad_uv_scale()
 		else:
 			_grad_tex = null
 		queue_redraw()
+
+## CÍRCULO (tipo 1): es redondo también en figuras alargadas. La textura se
+## pinta en un cuadrado del lado mayor de la caja y las UV se encogen igual;
+## con la caja 0..1 tal cual salía un óvalo (0.3.0 y 0.3.1).
+var _grad_box := Vector2.ZERO
+
+func grad_uv_scale() -> Vector2:
+	if fill_gradient_type != 1 or _grad_box.x <= 0.001 or _grad_box.y <= 0.001:
+		return Vector2.ONE
+	return _grad_box / maxf(_grad_box.x, _grad_box.y)
 
 func get_gradient_p0_norm() -> Vector2:
 	if fill_gradient_p0 != Vector2(-1, -1):
@@ -1194,6 +1204,7 @@ func _draw_patterned_ring(ring: PackedVector2Array, rend_w: float, rend_col: Col
 		return
 	var cols := PackedColorArray([rend_col])
 	if has_gradient_stroke():
+		StrokePaint.refine(m, stroke_gradient, stroke_gradient_type, stroke_gradient_angle)
 		cols = stroke_colors_for(m["points"])
 	RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), m["indices"], m["points"], cols)
 
@@ -1208,6 +1219,7 @@ func draw_joined_ring(ring: PackedVector2Array, rend_w: float, rend_col: Color) 
 		return
 	var cols := PackedColorArray([rend_col])
 	if has_gradient_stroke():
+		StrokePaint.refine(m, stroke_gradient, stroke_gradient_type, stroke_gradient_angle)
 		cols = stroke_colors_for(m["points"])
 		if rend_col.a < stroke_color.a and stroke_color.a > 0.0:
 			for i in cols.size():
@@ -1293,7 +1305,11 @@ func _draw_ring_double(ring: PackedVector2Array, rend_col: Color = Color(-1, -1,
 	draw_polyline(l1, use_col, sub_w, false)
 	draw_polyline(l2, use_col, sub_w, false)
 
-func _ensure_grad_tex() -> Texture2D:
+## `box`: tamaño de la caja de la figura (para el círculo). Quien use la textura
+## debe multiplicar sus UV 0..1 por grad_uv_scale().
+func _ensure_grad_tex(box: Vector2 = Vector2.ZERO) -> Texture2D:
+	if box != Vector2.ZERO:
+		_grad_box = box
 	if _grad_tex == null and fill_gradient:
 		if fill_gradient_type in [3, 4, 5, 6]:
 			_grad_tex = _generate_procedural_texture(fill_gradient_type)
@@ -1309,13 +1325,18 @@ func _ensure_grad_tex() -> Texture2D:
 				gt.fill = GradientTexture2D.FILL_CONIC
 			else:
 				gt.fill = GradientTexture2D.FILL_LINEAR
-			gt.fill_from = get_gradient_p0_norm()
-			gt.fill_to = get_gradient_p1_norm()
+			gt.fill_from = get_gradient_p0_norm() * grad_uv_scale()
+			gt.fill_to = get_gradient_p1_norm() * grad_uv_scale()
 			_grad_tex = gt
 	elif _grad_tex is GradientTexture2D and fill_gradient_type in [0, 1, 2]:
 		var gt := _grad_tex as GradientTexture2D
-		gt.fill_from = get_gradient_p0_norm()
-		gt.fill_to = get_gradient_p1_norm()
+		# Solo si cambian: asignarlos vuelve a generar la textura entera.
+		var from := get_gradient_p0_norm() * grad_uv_scale()
+		var to := get_gradient_p1_norm() * grad_uv_scale()
+		if not gt.fill_from.is_equal_approx(from):
+			gt.fill_from = from
+		if not gt.fill_to.is_equal_approx(to):
+			gt.fill_to = to
 	return _grad_tex
 
 func _generate_procedural_texture(type: int) -> ImageTexture:
@@ -1382,8 +1403,10 @@ func _generate_procedural_texture(type: int) -> ImageTexture:
 func _gradient_uvs(points: PackedVector2Array) -> PackedVector2Array:
 	var bb := _points_bounds(points)
 	var uvs := PackedVector2Array()
-	var sx := maxf(bb.size.x, 0.001)
-	var sy := maxf(bb.size.y, 0.001)
+	_grad_box = bb.size
+	var k := grad_uv_scale()
+	var sx := maxf(bb.size.x, 0.001) / k.x
+	var sy := maxf(bb.size.y, 0.001) / k.y
 	for p in points:
 		uvs.append(Vector2((p.x - bb.position.x) / sx, (p.y - bb.position.y) / sy))
 	return uvs

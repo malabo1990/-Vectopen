@@ -19,7 +19,7 @@ extends VBoxContainer
 const FxUI = preload("res://script_gdscript/ui/panels/effects/fx_ui.gd")
 const PANEL_NAME := "ExportRows"
 const GROUP := "vectopen_export_rows"
-const FORMATS := ["SVG", "PNG", "JPEG", "WEBP", "PDF", "EPS", "VOP", "TSCN", "SCN"]
+const FORMATS := ["SVG", "PNG", "JPEG", "WEBP", "PDF", "EPS", "VTP", "VOP", "TSCN", "SCN"]
 const SCALES := [1.0, 2.0, 3.0, 4.0, 0.5]
 const CFG := "user://vectopen_export.cfg"
 const ICONS := {"artboard": "res://icon/UI/frame-alt.svg", "rectangle": "res://icon/UI/square.svg",
@@ -39,10 +39,13 @@ const FMT_DEFAULTS := {
 	"PNG": {"transparent": true},
 	"JPEG": {"quality": 92.0},
 	"WEBP": {"quality": 90.0, "lossless": false, "transparent": true},
-	"SVG": {"transparent": true, "text_curves": false},
-	"PDF": {"transparent": true},
-	"EPS": {"transparent": true},
+	"SVG": {"transparent": true, "text_curves": false, "embed_effects": true, "effects_scale": 2.0},
+	"PDF": {"transparent": false, "bleed": true, "embed_effects": true, "effects_scale": 3.0},
+	"EPS": {"transparent": false, "embed_effects": true, "effects_scale": 3.0},
+	"VTP": {"document": false},
 }
+## Resolución de los efectos incrustados: [px por px, etiqueta].
+const EFFECT_SCALES := [[1.0, "96 ppp"], [2.0, "192 ppp"], [3.0, "288 ppp"], [4.0, "384 ppp"], [6.25, "600 ppp"]]
 var fmt_settings := {}
 var _fmt_tab := "PNG"
 var _fmt_chips: HBoxContainer = null
@@ -126,6 +129,7 @@ func _init() -> void:
 	_bulk_fmt.set_item_disabled(0, true)
 	for f in FORMATS:
 		_bulk_fmt.add_item(f)
+	_bulk_fmt.select(0)   # el rótulo, no «SVG»
 	_bulk_fmt.item_selected.connect(func(i: int) -> void:
 		if i > 0:
 			set_format_for_all(FORMATS[i - 1])
@@ -346,7 +350,8 @@ func settings_for(row: ExportRow) -> Dictionary:
 	var st := fmt_value(row.format)
 	return {"scale": row.export_scale, "quality": float(st.get("quality", quality)),
 		"transparent": bool(st.get("transparent", transparent)), "text_curves": bool(st.get("text_curves", text_curves)),
-		"lossless": bool(st.get("lossless", false))}
+		"lossless": bool(st.get("lossless", false)), "bleed": bool(st.get("bleed", true)), "document": bool(st.get("document", false)),
+		"embed_effects": bool(st.get("embed_effects", true)), "effects_scale": float(st.get("effects_scale", 0.0))}
 
 ## Ajustes guardados del formato (con sus valores por defecto).
 func fmt_value(fmt: String) -> Dictionary:
@@ -421,7 +426,10 @@ func show_format_settings(fmt: String) -> void:
 			q.modulate.a = 0.4 if bool(st["lossless"]) else 1.0
 	for key in [["lossless", "Sin pérdida", "WEBP sin pérdida (como PNG, archivo mayor)"],
 			["transparent", "Sin fondo", "Sin el fondo del artboard"],
-			["text_curves", "Texto a curvas", "El texto como formas con tu fuente exacta (no editable como texto)"]]:
+			["text_curves", "Texto a curvas", "El texto como formas con tu fuente exacta (no editable como texto)"],
+			["bleed", "Con sangrado", "Incluye el sangrado de la página y su línea de corte (imprenta)"],
+			["document", "Todas las páginas", "El documento entero en un solo .vtp (si no, solo la página de la fila)"],
+			["embed_effects", "Incluir efectos", "Sombreados, filtros, efectos y 3D van como imagen en su sitio; el resto sigue siendo vectorial"]]:
 		if not st.has(key[0]):
 			continue
 		var chk := CheckBox.new()
@@ -434,9 +442,36 @@ func show_format_settings(fmt: String) -> void:
 		var k: String = key[0]
 		chk.toggled.connect(func(on: bool) -> void:
 			set_fmt_value(fmt, k, on)
-			if k == "lossless":
+			if k in ["lossless", "embed_effects"]:
 				show_format_settings(fmt))
 		_fmt_box.add_child(chk)
+	if bool(st.get("embed_effects", false)):
+		var er := HBoxContainer.new()
+		er.add_theme_constant_override("separation", 8)
+		var el := Label.new()
+		el.text = "Resolución de efectos"
+		el.add_theme_font_size_override("font_size", 11)
+		er.add_child(el)
+		var eo := OptionButton.new()
+		eo.name = "EffectsScale"
+		eo.focus_mode = Control.FOCUS_NONE
+		eo.tooltip_text = "Más alta = efectos más nítidos y archivo más grande"
+		eo.add_theme_font_size_override("font_size", 11)
+		for i in EFFECT_SCALES.size():
+			eo.add_item(EFFECT_SCALES[i][1])
+			if is_equal_approx(float(EFFECT_SCALES[i][0]), float(st["effects_scale"])):
+				eo.select(i)
+		eo.item_selected.connect(func(i: int) -> void: set_fmt_value(fmt, "effects_scale", float(EFFECT_SCALES[i][0])))
+		ProUIStyle.style_option(eo)
+		er.add_child(eo)
+		_fmt_box.add_child(er)
+	if fmt == "VTP":
+		var vn := Label.new()
+		vn.text = "Documento de Vectopen nuevo y editable; el abierto no cambia."
+		vn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		vn.set_meta("muted", true)
+		vn.add_theme_font_size_override("font_size", 10)
+		_fmt_box.add_child(vn)
 	if fmt in ["PDF", "EPS"]:
 		var note := Label.new()
 		note.text = "El texto va siempre como curvas (se ve con tu fuente en cualquier equipo)."
@@ -504,7 +539,7 @@ func export_pages_pdf() -> String:
 	var sm := get_node_or_null("/root/SaveManager")
 	var base := String(sm.current_path).get_file().get_basename() if sm and String(sm.current_path) != "" else "Documento"
 	var path: String = iem.unique_path(dest_dir, base, "pdf")
-	var err: Error = await iem.export_pdf_pages(boards, path)
+	var err: Error = await iem.export_pdf_pages(boards, path, fmt_value("PDF"))
 	if err == OK:
 		_last_written = PackedStringArray([path])
 		_set_status(TranslationServer.translate("✓ %d páginas en «%s»") % [boards.size(), path.get_file()], true)
@@ -678,12 +713,17 @@ func _load_cfg() -> void:
 			if (FMT_DEFAULTS[f] as Dictionary).has("text_curves"): d["text_curves"] = text_curves
 			if (FMT_DEFAULTS[f] as Dictionary).has("quality"): d["quality"] = quality
 			fmt_settings[f] = d
+	if int(cfg.get_value("export", "version", 1)) < 2:
+		# PDF y EPS salían sin el color de la página por defecto
+		for f in ["PDF", "EPS"]:
+			fmt_settings[f]["transparent"] = false
 	_update_dest()
 	show_format_settings(_fmt_tab)
 
 func _save_cfg() -> void:
 	var cfg := ConfigFile.new()
 	cfg.load(CFG)
+	cfg.set_value("export", "version", 2)
 	cfg.set_value("export", "dest", dest_dir)
 	cfg.set_value("export", "transparent", transparent)
 	cfg.set_value("export", "text_curves", text_curves)

@@ -150,8 +150,7 @@ func _build() -> void:
 	if svc and svc.has_signal("icon_scale_changed"):
 		svc.icon_scale_changed.connect(func(_s: float) -> void: _fill_icon_list())
 
-	# Tamaño de cursor (accesibilidad / baja visión)
-	_section("Tamaño de cursor (Baja visión)")
+	_section("Tamaño del cursor")
 	var sc_cur := get_node_or_null("/root/SmartCursor")
 	var rc := _row()
 	var cminus := _button("−", "Cursor más pequeño")
@@ -375,7 +374,7 @@ func _fill_cursor_list() -> void:
 	var sc_cur := get_node_or_null("/root/SmartCursor")
 	_cursor_opt.clear()
 	var steps: Array = sc_cur.CURSOR_SCALE_STEPS if (sc_cur and "CURSOR_SCALE_STEPS" in sc_cur) else [0.75, 1.0, 1.35, 1.85, 2.5, 3.0]
-	var labels: Array = sc_cur.CURSOR_SCALE_LABELS if (sc_cur and "CURSOR_SCALE_LABELS" in sc_cur) else ["Pequeño", "Normal", "Grande", "Muy grande", "Extra grande", "Máximo (baja visión)"]
+	var labels: Array = sc_cur.CURSOR_SCALE_LABELS if (sc_cur and "CURSOR_SCALE_LABELS" in sc_cur) else ["Pequeño", "Normal", "Grande", "Muy grande", "Extra grande", "Máximo"]
 	var cur_val: float = float(sc_cur.cursor_scale) if (sc_cur and "cursor_scale" in sc_cur) else 1.0
 	var sel := 1
 	var best_d := 999.0
@@ -468,7 +467,11 @@ func _pick_window_mode(key: String) -> void:
 		"borderless": DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN)
 		_: DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
 	_restyle()
-	_save_config()
+	# La pantalla completa no se guarda: es solo para esta sesión (F11 la
+	# quita). Así Vectopen siempre vuelve a abrirse en ventana, con su botón
+	# de cerrar; un editor encerrado en pantalla completa es difícil de cerrar.
+	if key == "windowed":
+		_save_config()
 
 func _pick_window_size(idx: int) -> void:
 	_size_idx = idx
@@ -511,6 +514,16 @@ func _save_config() -> void:
 	cfg.save(CONFIG_PATH)
 
 func _apply_loaded_mode() -> void:
-	match _mode:
-		"fullscreen": DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
-		"borderless": DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN)
+	# Versiones anteriores guardaban la pantalla completa y Vectopen arrancaba
+	# sin barra de título ni botón de cerrar. Ahora siempre arranca en ventana
+	# maximizada; la pantalla completa se pide en la sesión (F11 o este panel).
+	if _mode != "windowed":
+		_mode = "windowed"
+		_save_config()
+		if DisplayServer.get_name() != "headless":
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_MAXIMIZED)
+	var cur := DisplayServer.window_get_mode()
+	if cur == DisplayServer.WINDOW_MODE_FULLSCREEN:
+		_mode = "fullscreen"
+	elif cur == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN:
+		_mode = "borderless"

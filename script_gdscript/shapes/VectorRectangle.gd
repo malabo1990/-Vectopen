@@ -220,6 +220,22 @@ func _draw_custom_rounded_rect(rect: Rect2, _f_color: Color, _s_color: Color, s_
 ## ring with per-vertex offsets (mitred at sharp corners, width interpolated
 ## along rounded corners) and fills the band between them quad by quad.
 func _draw_side_strokes(rect: Rect2) -> void:
+	var rings := side_stroke_rings(rect)
+	var outer: PackedVector2Array = rings[0]
+	var inner: PackedVector2Array = rings[1]
+	var col := stroke_color
+	var count := outer.size()
+	for i in count:
+		var j := (i + 1) % count
+		var quad := PackedVector2Array([outer[i], outer[j], inner[j], inner[i]])
+		var area := (quad[1] - quad[0]).cross(quad[3] - quad[0]) + (quad[3] - quad[2]).cross(quad[1] - quad[2])
+		if absf(area) < 0.0001:
+			continue
+		draw_flat_polygon(quad, col)
+
+## [exterior, interior] de la banda del borde con un grosor por lado (la usa
+## también la exportación vectorial).
+func side_stroke_rings(rect: Rect2) -> Array:
 	var w := get_side_widths()   # x top, y right, z bottom, w left
 	var k_out := 0.5
 	var k_in := -0.5
@@ -262,15 +278,7 @@ func _draw_side_strokes(rect: Rect2) -> void:
 			var pt: Vector2 = center + n * r
 			outer.append(pt + n * ww * k_out)
 			inner.append(pt + n * ww * k_in)
-	var col := stroke_color
-	var count := outer.size()
-	for i in count:
-		var j := (i + 1) % count
-		var quad := PackedVector2Array([outer[i], outer[j], inner[j], inner[i]])
-		var area := (quad[1] - quad[0]).cross(quad[3] - quad[0]) + (quad[3] - quad[2]).cross(quad[1] - quad[2])
-		if absf(area) < 0.0001:
-			continue
-		draw_flat_polygon(quad, col)
+	return [outer, inner]
 
 func _generate_rounded_rect_vertices(rect: Rect2) -> PackedVector2Array:
 	var max_r: float = min(rect.size.x, rect.size.y) / 2.0

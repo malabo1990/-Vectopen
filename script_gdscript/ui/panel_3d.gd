@@ -105,8 +105,11 @@ func _ready() -> void:
 	visibility_changed.connect(func() -> void:
 		if visible:
 			sync())
-	_apply_theme()
-	sync()
+	if is_visible_in_tree():
+		_apply_theme()
+		sync()
+	else:
+		set_meta("_theme_dirty", true)   # oculto: se pinta al abrirse (ARRANQUE)
 
 # ── construcción ─────────────────────────────────────────────────────────────
 func _build() -> void:
@@ -1064,10 +1067,13 @@ func _apply_theme() -> void:
 		_icon_title.texture = ProUIStyle.icon("res://icon/UI/cube.svg", ProUIStyle.col("ICON_PRIMARY"), TPS.icon_px(16))
 	for hb in _fold_btns:
 		var fb: Button = hb
+		if ProUIStyle.is_styled(fb, "fold"):
+			continue
 		for k in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 			fb.add_theme_color_override(k, ProUIStyle.col("PANEL_TEXT"))
 		for st in ["normal", "hover", "pressed", "focus"]:
 			fb.add_theme_stylebox_override(st, StyleBoxEmpty.new())
+		ProUIStyle.mark_styled(fb, "fold")
 	if _ball:
 		_ball.accent = ProUIStyle.col("ACCENT")
 		_ball.line = ProUIStyle.col("PANEL_TEXT")
@@ -1086,7 +1092,8 @@ func _apply_theme() -> void:
 			TPS.style_action(b)
 	for t in _tiles:
 		if is_instance_valid(t):
-			TPS.style_action(t)
+			if not TPS.style_action(t, "") and t.get_meta(&"_tile_box", false) == t.get_theme_stylebox("normal"):
+				continue
 			var tip := TPS.icon_px(18)
 			t.icon = ProUIStyle.icon(String(t.get_meta("tps_icon")), ProUIStyle.col("ICON_PRIMARY"), tip)
 			t.custom_minimum_size.y = tip + 26
@@ -1098,6 +1105,8 @@ func _apply_theme() -> void:
 					sb.content_margin_top = 5
 					sb.content_margin_bottom = 3
 					t.add_theme_stylebox_override(st, sb)
+			t.set_meta(&"_tile_box", t.get_theme_stylebox("normal"))
+			ProUIStyle.mark_styled(t, "action%s%d" % [String(t.get_meta("tps_icon")), TPS.icon_px(14)])
 	if is_instance_valid(_btn_edit) and _btn_edit.button_pressed:
 		TPS.style_toggle(_btn_edit, true)
 	for prop in _toggles:

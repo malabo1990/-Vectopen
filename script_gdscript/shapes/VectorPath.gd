@@ -581,6 +581,7 @@ func _draw_stroke_mesh(pts: PackedVector2Array, is_closed: bool) -> void:
 		return
 	var cols := PackedColorArray([wc[1]])
 	if has_gradient_stroke():
+		StrokePaint.refine(m, stroke_gradient, stroke_gradient_type, stroke_gradient_angle)
 		cols = stroke_colors_for(m["points"])
 		var k: float = (wc[1] as Color).a / stroke_color.a if stroke_color.a > 0.0 else 1.0
 		if k < 1.0:

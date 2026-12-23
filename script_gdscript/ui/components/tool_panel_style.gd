@@ -29,6 +29,8 @@ static func apply_frame(panel: Control) -> void:
 	var p := panel.get_parent()
 	if p and String(p.name) == "ToolPanelSlot":
 		return
+	if ProUIStyle.is_styled(panel, "frame", "panel"):
+		return
 	var sb := ProUIStyle.flat(ProUIStyle.col("PANEL_BG"), 12, ProUIStyle.col("BORDER"))
 	sb.set_border_width_all(1)
 	var shadow := Color.BLACK
@@ -37,13 +39,15 @@ static func apply_frame(panel: Control) -> void:
 	sb.shadow_size = 14
 	sb.shadow_offset = Vector2(0, 4)
 	panel.add_theme_stylebox_override("panel", sb)
+	ProUIStyle.mark_styled(panel, "frame", "panel")
 
 ## Título del panel.
 static func style_title(l: Label) -> void:
 	if not is_instance_valid(l):
 		return
-	l.add_theme_font_size_override("font_size", TITLE_FONT)
-	l.add_theme_color_override("font_color", ProUIStyle.col("PANEL_TEXT"))
+	if l.get_theme_font_size("font_size") != TITLE_FONT or not l.has_theme_font_size_override("font_size"):
+		l.add_theme_font_size_override("font_size", TITLE_FONT)
+	ProUIStyle.set_color(l, "font_color", ProUIStyle.col("PANEL_TEXT"))
 
 ## Cabecera de sección como en Capas («CAPAS», «PÁGINAS»): versalitas,
 ## pequeña y atenuada.
@@ -54,24 +58,27 @@ static func style_section_label(l: Label) -> void:
 	var t := l.text.strip_edges()
 	if t.length() > 1 and t == t.to_upper():
 		l.text = t.substr(0, 1) + t.substr(1).to_lower()   # «ESTRUCTURA» → «Estructura»
-	l.add_theme_font_size_override("font_size", SECTION_FONT)
-	l.add_theme_color_override("font_color", ProUIStyle.col("PANEL_TEXT"))
+	if l.get_theme_font_size("font_size") != SECTION_FONT or not l.has_theme_font_size_override("font_size"):
+		l.add_theme_font_size_override("font_size", SECTION_FONT)
+	ProUIStyle.set_color(l, "font_color", ProUIStyle.col("PANEL_TEXT"))
 
 ## Texto secundario (estado, ayuda): color atenuado del tema, no «modulate».
 static func style_muted(l: Label) -> void:
 	if not is_instance_valid(l):
 		return
 	l.modulate = Color.WHITE
-	l.add_theme_color_override("font_color", ProUIStyle.col("TEXT_SECONDARY"))
+	ProUIStyle.set_color(l, "font_color", ProUIStyle.col("TEXT_SECONDARY"))
 
 ## Etiqueta normal de una fila.
 static func style_text(l: Label) -> void:
 	if is_instance_valid(l):
-		l.add_theme_color_override("font_color", ProUIStyle.col("PANEL_TEXT"))
+		ProUIStyle.set_color(l, "font_color", ProUIStyle.col("PANEL_TEXT"))
 
 ## Superficie de una tarjeta / grupo (antes: negro al 8 % fijo).
 static func style_card(pc: PanelContainer) -> void:
 	if not is_instance_valid(pc):
+		return
+	if ProUIStyle.is_styled(pc, "card", "panel"):
 		return
 	# sección plana, SIN línea: los apartados se separan solo con aire
 	# (diseño limpio, 2026-12-14)
@@ -84,6 +91,7 @@ static func style_card(pc: PanelContainer) -> void:
 	sb.content_margin_top = 8
 	sb.content_margin_bottom = 4
 	pc.add_theme_stylebox_override("panel", sb)
+	ProUIStyle.mark_styled(pc, "card", "panel")
 
 ## Mismos controles en todos los paneles: interruptores (CheckButton) de la
 ## app, casillas y desplegables con el estilo de Capas.
@@ -97,7 +105,8 @@ static func normalize_controls(panel: Control) -> void:
 			ProUIStyle.style_check(n)
 		elif n is OptionButton:
 			ProUIStyle.style_option(n)
-		elif n is LineEdit and n.get_script() == null and not n.get_parent().has_method("apply_theme") and not (n.get_parent() is SpinBox):
+		elif n is LineEdit and n.get_script() == null and not n.get_parent().has_method("apply_theme") and not (n.get_parent() is SpinBox) \
+				and not (n.get_parent().get_parent() is NumericField):   # el campo numérico ya trae su caja (salía doble)
 			ProUIStyle.style_line_edit(n)
 
 static var _sw := {}
@@ -161,12 +170,16 @@ static func _follow_icon_scale(panel: Control) -> void:
 		if pn and pn.is_inside_tree():
 			pn.call_deferred("_apply_theme"))
 
-static func style_action(b: Button, icon_path: String = "") -> void:
+## Devuelve false si ya estaba así y no hubo que tocar nada.
+static func style_action(b: Button, icon_path: String = "") -> bool:
 	if not is_instance_valid(b):
-		return
+		return false
 	if icon_path != "":
 		b.set_meta("tps_icon", icon_path)
 	var path := String(b.get_meta("tps_icon", ""))
+	var kind := "action%s%d" % [path, icon_px(14)]
+	if ProUIStyle.is_styled(b, kind):
+		return false
 	if path != "":
 		b.icon = ProUIStyle.icon(path, ProUIStyle.col("ICON_PRIMARY"), icon_px(14))
 		b.expand_icon = false
@@ -181,6 +194,8 @@ static func style_action(b: Button, icon_path: String = "") -> void:
 	for k in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		b.add_theme_color_override(k, ProUIStyle.col("BUTTON_TEXT"))
 	b.add_theme_color_override("font_disabled_color", ProUIStyle.col("TEXT_DISABLED"))
+	ProUIStyle.mark_styled(b, kind)
+	return true
 
 ## Interruptor (uno de un grupo): activo = gris elevado con borde fino, como Capas.
 static func style_toggle(b: Button, active: bool) -> void:

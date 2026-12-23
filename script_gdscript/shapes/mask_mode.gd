@@ -21,11 +21,22 @@ static func mode_of(n: Node) -> String:
 	var m := String(n.get_meta("mask_by", ""))
 	if is_brush(n):
 		return "stroke"
+	# TEXTO: sin tipo guardado = «relleno» (el contenido en las letras y el
+	# trazo alrededor, detrás, como se ve el texto). «both» se guarda.
+	if is_text(n):
+		return m if m in MODES else "fill"
 	return m if m in ["fill", "stroke"] else "both"
+
+## Texto (sus letras recortan; el trazo lo da su etiqueta).
+static func is_text(n: Node) -> bool:
+	return n is Node2D and String(n.get_meta("shape_type", "")).begins_with("text") and n.get_node_or_null("DisplayLabel") != null
 
 static func has_stroke(n: Node) -> bool:
 	if is_brush(n):
 		return (n as Line2D).width > 0.0
+	if is_text(n):
+		var dl = n.get_node("DisplayLabel")
+		return dl.has_method("has_stroke") and dl.has_stroke()
 	return "stroke_width" in n and float(n.get("stroke_width")) > 0.0
 
 ## Modos posibles para `n` (los demás salen desactivados en el selector).
@@ -34,7 +45,7 @@ static func allowed(n: Node) -> Array:
 		return []
 	if is_brush(n):
 		return ["stroke"]
-	if not (n is VectorShape or n is Path2D):
+	if not (n is VectorShape or n is Path2D or is_text(n)):
 		return []
 	return MODES.duplicate() if has_stroke(n) else ["fill"]
 
@@ -42,7 +53,7 @@ static func allowed(n: Node) -> Array:
 ## «relleno y trazo» (lo de siempre); el pincel, «trazo».
 static func default_mode(n: Node) -> String:
 	var ok := allowed(n)
-	var last := String(n.get_meta("mask_last", "both"))
+	var last := String(n.get_meta("mask_last", "fill" if is_text(n) else "both"))
 	if last in ok:
 		return last
 	return "both" if "both" in ok else (ok[0] if not ok.is_empty() else "")
@@ -56,8 +67,10 @@ static func apply(n: Node, mode: String) -> void:
 	var clip := CanvasItem.CLIP_CHILDREN_DISABLED
 	if mode != "":
 		var fill_vis: bool = "fill_color" in n and (n.get("fill_color") as Color).a > 0.0
-		clip = CanvasItem.CLIP_CHILDREN_ONLY if (mode == "stroke" or is_brush(n) or not fill_vis) else CanvasItem.CLIP_CHILDREN_AND_DRAW
-	if mode in ["fill", "stroke"] and not is_brush(n):
+		clip = CanvasItem.CLIP_CHILDREN_ONLY if (mode == "stroke" or is_brush(n) or not fill_vis or is_text(n)) else CanvasItem.CLIP_CHILDREN_AND_DRAW
+	if is_text(n) and mode in MODES:
+		n.set_meta("mask_by", mode)
+	elif mode in ["fill", "stroke"] and not is_brush(n):
 		n.set_meta("mask_by", mode)
 	elif n.has_meta("mask_by"):
 		n.remove_meta("mask_by")
@@ -70,6 +83,10 @@ static func apply(n: Node, mode: String) -> void:
 		n.remove_meta("clip_mask")
 	if n is CanvasItem:
 		(n as CanvasItem).queue_redraw()
+	if is_text(n):
+		var dl = n.get_node("DisplayLabel")
+		if dl.has_method("sync_text_mask"):
+			dl.sync_text_mask()
 	if is_brush(n):
 		var r = load("res://script_gdscript/shapes/brush_stroke_render.gd").of(n)
 		if r:

@@ -34,7 +34,10 @@ const LABELS := {
 	"make_layout": "Contenedor", "release_layout": "Quitar contenedor",
 	"align_left": "Alinear izq.", "align_center_h": "Centrar H", "align_right": "Alinear der.",
 	"align_top": "Arriba", "align_middle": "Centrar V", "align_bottom": "Abajo",
-	"dist_h": "Repartir H", "dist_v": "Repartir V", "boolean_union": "Unir",
+	"dist_h": "Repartir H", "dist_v": "Repartir V", "boolean_union": "Unir", "boolean_subtract": "Restar", "boolean_intersect": "Intersecar", "boolean_exclude": "Excluir",
+	"boolean_flatten": "Aplanar", "boolean_release": "Separar booleano",
+	"toggle_rulers": "Mostrar u ocultar reglas  ·  Ctrl+R", "toggle_guides": "Mostrar u ocultar guías", "clear_guides": "Limpiar guías",
+	"ruler_settings": "Configurar reglas…",
 	"make_symbol": "Símbolo", "undo": "Deshacer", "edit_shape": "Editar forma",
 	"qa_stroke_solid": "Sólido", "qa_stroke_dashed": "Discontinuo", "qa_stroke_dotted": "Punteado",
 	"qa_align_inside": "Interior", "qa_align_center": "Centrado", "qa_align_outside": "Exterior",
@@ -52,6 +55,10 @@ const LABELS := {
 	"qa_brush_airbrush": "Aerógrafo", "qa_brush_calligraphy": "Caligráfico", "qa_brush_eraser": "Goma",
 	"qa_stroke_double": "Doble", "qa_text_italic": "Cursiva", "redo": "Rehacer",
 	"qa_panel_typography": "Panel Tipografía", "qa_panel_stroke": "Panel Trazos",
+	"qa_panel_align": "Panel Alinear", "qa_panel_transform": "Panel Disposición", "qa_panel_fill": "Panel Color y relleno",
+	"qa_corner_round": "Esquina redonda", "qa_corner_inverted": "Redondeado inverso", "qa_corner_chamfer": "Chaflán",
+	"qa_corner_notch": "Muesca", "qa_corner_zigzag": "Zigzag", "qa_corner_sawtooth": "Dientes de sierra",
+	"toggle_lock": "Bloquear", "toggle_visibility": "Ocultar", "rotate_ccw": "Girar −90°", "bring_forward": "Adelante",
 }
 const ICONS := {
 	"qa_select_all": "res://icon/UI/frame-select.svg", "qa_fit": "res://icon/UI/zoom-in.svg",
@@ -66,7 +73,11 @@ const ICONS := {
 	"qa_brush_calligraphy": "res://icon/UI/quick/brush_calligraphy.svg", "qa_brush_eraser": "res://icon/UI/quick/brush_eraser.svg",
 	"qa_stroke_double": "res://icon/UI/quick/stroke_double.svg",
 	"qa_panel_typography": "res://icon/UI/txt_size.svg", "qa_panel_stroke": "res://icon/UI/stroke-width-tool.svg", "qa_text_italic": "res://icon/UI/txt_italic.svg",
-	"boolean_union": "res://icon/UI/boolean_union.svg",
+	"boolean_union": "res://icon/UI/boolean_union.svg", "boolean_subtract": "res://icon/UI/boolean_subtract.svg",
+	"boolean_intersect": "res://icon/UI/boolean_intersect.svg", "boolean_exclude": "res://icon/UI/boolean_exclude.svg",
+	"boolean_flatten": "res://icon/UI/boolean_flatten.svg", "boolean_release": "res://icon/UI/boolean_release.svg",
+	"toggle_rulers": "res://icon/UI/ruler-combine.svg", "toggle_guides": "res://icon/UI/eye.svg",
+	"clear_guides": "res://icon/UI/eraser.svg", "ruler_settings": "res://icon/UI/settings.svg",
 	"qa_node_sharp": "res://icon/UI/nodes/node_cusp.svg", "qa_node_smooth": "res://icon/UI/nodes/node_smooth.svg",
 	"qa_node_symmetric": "res://icon/UI/nodes/node_symmetric.svg", "qa_node_retract": "res://icon/UI/nodes/node_retract.svg",
 	"qa_handle_retract": "res://icon/UI/nodes/node_retract.svg", "qa_node_delete": "res://icon/UI/nodes/node_delete.svg",
@@ -79,7 +90,30 @@ const ICONS := {
 	"qa_stroke_dotted": "res://icon/UI/style_dotted.svg", "qa_align_inside": "res://icon/UI/line_interior.svg",
 	"qa_align_center": "res://icon/UI/line_medio.svg", "qa_align_outside": "res://icon/UI/line_exterior.svg",
 	"qa_corner_reset": "res://icon/UI/cap_square.svg", "qa_tool_move": "res://icon/UI/pointer_square.svg",
+	"qa_panel_align": "res://icon/UI/align_grid_center_all.svg", "qa_panel_transform": "res://icon/UI/settings.svg",
+	"qa_panel_fill": "res://icon/UI/palette.svg",
 }
+## Tipos de esquina del rectángulo (VectorRectangle.CORNER_STYLES): un botón
+## con el DIBUJO de cada uno (como el panel de esquinas).
+const CORNER_STYLE_IDS := ["qa_corner_round", "qa_corner_inverted", "qa_corner_chamfer", "qa_corner_notch", "qa_corner_zigzag", "qa_corner_sawtooth"]
+static var _corner_icons := {}
+
+## Icono dibujado (no de archivo) de una acción; null si usa icon_path().
+static func icon_texture(id: String) -> Texture2D:
+	if not id in CORNER_STYLE_IDS:
+		return null
+	if not _corner_icons.has(id):
+		var PP = load("res://script_gdscript/ui/panel_polygon.gd")
+		# en BLANCO (conserva el alfa): la tarjeta lo tiñe con el color del
+		# texto del tema, como los demás iconos (claro y oscuro)
+		var img: Image = (PP._corner_icon(id.trim_prefix("qa_corner_")) as Texture2D).get_image()
+		img.convert(Image.FORMAT_RGBA8)
+		for y in img.get_height():
+			for x in img.get_width():
+				var c := img.get_pixel(x, y)
+				img.set_pixel(x, y, Color(1, 1, 1, c.a))
+		_corner_icons[id] = ImageTexture.create_from_image(img)
+	return _corner_icons[id]
 ## Título de cada contexto.
 const TITLES := {
 	"page": "Página", "outside": "Lienzo", "shape": "Figura", "text": "Texto", "image": "Imagen",
@@ -388,43 +422,124 @@ static func actions_for(ctx: Dictionary, host: Node) -> Array:
 	if String(ctx.get("kind", "")) in ["node", "segment", "handle", "path"]:
 		var nt := node_tool(host)
 		return _node_actions(ctx, nt) if nt and is_instance_valid(nt.edit_path) else []
+	# Orden = filas de la tarjeta (action_groups): editar · alinear · crear ·
+	# pinceles · estilo · disposición · convertir · paneles (2026-12-21:
+	# 8 iconos por fila, más acciones y cada panel en su sitio).
 	match String(ctx.get("kind", "")):
 		"page":
 			ids = ["paste", "qa_select_all", "qa_fit", "qa_tool_rectangle", "qa_tool_ellipse", "qa_tool_pentagon",
-				"qa_tool_star", "qa_tool_text", "qa_tool_pen"] + BRUSH_ACTIONS
+				"qa_tool_star", "qa_tool_text", "qa_tool_pen"] + BRUSH_ACTIONS + RULER_ACTIONS
 		"outside":
-			ids = ["paste", "qa_select_all", "qa_fit"]
+			ids = ["paste", "qa_select_all", "qa_fit"] + RULER_ACTIONS
 		"shape":
-			ids = ["duplicate", "delete", "to_bezier", "invert_fill_stroke", "flip_h", "rotate_cw", "bring_to_front", "send_backward", "qa_panel_stroke"]
-			if CMA.can_make_blend_3d(host):
-				ids.append("make_blend_3d")
+			ids = ["duplicate", "copy", "cut", "delete", "toggle_lock",
+				"flip_h", "flip_v", "rotate_cw", "bring_to_front", "bring_forward", "send_backward", "send_to_back",
+				"to_bezier", "invert_fill_stroke"]
 			if CMA.can_outline_stroke(host):
 				ids.append("outline_stroke")
+			if CMA.can_make_blend_3d(host):
+				ids.append("make_blend_3d")
+			ids += ["make_symbol", "qa_panel_stroke", "qa_panel_transform", "qa_panel_align"]
 		"text":
-			ids = ["align_text_left", "align_text_center", "align_text_right", "qa_text_italic", "text_to_curves", "duplicate", "delete", "make_blend_3d", "universal_text_on_path"]
+			ids = ["align_text_left", "align_text_center", "align_text_right",
+				"duplicate", "copy", "cut", "delete", "toggle_lock",
+				"flip_h", "rotate_cw", "bring_to_front", "send_backward", "send_to_back",
+				"text_to_curves", "universal_text_on_path", "make_blend_3d",
+				"qa_panel_transform", "qa_panel_align"]
 		"image":
-			ids = ["duplicate", "delete", "flip_h", "flip_v", "rotate_cw", "bring_to_front", "send_backward", "copy"]
+			ids = ["duplicate", "copy", "cut", "delete", "toggle_lock",
+				"flip_h", "flip_v", "rotate_cw", "rotate_ccw", "bring_to_front", "send_backward", "send_to_back",
+				"qa_panel_transform", "qa_panel_align"]
 		"group":
-			ids = ["ungroup", "duplicate", "delete", "flip_h", "flip_v", "recolor", "bring_to_front", "send_backward"]
+			ids = ["duplicate", "copy", "cut", "delete", "toggle_lock",
+				"ungroup", "flip_h", "flip_v", "rotate_cw", "bring_to_front", "send_backward", "send_to_back", "recolor"]
 			if CMA.is_layout_selected(host):
 				ids.append("release_layout")
 			elif CMA.can_make_layout(host):
 				ids.append("make_layout")
+			ids += ["qa_panel_transform", "qa_panel_align"]
 		"blend":
-			ids = ["duplicate", "delete", "expand_blend", "flip_h", "bring_to_front", "send_backward", "copy"]
+			ids = ["duplicate", "copy", "delete", "flip_h", "bring_to_front", "send_backward", "expand_blend"]
 		"stroke":
-			ids = ["qa_panel_stroke", "qa_stroke_solid", "qa_stroke_dashed", "qa_stroke_dotted", "qa_stroke_double", "outline_stroke",
-				"qa_align_inside", "qa_align_center", "qa_align_outside", "invert_fill_stroke"]
+			ids = ["qa_stroke_solid", "qa_stroke_dashed", "qa_stroke_dotted", "qa_stroke_double",
+				"qa_align_inside", "qa_align_center", "qa_align_outside", "outline_stroke", "invert_fill_stroke", "qa_panel_stroke"]
 		"corner":
-			ids = ["qa_corner_reset", "edit_shape", "to_bezier", "duplicate", "delete"]
+			ids = []
+			if ctx.get("target") is VectorRectangle:
+				ids += CORNER_STYLE_IDS
+			ids += ["qa_corner_reset", "edit_shape", "to_bezier", "duplicate", "delete", "qa_panel_transform"]
 		"brush":
-			ids = BRUSH_ACTIONS + ["duplicate", "delete", "text_to_curves", "flip_h", "bring_to_front", "send_backward", "universal_text_on_path"]
+			ids = ["duplicate", "copy", "delete", "flip_h", "bring_to_front", "send_backward",
+				"text_to_curves", "universal_text_on_path", "qa_panel_stroke"]
 		"multi":
-			ids = ["align_left", "align_center_h", "align_right", "align_top", "align_middle", "align_bottom", "dist_h", "dist_v", "group", "boolean_union"]
+			ids = ["align_left", "align_center_h", "align_right", "align_top", "align_middle", "align_bottom", "dist_h", "dist_v",
+				"duplicate", "copy", "cut", "delete", "toggle_lock",
+				"group", "bring_to_front", "send_to_back",
+				"boolean_union", "boolean_subtract", "boolean_intersect", "boolean_exclude", "make_mask"]
 			if not CMA.blend_parts(host).is_empty():
 				ids.append("make_blend")
-			ids.append_array(["duplicate", "delete"])
+	# Una figura booleana sola: aplanar o volver a sus piezas
+	var bc := host.get_node_or_null("/root/BooleanCore")
+	if bc and is_instance_valid(ctx.get("target")) and bc.is_boolean(ctx["target"]):
+		ids += ["boolean_flatten", "boolean_release"]
+	if "clear_guides" in ids and not CMA.has_guides(host):
+		ids.erase("clear_guides")
 	return ids.filter(func(id): return String(id).begins_with("qa_") or CMA.is_enabled(String(id), host))
+
+## Nada que ya esté en la propia tarjeta (2026-12-22, petición del usuario):
+## ni el panel de color si hay fila de color, ni el de tipografía si va dentro.
+const RULER_ACTIONS := ["toggle_rulers", "toggle_guides", "clear_guides", "ruler_settings"]
+const _COMBINE_IDS := ["boolean_union", "boolean_subtract", "boolean_intersect", "boolean_exclude",
+	"boolean_flatten", "boolean_release", "make_blend", "make_mask"]
+## Rótulo de cada fila de la tarjeta.
+const GROUP_TITLES := {"edit": "Editar", "align": "Alinear", "create": "Crear", "brush": "Pincel", "style": "Estilo",
+	"arrange": "Ordenar", "combine": "Combinar", "rulers": "Reglas", "more": "Más", "nodes": "Nodos"}
+
+const _EDIT_IDS := ["copy", "cut", "paste", "duplicate", "delete", "qa_select_all", "qa_fit", "toggle_lock", "toggle_visibility"]
+const _ARRANGE_IDS := ["flip_h", "flip_v", "rotate_cw", "rotate_ccw", "bring_to_front", "bring_forward",
+	"send_backward", "send_to_back", "group", "ungroup"]
+
+## Fila de la tarjeta a la que va cada acción.
+static func group_of(s: String) -> String:
+	if s in _EDIT_IDS:
+		return "edit"
+	if s in RULER_ACTIONS:
+		return "rulers"
+	if s in _COMBINE_IDS:
+		return "combine"
+	if s.begins_with("qa_node") or s.begins_with("qa_seg_") or s.begins_with("qa_handle_") or s.begins_with("qa_path_") or s == "qa_tool_move":
+		return "nodes"
+	if (s.begins_with("align_") and not s.begins_with("align_text_")) or s.begins_with("dist_"):
+		return "align"
+	if s.begins_with("qa_tool_"):
+		return "create"
+	if s in BRUSH_ACTIONS:
+		return "brush"
+	if s.begins_with("qa_stroke_") or s in ["qa_align_inside", "qa_align_center", "qa_align_outside", "qa_text_italic"] \
+			or s.begins_with("align_text_") or s.begins_with("qa_corner_"):
+		return "style"
+	if s in _ARRANGE_IDS:
+		return "arrange"
+	return "more"
+
+## Reparte las acciones en FILAS por tipo, para que la tarjeta se lea limpia
+## (petición del usuario 2026-12-21: «alineación en una línea y crear figuras
+## en otra»): alinear/distribuir · crear figuras y texto · pinceles · resto.
+## Conserva el orden de cada fila; la tarjeta las separa con una línea fina.
+static func action_groups(ids: Array) -> Array:
+	var order: Array = []
+	var by_group := {}
+	for id in ids:
+		var s := String(id)
+		var g := group_of(s)
+		if not by_group.has(g):
+			by_group[g] = []
+			order.append(g)
+		(by_group[g] as Array).append(s)
+	var out: Array = []
+	for g in order:
+		out.append(by_group[g])
+	return out
 
 ## Fila de valores rápidos del contexto: "fill" (colores), "opacity",
 ## "font_size", "stroke" (color de pincel) o "".
@@ -433,6 +548,10 @@ static func values_for(ctx: Dictionary) -> Array:
 	match String(ctx.get("kind", "")):
 		"shape":
 			return ["fill", "stroke_full"]   # relleno + trazo (color, grosor, tipo)
+		"group":
+			# un contenedor tiene fondo propio; un grupo normal no
+			var t = ctx.get("target")
+			return ["fill", "stroke_full"] if t is Node2D and t.has_meta("layout") else []
 		"multi":
 			return ["fill"]
 		"outside":
@@ -631,6 +750,11 @@ static func run(id: String, ctx: Dictionary, host: Node) -> void:
 	if id.begins_with("qa_brush_"):
 		brush_style(id.trim_prefix("qa_brush_"), host)
 		return
+	if id in CORNER_STYLE_IDS:
+		# en una esquina concreta solo esa; si no, las cuatro
+		var c := String(ctx.get("corner", ""))
+		apply_value("corner_style_" + c if c in ["tl", "tr", "br", "bl"] else "corner_style", id.trim_prefix("qa_corner_"), host)
+		return
 	if id.begins_with("qa_node_") or id.begins_with("qa_seg_") or id.begins_with("qa_handle_") or id.begins_with("qa_path_") or id == "qa_nodes_all":
 		var nt := node_tool(host)
 		if nt and is_instance_valid(nt.edit_path):
@@ -751,19 +875,29 @@ static func apply_value(prop: String, value, host: Node) -> void:
 	if ic and ic.has_method("apply"):
 		ic.apply(prop, value)
 
+## Diferencia mínima para que dos muestras no parezcan la misma.
+const SWATCH_DIFF := 0.14
+
+## ¿Se verían iguales? (arrastrar en el selector dejaba tres naranjas seguidos)
+static func same_color(a: Color, b: Color) -> bool:
+	if absf(a.a - b.a) > 0.1:
+		return false
+	return a.a < 0.02 or Vector3(a.r - b.r, a.g - b.g, a.b - b.b).length() < SWATCH_DIFF
+
 ## Colores para la fila rápida: recientes y, si faltan, los del documento.
-static func swatches(host: Node, n := 8) -> Array:
-	var out: Array = []
+## Sin repetidos ni el color actual (`current`), que ya está en su muestra.
+static func swatches(host: Node, n := 8, current = null) -> Array:
+	var cands: Array = []
 	var cc := host.get_node_or_null("/root/ColorCore")
 	if cc:
-		for c in cc.recents:
-			if out.size() < n and not out.any(func(o): return (o as Color).is_equal_approx(c)):
-				out.append(c)
-		if out.size() < n and cc.has_method("get_document_palette"):
-			for c in cc.get_document_palette():
-				if out.size() < n and not out.any(func(o): return (o as Color).is_equal_approx(c)):
-					out.append(c)
-	for c in [Color.BLACK, Color.WHITE, Color("#e5484d"), Color("#f5a524"), Color("#30a46c"), Color("#3e63dd"), Color("#8e4ec6"), Color("#ffffff00")]:
-		if out.size() < n and not out.any(func(o): return (o as Color).is_equal_approx(c)):
+		cands.append_array(cc.recents)
+		if cc.has_method("get_document_palette"):
+			cands.append_array(cc.get_document_palette())
+	cands.append_array([Color.BLACK, Color.WHITE, Color("#e5484d"), Color("#f5a524"), Color("#30a46c"), Color("#3e63dd"), Color("#8e4ec6"), Color("#ffffff00")])
+	var out: Array = []
+	for c in cands:
+		if out.size() >= n:
+			break
+		if not (current is Color and same_color(c, current)) and not out.any(func(o): return same_color(o, c)):
 			out.append(c)
 	return out

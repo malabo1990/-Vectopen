@@ -335,6 +335,7 @@ func _refresh() -> void:
 	preview.queue_redraw()
 
 var _tex_key := ""
+var _fx := {}         # página → efectos ya dibujados (a baja resolución)
 var _tex: Texture2D = null
 
 ## Miniatura de la PRIMERA HOJA tal como se imprimirá (mismo código que el
@@ -352,7 +353,11 @@ func _sheet_texture(pgs: Array, st: Dictionary) -> Texture2D:
 	if ab.has_method("wake_now"):
 		ab.wake_now()
 	var VE = load("res://script_gdscript/system/vector_export.gd")
-	var pd: Dictionary = VE.collect(ab, false)
+	var id := ab.get_instance_id()
+	if not _fx.has(id):
+		_fx[id] = {}
+		_load_fx(ab)   # sin await: llega un instante después y repinta
+	var pd: Dictionary = VE.collect(ab, false, [], _fx[id])
 	var st2 := st.duplicate()
 	if "bleed" in ab and not st2.has("bleed_px"):
 		st2["bleed_px"] = float(ab.bleed)
@@ -379,6 +384,17 @@ func _sheet_texture(pgs: Array, st: Dictionary) -> Texture2D:
 		_tex = ImageTexture.create_from_image(img)
 	return _tex
 
+## Efectos, filtros y 3D de la hoja en la vista previa (la impresión los
+## vuelve a dibujar a su resolución).
+func _load_fx(ab: Node2D) -> void:
+	var sz: Vector2 = ab.artboard_size
+	var k := clampf(520.0 / maxf(sz.x, sz.y), 0.05, 1.0)
+	var r: Dictionary = await load("res://script_gdscript/system/export_raster.gd").prepare(ab, [], "PDF", {"effects_scale": k})
+	if not r.is_empty() and is_instance_valid(ab):
+		_fx[ab.get_instance_id()] = r
+		_tex_key = ""
+		_refresh()
+
 func do_print() -> void:
 	var st := settings()
 	var pgs := pages()
@@ -399,7 +415,7 @@ func do_print() -> void:
 		fd.canceled.connect(fd.queue_free)
 		fd.popup_centered(Vector2i(800, 520))
 		return
-	var r := PS.print_document(pgs, printer(), st)
+	var r := PS.print_document(pgs, printer(), st, await PS.prepare(pgs))
 	_notice("info" if r["ok"] else "error", (tr("Enviado a %s") % printer()) if r["ok"] else (tr("No se pudo imprimir: %s") % String(r["message"])))
 	if r["ok"]:
 		queue_free()
@@ -408,7 +424,8 @@ func do_print() -> void:
 
 ## Guarda el PDF de impresión (mismas hojas que se imprimirían).
 func save_pdf(path: String) -> bool:
-	var bytes := PS.build_pdf(pages(), settings())
+	var pgs := pages()
+	var bytes := PS.build_pdf(pgs, settings(), await PS.prepare(pgs))
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
 		ui_msg.text = tr("No se pudo guardar el PDF.")

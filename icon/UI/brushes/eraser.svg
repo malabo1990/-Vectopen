@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="304" height="224" viewBox="0 0 76 56">
+<defs><linearGradient id="r" gradientUnits="userSpaceOnUse" x1="-9" y1="0" x2="9" y2="0"><stop offset="0" stop-color="#ffc2cd"/><stop offset="0.4" stop-color="#f08a9d"/><stop offset="1" stop-color="#c45a70"/></linearGradient><linearGradient id="s" gradientUnits="userSpaceOnUse" x1="-10" y1="0" x2="10" y2="0"><stop offset="0" stop-color="#7fa9f2"/><stop offset="0.4" stop-color="#3c6fd1"/><stop offset="1" stop-color="#1e4391"/></linearGradient><clipPath id="paper"><rect x="0" y="0" width="76" height="56" rx="5.6"/></clipPath></defs>
+<g clip-path="url(#paper)">
+<g fill="#d9798c"><circle cx="24" cy="47.5" r="1.5"/><circle cx="29" cy="50.6" r="1.1"/><circle cx="19" cy="50.8" r="1"/><circle cx="33.4" cy="49" r="0.9"/></g>
+<g transform="translate(41.2 43.6) rotate(45)" fill="#1b1f2a" fill-opacity="0.16"><path d="M-9 0 H9 L10 -20 V-80 H-10 V-20 Z"/></g>
+<g transform="translate(39 42) rotate(45)">
+<path d="M-9 -3 Q-9 1 -5 1 H5 Q9 0 9 -4 V-22 H-9 Z" fill="url(#r)"/>
+<rect x="-10" y="-80" width="20" height="61" fill="url(#s)"/><rect x="-10" y="-31" width="20" height="4.6" fill="#ffffff"/><rect x="-10" y="-24" width="20" height="1.8" fill="#ffffff" fill-opacity="0.8"/>
+<path d="M-6.6 -17 V-5" stroke="#ffffff" stroke-opacity="0.7" stroke-width="1.5" stroke-linecap="round" fill="none"/>
+</g>
+</g>
+</svg>

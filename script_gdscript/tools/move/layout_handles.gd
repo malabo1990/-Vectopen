@@ -70,7 +70,10 @@ func points() -> Dictionary:
 	# 4 tiradores de padding (Izquierda mantiene la clave "pad" para retrocompatibilidad)
 	out["pad"] = xf * Vector2(outer.position.x + ep.w * 0.5, outer.get_center().y)
 	out["pad_right"] = xf * Vector2(outer.end.x - ep.y * 0.5, outer.get_center().y)
-	out["pad_top"] = xf * Vector2(outer.get_center().x, outer.position.y + ep.x * 0.5)
+	# Sin fondo la caja de selección es la de los elementos y su tirador de GIRO
+	# cae justo aquí, en el centro: el de margen se aparta a un cuarto del ancho.
+	var top_x := outer.get_center().x if AL.background(layout) else outer.position.x + outer.size.x * 0.25
+	out["pad_top"] = xf * Vector2(top_x, outer.position.y + ep.x * 0.5)
 	out["pad_bottom"] = xf * Vector2(outer.get_center().x, outer.end.y - ep.z * 0.5)
 
 	if mode == "row" or mode == "column":
@@ -100,7 +103,7 @@ func points() -> Dictionary:
 		if row_y.size() >= 2:
 			var gy := st.y + float(row_y[0]) + float(row_h[0]) + rgap * 0.5
 			out["row_gap"] = xf * Vector2(outer.get_center().x, gy)
-	elif mode == "wrap":
+	elif mode == "wrap" and float((g["p"] as Dictionary)["size_w"]) <= 0.0:
 		var p: Dictionary = g["p"]
 		var ww := float(p.get("wrap_width", 600.0))
 		var wx := outer.position.x + ep.w + ww
@@ -114,6 +117,14 @@ func hit(gm: Vector2, zoom: float) -> String:
 		if gm.distance_to(pts[key]) <= tol:
 			return key
 	return ""
+
+## ¿El tirador se arrastra en horizontal? (cursor)
+func is_horizontal(key: String) -> bool:
+	if key in ["pad", "pad_right", "col_gap", "wrap_w"]:
+		return true
+	if key in ["pad_top", "pad_bottom", "row_gap"]:
+		return false
+	return _main() == 0
 
 func begin(key: String, gm: Vector2) -> void:
 	drag = key
@@ -135,18 +146,34 @@ func update(gm: Vector2) -> void:
 	if drag == "" or not is_instance_valid(layout):
 		return
 	var d_local: Vector2 = layout.global_transform.basis_xform_inv(gm - _start)
-	var alt_now := _alt_single or Input.is_key_pressed(KEY_ALT)
+	var equal := Input.is_key_pressed(KEY_CTRL) or Input.is_key_pressed(KEY_META)
+	var alt_now := (_alt_single or Input.is_key_pressed(KEY_ALT)) and not equal
 	match drag:
 		"pad", "pad_right", "pad_top", "pad_bottom":
+			# El tirador sigue al ratón. Con tamaño automático los bordes derecho
+			# e inferior CRECEN hacia fuera al subir el margen: arrastrar hacia
+			# fuera = más margen (2026-12-22, antes iba al revés). Con tamaño
+			# fijo el borde no se mueve y el margen crece hacia dentro.
+			var pg := AL.params(layout)
+			var own: bool = float(pg["size_h" if drag in ["pad_top", "pad_bottom"] else "size_w"]) > 0.0
+			var grows: bool = (bool(pg.get("auto", true)) and not own) or AL.background(layout) == null
+			# avance del tirador por cada px de margen: medio px un solo lado,
+			# uno y medio si el lado contrario crece a la vez
+			var far := (2.0 if alt_now else 1.0 / 1.5) if grows else -2.0
 			var delta := 0.0
 			var side_prop := "layout_pad_left"
 			match drag:
 				"pad": delta = d_local.x * 2.0; side_prop = "layout_pad_left"
-				"pad_right": delta = -d_local.x * 2.0; side_prop = "layout_pad_right"
+				"pad_right": delta = d_local.x * far; side_prop = "layout_pad_right"
 				"pad_top": delta = d_local.y * 2.0; side_prop = "layout_pad_top"
-				"pad_bottom": delta = -d_local.y * 2.0; side_prop = "layout_pad_bottom"
+				"pad_bottom": delta = d_local.y * far; side_prop = "layout_pad_bottom"
 			var val := snappedf(maxf(0.0, _orig + delta), 1.0)
-			if alt_now:
+			if equal and bool(_before.get("pad_individual", false)):
+				# Ctrl con márgenes por lado: los cuatro iguales
+				_write_sides(val, "")
+			elif bool(_before.get("pad_individual", false)):
+				_write_sides(val, side_prop.trim_prefix("layout_"))
+			elif alt_now:
 				if not bool(AL.params(layout).get("pad_individual", false)):
 					AL.write_prop(layout, "layout_pad_individual", true)
 				AL.write_prop(layout, side_prop, val)
@@ -160,6 +187,15 @@ func update(gm: Vector2) -> void:
 			AL.write_prop(layout, "layout_wrap_width", snappedf(maxf(40.0, _orig + d_local.x), 2.0))
 		_:
 			AL.write_prop(layout, "layout_gap", snappedf(maxf(0.0, _orig + d_local[_main()]), 1.0))
+
+## Márgenes por lado: `side` toma `val` y los demás vuelven a como estaban al
+## empezar a arrastrar; con "" los cuatro toman `val`.
+func _write_sides(val: float, side: String) -> void:
+	var p: Dictionary = (layout.get_meta(AL.META) as Dictionary).duplicate(true)
+	for k in ["pad_left", "pad_right", "pad_top", "pad_bottom"]:
+		p[k] = val if side == "" or k == side else float(_before.get(k, AL.DEFAULTS[k]))
+	layout.set_meta(AL.META, p)
+	AL.apply(layout)
 
 func finish() -> void:
 	if drag == "" or not is_instance_valid(layout):
@@ -195,10 +231,10 @@ func _hud_label(key: String) -> String:
 	var p := AL.params(layout)
 	var ep := AL.effective_padding(p)
 	match key:
-		"pad": return "Margen Izq: %d px (Alt: 1 lado)" % roundi(ep.w)
-		"pad_right": return "Margen Der: %d px (Alt: 1 lado)" % roundi(ep.y)
-		"pad_top": return "Margen Arr: %d px (Alt: 1 lado)" % roundi(ep.x)
-		"pad_bottom": return "Margen Abj: %d px (Alt: 1 lado)" % roundi(ep.z)
+		"pad": return "Margen Izq: %d px · Alt: un lado · Ctrl: iguales" % roundi(ep.w)
+		"pad_right": return "Margen Der: %d px · Alt: un lado · Ctrl: iguales" % roundi(ep.y)
+		"pad_top": return "Margen Arr: %d px · Alt: un lado · Ctrl: iguales" % roundi(ep.x)
+		"pad_bottom": return "Margen Abj: %d px · Alt: un lado · Ctrl: iguales" % roundi(ep.z)
 		"col_gap": return "Sep. columnas: %d px" % roundi(float(p["gap"]))
 		"row_gap": return "Sep. filas: %d px" % roundi(AL.effective_row_gap(p))
 		"wrap_w": return "Ancho salto: %d px" % roundi(float(p.get("wrap_width", 600.0)))
@@ -281,7 +317,7 @@ func draw(c: Node2D, zoom: float) -> void:
 				var rr := Rect2(st + Vector2(0.0, float(row_y[ri]) + float(row_h[ri])), Vector2(content.x, rgap))
 				var rpts := PackedVector2Array([to_c * rr.position, to_c * Vector2(rr.end.x, rr.position.y), to_c * rr.end, to_c * Vector2(rr.position.x, rr.end.y)])
 				c.draw_colored_polygon(rpts, Color(PINK, 0.26 if (hover == "row_gap" or drag == "row_gap") else 0.10))
-	elif mode == "wrap":
+	elif mode == "wrap" and float(p["size_w"]) <= 0.0:
 		var ww := float(p.get("wrap_width", 600.0))
 		var wx := outer.position.x + ep.w + ww
 		var a := to_c * Vector2(wx, outer.position.y)

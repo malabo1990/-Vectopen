@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="304" height="224" viewBox="0 0 76 56">
+<defs><linearGradient id="t" gradientUnits="userSpaceOnUse" x1="-6" y1="0" x2="6" y2="0"><stop offset="0" stop-color="#ffffff"/><stop offset="0.4" stop-color="#c3cad6"/><stop offset="1" stop-color="#747d8e"/></linearGradient><linearGradient id="h" gradientUnits="userSpaceOnUse" x1="-6" y1="0" x2="6" y2="0"><stop offset="0" stop-color="#d9776a"/><stop offset="0.35" stop-color="#a63a32"/><stop offset="1" stop-color="#5e1714"/></linearGradient><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="-6" y1="0" x2="6" y2="0"><stop offset="0" stop-color="#fff0b8"/><stop offset="0.45" stop-color="#e3b23e"/><stop offset="1" stop-color="#96660f"/></linearGradient><clipPath id="paper"><rect x="0" y="0" width="76" height="56" rx="5.6"/></clipPath></defs>
+<g clip-path="url(#paper)">
+<g transform="translate(39.2 46.6) rotate(45)" fill="#1b1f2a" fill-opacity="0.16"><path d="M-5.6 0 H5.6 L5 -22 C7.6 -32 6 -44 3.6 -80 H-3.6 C-6 -44 -7.6 -32 -5 -22 Z"/></g>
+<g transform="translate(37 45) rotate(45)">
+<path d="M-5.6 0 H5.6 L4.4 -15 H-4.4 Z" fill="url(#t)"/><path d="M-5.6 0 H5.6 L5.4 -2 H-5.4 Z" fill="#30343f"/>
+<path d="M0 -2 V-11 M-2.6 -2 V-7 M2.6 -2 V-7" stroke="#545c6b" stroke-width="0.7" fill="none"/><circle cx="0" cy="-11.4" r="1.2" fill="#545c6b"/>
+<path d="M-4.8 -14 H4.8 L5.4 -22 H-5.4 Z" fill="url(#g)"/>
+<path d="M-5.2 -22 H5.2 C7.6 -32 6.4 -42 4.6 -56 L3.6 -80 H-3.6 L-4.6 -56 C-6.4 -42 -7.6 -32 -5.2 -22 Z" fill="url(#h)"/>
+<path d="M-3.8 -25 C-5 -34 -4 -44 -2.8 -58" stroke="#ffd2cb" stroke-opacity="0.75" stroke-width="1.1" fill="none"/>
+</g>
+</g>
+</svg>

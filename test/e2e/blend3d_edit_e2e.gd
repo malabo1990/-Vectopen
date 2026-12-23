@@ -1,6 +1,6 @@
 extends SceneTree
 ## Editar el texto de una Fusión 3D con Contorno (texto y grupo): doble clic
-## en la cara entra a editar; al escribir el volumen se rehace EN VIVO; al
+## en la cara SELECCIONA el texto y otro doble clic entra a editar; al escribir el volumen se rehace EN VIVO; al
 ## salir vuelve a estar seleccionada la fusión entera y el estilo (tamaño,
 ## color) del texto se conserva. (2026-12-13)
 var K
@@ -79,7 +79,34 @@ func _run() -> void:
 	await K.frames(6)
 	_state("tras doble clic", g, t)
 	var vrt = t.get_node_or_null("VectorRichText")
-	check("doble clic en la Fusión 3D edita el texto de la cara", vrt != null and vrt.is_editing())
+	var sm = root.get_node("SelectionManager")
+	var one := func(n) -> bool: return sm.get_selected().size() == 1 and sm.get_selected()[0] == n
+	check("primer doble clic: selecciona el texto, sin editar", one.call(t) and not vrt.is_editing())
+	await create_timer(0.6).timeout
+	await click(face)
+	check("clic sencillo dentro: sigue el texto elegido", one.call(t) and not vrt.is_editing())
+	# otra zona: el volumen (fuera de las letras de la cara) no coge una copia interna
+	var steps_hit := 0
+	var bad := 0
+	for dx in range(-20, 330, 6):
+		for dy in range(-40, 130, 6):
+			var p: Vector2 = t.global_position + Vector2(dx, dy)
+			var h = K.canvas.current_tool._hijo_bajo_punto(g, p)
+			if h != null:
+				steps_hit += 1
+				if h.has_meta(&"_vectopen_internal"): bad += 1
+	check("ningún punto de la fusión elige una copia interna", steps_hit > 50 and bad == 0, "%d puntos, %d malos" % [steps_hit, bad])
+	await key(KEY_ESCAPE)
+	check("Esc sube a la fusión entera", one.call(g), str(sm.get_selected()))
+	await create_timer(0.6).timeout
+	await click(face)
+	await click(face, true)
+	check("de nuevo: doble clic elige el texto", one.call(t))
+	await create_timer(0.6).timeout
+	await click(face)
+	await click(face, true)
+	await K.frames(6)
+	check("segundo doble clic en la Fusión 3D edita el texto de la cara", vrt != null and vrt.is_editing())
 	await key(KEY_A, true)
 	await type_text("Hola mundo")
 	await K.frames(6)

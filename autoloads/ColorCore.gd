@@ -59,7 +59,7 @@ var _notifying: bool = false
 var _live := false
 var _live_before := {}      # prop → {figura: valor antes}
 var _live_last := Color()
-const _LIVE_PROPS := {"fill": ["fill_paint", "fill_color"], "stroke": ["stroke_paint", "stroke_color"]}
+const _LIVE_PROPS := {"fill": ["fill_paint", "fill_color"], "stroke": ["stroke_paint", "stroke_color", "stroke_width"]}
 
 func is_live() -> bool:
 	return _live
@@ -99,6 +99,7 @@ func _apply_live(tgt: String) -> void:
 			if String(_fill_paint.get("type", "solid")) == "solid":
 				ic._write(s, "fill_color", fill_color)
 		else:
+			ic.reveal_layout_stroke(s, "stroke_paint", _stroke_paint)
 			ic._write(s, "stroke_paint", _stroke_paint)
 			if String(_stroke_paint.get("type", "solid")) == "solid":
 				ic._write(s, "stroke_color", stroke_color)

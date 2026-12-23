@@ -60,6 +60,15 @@ const SPECS := {
 	"indent_left": ["Sangría izq.", "num", 0, 1000, 1, " px", 1.0],
 	"indent_right": ["Sangría der.", "num", 0, 1000, 1, " px", 1.0],
 	"indent_first": ["1.ª línea", "num", -1000, 1000, 1, " px", 1.0],
+	"space_before": ["Espacio antes", "num", 0, 1000, 1, " px", 1.0],
+	"space_after": ["Espacio después", "num", 0, 1000, 1, " px", 1.0],
+	"drop_cap": ["Letra capital", "num", 0, 20, 1, " lín.", 1.0],
+	"drop_cap_chars": ["Letras de la capital", "num", 1, 50, 1, "", 1.0],
+	"drop_cap_gap": ["Separación de la capital", "num", 0, 500, 1, " px", 1.0],
+	"tab_stops": ["Tabuladores", "tabs"],
+	"list_type": ["Lista", "option", [["none", "Sin lista"], ["bullet", "• Viñetas"], ["dash", "– Guiones"], ["circle", "◦ Círculos"], ["square", "▪ Cuadrados"], ["check", "✓ Marcas"], ["decimal", "1. 2. 3."], ["decimal_paren", "1) 2) 3)"], ["lower_alpha", "a. b. c."], ["upper_alpha", "A. B. C."], ["lower_roman", "i. ii. iii."], ["upper_roman", "I. II. III."]]],
+	"list_start": ["Primer número", "num", 0, 9999, 1, "", 1.0],
+	"list_indent": ["Hueco de la marca", "num", 0, 1000, 1, " px", 1.0],
 	"columns": ["Columnas", "num", 1, 12, 1, "", 1.0],
 	"column_gap": ["Separación", "num", 0, 500, 1, " px", 1.0],
 	"stroke_details": ["Trazo", "stroke"],
@@ -327,6 +336,17 @@ func _build_row(prop: String) -> void:
 						_ic().apply(prop, ob.get_item_metadata(i)))
 			row.add_child(ob)
 			_ctrls[prop] = ob
+		"tabs":
+			# lista de paradas: ocupa todo el ancho bajo su etiqueta
+			var te: Control = load("res://script_gdscript/ui/components/tab_stops_editor.gd").new()
+			te.name = "Tabs_" + prop
+			te.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			te.changed.connect(func(v: String) -> void:
+				if not _syncing and _ic():
+					_ic().apply(prop, v))
+			lbl.visible = false   # su cabecera ya lleva el título
+			row.add_child(te)
+			_ctrls[prop] = te
 		"presets":
 			var ob := OptionButton.new()
 			ob.name = "Option_" + prop
@@ -465,6 +485,8 @@ func _sync(cur: Dictionary) -> void:
 		if c is NumericField:
 			if not c.get("_is_editing"):
 				c.set_value_silent(float(v) * float(SPECS[prop][6]))
+		elif prop == "tab_stops":
+			c.set_stops(String(v))
 		elif c is ColorPickerButton:
 			(c as ColorPickerButton).color = v
 		elif c is CheckBox:

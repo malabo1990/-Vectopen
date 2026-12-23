@@ -34,7 +34,7 @@ func _chain(tool: Node) -> Array:
 	p1.set_meta("text", STORY)
 	var p2: Node2D = tool._create_new_paragraph_at(Vector2(300, 50))
 	p2.set_meta("width", 200.0)
-	p2.set_meta("height", 400.0)
+	p2.set_meta("height", 560.0)   # con sitio de sobra: cabe entera
 	p2.set_meta("text", "")
 	assert_bool(ParagraphThreading.link(p1, p2)).is_true()
 	return [p1, p2]
@@ -83,6 +83,26 @@ func test_editar_segundo_marco_conserva_el_primero() -> void:
 	assert_bool(story.begins_with(p1_before)).is_true()
 	assert_bool(story.ends_with("galgo corredor. FIN.")).is_true()
 	assert_str(String(p1.get_meta("text"))).is_equal(p1_before)
+
+## Lo que no cabe en el último marco no se pierde: ni al repartir ni al editar.
+func test_editar_con_texto_sin_sitio_no_pierde_nada() -> void:
+	var scene := await _canvas()
+	var ab: Node2D = scene.get_node("ArtboardsContainer/Artboard")
+	var tool := await _para_tool(scene, ab)
+	var pp := _chain(tool)
+	var p2: Node2D = pp[1]
+	p2.set_meta("height", 200.0)
+	ParagraphThreading.reflow_chain(pp[0])
+	var hidden := String(p2.get_meta("overflow_text"))
+	assert_str(hidden).is_not_empty()
+	assert_bool(bool(p2.get_meta("is_overflowing"))).is_true()
+	assert_bool(STORY.ends_with(hidden)).is_true()
+	tool._check_and_trigger_edit_at(p2)
+	(p2.get_node("MultiLineEdit") as TextEdit).text = String(p2.get_meta("text")) + " MÁS"
+	tool.commit_text_edit(false)
+	var story := String(pp[0].get_meta("raw_story_text"))
+	assert_str(story.replace(" MÁS", "")).is_equal(STORY)
+	assert_bool(story.contains(" MÁS")).is_true()
 
 func test_editar_primer_marco_conserva_el_sobrante() -> void:
 	var scene := await _canvas()

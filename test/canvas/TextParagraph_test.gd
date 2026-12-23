@@ -48,11 +48,12 @@ func test_text_tool_label_y_edit_iguales() -> void:
 	var meta_h: float = shape.get_meta("height") if shape.has_meta("height") else 0.0
 	assert_that(meta_w).is_greater(0.0)
 	assert_that(meta_h).is_greater(0.0)
-	# El LineEdit debe cubrir exactamente el rect del label (regla del bug)
-	assert_that(edit.size).is_equal(label.size)
-	# El bbox meta envuelve el contenido del label
-	assert_that(label.size.x).is_less_equal(meta_w + 0.5)
-	assert_that(label.size.y).is_less_equal(meta_h + 0.5)
+	# La caja envuelve lo que se DIBUJA (motor nativo; la etiqueta es invisible)
+	var drawn: Vector2 = shape.get_node("VectorRichText").get_content_size()
+	assert_float(label.self_modulate.a).is_equal(0.0)
+	assert_that(drawn.x).is_greater(0.0)
+	assert_that(drawn.x).is_less_equal(meta_w + 0.5)
+	assert_that(drawn.y).is_less_equal(meta_h + 0.5)
 	# El label es WorldTextLabel (re-render nítido) y su font base es 24
 	assert_that(label is WorldTextLabel).is_true()
 	assert_that((label as WorldTextLabel).base_font_size).is_equal(24)
@@ -78,9 +79,11 @@ func test_para_tool_label_wrap_dentro_bbox() -> void:
 	var meta_h: float = shape.get_meta("height") if shape.has_meta("height") else 0.0
 	assert_that(meta_w).is_greater(0.0)
 	assert_that(meta_h).is_greater(0.0)
-	assert_that(edit.size).is_equal(label.size)
-	assert_that(label.size.x).is_less_equal(meta_w + 0.5)
-	assert_that(label.size.y).is_less_equal(meta_h + 0.5)
+	var drawn: Vector2 = shape.get_node("VectorRichText").get_content_size()
+	assert_float(label.self_modulate.a).is_equal(0.0)
+	assert_that(edit.size).is_equal(Vector2(meta_w, meta_h))
+	assert_that(drawn.x).is_less_equal(meta_w + 0.5)
+	assert_that(drawn.y).is_less_equal(meta_h + 0.5)
 	scene.queue_free()
 
 # EL BUG: tras editar guardando un texto LARGO, el bbox debe re-sincronizarse
@@ -112,7 +115,7 @@ func test_para_tras_editar_texto_largo_bbox_eso_contiene() -> void:
 	# final debe contener el texto renderizado.
 	var meta_w: float = shape.get_meta("width") if shape.has_meta("width") else 0.0
 	var meta_h: float = shape.get_meta("height") if shape.has_meta("height") else 0.0
-	var min_world: Vector2 = label.get_world_minimum_size()
+	var min_world: Vector2 = shape.get_node("VectorRichText").get_content_size()
 	var texto_dentro: bool = min_world.x <= meta_w + 1.0 and min_world.y <= meta_h + 1.0
 	# Si no re-escanea: min_world será mayor que el meta → bug confirmado.
 	assert_that(texto_dentro).is_true()

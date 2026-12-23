@@ -751,12 +751,12 @@ static func _add_shape(n: Node2D, root: Node2D, out: Array, order: Array) -> voi
 			pf["scale"] = float(pf.get("scale", 1.0)) * absf(k)
 			piece["pattern"] = pf
 		if has_grad and n.has_method("_ensure_grad_tex") and not rings.is_empty():
-			var tex: Texture2D = n._ensure_grad_tex()
 			var bb := _bounds(rings[0])
+			var tex: Texture2D = n._ensure_grad_tex(bb.size)
 			if tex and bb.size.x > 0.001 and bb.size.y > 0.001:
 				piece["tex"] = tex
 				# pieza (espacio de root) → espacio de la figura → caja 0..1
-				piece["uv_xf"] = Transform2D(0.0, Vector2(1.0 / bb.size.x, 1.0 / bb.size.y), 0.0, Vector2.ZERO) * Transform2D(0.0, -bb.position) * xf.affine_inverse()
+				piece["uv_xf"] = Transform2D(0.0, n.grad_uv_scale() / bb.size, 0.0, Vector2.ZERO) * Transform2D(0.0, -bb.position) * xf.affine_inverse()
 		out.append(piece)
 	if sw > 0.0 and sc.a > 0.0:
 		var half := sw * 0.5 * absf(k)

@@ -168,7 +168,6 @@ func test_lod_subpixel_apaga_texto_ilegible() -> void:
 		var col: int = i % 80
 		var row: int = i / 80
 		var l := _hacer_label(i, Vector2(col * 300, row * 80))
-		l.set_process(false)
 		mundo.add_child(l)
 	cam.enabled = true
 	cam.make_current()
@@ -192,9 +191,8 @@ func test_lod_subpixel_apaga_texto_ilegible() -> void:
 
 	# b) zoom MUY alejado: toda la rejilla entra pero cada label mide < 1px
 	cam.zoom = Vector2(0.02, 0.02)
-	await get_tree().process_frame
-	await get_tree().process_frame
-	await get_tree().process_frame
+	for _i in 8:
+		await get_tree().process_frame
 	var vis_lejos := 0
 	for c in mundo.get_children():
 		if c is WorldTextLabel and c.visible:

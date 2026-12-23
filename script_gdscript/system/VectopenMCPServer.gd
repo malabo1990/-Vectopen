@@ -42,7 +42,6 @@ const TOKEN_BYTES := 32
 const PROTOCOL_VERSION := "2024-11-05"
 const SERVER_NAME := "vectopen"
 const SERVER_VERSION := "0.2.0"
-const ToolsExt = preload("res://script_gdscript/system/mcp_tools_ext.gd")
 
 class _Conn:
 	var peer: StreamPeerTCP
@@ -59,12 +58,21 @@ var _port: int = DEFAULT_PORT
 var _enabled: bool = false
 var _token: String = ""
 var _conns: Array[_Conn] = []
-var _tools: Dictionary = {}
+## Las herramientas (y con ellas la API de scripts, ~9000 líneas) se montan la
+## primera vez que se piden, no al arrancar.
+var _tools: Dictionary = {}:
+	get:
+		if _tools.is_empty():
+			_build_tools()
+		return _tools
 var _allow_scripts: bool = false
-var _ext = null   # mcp_tools_ext.gd
+var _ext = null:   # mcp_tools_ext.gd
+	get:
+		if _ext == null:
+			_ext = load("res://script_gdscript/system/mcp_tools_ext.gd").new(self)
+		return _ext
 
 func _ready() -> void:
-	_build_tools()
 	_load_config()
 	if _enabled:
 		start_server(_port)
@@ -383,7 +391,6 @@ func _resolve_nodes(paths: Array) -> Array:
 
 # ------------------------------------------------------------------ tool registry
 func _build_tools() -> void:
-	_ext = ToolsExt.new(self)
 	_tools = {
 		"get_project_info": {
 			"description": "Devuelve info del proyecto actual: artboards, deshacer/rehacer disponibles, modificado.",

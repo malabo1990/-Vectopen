@@ -468,11 +468,13 @@ static func apply(n: Node, id: String, params: Dictionary = {}, slot: String = "
 		var _BF = load("res://script_gdscript/shapes/brush_fill.gd")
 		if _BF != null:
 			_BF.apply(n as Line2D)
+	_sync_text(n)
 	_watch(n)
 
 static func clear(n: Node, slot: String = "fill") -> void:
 	if n.has_meta(meta_for(slot)):
 		n.remove_meta(meta_for(slot))
+	_sync_text(n)
 	if n.has_meta(META_FILL) or n.has_meta(META_STROKE):
 		if n is CanvasItem:
 			(n as CanvasItem).queue_redraw()
@@ -578,6 +580,23 @@ static func _watch(n: Node) -> void:
 		n.get_tree().root.add_child.call_deferred(w)
 		_watcher = w
 
+## Un TEXTO no dibuja su relleno él mismo: el patrón lo pinta su capa de
+## efectos (text_fx.gd) sobre las letras. Crearla / quitarla / repintarla.
+static func _is_text(n: Object) -> bool:
+	return n is Node2D and String((n as Node).get_meta("shape_type", "")).begins_with("text_")
+
+static func _sync_text(n: Node) -> void:
+	if _is_text(n):
+		load("res://script_gdscript/text/text_fx.gd").sync(n as Node2D)
+
+## Repinta un objeto con patrón (en un texto, su capa de efectos).
+static func redraw_user(n: CanvasItem) -> void:
+	n.queue_redraw()
+	if _is_text(n):
+		var fx := n.get_node_or_null("TextFx")
+		if fx and fx.has_method("redraw_pattern"):
+			fx.redraw_pattern()
+
 ## Repinta los objetos que usan `id` (tras editar el patrón).
 static func _refresh_users(id: String) -> void:
 	for k in _users.keys():
@@ -585,7 +604,7 @@ static func _refresh_users(id: String) -> void:
 		if n == null:
 			_users.erase(k)
 		elif String(fill_of(n).get("id", "")) == id or String(fill_of(n, "stroke").get("id", "")) == id:
-			(n as CanvasItem).queue_redraw()
+			redraw_user(n as CanvasItem)
 
 static func users_of(id: String) -> Array:
 	var out: Array = []

@@ -1241,12 +1241,12 @@ static func _text_single_step(a: Node2D, step_xf: Transform2D, t: float, use_col
 		# maquetación de las 100 copias (~110 ms por fotograma al arrastrar).
 		if ca is Color:
 			var want_f: Color = mix_col(ca, end_col, t) if use_col else ca
-			if not reused or not _col_close(n.get_meta(&"_b3d_f", null), want_f):
+			if not reused or not _col_close(n.get_meta(&"_b3d_f", false), want_f):
 				ic._write_prop(n, "fill_color", want_f)
 				n.set_meta(&"_b3d_f", want_f)
 		if cs is Color and (cs as Color).a > 0.01:
 			var want_s: Color = mix_col(cs, end_col, t) if use_col else cs
-			if not reused or not _col_close(n.get_meta(&"_b3d_s", null), want_s):
+			if not reused or not _col_close(n.get_meta(&"_b3d_s", false), want_s):
 				ic._write_prop(n, "stroke_color", want_s)
 				n.set_meta(&"_b3d_s", want_s)
 	return n

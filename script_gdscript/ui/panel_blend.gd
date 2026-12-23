@@ -77,8 +77,11 @@ func _ready() -> void:
 	visibility_changed.connect(func() -> void:
 		if visible:
 			sync())
-	_apply_theme()
-	sync()
+	if is_visible_in_tree():
+		_apply_theme()
+		sync()
+	else:
+		set_meta("_theme_dirty", true)   # oculto: se pinta al abrirse (ARRANQUE)
 
 ## La fusión seleccionada (o la que contiene lo seleccionado), o null.
 func blend() -> Node2D:

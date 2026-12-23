@@ -14,8 +14,6 @@
 # =============================================================================
 extends RefCounted
 
-const SvgImport = preload("res://script_gdscript/system/svg_import.gd")
-const PsImport = preload("res://script_gdscript/system/ps_import.gd")
 
 static var _io: Object = null
 static var _checked := false
@@ -46,9 +44,9 @@ static func parse_file(path: String) -> Dictionary:
 	var d: Dictionary
 	match ext:
 		"svg":
-			d = SvgImport.parse(FileAccess.get_file_as_string(path))
+			d = load("res://script_gdscript/system/svg_import.gd").parse(FileAccess.get_file_as_string(path))
 		"eps", "ai", "pdf", "ps":
-			d = PsImport.parse_file(path)
+			d = load("res://script_gdscript/system/ps_import.gd").parse_file(path)
 		"af", "afdesign", "afphoto", "afpub", "aftemplate":
 			# Affinity solo tiene lector nativo (formato cerrado).
 			d = {"size": Vector2(800, 600), "items": [], "warnings": []}

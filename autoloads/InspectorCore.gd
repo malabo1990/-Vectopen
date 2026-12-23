@@ -49,7 +49,8 @@ const PROPS := [
 	"name", "pos_x", "pos_y", "width", "height", "rotation",
 	"fill_color", "stroke_color", "stroke_width", "opacity", "corner_radius", "visible",
 	"font_size", "line_spacing", "letter_spacing",
-	"indent_left", "indent_right", "indent_first",
+	"indent_left", "indent_right", "indent_first", "space_before", "space_after",
+	"list_type", "list_start", "list_indent", "drop_cap", "drop_cap_chars", "drop_cap_gap", "tab_stops",
 	"columns", "column_gap",
 	"font_family", "font_weight", "font_italic",
 	"fill_paint", "stroke_paint", "text_align", "text_valign", "text",
@@ -97,7 +98,9 @@ const PROPS := [
 
 ## Propiedades de texto: se leen/escriben como meta del contenedor + se aplican
 ## a la etiqueta de display (DisplayLabel). Defaults del proyecto.
-const _TEXT_META_DEFAULT := {"font_size": 24, "line_spacing": 0}
+## `line_spacing` 4: el valor real del motor de texto (model.rs) si nadie lo ha
+## tocado. Con 0 el inspector enseñaba otro y deshacer juntaba las líneas.
+const _TEXT_META_DEFAULT := {"font_size": 24, "line_spacing": 4}
 
 var _selection: Array = []
 var _canvas: Node = null
@@ -307,6 +310,17 @@ func _path_text_redirect(shape, prop) -> Node:
 		return path_text_source(shape)
 	return null
 
+## Valores de un fondo de contenedor que todavía no existe: los de un
+## rectángulo recién creado (lo que tendrá en cuanto se le ponga algo).
+var _layout_bg_defaults := {}
+
+func _layout_bg_default(prop: String) -> Variant:
+	if not _layout_bg_defaults.has(prop):
+		var r := VectorRectangle.new()
+		_layout_bg_defaults[prop] = _read(r, prop)
+		r.free()
+	return _layout_bg_defaults[prop]
+
 func _read(shape, prop):
 	if not is_instance_valid(shape):
 		return null
@@ -320,7 +334,10 @@ func _read(shape, prop):
 	# Contenedor (Auto Layout): relleno / trazo / redondeo son los de su fondo
 	if _AutoLayoutRef.is_layout(shape) and _AutoLayoutRef.bg_prop(String(prop)):
 		var lbg = _AutoLayoutRef.background(shape)
-		return _read(lbg, prop) if lbg else _AutoLayoutRef.bg_default(String(prop))
+		if lbg:
+			return _read(lbg, prop)
+		var ldef = _AutoLayoutRef.bg_default(String(prop))
+		return ldef if ldef != null else _layout_bg_default(String(prop))
 	if _TableProps.handles(String(prop)):
 		return _TableProps.read(shape, String(prop))
 	if _BlendRef.handles(String(prop)):
@@ -369,7 +386,8 @@ func _read(shape, prop):
 			if _is_text(shape): return float(shape.get_meta("width", 350.0))
 			if "artboard_size" in shape: return (shape.artboard_size as Vector2).x
 			if "size" in shape: return (shape.get("size") as Vector2).x
-			if "width" in shape: return float(shape.get("width"))
+			# en un trazo `width` es el GROSOR: su ancho es el de su caja
+			if "width" in shape and not (shape is Line2D): return float(shape.get("width"))
 			return _bounds(shape).x
 		"height":
 			if _is_text(shape): return float(shape.get_meta("height", 65.0))
@@ -452,7 +470,7 @@ func _read(shape, prop):
 			if _is_text(shape): return float(shape.get_meta("font_size", 24))
 			return null
 		"line_spacing":
-			if _is_text(shape): return float(shape.get_meta("line_spacing", 0))
+			if _is_text(shape): return float(shape.get_meta("line_spacing", _TEXT_META_DEFAULT["line_spacing"]))
 			return null
 		"letter_spacing":
 			if _is_text(shape): return float(shape.get_meta("letter_spacing", 0))
@@ -465,6 +483,27 @@ func _read(shape, prop):
 			return null
 		"indent_first":
 			if _is_text(shape): return float(shape.get_meta("indent_first", 0))
+			return null
+		"space_before", "space_after", "list_indent":
+			if _is_text(shape): return float(shape.get_meta(prop, 0))
+			return null
+		"tab_stops":
+			if _is_text(shape): return String(shape.get_meta("tab_stops", ""))
+			return null
+		"drop_cap":
+			# solo en marcos: en un texto suelto no hay líneas que la rodeen
+			if _is_text_frame(shape): return float(shape.get_meta(prop, 0))
+			return null
+		"drop_cap_chars", "drop_cap_gap":
+			if _is_text_frame(shape) and int(shape.get_meta("drop_cap", 0)) >= 2:
+				return float(shape.get_meta(prop, 1 if prop == "drop_cap_chars" else 0))
+			return null
+		"list_type":
+			if _is_text(shape): return String(shape.get_meta("list_type", "none"))
+			return null
+		"list_start":
+			# solo tiene sentido en las listas numeradas
+			if _is_text(shape) and TextCore.list_is_numbered(shape): return float(shape.get_meta("list_start", 1))
 			return null
 		"columns":
 			# VAL-08: solo los MARCOS de texto se reparten en columnas (en un
@@ -1268,6 +1307,35 @@ const SIDE_EFFECT_PROPS := {
 	"text_direction": ["text_align"],
 }
 
+## Dar color al trazo de un contenedor que no tiene grosor: se le pone uno
+## visible (antes quedaba guardado y no se veía nada).
+const LAYOUT_STROKE := 2.0
+
+func _needs_layout_stroke(shape, prop: String, value) -> bool:
+	if not (prop in ["stroke_color", "stroke_paint", "stroke_style"]) or not _AutoLayoutRef.is_layout(shape):
+		return false
+	if prop == "stroke_style":
+		return int(value) > 0 and float(_read(shape, "stroke_width")) <= 0.0
+	var c = value.get("color", Color.WHITE) if value is Dictionary else value
+	return c is Color and (c as Color).a > 0.0 and float(_read(shape, "stroke_width")) <= 0.0
+
+func reveal_layout_stroke(shape, prop: String, value) -> void:
+	if is_instance_valid(shape) and _needs_layout_stroke(shape, prop, value):
+		_write(shape, "stroke_width", LAYOUT_STROKE)
+
+## Quién lleva el relleno y el trazo: en un contenedor, su fondo. Sin esto, un
+## color liso sobre su degradado no guardaba el degradado para deshacer.
+func _paint_owner(s) -> Node:
+	if _AutoLayoutRef.is_layout(s):
+		var bg = _AutoLayoutRef.background(s)
+		if bg:
+			return bg
+	return s
+
+func _has_shape_gradient(s) -> bool:
+	var o = _paint_owner(s)
+	return o is VectorShape and o.has_gradient_fill()
+
 func apply(prop: String, value) -> void:
 	if prop == "fill_color" and value is Color:
 		_sync_selection()
@@ -1292,16 +1360,20 @@ func apply(prop: String, value) -> void:
 		var before = _read(s, prop)
 		if before == null:
 			continue
-		var has_grad: bool = (s is VectorShape and s.has_gradient_fill()) or (s is Line2D and s.gradient is Gradient)
-		var has_sgrad: bool = s.has_method("has_gradient_stroke") and s.has_gradient_stroke()
-		if not (prop == "fill_color" and has_grad) and not (prop == "stroke_color" and has_sgrad):
+		var has_grad: bool = _has_shape_gradient(s) or (s is Line2D and s.gradient is Gradient) or (_is_text(s) and s.has_meta(TEXT_GRAD_META))
+		var so = _paint_owner(s)
+		var has_sgrad: bool = so.has_method("has_gradient_stroke") and so.has_gradient_stroke()
+		var reveal := _needs_layout_stroke(s, prop, value)
+		if not reveal and not (prop == "fill_color" and has_grad) and not (prop == "stroke_color" and has_sgrad):
 			if _approx_eq(before, value):
 				continue
 		# Color plano sobre un trazo con degradado: deshacer debe devolver el
 		# degradado entero, no solo el color.
 		var rec := {"s": s, "before": before}
 		if prop == "stroke_color" and has_sgrad:
-			rec["before_paint"] = _read_stroke_paint(s)
+			rec["before_paint"] = _read_stroke_paint(so)
+		if prop == "fill_color" and has_grad and not (s is Line2D):
+			rec["before_fill"] = _read_fill_paint(_paint_owner(s))
 		if prop == "width" or prop == "height":
 			var g = _geom_state(s)
 			if g != null:
@@ -1313,6 +1385,8 @@ func apply(prop: String, value) -> void:
 			var sv = _read(s, sp)
 			if sv != null:
 				side[sp] = sv
+		if reveal:
+			side["stroke_width"] = _read(s, "stroke_width")
 		if not side.is_empty():
 			rec["side"] = side
 		recs.append(rec)
@@ -1324,11 +1398,15 @@ func apply(prop: String, value) -> void:
 				_set_geom_state(r["s"], r["geom_after"])
 			else:
 				_write(r["s"], prop, value)
+				reveal_layout_stroke(r["s"], prop, value)
 		_post_write()
 	var undo_fn := func() -> void:
 		for r in recs:
 			if r.has("before_paint"):
 				_write(r["s"], "stroke_paint", r["before_paint"])
+			elif r.has("before_fill"):
+				_write(r["s"], prop, r["before"])
+				_write(r["s"], "fill_paint", r["before_fill"])
 			elif r.has("geom"):
 				_set_geom_state(r["s"], r["geom"])
 			else:
@@ -1366,11 +1444,13 @@ func apply_multi(props_values: Dictionary, action_name: String = "Inspector · t
 			var before = _read(s, p)
 			if before == null:
 				continue
-			var has_grad: bool = (s is VectorShape and s.has_gradient_fill()) or (s is Line2D and s.gradient is Gradient)
+			var has_grad: bool = _has_shape_gradient(s) or (s is Line2D and s.gradient is Gradient) or (_is_text(s) and s.has_meta(TEXT_GRAD_META))
 			if not (p == "fill_color" and has_grad):
 				if _approx_eq(before, val):
 					continue
 			recs.append({"s": s, "prop": p, "before": before, "after": val})
+			if p == "fill_color" and has_grad and not (s is Line2D):
+				recs[-1]["before_fill"] = _read_fill_paint(_paint_owner(s))
 	if recs.is_empty():
 		return
 	# Geometría por figura (W/H): una sola foto antes y otra después.
@@ -1394,6 +1474,8 @@ func apply_multi(props_values: Dictionary, action_name: String = "Inspector · t
 			if geo.has(r["s"]) and (r["prop"] == "width" or r["prop"] == "height"):
 				continue
 			_write(r["s"], r["prop"], r["before"])
+			if r.has("before_fill"):
+				_write(r["s"], "fill_paint", r["before_fill"])
 		for s in geo:
 			_set_geom_state(s, geo[s]["before"])
 		_post_write()
@@ -1506,6 +1588,10 @@ func commit_live_multi(props_before: Dictionary, action_name: String = "Inspecto
 		for r in recs:
 			if not is_geo.call(r):
 				_write(r["s"], r["prop"], r["before"])
+		# el color liso quita el degradado: los rellenos completos, al final
+		for r in recs:
+			if r["prop"] in ["fill_paint", "stroke_paint"] and r["before"] is Dictionary and r["before"].get("type", "solid") != "solid":
+				_write(r["s"], r["prop"], r["before"])
 		for s in geo:
 			_set_geom_state(s, geo[s]["before"])
 		_post_write()
@@ -1542,6 +1628,15 @@ func _geom_state(s) -> Variant:
 		return {"curve": (s.curve as Curve2D).duplicate()}
 	if s is Sprite2D:
 		return {"scale": (s as Sprite2D).scale}
+	if s is Node2D and String(s.get_meta("shape_type", "")) == "group":
+		if _mt == null or not _mt.has_method("_add_resize_target"):
+			return null
+		var parts := {}
+		var l: Array = []
+		_mt._add_resize_target(s, l)
+		for p in l:
+			parts[p] = _mt._snapshot(p)
+		return {"parts": parts}
 	return null
 
 func _set_geom_state(s, st) -> void:
@@ -1561,6 +1656,10 @@ func _set_geom_state(s, st) -> void:
 			cv.add_point(src.get_point_position(i), src.get_point_in(i), src.get_point_out(i))
 	elif st.has("scale"):
 		s.scale = st["scale"]
+	elif st.has("parts") and _mt:
+		for p in st["parts"]:
+			if is_instance_valid(p):
+				_mt._restore_transform(p, st["parts"][p])
 
 ## Al EMPEZAR a arrastrar W/H: foto de la geometría para que commit_live
 ## pueda deshacer exacto.
@@ -1676,6 +1775,8 @@ func _write_prop(shape, prop, value) -> void:
 			_write_extent(shape, prop, maxf(1.0, float(value)))
 		"fill_color":
 			if _is_text(shape):
+				if shape.has_meta(TEXT_GRAD_META):   # un color liso quita el degradado
+					_write_text_fill_grad(shape, null)
 				_write_text_color(shape, "font_color", value)
 			else:
 				# Elegir un color plano quita el degradado.
@@ -1777,8 +1878,38 @@ func _write_prop(shape, prop, value) -> void:
 			_write_letter_proportions(shape, value)
 		"letter_wave", "letter_tracking_ramp":
 			_write_letter_fx(shape, prop, value)
-		"indent_left", "indent_right", "indent_first":
+		"indent_left", "indent_right", "indent_first", "space_before", "space_after":
 			_write_indent(shape, prop, value)
+		"list_type":
+			if _is_text(shape):
+				var kind := String(value)
+				if kind == "none" or not kind in TextCore.LIST_TYPES:
+					shape.remove_meta("list_type")
+				else:
+					shape.set_meta("list_type", kind)
+				_after_paragraph_style(shape)
+		"tab_stops":
+			if _is_text(shape):
+				if String(value) == "":
+					shape.remove_meta("tab_stops")
+				else:
+					shape.set_meta("tab_stops", String(value))
+				_after_paragraph_style(shape)
+		"drop_cap", "drop_cap_chars", "drop_cap_gap":
+			if _is_text_frame(shape):
+				match prop:
+					"drop_cap": shape.set_meta(prop, clampi(int(value), 0, 20))
+					"drop_cap_chars": shape.set_meta(prop, clampi(int(value), 1, 50))
+					_: shape.set_meta(prop, clampf(float(value), 0.0, 500.0))
+				_after_paragraph_style(shape)
+		"list_start":
+			if _is_text(shape):
+				shape.set_meta("list_start", clampi(int(value), 0, 9999))
+				_after_paragraph_style(shape)
+		"list_indent":
+			if _is_text(shape):
+				shape.set_meta("list_indent", clampf(float(value), 0.0, 1000.0))
+				_after_paragraph_style(shape)
 		"columns", "column_gap":
 			_write_columns(shape, prop, value)
 		"stroke_cap_start":
@@ -2157,11 +2288,12 @@ func _write_font_face(shape, prop: String, value) -> void:
 ##    su `gradient` nativo.
 ## Degradado en el RELLENO de un texto (encargo 17): se guarda en esta meta y
 ## se pinta con el efecto «superposición de degradado» a opacidad completa,
-## recortado a las letras (TextFx). Lineal / radial / cónico se dibujan
-## lineales con su ángulo (el efecto de texto solo tiene el lineal). Ojo:
+## recortado a las letras (TextFx). Con sus dos puntos (`p0`, `p1`) se dibujan
+## todos los tipos (text_fill_gradient.gdshader). Ojo:
 ## el ángulo de fill_paint va en RADIANES y el del efecto en grados.
 const TEXT_GRAD_META := "text_fill_grad"
 const _TextFxRef = preload("res://script_gdscript/text/text_fx.gd")
+const _TextGrad = preload("res://script_gdscript/text/text_gradient.gd")
 
 func _write_text_fill_grad(shape, value) -> void:
 	var fx: Array = (shape.get_meta("effects", []) as Array).duplicate(true) if shape.has_meta("effects") else []
@@ -2177,9 +2309,28 @@ func _write_text_fill_grad(shape, value) -> void:
 		if stops.size() < 2:
 			return
 		var d := {"type": String(value.get("type", "linear")), "angle": float(value.get("angle", 0.0)), "stops": stops}
+		# Dos puntos en la caja del texto (tecla G), como las figuras. Sin
+		# ellos el lineal sigue cubriendo las letras según su ángulo.
+		var p0 = value.get("p0", Vector2(-1, -1))
+		var p1 = value.get("p1", Vector2(-1, -1))
+		if not (p0 is Vector2 and p1 is Vector2 and p0 != Vector2(-1, -1) and p1 != Vector2(-1, -1)):
+			p0 = null
+			if _TextGrad.type_of(d["type"]) != 0:
+				p0 = Vector2(0.5, 0.5)
+				p1 = p0 + Vector2.from_angle(d["angle"]) * 0.45
+		if p0 != null:
+			d["p0"] = p0
+			d["p1"] = p1
 		shape.set_meta(TEXT_GRAD_META, d)
-		fx.insert(0, {"type": "gradient_overlay", "enabled": true, "opacity": 1.0, "_fill_paint": true,
-			"angle": rad_to_deg(d["angle"]), "colors": stops.map(func(x): return x[1]), "offsets": stops.map(func(x): return x[0])})
+		var fe := {"type": "gradient_overlay", "enabled": true, "opacity": 1.0, "_fill_paint": true,
+			"angle": rad_to_deg(d["angle"]), "colors": stops.map(func(x): return x[1]), "offsets": stops.map(func(x): return x[0])}
+		if p0 != null:
+			fe.merge({"p0": p0, "p1": p1, "grad_type": _TextGrad.type_of(d["type"])})
+		fx.insert(0, fe)
+		# solo cambió el degradado (arrastre en el lienzo): sin rehacer capas
+		var tf = shape.get_node_or_null("TextFx")
+		if tf and tf.has_method("swap_fill_gradient") and tf.swap_fill_gradient(fx):
+			return
 	if fx.is_empty():
 		shape.remove_meta("effects")
 	else:
@@ -2585,13 +2736,16 @@ func _after_letter_fx(shape) -> void:
 		_refit_text_shape(shape)
 
 ## Sangrías Publisher (unidades de mundo): left/right 0..500,
-## first -500..500 (negativa = francesa). Meta + re-bake del overlay.
+## first -500..500 (negativa = francesa); espacio antes / después de cada
+## párrafo 0..1000. Meta + re-bake del overlay.
 func _write_indent(shape, prop: String, value) -> void:
 	if not _is_text(shape):
 		return
 	var v := float(value)
 	if prop == "indent_first":
 		v = clampf(v, -500.0, 500.0)
+	elif prop.begins_with("space_"):
+		v = clampf(v, 0.0, 1000.0)
 	else:
 		v = clampf(v, 0.0, 500.0)
 	shape.set_meta(prop, v)
@@ -2607,6 +2761,7 @@ func _write_indent(shape, prop: String, value) -> void:
 		var ir = float(shape.get_meta("indent_right", 0.0))
 		var fi = float(shape.get_meta("indent_first", 0.0))
 		vrt.set_paragraph_indents(il, ir, fi)
+		TextCore.apply_paragraph_spacing(shape, vrt)
 		vrt.queue_redraw()
 	var me: Control = shape.get_node_or_null("MultiLineEdit")
 	if me and me is TextEdit:
@@ -2617,6 +2772,15 @@ func _write_indent(shape, prop: String, value) -> void:
 			elif prop == "indent_right":
 				sb.content_margin_right = v
 			me.queue_redraw()
+	_refit_text_shape(shape)
+
+## Cambió la lista: nativo primero (de él sale el hueco de la marca), luego
+## la etiqueta y la caja.
+func _after_paragraph_style(shape) -> void:
+	TextCore.apply_paragraph_spacing(shape, shape.get_node_or_null("VectorRichText"))
+	var dl: Control = shape.get_node_or_null("DisplayLabel")
+	if dl and dl.has_method("apply_indent_meta"):
+		dl.apply_indent_meta()
 	_refit_text_shape(shape)
 
 ## ¿Marco de texto (párrafo con ancho), no texto de punto?
@@ -2805,7 +2969,7 @@ func _write_extent(shape, prop: String, v: float) -> void:
 		if verts.is_empty():
 			return
 		var lb := _local_bounds(verts)
-		var f := _extent_factor(lb.size, prop, v)
+		var f := _extent_factor(lb.size, prop, v - _stroke_extra(shape, lb.size, prop))
 		var c := lb.get_center()
 		var nv := PackedVector2Array()
 		for p in verts:
@@ -2822,7 +2986,8 @@ func _write_extent(shape, prop: String, v: float) -> void:
 		var cv: Curve2D = shape.curve
 		if cv.point_count == 0:
 			return
-		var f := _extent_factor(_local_bounds(cv.get_baked_points()).size, prop, v)
+		var lbs := _local_bounds(cv.get_baked_points()).size
+		var f := _extent_factor(lbs, prop, v - _stroke_extra(shape, lbs, prop))
 		var c := _local_bounds(cv.get_baked_points()).get_center()
 		for i in cv.point_count:
 			cv.set_point_position(i, c + (cv.get_point_position(i) - c) * f)
@@ -2840,8 +3005,13 @@ func _write_extent(shape, prop: String, v: float) -> void:
 	# Último recurso — Sprite2D (imagen): no tiene geometría propia, se escala el
 	# nodo para alcanzar el ancho/alto pedido, medido en su caja global actual
 	# (get_rect() + to_global ya es escala-consciente).
-	# Los grupos Node2D quedan pendientes: _global_rect de una figura hija no
-	# tiene en cuenta la escala del padre, así que el factor saldría mal.
+	# Grupo: se escalan sus piezas, sin mover su centro.
+	if String(shape.get_meta("shape_type", "")) == "group" and _mt and _mt.has_method("_global_rect"):
+		var r0: Rect2 = _mt._global_rect(shape)
+		var cur := r0.size.x if prop == "width" else r0.size.y
+		if cur > 0.001:
+			_mt.scale_group(shape, r0.get_center(), v / cur if prop == "width" else 1.0, v / cur if prop == "height" else 1.0)
+		return
 	if shape is Sprite2D:
 		var gb := _bounds(shape)
 		var axis := gb.x if prop == "width" else gb.y
@@ -2850,6 +3020,14 @@ func _write_extent(shape, prop: String, v: float) -> void:
 			var sc: Vector2 = shape.scale
 			shape.scale = (Vector2(sc.x * factor, sc.y) if prop == "width"
 				else Vector2(sc.x, sc.y * factor))
+
+## Lo que el grosor del trazo añade a la caja medida (W/H la incluye): sin
+## descontarlo, pedir 129 dejaba 131. Solo sin girar ni escalar.
+func _stroke_extra(shape, geo: Vector2, prop: String) -> float:
+	if not (shape is Line2D or shape is Path2D) or absf(shape.global_rotation) > 0.001 or not (shape.global_scale as Vector2).is_equal_approx(Vector2.ONE):
+		return 0.0
+	var b := _bounds(shape)
+	return maxf(0.0, b.x - geo.x if prop == "width" else b.y - geo.y)
 
 ## Factor de escala por eje: solo cambia el eje que se edita, el otro se mantiene.
 func _extent_factor(current: Vector2, prop: String, v: float) -> Vector2:

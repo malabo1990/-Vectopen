@@ -37,6 +37,10 @@ func _ready() -> void:
 	add_child(_autosave_timer)
 	# Salir con la X, Alt+F4, cerrar sesión o apagar: primero se pregunta.
 	get_tree().set_auto_accept_quit(false)
+	# Actualización instalada con la app abierta: avisar y poder salir bien.
+	var watch: Node = preload("res://script_gdscript/system/install_watch.gd").new()
+	watch.name = "InstallWatch"
+	add_child(watch)
 	var hm := get_node_or_null("/root/HistoryManager")
 	if hm:
 		hm.history_changed.connect(_on_history_changed)

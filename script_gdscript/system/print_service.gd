@@ -214,17 +214,17 @@ static func with_marks(d: Dictionary, bleed: float) -> Dictionary:
 	return out
 
 ## PDF listo para imprimir con las páginas y los ajustes.
-static func build_pdf(pages: Array, settings: Dictionary) -> PackedByteArray:
+## `raster`: efectos, filtros y 3D ya dibujados (export_raster.gd; ver prepare).
+static func build_pdf(pages: Array, settings: Dictionary, raster: Dictionary = {}) -> PackedByteArray:
 	var sheets: Array = []
 	for ab in pages:
 		if ab.has_method("wake_now"):
 			ab.wake_now()
-		var pd := VE.collect(ab, false)
-		if "bleed" in ab:
-			settings = settings.duplicate()
-			if not settings.has("bleed_px"):
-				settings["bleed_px"] = float(ab.bleed)
-		sheets.append_array(sheets_for(pd, settings))
+		var pd := VE.collect(ab, false, [], raster)
+		var own := settings.duplicate()   # cada página con SU sangrado
+		if "bleed" in ab and not own.has("bleed_px"):
+			own["bleed_px"] = float(ab.bleed)
+		sheets.append_array(sheets_for(pd, own))
 	return VE.to_pdf_pages(sheets)
 
 ## Argumentos de `lp` (CUPS).
@@ -261,11 +261,19 @@ static func send(file: String, printer: String, settings: Dictionary) -> Diction
 			return {"ok": int(r2["code"]) == 0, "message": String(r2["out"]).strip_edges()}
 	return {"ok": false, "message": "Este sistema no tiene cola de impresión"}
 
-## Todo: PDF temporal + envío. {ok, message, pdf, sheets}
-static func print_document(pages: Array, printer: String, settings: Dictionary) -> Dictionary:
+## Dibuja lo que el PDF no sabe expresar. Usar con await antes de build_pdf.
+static func prepare(pages: Array) -> Dictionary:
+	var out := {}
+	for ab in pages:
+		if is_instance_valid(ab):
+			out.merge(await load("res://script_gdscript/system/export_raster.gd").prepare(ab, [], "PDF"))
+	return out
+
+## Todo: PDF temporal + envío. {ok, message, pdf}
+static func print_document(pages: Array, printer: String, settings: Dictionary, raster: Dictionary = {}) -> Dictionary:
 	if pages.is_empty():
 		return {"ok": false, "message": "No hay páginas que imprimir"}
-	var bytes := build_pdf(pages, settings)
+	var bytes := build_pdf(pages, settings, raster)
 	var dir := OS.get_cache_dir().path_join("vectopen_print")
 	DirAccess.make_dir_recursive_absolute(dir)
 	var file := dir.path_join("vectopen_%d.pdf" % Time.get_ticks_msec())

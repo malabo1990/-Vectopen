@@ -1704,11 +1704,22 @@ func _es_contenedor_sin_cuerpo(n: Node) -> bool:
 func _mascara_activa(c: Node) -> bool:
 	return is_instance_valid(c) and c.has_meta("clip_mask") and bool(c.get_meta("clip_mask"))
 
-## Nodo que hará de máscara: para texto = su `DisplayLabel`; para grupo = el
+func _es_texto(c: Node) -> bool:
+	return c.has_meta("shape_type") and String(c.get_meta("shape_type")).begins_with("text_")
+
+func _sync_mascara_texto(c: Node) -> void:
+	var dl := c.get_node_or_null("DisplayLabel") if _es_texto(c) else null
+	if dl and dl.has_method("sync_text_mask"):
+		dl.sync_text_mask()
+
+## Nodo que hará de máscara: para texto = el propio texto; para grupo = el
 ## último hijo-figura (Z más alto, "el de arriba").
 func _nodo_mascara_de(c: Node) -> CanvasItem:
-	if c.has_meta("shape_type") and String(c.get_meta("shape_type")).begins_with("text_"):
-		return c.get_node_or_null("DisplayLabel") as CanvasItem
+	# TEXTO: recorta el propio texto con sus letras (las dibuja su etiqueta en
+	# el contenedor) y el contenido sigue siendo hijo suyo: se ve en Capas y se
+	# puede mover. Antes el contenido iba dentro de la etiqueta (invisible).
+	if _es_texto(c):
+		return c as CanvasItem
 	var ultimo: CanvasItem = null
 	for h in c.get_children():
 		if h is Node2D and _es_capa(h):
@@ -1735,12 +1746,14 @@ func _activar_mascara(item: TreeItem, c: Node) -> void:
 		m.clip_children = CanvasItem.CLIP_CHILDREN_ONLY
 		c.set_meta("clip_mask", true)
 		c.set_meta("clip_mask_target", String(m.name))
+		_sync_mascara_texto(c)
 		if is_instance_valid(item):
 			_refrescar_boton_clip(item, c)
 		_marcar_arbol_sucio()
 		_repintar_canvas()
 	var undo_fn := func() -> void:
 		m.clip_children = CanvasItem.CLIP_CHILDREN_DISABLED
+		_sync_mascara_texto(c)
 		var e2 := contenido.duplicate()
 		e2.sort_custom(func(a, b): return a["i"] < b["i"])
 		for e in e2:
@@ -1759,6 +1772,8 @@ func _activar_mascara(item: TreeItem, c: Node) -> void:
 func _desactivar_mascara(item: TreeItem, c: Node) -> void:
 	var objetivo := String(c.get_meta("clip_mask_target", ""))
 	var m := c.get_node_or_null(NodePath(objetivo)) as CanvasItem
+	if _es_texto(c) and int((c as CanvasItem).clip_children) != 0:
+		m = c as CanvasItem
 	if not is_instance_valid(m):
 		# fallback: cualquier hijo con clip_children activo
 		for h in c.get_children():
@@ -1775,6 +1790,7 @@ func _desactivar_mascara(item: TreeItem, c: Node) -> void:
 
 	var do_fn := func() -> void:
 		m.clip_children = CanvasItem.CLIP_CHILDREN_DISABLED
+		_sync_mascara_texto(c)
 		for e in contenido:
 			var n = e["n"]
 			if is_instance_valid(n) and n.get_parent() != c:
@@ -1793,6 +1809,7 @@ func _desactivar_mascara(item: TreeItem, c: Node) -> void:
 		m.clip_children = CanvasItem.CLIP_CHILDREN_ONLY
 		c.set_meta("clip_mask", true)
 		c.set_meta("clip_mask_target", String(m.name))
+		_sync_mascara_texto(c)
 		if is_instance_valid(item):
 			_refrescar_boton_clip(item, c)
 		_marcar_arbol_sucio()

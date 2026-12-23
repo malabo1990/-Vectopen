@@ -192,6 +192,7 @@ var _spin_leading: NumericField
 var _spin_indent_l: NumericField
 var _spin_indent_r: NumericField
 var _spin_indent_first: NumericField
+var _para_space_fields := {}   # propiedad → campo (espacio antes / después)
 var _text_align: int = 0
 var _text_valign: int = 0
 var _lbl_threading_status: Label
@@ -1346,6 +1347,20 @@ func _build_typography_page() -> void:
 	)
 	row_indent.add_child(_spin_indent_first)
 
+	var row_space := _hrow(4)
+	_box_typo_parrafo.add_child(row_space)
+	row_space.add_child(_row_label("Espacio", 44.0))
+	for spec: Array in [["space_before", "¶↑ ", "Espacio antes del párrafo"], ["space_after", "¶↓ ", "Espacio después del párrafo"]]:
+		var fld := _field(String(spec[1]), " px", 0.0, 1000.0, 1.0)
+		fld.tooltip_text = tr(String(spec[2]))
+		fld.value_changed.connect(func(v: float) -> void:
+			if not _sync_guard:
+				_apply_inspector_prop(String(spec[0]), v))
+		row_space.add_child(fld)
+		_para_space_fields[spec[0]] = fld
+
+	_box_typo_parrafo.add_child(InspectorExtraProps.create(["list_type", "list_start", "list_indent", "drop_cap", "drop_cap_chars", "drop_cap_gap", "tab_stops"], "ListProps"))
+
 	# Fila 4 Párrafo: Encadenamiento de marcos de texto (Text Threading)
 	var sep_flow := HSeparator.new()
 	_box_typo_parrafo.add_child(sep_flow)
@@ -2068,6 +2083,9 @@ func _ic_apply(props: Dictionary) -> void:
 	if v != null and is_instance_valid(_spin_indent_r): _spin_indent_r.value = v
 	v = _prop(props, "indent_first")
 	if v != null and is_instance_valid(_spin_indent_first): _spin_indent_first.value = v
+	for sp_prop: String in _para_space_fields:
+		v = _prop(props, sp_prop)
+		if v != null and is_instance_valid(_para_space_fields[sp_prop]): _para_space_fields[sp_prop].value = v
 	v = _prop(props, "font_family")
 	if v != null:
 		var fi := FONT_FAMILIES.find(String(v))

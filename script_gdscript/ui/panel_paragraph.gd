@@ -349,6 +349,12 @@ func _build_ui() -> void:
 	_num(row_indents, "txt_indent_left", "", 0.0, 500.0, "Sangría izquierda", "indent_left", 1.0, "px")
 	_num(row_indents, "txt_indent_right", "", 0.0, 500.0, "Sangría derecha", "indent_right", 1.0, "px")
 	_num(row_indents, "txt_indent_first", "", -500.0, 500.0, "Sangría de primera línea (negativa = francesa)", "indent_first", 1.0, "px")
+	var row_space := _row(sec_par)
+	_num(row_space, "", "¶↑", 0.0, 1000.0, "Espacio antes del párrafo", "space_before", 1.0, "px")
+	_num(row_space, "", "¶↓", 0.0, 1000.0, "Espacio después del párrafo", "space_after", 1.0, "px")
+
+	# lista: viñetas o números, desde cuál y hueco de la marca (0 = automático)
+	sec_par.add_child(load("res://script_gdscript/ui/components/inspector_extra_props.gd").create(["list_type", "list_start", "list_indent", "drop_cap", "drop_cap_chars", "drop_cap_gap", "tab_stops"], "ListProps"))
 
 	# ── Marco y flujo ──
 	var sec_frame := _section("Marco y flujo")

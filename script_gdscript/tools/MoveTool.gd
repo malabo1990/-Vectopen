@@ -375,25 +375,33 @@ func _on_double_click(gm: Vector2) -> bool:
 			letra = h2
 		if letra is Path2D:
 			hit = letra
-	# FUSIÓN (3D falso o de varios objetos): doble clic en la cara O en el
-	# volumen = editar el TEXTO de la clave (la que está bajo el cursor; si no,
-	# la cara). Antes entraba al grupo y seleccionaba el hijo sin editar: había
-	# que adivinar más clics. Al terminar, la fusión, su contorno y sus
-	# filtros se rehacen solos (historial → Blend.sync_now).
+	# FUSIÓN (3D falso o de varios objetos): el primer doble clic, en la cara O
+	# en el volumen, SELECCIONA el texto de la clave (moverlo, color, tamaño…);
+	# otro doble clic lo EDITA (2026-12-22, petición del usuario: antes saltaba
+	# directo a editar y no había forma cómoda de elegirlo). Al terminar, la
+	# fusión, su contorno y sus filtros se rehacen solos (Blend.sync_now).
 	var forced_text: Node2D = ctx_child if (ctx_child != null and String(ctx_child.get_meta("shape_type", "")).begins_with("text")) else null
 	var bl: Node2D = hit if _BlendEditRef.is_blend(hit) else _BlendEditRef.blend_of(hit)
 	if is_instance_valid(bl):
 		var ks: Array = _BlendEditRef.keys(bl)
 		var pick: Node2D = null
+		var chosen := _primer_seleccionado_en_rama(bl)
+		if chosen == bl or not (chosen in ks) or not _BlendEditRef._is_text(chosen):
+			chosen = null
 		for kn in ks:
 			if _BlendEditRef._is_text(kn) and _TextBoxEditRef.global_rect(kn).has_point(gm):
 				pick = kn
+		if chosen != null and (pick == null or _TextBoxEditRef.global_rect(chosen).has_point(gm)):
+			pick = chosen
 		if pick == null:
 			for kn in ks:
 				if _BlendEditRef._is_text(kn):
 					pick = kn
 					break
 		if pick != null:
+			if pick != chosen:
+				_select_only([pick])
+				return true
 			hit = pick
 			forced_text = pick
 	# TABLA: doble clic = escribir en la celda bajo el cursor (también vacía)
@@ -589,15 +597,31 @@ func _entrar_en_hijo(gm: Vector2) -> bool:
 func _hijo_bajo_punto(padre: Node, gm: Vector2) -> Node2D:
 	if not is_instance_valid(padre):
 		return null
+	# Fusión: sus pasos intermedios (el volumen del 3D falso: decenas de copias
+	# internas) no son objetos del usuario. Tocarlos cuenta como tocar el
+	# objeto clave, nunca la copia.
+	var blend: bool = _BlendEditRef.is_blend(padre)
+	var on_step := false
 	for i in range(padre.get_child_count() - 1, -1, -1):
 		var c = padre.get_child(i)
 		if not (c is Node2D) or String(c.name) == "Contorno_Stroke":
+			continue
+		if c.has_meta(&"_vectopen_internal"):
+			if blend and not on_step:
+				on_step = _node_contains_point(c, gm)
 			continue
 		if _es_grupo_movetool(c):
 			if _rama_contiene_punto(c, gm):
 				return c
 		elif _node_contains_point(c, gm):
 			return c
+	if on_step:
+		var ks: Array = _BlendEditRef.keys(padre)
+		for k in ks:
+			if selected_shapes.has(k):
+				return k
+		if not ks.is_empty():
+			return ks[0]
 	return null
 
 # ── Press ──────────────────────────────────────────────────────────────────────
@@ -745,6 +769,21 @@ func _flush_doc_sync() -> void:
 		if is_instance_valid(s):
 			_sync_doc_position_from_native(s)
 
+## Arrastre de elementos dentro de su contenedor → reordenar. true = resuelto.
+func _drop_in_layout(gm: Vector2) -> bool:
+	if not is_dragging_shape or is_resizing or is_rotating or _is_stroke_adjusting or _alt_drag_duplicated \
+			or selected_shapes.is_empty() or (gm - transform_initial_mouse).length() * _view_zoom() < 3.0:
+		return false
+	var g: Node = selected_shapes[0].get_parent() if is_instance_valid(selected_shapes[0]) else null
+	if not _LayoutStroke.is_layout(g):
+		return false
+	var flow := _LayoutStroke.items(g)
+	for s in selected_shapes:
+		if not flow.has(s):
+			return false   # fondo o posición absoluta: se mueven libres
+	_LayoutStroke.drop_items(g as Node2D, selected_shapes.duplicate(), (g as Node2D).to_local(gm))
+	return true
+
 func _on_release(gm: Vector2) -> bool:
 	_bbox_pass(false)
 	_flush_doc_sync()
@@ -774,14 +813,16 @@ func _on_release(gm: Vector2) -> bool:
 	# cambio de padre (mover libre reparenta al artboard bajo la figura; resize/
 	# rotar no). Antes solo nudge/borrar/duplicar/pegar tenían undo real — un
 	# resize o una rotación con el ratón NO se podían deshacer.
-	if shape_transform and not selected_shapes.is_empty():
+	if shape_transform and _drop_in_layout(gm):
+		pass   # elementos de un contenedor: cambian de orden, no de sitio
+	elif shape_transform and not selected_shapes.is_empty():
 		var _accion := "Mover selección"
 		if _is_stroke_adjusting:
 			_accion = "Ajustar grosor de trazo"
 		elif is_resizing:
 			_accion = "Redimensionar"
 		elif is_rotating: _accion = "Rotar"
-		_commit_transform(_accion, selected_shapes.duplicate(), is_resizing or is_rotating or _is_stroke_adjusting)
+		_commit_transform(_accion, _resize_targets() if is_resizing else selected_shapes.duplicate(), is_resizing or is_rotating or _is_stroke_adjusting)
 		# Alt + arrastrar: duplicar y mover son UN paso de deshacer.
 		if _alt_drag_duplicated:
 			HistoryManager.merge_last_two("Duplicar por arrastre (Alt)", "Duplicar por arrastre (Alt)")
@@ -1128,6 +1169,10 @@ func _apply_body_stroke_drag(delta: Vector2) -> void:
 				ic0._write(shape, "stroke_color", ic0._read(shape, "stroke_color"))
 			ic0._write(shape, "stroke_width", tw)
 			continue
+		if init_w < 0.5 and _LayoutStroke.is_layout(shape):
+			# contenedor todavía sin trazo: se suma, como en el texto
+			_set_shape_stroke_width(shape, clampf(init_w + screen_px / 12.0, 0.0, 1000.0))
+			continue
 		_set_shape_stroke_width(shape, clampf(maxf(init_w, 0.005) * factor, 0.005, 1000.0))
 		if shape.has_method("clear_side_strokes"):
 			shape.clear_side_strokes()
@@ -1157,25 +1202,13 @@ func _process_key_motion(gm: Vector2) -> void:
 							new_pos = sm.snap_position(new_pos)
 					s.global_position = new_pos
 					_sync_doc_position_from_native(s)
+
+		KeyMode.SCALE:
 			var factor_x: float = 1.0 + (delta.x / 200.0)
 			var factor_y: float = 1.0 + (delta.y / 200.0)
-			for s in selected_shapes:
-				if is_instance_valid(s) and transform_initial_states.has(s):
-					var snap = transform_initial_states[s]
-					if s.has_meta("shape_type"):
-						var nw = max(40.0, snap["w"] * (factor_x if current_axis != AxisLock.Y else 1.0))
-						var nh = max(20.0, snap["h"] * (factor_y if current_axis != AxisLock.X else 1.0))
-						s.set_meta("width", nw)
-						s.set_meta("height", nh)
-						_update_text_node_sizes(s, nw, nh)
-					elif "width" in s and "height" in s:
-						s.set("width", max(2.0, snap["w"] * factor_x))
-						s.set("height", max(2.0, snap["h"] * factor_y))
-					elif s is VectorShape and snap.has("doc_extent"):
-						var orig_extent: DVec2 = snap["doc_extent"]
-						var nx: float = max(2.0, orig_extent.x * (factor_x if current_axis != AxisLock.Y else 1.0))
-						var ny: float = max(2.0, orig_extent.y * (factor_y if current_axis != AxisLock.X else 1.0))
-						s.set_doc_extent(DVec2.new(nx, ny))
+			# El mismo escalado que los tiradores, desde el centro.
+			_scale_targets(initial_macro_center, maxf(0.05, factor_x) if current_axis != AxisLock.Y else 1.0,
+				maxf(0.05, factor_y) if current_axis != AxisLock.X else 1.0)
 
 		KeyMode.ROTATE:
 			var angle_offset = delta.x * 0.01
@@ -1225,7 +1258,7 @@ func start_handle_transform(handle_code: String) -> bool:
 	live_pivot = initial_macro_center
 	transform_initial_states.clear()
 
-	for shape in selected_shapes:
+	for shape in (_resize_targets() if is_resizing else selected_shapes):
 		if is_instance_valid(shape):
 			transform_initial_states[shape] = _snapshot(shape)
 

@@ -19,6 +19,7 @@ const FORMATS := {
 	"TSCN": {"label": "Estilo", "options": ["Texto", "Binario"], "raster": false},
 	"SCN": {"label": "Estilo", "options": ["Texto", "Binario"], "raster": false},
 	"VOP": {"label": "Estilo", "options": ["Compacto", "Completo"], "raster": false},
+	"VTP": {"label": "Contenido", "options": ["Página", "Documento"], "raster": false},
 }
 
 const BUTTON_FORMATS := {

@@ -124,7 +124,7 @@ func _duplicate_named(original: Node2D, insert_parent: Node) -> Node2D:
 ## (Alt + arrastrar, Ctrl+D, pegar).
 func _dup(original: Node) -> Node2D:
 	var clone: Node2D = original.duplicate(DUPLICATE_SIGNALS | DUPLICATE_GROUPS | DUPLICATE_SCRIPTS)
-	VectopenAPI._resync_texts(clone)
+	TextCore.resync_texts(clone)
 	return clone
 
 func _unique_sibling_name(base_name: String, parent: Node) -> String:

@@ -10,8 +10,8 @@
 #   paleta de comandos.
 #
 # Godot compila todos los scripts de una escena ANTES de mostrarla, así que
-# estos paneles ya no están en main.tscn: se compilan en un hilo
-# (ResourceLoader.load_threaded_request) y se añaden UNO por fotograma, en su
+# estos paneles ya no están en main.tscn: se cargan a trozos (sliced_load.gd,
+# sin hilos: podían bloquear la app) y se añaden UNO por fotograma, en su
 # sitio y con los mismos ajustes que tenían en main.tscn.
 # Sin pantalla (pruebas headless) y para lo que el modo de UI muestra al
 # arrancar (Modern), se añaden antes del primer fotograma, como antes.
@@ -62,7 +62,7 @@ const PANELS := [
 	{"name": "Panel_export", "phase": 3, "parent": ".",
 		"scene": "res://scenes/ui/panel_export.tscn",
 		"props": [["visible", false], ["z_index", 20], ["z_as_relative", false],
-			["layout_mode", 1], ["offset_top", -370.0]]},
+			["layout_mode", 1], ["offset_top", -370.0], ["offset_bottom", 0.0]]},
 	{"name": "MANAGER WINDWS_REGLA", "phase": 3, "parent": "windows_ recla",
 		"scene": "res://scenes/ui/panels/manager_windws_regla.tscn",
 		"props": [["layout_mode", 1], ["offset_left", 24.0], ["offset_top", 24.0],
@@ -83,7 +83,8 @@ const PANELS := [
 
 var _main: Node = null
 var _pending: Array = []      # paneles aún por añadir (fases 2 y 3)
-var _requested := {}          # escena → true mientras hay carga en hilo
+const SlicedLoad = preload("res://script_gdscript/system/sliced_load.gd")
+var _loaded := {}             # escena → recurso ya cargado, a la espera de añadirse
 var _done := false
 
 func _ready() -> void:
@@ -125,7 +126,7 @@ func _on_main_ready() -> void:
 	else:
 		_run_phases()
 
-## Fases 2 y 3: compila en un hilo y añade un panel por fotograma.
+## Fases 2 y 3: carga a trozos y añade un panel por fotograma.
 func _run_phases() -> void:
 	await RenderingServer.frame_post_draw   # la ventana ya se ve
 	perf("primer fotograma dibujado")
@@ -136,11 +137,8 @@ func _run_phases() -> void:
 	for phase in [2, 3]:
 		var list := _pending.filter(func(p: Dictionary) -> bool: return p["phase"] == phase)
 		for p in list:
-			if _existing(p) == null and ResourceLoader.load_threaded_request(p["scene"]) == OK:
-				_requested[p["scene"]] = true
-		for p in list:
-			while _requested.has(p["scene"]) and ResourceLoader.load_threaded_get_status(p["scene"]) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
-				await get_tree().process_frame
+			if _existing(p) == null:
+				_loaded[p["scene"]] = await SlicedLoad.fetch(get_tree(), p["scene"])
 				if not is_inside_tree():
 					return
 			if _existing(p) == null:
@@ -159,10 +157,48 @@ func _finish() -> void:
 	_pending.clear()
 	Engine.set_meta(DONE_META, true)
 	_fit_window_to_screen.call_deferred()
+	_add_shelves()
 	all_done.emit()
 	# Doble clic / «Abrir con»: abrir el archivo que pasó el sistema (si no se
 	# abrió ya tras el primer fotograma).
 	_open_launch_files.call_deferred()
+	_warm_up()
+
+## Lo que no hace falta para mostrar la ventana, pero sí pronto (importar; la
+## API de scripts la precarga PluginManager): se compila a trozos, ya con la ventana
+## lista. Así el primer uso no se para.
+const WARM_UP := [
+	"res://script_gdscript/system/ps_import.gd",
+]
+var _warm: Array = []   # referencias: que no se descarguen
+
+func _warm_up() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	for path: String in WARM_UP:
+		_warm.append(await SlicedLoad.fetch(get_tree(), path))
+		if not is_inside_tree():
+			return
+	perf("precarga terminada")
+
+## Barras de abajo: pinceles (al activar el Pincel) y trabajos recientes (al
+## iniciar sin un archivo). Detrás de los paneles: nunca tapan un menú.
+func _add_shelves() -> void:
+	if _main == null or _main.has_node("BrushShelf"):
+		return
+	var previews: Node = load("res://script_gdscript/ui/shelves/recent_previews.gd").new()
+	add_child(previews)
+	var recent: Control = load("res://script_gdscript/ui/shelves/recent_shelf.gd").new()
+	recent.previews = previews
+	for shelf: Control in [load("res://script_gdscript/ui/shelves/brush_shelf.gd").new(), recent]:
+		_main.add_child(shelf)
+		var ly := _main.get_node_or_null("Layout")
+		if ly:
+			_main.move_child(shelf, ly.get_index())
+	var sm := get_node_or_null("/root/SaveManager")
+	if LaunchFiles.from_args(OS.get_cmdline_args() + OS.get_cmdline_user_args()).is_empty() \
+			and sm and sm.current_path == "" and not sm.is_modified:
+		recent.open_shelf()
 
 var _launch_opened := false
 
@@ -207,6 +243,17 @@ func ensure_all() -> void:
 			_add(p)
 	_finish()
 
+## F11: entra y sale de pantalla completa (al salir, ventana maximizada).
+func _shortcut_input(event: InputEvent) -> void:
+	var k := event as InputEventKey
+	if k == null or not k.pressed or k.echo or k.keycode != KEY_F11:
+		return
+	if DisplayServer.get_name() == "headless":
+		return
+	var full := DisplayServer.window_get_mode() in [DisplayServer.WINDOW_MODE_FULLSCREEN, DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN]
+	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_MAXIMIZED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
+	get_viewport().set_input_as_handled()
+
 # El menú del botón derecho escucha en su propio _input: si llega un clic
 # derecho antes de la fase 2, se crea ya y se le pasa el evento.
 func _input(event: InputEvent) -> void:
@@ -229,9 +276,9 @@ func _add(p: Dictionary) -> Control:
 		return null
 	var scene_path: String = p["scene"]
 	var ps: PackedScene = null
-	if _requested.has(scene_path):
-		_requested.erase(scene_path)
-		ps = ResourceLoader.load_threaded_get(scene_path) as PackedScene
+	if _loaded.has(scene_path):
+		ps = _loaded[scene_path] as PackedScene
+		_loaded.erase(scene_path)
 	if ps == null:
 		ps = load(scene_path) as PackedScene
 	if ps == null:

@@ -402,7 +402,9 @@ func test_inspector_con_line2d() -> void:
 	InspectorCore.apply("stroke_color", Color.RED)
 	assert_that(ln.default_color).is_equal(Color.RED)
 	InspectorCore.apply("width", 200.0)   # x2
-	assert_float(_pv2_bounds(ln.points).size.x).is_equal_approx(200.0, 1.0)
+	# W es la caja que se VE, con el grosor (3): los puntos ocupan 197
+	assert_float(_pv2_bounds(ln.points).size.x).is_equal_approx(197.0, 1.0)
+	assert_float(InspectorCore._read(ln, "width")).is_equal_approx(200.0, 0.5)
 	HistoryManager.clear()
 
 
@@ -559,7 +561,7 @@ func test_inspector_line_spacing_en_texto() -> void:
 
 	t.selected_shapes.assign([txt])
 	InspectorCore._sync_selection()
-	assert_float(InspectorCore.current_props()["line_spacing"]["value"]).is_equal_approx(0.0, 0.01)
+	assert_float(InspectorCore.current_props()["line_spacing"]["value"]).is_equal_approx(4.0, 0.01)   # el valor real del motor
 
 	HistoryManager.clear()
 	InspectorCore.apply("line_spacing", 18.0)
@@ -567,7 +569,7 @@ func test_inspector_line_spacing_en_texto() -> void:
 	assert_int(dl.get_theme_constant("line_spacing")).is_equal(18)
 
 	HistoryManager.undo(); await get_tree().process_frame
-	assert_int(int(txt.get_meta("line_spacing"))).is_equal(0)
+	assert_int(int(txt.get_meta("line_spacing"))).is_equal(4)
 	HistoryManager.clear()
 
 	# tracking (interletra): FontVariation con spacing sobre el DisplayLabel

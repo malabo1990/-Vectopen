@@ -544,7 +544,7 @@ func _build_ui() -> void:
 	par_lbl.add_theme_color_override("font_color", _C_MUTED)
 	par_lbl.visible = false
 	_extra_text.add_child(par_lbl)
-	var par := InspectorExtraProps.create(["text_align", "text_valign", "indent_left", "indent_right", "indent_first", "columns", "column_gap"], "ExtraParagraph")
+	var par := InspectorExtraProps.create(["text_align", "text_valign", "indent_left", "indent_right", "indent_first", "space_before", "space_after", "list_type", "list_start", "list_indent", "drop_cap", "drop_cap_chars", "drop_cap_gap", "tab_stops", "columns", "column_gap"], "ExtraParagraph")
 	par.rows_changed.connect(func(any: bool) -> void: par_lbl.visible = any)
 	_extra_text.add_child(par)
 	# dirección, idioma y funciones OpenType: poco usadas → plegadas

@@ -1,4 +1,4 @@
-# Captura de los avisos (Dynamic Island) para revisar el diseño.
+# Captura de los avisos para revisar el diseño.
 #   flatpak run --command=godot org.godotengine.Godot --path . --screen 1 -s res://tools/notice_shot.gd
 extends SceneTree
 

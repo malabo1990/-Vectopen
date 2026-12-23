@@ -309,12 +309,18 @@ static func targets(nodes: Array) -> Array:
 		_collect(n, out)
 	return out
 
+## Texto (título o párrafo): el patrón se pinta en sus letras (text_fx.gd).
+static func _is_text(n) -> bool:
+	return n is Node2D and String((n as Node).get_meta("shape_type", "")).begins_with("text_") \
+		and (n as Node).get_node_or_null("DisplayLabel") != null
+
 static func _collect(n, out: Array) -> void:
 	if not is_instance_valid(n):
 		return
 	if (n is VectorShape and not String((n as Node).get_meta("shape_type", "")).begins_with("text")) \
 			or (n is Path2D and n.get_script() and String(n.get_script().resource_path).ends_with("VectorPath.gd")) \
-			or n is Line2D:
+			or n is Line2D \
+			or _is_text(n):
 		out.append(n)
 	if n is Node2D and (String(n.get_meta("shape_type", "")) == "group" or n is VectorShape):
 		for c in (n as Node).get_children():

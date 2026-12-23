@@ -572,6 +572,54 @@ func _position_smart_visual_bar() -> void:
 				if fp.visible and _ui_mode() == "smart":
 					_place_under_bar(fp)
 
+## MEMORIA: el lateral de un modo que ya no se usa (Modern ~1250 nodos, Pro
+## ~1100) se libera RELEASE_AFTER s después de salir de él; al volver se crea
+## otra vez (~0,3 s). Alternar de modo mientras se trabaja no lo destruye.
+const RELEASE_AFTER := 180.0
+var _release_timer: Timer = null
+
+func _schedule_panel_release() -> void:
+	if not _has_unused_panels():
+		return
+	if _release_timer == null:
+		_release_timer = Timer.new()
+		_release_timer.one_shot = true
+		_release_timer.timeout.connect(release_unused_panels)
+		add_child(_release_timer)
+	if _release_timer.is_inside_tree():
+		_release_timer.start(RELEASE_AFTER)
+
+func _has_unused_panels() -> bool:
+	var mode := _ui_mode()
+	return (mode != "modern" and is_instance_valid(docked_inspector)) \
+		or (mode != "professional" and is_instance_valid(pro_studio) and not _inspector_floating)
+
+func release_unused_panels() -> void:
+	if not _has_unused_panels():
+		return
+	if Input.is_anything_pressed():   # nunca a mitad de un gesto
+		_release_timer.start(2.0)
+		return
+	var mode := _ui_mode()
+	var tools: Control = null
+	if is_instance_valid(layout_node):
+		tools = layout_node.find_child("Herramientas", true, false) as Control
+	var gone: Array[Control] = []
+	if mode != "modern" and is_instance_valid(docked_inspector):
+		gone.append(docked_inspector)
+		docked_inspector = null
+	if mode != "professional" and is_instance_valid(pro_studio) and not _inspector_floating:
+		gone.append(pro_studio)
+		pro_studio = null
+	for p in gone:
+		if p.has_method("release_tool_panels"):
+			p.release_tool_panels(tools)   # los de herramienta son de todos los modos
+		if p.get_parent():
+			p.get_parent().remove_child(p)   # el nombre queda libre ya
+		p.queue_free()
+	if is_instance_valid(_right_resizer):
+		_right_resizer.target = _right_panel()
+
 ## Crea el lateral de Pro la primera vez que hace falta.
 func _ensure_pro_studio() -> void:
 	if is_instance_valid(pro_studio):
@@ -622,6 +670,7 @@ func apply_ui_mode(mode: String) -> void:
 	if _applied_mode != "" and _applied_mode != mode:
 		_close_floating_panels()
 	_applied_mode = mode
+	_schedule_panel_release()
 	_sync_edge_resizer.call_deferred()
 	_ensure_right_resizer.call_deferred()
 
@@ -679,6 +728,8 @@ func _apply_smart_mode() -> void:
 				(btn_settings as Button).icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 				(btn_settings as Button).vertical_icon_alignment = VERTICAL_ALIGNMENT_CENTER
 				(btn_settings as Button).tooltip_text = tr("Configuración")
+				if windows_regla.has_method("_aplicar_estilo_tema"):
+					windows_regla._aplicar_estilo_tema.call_deferred()
 		var regla_h = windows_regla.get_node_or_null("regla horizontal") as Control
 		if regla_h:
 			regla_h.offset_left = 0.0
@@ -1360,6 +1411,9 @@ func _on_tool_panel_exclusivity(sp: Control) -> void:
 			other.visible = false
 	_switching_tool_panel = false
 	if not _is_docked_tool_panel(sp):
+		if _tool_panel_host() != null:
+			_dock_when_open.call_deferred(sp)
+			return
 		sp.z_index = 100
 		sp.move_to_front()
 		_align_subpanel.call_deferred(sp)
@@ -1662,7 +1716,17 @@ func _ensure_tool_panels_hosted() -> void:
 			panel = _get_tool_panel(panel_name)
 		if is_instance_valid(panel):
 			_hook_tool_panel_exclusivity(panel)
-			host.host_tool_panel(panel)
+			# RENDIMIENTO: los ocultos se acoplan al abrirse (_dock_when_open).
+			# Mover los 13 de golpe congelaba ~450 ms cada cambio de modo.
+			if panel.visible:
+				host.host_tool_panel(panel)
+
+## Panel de herramienta recién abierto en Modern: al lateral, antes de que se
+## dibuje el fotograma.
+func _dock_when_open(sp: Control) -> void:
+	var host := _tool_panel_host()
+	if host and is_instance_valid(sp) and sp.visible and host.has_method("host_tool_panel"):
+		host.host_tool_panel(sp)
 
 ## Al abrir el panel CAD, si la herramienta activa es de dibujo (Pluma Bézier,
 ## Pincel, Formas…), cambia limpiamente a Selección (o Nodos si hay un Bézier
@@ -1805,7 +1869,7 @@ func _place_floating(p: Control) -> void:
 	# crece hacia la IZQUIERDA desde el borde del lateral (si su mínimo es mayor
 	# que lo pedido, no se reparte hacia los dos lados tapando el lateral)
 	p.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	var h := minf(maxf(p.size.y, p.get_combined_minimum_size().y), free.size.y - EDGE_GAP * 2.0)
+	var h := minf(maxf(float(p.get_meta("user_height", p.size.y)), p.get_combined_minimum_size().y), free.size.y - EDGE_GAP * 2.0)
 	# Anclado a la DERECHA: el panel de efectos ensancha hacia la izquierda
 	# con el borde derecho fijo (pestaña Shader), igual que en Smart.
 	p.anchor_left = 1.0
@@ -1928,6 +1992,9 @@ func _on_request_tool_panel(panel_name: String) -> void:
 				_align_subpanel.call_deferred(want)
 		return
 	_ensure_tool_panels_hosted()
+	var asked := _get_tool_panel(panel_name)
+	if is_instance_valid(asked):
+		_tool_panel_host().host_tool_panel(asked)
 	_switching_tool_panel = true
 	for n in TOOL_PANEL_NAMES:
 		var p := _get_tool_panel(n)

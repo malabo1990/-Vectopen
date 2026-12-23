@@ -108,7 +108,6 @@ anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
 offset_top = -343.0
-offset_bottom = 19.0
 grow_horizontal = 2
 grow_vertical = 0
 size_flags_horizontal = 3
@@ -215,23 +214,6 @@ stretch_mode = 5
 [node name="VBoxContainer" type="VBoxContainer" parent="HBoxContainer/FileFlowLayout/FileLibraryPanel" unique_id=1488887158]
 layout_mode = 2
 
-[node name="ViewHeader" type="PanelContainer" parent="HBoxContainer/FileFlowLayout/FileLibraryPanel/VBoxContainer" unique_id=2200000009]
-layout_mode = 2
-theme_override_styles/panel = SubResource("StyleBoxFlat_header")
-
-[node name="ViewLabel" type="Label" parent="HBoxContainer/FileFlowLayout/FileLibraryPanel/VBoxContainer/ViewHeader" unique_id=2200000004]
-layout_mode = 2
-theme_override_colors/font_color = Color(0, 0, 0, 1)
-theme_override_font_sizes/font_size = 14
-text = "Recent Files"
-
-[node name="SearchBar" type="LineEdit" parent="HBoxContainer/FileFlowLayout/FileLibraryPanel/VBoxContainer" unique_id=2054770853]
-layout_mode = 2
-size_flags_horizontal = 3
-theme_override_colors/font_color = Color(0, 0, 0, 1)
-theme_override_styles/normal = SubResource("StyleBoxFlat_le_n")
-theme_override_styles/focus = SubResource("StyleBoxFlat_le_f")
-
 [node name="ViewBar" type="PanelContainer" parent="HBoxContainer/FileFlowLayout/FileLibraryPanel/VBoxContainer" unique_id=2200000010]
 layout_mode = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_xrivr")
@@ -267,6 +249,19 @@ theme_override_styles/hover = SubResource("StyleBoxFlat_btn_h")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_btn_w")
 text = "▲"
 
+[node name="ViewLabel" type="Label" parent="HBoxContainer/FileFlowLayout/FileLibraryPanel/VBoxContainer/ViewBar/HBoxContainer" unique_id=2200000004]
+layout_mode = 2
+theme_override_colors/font_color = Color(0, 0, 0, 1)
+theme_override_font_sizes/font_size = 14
+text = "Recent Files"
+
+[node name="SearchBar" type="LineEdit" parent="HBoxContainer/FileFlowLayout/FileLibraryPanel/VBoxContainer/ViewBar/HBoxContainer" unique_id=2054770853]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0, 0, 0, 1)
+theme_override_styles/normal = SubResource("StyleBoxFlat_le_n")
+theme_override_styles/focus = SubResource("StyleBoxFlat_le_f")
+
 [node name="detalles" type="Button" parent="HBoxContainer/FileFlowLayout/FileLibraryPanel/VBoxContainer/ViewBar/HBoxContainer" unique_id=763435211]
 layout_mode = 2
 toggle_mode = true
@@ -301,8 +296,9 @@ step = 4.0
 value = 48.0
 
 [node name="RecentFilesTree" type="Tree" parent="HBoxContainer/FileFlowLayout/FileLibraryPanel/VBoxContainer" unique_id=1826160510]
-custom_minimum_size = Vector2(200, 300)
+custom_minimum_size = Vector2(200, 80)
 layout_mode = 2
+size_flags_vertical = 3
 theme_override_colors/font_color = Color(0, 0, 0, 1)
 theme_override_colors/font_selected_color = Color(0, 0, 0, 1)
 theme_override_colors/selected_color = Color(0.82, 0.82, 0.82, 1)

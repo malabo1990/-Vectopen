@@ -464,6 +464,16 @@ func _on_header_input(ev: InputEvent) -> void:
 		user_moved = true
 		accept_event()
 
+## Abre la ventana en una categoría (id de CATEGORIES: "regla", "tema"…).
+func open_category(id: String) -> void:
+	for k in 10:   # recién creada: las páginas tardan un par de fotogramas
+		if not _cats.is_empty():
+			break
+		await get_tree().process_frame
+	for i in _cats.size():
+		if String(_cats[i][0]) == id:
+			_select_category(i)
+
 func _select_category(i: int) -> void:
 	_active_tab_index = i
 	for k in _pages.size():

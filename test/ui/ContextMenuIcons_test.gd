@@ -4,6 +4,7 @@ extends GdUnitTestSuite
 ## todas las opciones nuevas de Smart).
 
 const DIR := "res://icon/UI/menu/"
+const QuickAccessScript := preload("res://script_gdscript/ui/quick_access/quick_access.gd")
 
 func _ids(path: String, pattern: String) -> Array:
 	var src := FileAccess.get_file_as_string(path)
@@ -20,7 +21,8 @@ func _missing(ids: Array, aliases: Dictionary = {}) -> Array:
 	var miss: Array = []
 	for id in ids:
 		var f: String = DIR + String(aliases.get(id, id)) + ".svg"
-		if not ResourceLoader.exists(f):
+		# booleanas y reglas usan el icono de la tarjeta rápida (mismo que la app)
+		if not ResourceLoader.exists(f) and not ResourceLoader.exists(QuickAccessScript.icon_path(id)):
 			miss.append(id)
 	return miss
 

@@ -363,7 +363,7 @@ func test_panel_inicio_iconos_y_estilos() -> void:
 	var dup_btn := panel.get_node(_MENU + "/Duplicate") as Button
 	assert_object(dup_btn).is_not_null()
 	assert_object(dup_btn.icon).is_not_null()
-	assert_str(dup_btn.icon.resource_path).contains("copy.svg")
+	assert_str(dup_btn.icon.resource_path).contains("duplicate.svg")
 	assert_str(dup_btn.icon.resource_path).not_contains("dribbble.svg")
 
 	var name_btn := panel.get_node(_MENU + "/name") as Button
@@ -372,7 +372,7 @@ func test_panel_inicio_iconos_y_estilos() -> void:
 	var rename_btn := panel.get_node(_MENU + "/Button6") as Button
 	assert_str(rename_btn.text.strip_edges()).is_equal("Rename")
 	assert_object(rename_btn.icon).is_not_null()
-	assert_str(rename_btn.icon.resource_path).contains("pencil")
+	assert_str(rename_btn.icon.resource_path).contains("rename.svg")
 
 	# Verificar que entra al árbol e inicializa correctamente
 	add_child(panel)

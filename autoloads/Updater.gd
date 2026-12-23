@@ -3,7 +3,7 @@
 # Actualizaciones desde GitHub Releases (malabo1990/-Vectopen).
 #
 # · Al arrancar (como mucho una vez al día) mira la última release publicada.
-#   Si es más nueva que la versión instalada, avisa (cápsula de UserNotices) y
+#   Si es más nueva que la versión instalada, avisa (tarjeta de UserNotices) y
 #   emite `update_available`; la ventana del logo enseña «Descargar e instalar».
 # · `download_and_install()` baja el paquete de ESTE sistema y lo instala:
 #     Linux RPM (/opt/vectopen) → pkexec dnf install · Linux DEB → pkexec apt

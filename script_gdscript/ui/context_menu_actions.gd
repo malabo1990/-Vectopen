@@ -107,7 +107,7 @@ const NEEDS_SELECTION: Array[String] = [
 ## Actions that need two or more selected shapes.
 const NEEDS_MULTI: Array[String] = [
 	"dist_h", "dist_v", "distribute_horizontal", "distribute_vertical",
-	"boolean_union", "boolean_subtract", "boolean_intersect", "boolean_exclude", "shape_builder",
+	"boolean_union", "boolean_subtract", "boolean_intersect", "boolean_exclude", "shape_builder", "make_mask",
 	"cad_auto_constrain", "cad_distance", "cad_equal_size", "cad_symmetry"
 ]
 
@@ -209,7 +209,7 @@ static func _execute(id: String, host: Node) -> void:
 			fd.dir_selected.connect(func(d: String) -> void:
 				var pmx2 := host.get_node_or_null("/root/PluginManager")
 				if pmx2 and pmx2.api:
-					var paths: Array = pmx2.api.export_slices(d, ["png", "svg"], [1.0, 2.0])
+					var paths: Array = await load("res://script_gdscript/system/export_slices.gd").export_full(pmx2.api.artboard(), d, ["png", "svg"], [1.0, 2.0])
 					var un := host.get_node_or_null("/root/UserNotices")
 					if un and un.has_method("show_notice"):
 						un.show_notice("info", "%d archivos exportados en %s" % [paths.size(), d.get_file()])
@@ -619,6 +619,11 @@ static func _execute(id: String, host: Node) -> void:
 			if bc and bc.has_method("apply_operation"):
 				var op: String = id.replace("boolean_", "")
 				bc.apply_operation(op)
+		"toggle_rulers", "toggle_guides", "clear_guides", "ruler_settings":
+			var rg := ruler(host)
+			if rg:
+				rg.call({"toggle_rulers": "alternar_reglas", "toggle_guides": "alternar_guias",
+					"clear_guides": "quitar_guias", "ruler_settings": "abrir_ajustes"}[id])
 		"undo":
 			var hm := host.get_node_or_null("/root/HistoryManager")
 			if hm: hm.undo()
@@ -645,6 +650,14 @@ static func selection(host: Node) -> Array:
 				out.append(n)
 		return out
 	return []
+
+## La regla del lienzo (utils/regla.gd) o null.
+static func ruler(host: Node) -> Node:
+	return host.get_tree().get_first_node_in_group(&"regla_lienzo") if host.is_inside_tree() else null
+
+static func has_guides(host: Node) -> bool:
+	var r := ruler(host)
+	return r != null and r.hay_guias()
 
 static func is_enabled(id: String, host: Node) -> bool:
 	var count := selection(host).size()

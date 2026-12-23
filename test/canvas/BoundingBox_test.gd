@@ -866,31 +866,31 @@ func test_gradient_extended_types_data_and_rendering() -> void:
 	shape.fill_gradient_type = 3
 	var tex_diamond = shape._ensure_grad_tex()
 	assert_that(tex_diamond).is_not_null()
-	assert_int(tex_diamond.get_width()).is_equal(512)
+	assert_int(tex_diamond.get_width()).is_equal(256)
 
 	# Probar Box (4)
 	shape.fill_gradient_type = 4
 	var tex_box = shape._ensure_grad_tex()
 	assert_that(tex_box).is_not_null()
-	assert_int(tex_box.get_width()).is_equal(512)
+	assert_int(tex_box.get_width()).is_equal(256)
 
 	# Probar Spiral (5)
 	shape.fill_gradient_type = 5
 	var tex_spiral = shape._ensure_grad_tex()
 	assert_that(tex_spiral).is_not_null()
-	assert_int(tex_spiral.get_width()).is_equal(512)
+	assert_int(tex_spiral.get_width()).is_equal(256)
 
 	# Probar Reflected (6)
 	shape.fill_gradient_type = 6
 	var tex_reflected = shape._ensure_grad_tex()
 	assert_that(tex_reflected).is_not_null()
-	assert_int(tex_reflected.get_width()).is_equal(512)
+	assert_int(tex_reflected.get_width()).is_equal(256)
 
 	# Probar Circle / Radial Euclidiano (1)
 	shape.fill_gradient_type = 1
 	var tex_circle = shape._ensure_grad_tex()
 	assert_that(tex_circle).is_not_null()
-	assert_int(tex_circle.get_width()).is_equal(512)
+	assert_int(tex_circle.get_width()).is_equal(256)
 
 func test_gradient_alt_drag_duplicates_stop() -> void:
 	var root: Node2D = auto_free(Node2D.new())

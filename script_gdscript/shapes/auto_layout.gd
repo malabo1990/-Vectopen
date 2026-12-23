@@ -35,6 +35,8 @@ const DEFAULTS := {
 	"columns": 3,
 	"grid_tracks": "equal",    # "equal" | "auto" | patrón fr p.ej. "1fr 2fr 1fr"
 	"wrap_width": 600.0,
+	"size_w": 0.0,             # ancho / alto propios del contenedor (0 = automático)
+	"size_h": 0.0,
 	"auto": true,
 }
 
@@ -63,7 +65,103 @@ static func params(g: Node) -> Dictionary:
 	var p := DEFAULTS.duplicate()
 	if is_instance_valid(g):
 		p.merge(g.get_meta(META, {}) as Dictionary, true)
+	if float(p["size_w"]) > 0.0 and String(p["mode"]) == "wrap":
+		# con ancho propio, la línea salta donde acaba el contenedor
+		var ep := effective_padding(p)
+		p["wrap_width"] = maxf(10.0, float(p["size_w"]) - ep.w - ep.y)
 	return p
+
+## Hueco interior FIJO del contenedor; 0 en un eje = automático.
+static func fixed_inner(p: Dictionary, bg: Node2D) -> Vector2:
+	var ep := effective_padding(p)
+	var pads := Vector2(ep.w + ep.y, ep.x + ep.z)
+	if bg and not bool(p["auto"]):
+		return (box(bg).size - pads).max(Vector2.ZERO)
+	var f := Vector2.ZERO
+	if float(p["size_w"]) > 0.0:
+		f.x = maxf(1.0, float(p["size_w"]) - pads.x)
+	if float(p["size_h"]) > 0.0:
+		f.y = maxf(1.0, float(p["size_h"]) - pads.y)
+	return f
+
+# ── tamaño del contenedor (arrastrar sus bordes, W/H del inspector) ──────────
+## Caja exterior: la del fondo o, sin él, la de los elementos con sus márgenes.
+static func outer_box(g: Node2D) -> Rect2:
+	var bg := background(g)
+	if bg:
+		return box(bg)
+	var r := items_box(g)
+	var ep := effective_padding(params(g))
+	return Rect2(r.position - Vector2(ep.w, ep.x), r.size + Vector2(ep.w + ep.y, ep.x + ep.z))
+
+static func items_box(g: Node2D) -> Rect2:
+	var r := Rect2()
+	var its := items(g)
+	for i in its.size():
+		r = box(its[i]) if i == 0 else r.merge(box(its[i]))
+	return r
+
+## Foto para deshacer: ajustes, fondo, y sitio y tamaño de cada elemento.
+static func capture(g: Node2D) -> Dictionary:
+	var kids: Array = []
+	for c in g.get_children():
+		if c is Node2D and not _skip(c):
+			kids.append([c, (c as Node2D).position, c.get("size") if _resizable(c) else null, (c.get_meta(NAT_META) as Dictionary) if c.has_meta(NAT_META) else null])
+	var bg := background(g)
+	return {"meta": (g.get_meta(META) as Dictionary).duplicate(true), "bg": bg, "kids": kids,
+		"outer": outer_box(g), "sel": box(bg) if bg else items_box(g)}
+
+static func restore(g: Node2D, st: Dictionary, keep_bg := false) -> void:
+	var cur := background(g)
+	var want = st["bg"]
+	if not keep_bg and cur != want:
+		if cur:
+			g.remove_child(cur)
+		if is_instance_valid(want) and want.get_parent() == null:
+			g.add_child(want)
+			g.move_child(want, 0)
+	for k in st["kids"]:
+		var n = k[0]
+		if not is_instance_valid(n) or n.get_parent() != g:
+			continue
+		if k[2] is Vector2 and n.get("size") != k[2]:
+			_set_size(n, k[2])
+		if k[3] == null:
+			n.remove_meta(NAT_META)
+		else:
+			n.set_meta(NAT_META, (k[3] as Dictionary).duplicate(true))
+		_move(n, (k[1] as Vector2) - n.position)
+	g.set_meta(META, (st["meta"] as Dictionary).duplicate(true))
+	apply(g)
+
+## Lleva el contenedor a la caja `want` partiendo de la foto `st`. Nunca queda
+## menor que su contenido; `anchor` (0..1 por eje) es el punto que no se mueve.
+static func resize_to(g: Node2D, st: Dictionary, want: Rect2, anchor: Vector2) -> void:
+	var o: Rect2 = st["outer"]
+	var ch := [absf(want.size.x - o.size.x) >= 0.5, absf(want.size.y - o.size.y) >= 0.5]
+	if not ch[0] and not ch[1] and want.position.is_equal_approx(o.position):
+		restore(g, st)
+		return
+	restore(g, st, true)
+	var bg := ensure_background(g)
+	var p: Dictionary = (st["meta"] as Dictionary).duplicate(true)
+	p.erase("size_prev")
+	if not bool(p.get("auto", true)):
+		p["auto"] = true   # tamaño fijo antiguo: pasa a ancho y alto propios
+		p["size_w"] = o.size.x
+		p["size_h"] = o.size.y
+	if ch[0]:
+		p["size_w"] = maxf(1.0, roundf(want.size.x))
+	if ch[1]:
+		p["size_h"] = maxf(1.0, roundf(want.size.y))
+	g.set_meta(META, p)
+	_move(bg, o.position - box(bg).position)
+	apply(g)
+	var real := box(bg)
+	var pos := want.position + (want.size - real.size) * anchor
+	if not pos.is_equal_approx(real.position):
+		_move(bg, pos - real.position)
+		apply(g)
 
 static func item_params(c: Node) -> Dictionary:
 	var p := ITEM_DEFAULTS.duplicate()
@@ -116,10 +214,41 @@ static func _resize_main(n: Node2D, axis: int, cur: float, s: float) -> void:
 	if not _resizable(n) or absf(cur - s) < 0.01 or cur <= 0.0 or s < 1.0:
 		return
 	var sz: Vector2 = n.get("size")
+	var own: float = sz[axis]
 	sz[axis] = maxf(1.0, sz[axis] + (s - cur))
+	_set_size(n, sz)
+	var nat: Dictionary = (n.get_meta(NAT_META, {}) as Dictionary).duplicate()
+	var k: String = "xy"[axis]
+	var had = nat.get(k)
+	nat[k] = [had[0] if had is Array and absf(float(had[1]) - own) < 0.02 else own, sz[axis]]
+	n.set_meta(NAT_META, nat)
+
+## Tamaño PROPIO de un elemento que el contenedor estira o limita: {eje: [propio,
+## puesto]}. Así, al deshacer o quitar «estirar», «llenar», mínimo o máximo,
+## recupera el suyo (2026-12-23: se quedaba con el estirado).
+const NAT_META := "layout_nat"
+
+static func _set_size(n: Node2D, sz: Vector2) -> void:
 	n.set("size", sz)
 	if n.has_method("set_doc_extent"):
 		n.set_doc_extent(DVec2.from_v2(sz))
+
+## Cada elemento vuelve a su tamaño propio antes de colocar. Si alguien lo
+## cambió a mano entretanto, ese es ahora el propio.
+static func _to_natural(its: Array) -> void:
+	for n in its:
+		if not n.has_meta(NAT_META) or not _resizable(n):
+			continue
+		var nat: Dictionary = n.get_meta(NAT_META)
+		n.remove_meta(NAT_META)
+		var sz: Vector2 = n.get("size")
+		var to := sz
+		for i in 2:
+			var v = nat.get("xy"[i])
+			if v is Array and v.size() == 2 and absf(float(v[1]) - sz[i]) < 0.02:
+				to[i] = float(v[0])
+		if to != sz:
+			_set_size(n, to)
 
 # ── relleno y trazo del contenedor (en su caja de fondo) ─────────────────────
 const BG_PROPS := ["fill_color", "fill_paint", "stroke_color", "stroke_paint", "stroke_width",
@@ -128,7 +257,10 @@ const _BG_DEFAULTS := {"fill_color": Color(1, 1, 1, 0), "stroke_color": Color(0,
 	"stroke_width": 0.0, "corner_radius": 0.0}
 
 static func bg_prop(prop: String) -> bool:
-	return prop in BG_PROPS
+	# TODO el trazo va al fondo: tipo, guiones, unión, extremos, perfil…
+	# (2026-12-22: antes solo color, grosor, posición y estilo; el resto se
+	# guardaba en el grupo y no hacía nada).
+	return prop in BG_PROPS or prop.begins_with("stroke_") or prop.begins_with("corner_style")
 
 static func bg_default(prop: String) -> Variant:
 	match prop:
@@ -226,7 +358,7 @@ static func background(g: Node) -> Node2D:
 
 # ── colocar ──────────────────────────────────────────────────────────────────
 ## Mínimo / máximo y flex-grow proporcional en el eje principal (fila / columna).
-static func _constrain_main(its: Array, main: int, fixed: Vector2, gap: float, margins: Array) -> void:
+static func _constrain_main(its: Array, main: int, fixed: Vector2, gap: float, margins: Array, sized := false) -> void:
 	var grows: Array = []
 	var grow_sum := 0.0
 	var fixed_total := 0.0
@@ -253,7 +385,9 @@ static func _constrain_main(its: Array, main: int, fixed: Vector2, gap: float, m
 	var gaps_total := gap * maxf(its.size() - 1, 0)
 	var avail_for_grows := fixed[main] - fixed_total - gaps_total
 	if avail_for_grows <= 0.0:
-		return
+		if not sized:
+			return
+		avail_for_grows = 1.0
 	for triple in grows:
 		var it: Node2D = triple[0]
 		var w: float = triple[1]
@@ -313,12 +447,10 @@ static func compute_grid_metrics(g: Node2D) -> Dictionary:
 	var ep := effective_padding(p)
 	var bg := background(g)
 	var origin: Vector2 = p.get("origin", Vector2.ZERO) if p.get("origin") is Vector2 else Vector2.ZERO
-	var fixed := Vector2.ZERO
+	var fixed := fixed_inner(p, bg)
+	var sized := bool(p["auto"]) and fixed != Vector2.ZERO
 	if bg:
-		var bb := box(bg)
-		origin = bb.position
-		if not bool(p["auto"]):
-			fixed = (bb.size - Vector2(ep.w + ep.y, ep.x + ep.z)).max(Vector2.ZERO)
+		origin = box(bg).position
 	var boxes: Array = []
 	for it in its:
 		boxes.append((box(it) as Rect2).grow(float(item_params(it)["margin"])))
@@ -338,6 +470,16 @@ static func compute_grid_metrics(g: Node2D) -> Dictionary:
 	# 1. Calcular anchos y altos base por pista según contenido
 	for i in boxes.size():
 		var r: Rect2 = boxes[i]
+		if sized:
+			# lo que se estira a la celda no impide encoger la rejilla
+			var ipz := item_params(its[i])
+			var al := String(ipz.get("align_self", "auto"))
+			var st_all: bool = (al if al != "auto" else String(p["cross"])) == "stretch"
+			if _resizable(its[i]):
+				if fixed.x > 0.0 and (st_all or bool(ipz.get("fill", false))):
+					r.size.x = 8.0
+				if fixed.y > 0.0 and st_all:
+					r.size.y = 8.0
 		var cl: Dictionary = cells[i]
 		var c0 := int(cl["col"])
 		var r0 := int(cl["row"])
@@ -365,13 +507,13 @@ static func compute_grid_metrics(g: Node2D) -> Dictionary:
 				col_w[ci] = unit * weights[ci]
 		else:
 			for ci in cols:
-				col_w[ci] = maxf(10.0, base_total * (weights[ci] / maxf(wsum, 0.001)))
+				col_w[ci] = maxf(col_w[ci] if sized else 10.0, base_total * (weights[ci] / maxf(wsum, 0.001)))
 	elif tracks_spec.strip_edges().to_lower() == "equal":
 		var max_cw := 0.0
 		for w in col_w:
 			max_cw = maxf(max_cw, w)
 		if fixed.x > 0.0:
-			max_cw = maxf(10.0, (fixed.x - cgap * float(cols - 1)) / float(cols))
+			max_cw = maxf(max_cw if sized else 10.0, (fixed.x - cgap * float(cols - 1)) / float(cols))
 		col_w.fill(max_cw)
 	elif fixed.x > 0.0:
 		# "auto" con tamaño fijo: reparte el sobrante equitativamente
@@ -386,7 +528,8 @@ static func compute_grid_metrics(g: Node2D) -> Dictionary:
 	if fixed.y > 0.0 and rows > 0:
 		var avail_h := maxf(10.0, (fixed.y - rgap * float(rows - 1)) / float(rows))
 		if String(p.get("cross", "start")) == "stretch":
-			row_h.fill(avail_h)
+			for ri in rows:
+				row_h[ri] = maxf(row_h[ri], avail_h) if sized else avail_h
 		else:
 			var sum_h := rgap * float(rows - 1)
 			for h in row_h:
@@ -440,17 +583,16 @@ static func apply(g: Node2D) -> void:
 	var rgap := effective_row_gap(p)
 	var mode := String(p["mode"])
 	var origin: Vector2 = p.get("origin", Vector2.ZERO) if p.get("origin") is Vector2 else Vector2.ZERO
-	var fixed := Vector2.ZERO
+	var fixed := fixed_inner(p, bg)
+	var sized := bool(p["auto"]) and fixed != Vector2.ZERO
 	if bg:
-		var bb := box(bg)
-		origin = bb.position
-		if not bool(p["auto"]):
-			fixed = (bb.size - Vector2(ep.w + ep.y, ep.x + ep.z)).max(Vector2.ZERO)
+		origin = box(bg).position
 	var margins: Array = []
 	for it in its:
 		margins.append(float(item_params(it)["margin"]))
+	_to_natural(its)
 	if mode == "row" or mode == "column":
-		_constrain_main(its, 0 if mode == "row" else 1, fixed, gap, margins)
+		_constrain_main(its, 0 if mode == "row" else 1, fixed, gap, margins, sized)
 	var boxes: Array = []
 	for i in its.size():
 		boxes.append((box(its[i]) as Rect2).grow(float(margins[i])))
@@ -468,6 +610,12 @@ static func apply(g: Node2D) -> void:
 			total += gap * maxf(boxes.size() - 1, 0)
 			var avail_main: float = fixed[main] if fixed[main] > 0.0 else total
 			var avail_cross: float = fixed[cross] if fixed[cross] > 0.0 else cross_max
+			if sized and fixed[cross] > 0.0:
+				# lo que no se estira no se sale del contenedor
+				for i in boxes.size():
+					var al0 := String(item_params(its[i]).get("align_self", "auto"))
+					if (al0 if al0 != "auto" else String(p["cross"])) != "stretch" or not _resizable(its[i]):
+						avail_cross = maxf(avail_cross, (boxes[i] as Rect2).size[cross])
 			var cursor := 0.0
 			var extra := maxf(avail_main - total, 0.0)
 			var step_gap := gap
@@ -617,6 +765,20 @@ static func apply(g: Node2D) -> void:
 					x += r.size.x + step_g
 				y += lh_val + rgap
 			content = Vector2(widest, maxf(0.0, y - rgap))
+			if sized and fixed.y > content.y:
+				# alto de sobra: las filas se alinean juntas arriba, centro o abajo
+				var oy2: float = {"center": 0.5, "end": 1.0}.get(String(p["cross"]), 0.0) * (fixed.y - content.y)
+				for i in placed.size():
+					placed[i] += Vector2(0.0, oy2)
+	if sized:
+		# ancho / alto propios, pero nunca menos que lo que hay dentro
+		var ext := Vector2.ZERO
+		for i in placed.size():
+			ext = ext.max((placed[i] as Vector2) + (boxes[i] as Rect2).size)
+		if fixed.x > 0.0:
+			content.x = maxf(fixed.x, ext.x)
+		if fixed.y > 0.0:
+			content.y = maxf(fixed.y, ext.y)
 	var start := origin + Vector2(ep.w, ep.x)
 	for i in its.size():
 		_move(its[i], start + placed[i] - (boxes[i] as Rect2).position)
@@ -665,6 +827,55 @@ static func reorder_item(child: Node2D, delta: int) -> bool:
 				g.move_child(child, old_idx)
 				apply(g))
 	return true
+
+## Soltar `moved` (elementos del mismo contenedor) en `at` (coordenadas del
+## contenedor): cambian de orden según dónde caen, en un paso de deshacer.
+## Fuera del contenedor, o en el mismo sitio, vuelven a su lugar sin paso.
+static func drop_items(g: Node2D, moved: Array, at: Vector2) -> void:
+	var p := params(g)
+	var order := items(g)
+	var area := outer_box(g) if background(g) else Rect2()
+	var vis := order.duplicate()
+	if bool(p.get("reverse", false)):
+		vis.reverse()
+	var rest: Array = vis.filter(func(n) -> bool: return not moved.has(n))
+	var after := order
+	if area.size == Vector2.ZERO:
+		for i in rest.size():
+			area = box(rest[i]) if i == 0 else area.merge(box(rest[i]))
+		var ep := effective_padding(p)
+		area = area.grow(maxf(40.0, maxf(maxf(ep.x, ep.y), maxf(ep.z, ep.w))))
+	if area.has_point(at) and not rest.is_empty():
+		var idx := rest.size()
+		var mode := String(p["mode"])
+		for i in rest.size():
+			var b: Rect2 = box(rest[i])
+			var here: bool
+			if mode == "row":
+				here = at.x < b.get_center().x
+			elif mode == "column":
+				here = at.y < b.get_center().y
+			else:
+				here = at.y < b.position.y or (at.y <= b.end.y and at.x < b.get_center().x)
+			if here:
+				idx = i
+				break
+		var nv: Array = rest.slice(0, idx) + vis.filter(func(n) -> bool: return moved.has(n)) + rest.slice(idx)
+		if bool(p.get("reverse", false)):
+			nv.reverse()
+		after = nv
+	if after == order:
+		apply(g)
+		return
+	var slots: Array = order.map(func(n) -> int: return n.get_index())
+	var put := func(l: Array) -> void:
+		if not is_instance_valid(g):
+			return
+		for i in l.size():
+			if is_instance_valid(l[i]) and l[i].get_parent() == g:
+				g.move_child(l[i], mini(slots[i], g.get_child_count() - 1))
+		apply(g)
+	_commit("Contenedor · reordenar", put.bind(after), put.bind(order))
 
 # ── crear / ajustes / quitar ─────────────────────────────────────────────────
 static func make(g: Node2D, opts: Dictionary = {}, bg_rect: Node2D = null) -> void:
@@ -719,7 +930,7 @@ static func _snapshot(g: Node) -> Array:
 	var out: Array = []
 	for c in g.get_children():
 		if c is Node2D:
-			out.append([c, (c as Node2D).position, (c as VectorRectangle).size if c is VectorRectangle else Vector2.ZERO, c.get_index()])
+			out.append([c, (c as Node2D).position, c.get("size") if _resizable(c) else Vector2.ZERO, c.get_index()])
 	return out
 
 static func _restore(snap: Array) -> void:
@@ -727,18 +938,29 @@ static func _restore(snap: Array) -> void:
 		var n: Node2D = s[0]
 		if not is_instance_valid(n):
 			continue
-		if n is VectorRectangle and s[2] != Vector2.ZERO:
-			(n as VectorRectangle).size = s[2]
+		if s[2] != Vector2.ZERO:
+			_set_size(n, s[2])
+			n.remove_meta(NAT_META)
 		_move(n, (s[1] as Vector2) - n.position)
 		if n.get_parent():
 			n.get_parent().move_child(n, mini(int(s[3]), n.get_parent().get_child_count() - 1))
 
 static func release(g: Node2D) -> void:
 	var p: Dictionary = (g.get_meta(META) as Dictionary).duplicate()
+	var nats: Array = []
+	for c in g.get_children():
+		if c.has_meta(NAT_META):
+			nats.append([c, (c.get_meta(NAT_META) as Dictionary).duplicate(true)])
 	_commit("Contenedor · quitar", func() -> void:
 		g.remove_meta(META)
+		for k in nats:
+			if is_instance_valid(k[0]):
+				k[0].remove_meta(NAT_META)
 		g.remove_from_group(GROUP), func() -> void:
 		g.set_meta(META, p.duplicate())
+		for k in nats:
+			if is_instance_valid(k[0]):
+				k[0].set_meta(NAT_META, (k[1] as Dictionary).duplicate(true))
 		g.add_to_group(GROUP)
 		apply(g))
 
@@ -790,7 +1012,9 @@ static func read_prop(n: Node, prop: String) -> Variant:
 			return effective_row_gap(p)
 		"columns":
 			return float(p[k])
-		"auto", "pad_individual", "reverse":
+		"auto":
+			return bool(p[k]) and float(p["size_w"]) <= 0.0 and float(p["size_h"]) <= 0.0
+		"pad_individual", "reverse":
 			return bool(p[k])
 	return String(p[k])
 
@@ -841,9 +1065,32 @@ static func write_prop(n: Node, prop: String, value: Variant) -> void:
 				p["pad_top"] = base; p["pad_right"] = base; p["pad_bottom"] = base; p["pad_left"] = base
 		"wrap_width":
 			p[k] = maxf(10.0, float(value))
+			if float(p.get("size_w", 0.0)) > 0.0:
+				var epw := effective_padding(params(n))
+				p["size_w"] = float(p[k]) + epw.w + epw.y
 		"columns":
 			p[k] = clampi(int(round(float(value))), 1, 64)
-		"auto", "reverse":
+		"auto":
+			# Automático olvida el ancho y alto propios (se guardan para que
+			# deshacer, o volver a pulsar, los recupere).
+			if bool(value):
+				var prev := [float(p.get("size_w", 0.0)), float(p.get("size_h", 0.0))]
+				if not bool(p.get("auto", true)) and background(n):
+					var bs := box(background(n)).size
+					prev = [bs.x, bs.y]
+				if prev[0] > 0.0 or prev[1] > 0.0:
+					p["size_prev"] = prev
+				p.erase("size_w")
+				p.erase("size_h")
+				p["auto"] = true
+			elif p.get("size_prev") is Array:
+				p["size_w"] = p["size_prev"][0]
+				p["size_h"] = p["size_prev"][1]
+				p.erase("size_prev")
+				p["auto"] = true
+			elif float(p.get("size_w", 0.0)) <= 0.0 and float(p.get("size_h", 0.0)) <= 0.0:
+				p["auto"] = false
+		"reverse":
 			p[k] = bool(value)
 		_:
 			p[k] = String(value)

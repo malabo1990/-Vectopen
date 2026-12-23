@@ -564,6 +564,12 @@ func _handle_keyboard(event: InputEventKey) -> void:
 		get_viewport().set_input_as_handled()
 		return
 
+	for ruler_action in ["toggle_rulers", "toggle_guides"]:
+		if VectopenInput.is_action_exact(event, ruler_action):
+			ContextMenuActions.execute(ruler_action, self)
+			get_viewport().set_input_as_handled()
+			return
+
 	if VectopenInput.is_action_triggered(event, "canvas_zoom_in"):
 		if not is_canvas_zoom_paused():
 			zoom_at_point(1.2, get_global_mouse_position())
@@ -957,10 +963,22 @@ func _initialize_smart_cursor() -> void:
 	call_deferred("_connect_gui_input")
 
 
-func _on_cursor_changed(_shape: int, _color: Color, _animation: int, _size: float) -> void:
+var _last_cursor_key: Array = []
+
+func _on_cursor_changed(shape: int, color: Color, animation: int, _size: float) -> void:
 	"""
 	Maneja el cambio de estado del cursor.
 	"""
+	# SmartCursor emite esta señal en CADA fotograma por su «pulso» (solo
+	# cambia el tamaño). Repintar el lienzo, o tocar los parámetros del
+	# material (el motor lo cuenta como cambio y vuelve a dibujar aunque el
+	# material no se use), lo redibujaba 30 veces por segundo en reposo
+	# (~25-50 % de un núcleo sin tocar nada). El lienzo no dibuja el cursor:
+	# solo se actualiza si cambia la forma, el color o el tipo.
+	var key: Array = [shape, color, animation]
+	if key == _last_cursor_key:
+		return
+	_last_cursor_key = key
 	_update_cursor_material()
 	queue_redraw()
 

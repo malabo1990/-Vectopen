@@ -52,15 +52,26 @@ static func fit_length(
 	if font == null:
 		font = ThemeDB.fallback_font
 	var lines: Array = []
+	var gap := 0.0   # espacio entre párrafos
 	if label is WorldTextLabel:
 		var wl := label as WorldTextLabel
 		var iw := wl.indent_world()
 		lines = wl._wrap_lines(font, font_size, width, maxf(0.0, iw.x), maxf(0.0, iw.y), iw.z, text)
+		gap = wl.para_gap_world()
 	else:
 		lines = _wrap_line_starts(text, font, font_size, width)
 	var line_h: float = font.get_height(font_size) + line_spacing
 	if line_h <= 0.0:
 		line_h = 20.0
+	if gap > 0.0:
+		var y := 0.0
+		for i in lines.size():
+			if i > 0 and bool(lines[i].get("first", false)):
+				y += gap
+			y += line_h
+			if i > 0 and y > height + line_spacing + 0.01:
+				return int(lines[i]["start"])
+		return text.length()
 	var max_lines: int = maxi(1, int(floor((height + line_spacing) / line_h)))
 	if lines.size() <= max_lines:
 		return text.length()
@@ -197,6 +208,8 @@ static func _clear_link(node: Node2D, key: String) -> void:
 	for k in [key, key + "_id"]:
 		if node.has_meta(k):
 			node.remove_meta(k)
+	if key == "prev_paragraph" and (node.has_meta("list_base") or node.has_meta("list_cont")):
+		_set_list_offset(node, "", 0)   # ya no sigue la cuenta de otro marco
 
 ## Identificador estable del marco (sobrevive a renombrar/mover/recargar;
 ## la ruta guardada en "next_paragraph" se rompía al renombrar).
@@ -341,7 +354,12 @@ static func reflow_chain(head: Node2D) -> void:
 			pos = story_text.length()
 			continue
 
-		var cut := fit_length(remaining_text, font, font_size, w, h, line_spacing, display_label)
+		_set_list_offset(frame, story_text, start)
+		# El motor que dibuja dice cuánto cabe. Antes se calculaba con la
+		# etiqueta (líneas de 37 px en vez de 24): un tercio del marco vacío.
+		var cut := TextCore.fit_in_frame(frame, story_text, start, story_runs, w, h)
+		if cut < 0:
+			cut = fit_length(remaining_text, font, font_size, w, h, line_spacing, display_label)
 		var fits_text := _rstrip_ws(remaining_text.substr(0, cut))
 		var overflow_text := remaining_text.substr(cut)
 
@@ -357,6 +375,26 @@ static func reflow_chain(head: Node2D) -> void:
 		frame.set_meta("overflow_text", overflow_text)
 		_sync_frame_label(frame, fits_text, w, h)
 		pos = start + cut
+
+## Listas: el marco sigue la cuenta del anterior y, si empieza a mitad de un
+## párrafo, ese trozo no lleva marca.
+static func _set_list_offset(frame: Node2D, story: String, start: int) -> void:
+	var before := story.substr(0, start)
+	var cont := start > 0 and before.rfind("\n") < before.length() - 1 \
+			and before.substr(before.rfind("\n") + 1).strip_edges() != ""
+	var n := 0
+	for par in before.split("\n"):
+		if par.strip_edges() != "":
+			n += 1
+	if n == 0:
+		frame.remove_meta("list_base")
+	else:
+		frame.set_meta("list_base", n)
+	if cont:
+		frame.set_meta("list_cont", true)
+	else:
+		frame.remove_meta("list_cont")
+	TextCore.apply_paragraph_spacing(frame, frame.get_node_or_null("VectorRichText"))
 
 ## Sincroniza el DisplayLabel y MultiLineEdit del marco sin alterar su bbox fijo
 static func _sync_frame_label(frame: Node2D, text: String, w: float, h: float) -> void:

@@ -120,8 +120,11 @@ func _ready() -> void:
 	visibility_changed.connect(func() -> void:
 		if visible:
 			sync())
-	_apply_theme()
-	sync()
+	if is_visible_in_tree():
+		_apply_theme()
+		sync()
+	else:
+		set_meta("_theme_dirty", true)   # oculto: se pinta al abrirse (ARRANQUE)
 
 ## Margen que el panel deja siempre libre hasta el borde inferior.
 const BOTTOM_GAP := 16.0

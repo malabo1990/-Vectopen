@@ -265,7 +265,7 @@ func wants_click_at(gm: Vector2) -> bool:
 	_tbh.table = TableHandles.target(selected_shapes)
 	if _tbh.table != null and not _tbh.hit(gm, z).is_empty():
 		return true
-	_lyh.layout = LayoutHandles.target(selected_shapes)
+	_lyh.layout = _layout_handles_target()
 	if _lyh.layout != null and _lyh.hit(gm, z) != "":
 		return true
 	_shh.shape = ShapeHandles.target(selected_shapes)
@@ -302,8 +302,13 @@ func wants_click_at(gm: Vector2) -> bool:
 const LayoutHandles = preload("res://script_gdscript/tools/move/layout_handles.gd")
 var _lyh := LayoutHandles.new()
 
+## Con la línea del degradado en pantalla no salen los tiradores de margen: el
+## izquierdo caía justo encima del punto inicial y se llevaba el arrastre.
+func _layout_handles_target() -> Node2D:
+	return null if is_gradient_mode else LayoutHandles.target(selected_shapes)
+
 func _layout_input(event: InputEvent, gm: Vector2) -> bool:
-	_lyh.layout = LayoutHandles.target(selected_shapes)
+	_lyh.layout = _layout_handles_target()
 	if _lyh.layout == null:
 		if _lyh.drag != "":
 			_lyh.cancel()
@@ -336,7 +341,7 @@ func _layout_input(event: InputEvent, gm: Vector2) -> bool:
 		var hv := _lyh.hit(gm, z)
 		if hv != _lyh.hover:
 			_lyh.hover = hv
-			Input.set_default_cursor_shape((Input.CURSOR_HSIZE if (hv == "pad" or _lyh._main() == 0) else Input.CURSOR_VSIZE) if hv != "" else Input.CURSOR_ARROW)
+			Input.set_default_cursor_shape((Input.CURSOR_HSIZE if _lyh.is_horizontal(hv) else Input.CURSOR_VSIZE) if hv != "" else Input.CURSOR_ARROW)
 			canvas.queue_redraw()
 	return false
 
@@ -854,7 +859,7 @@ func draw_preview(c: Node2D) -> void:
 	_lth.light = LightHandles.target(selected_shapes)
 	if _lth.light != null:
 		_lth.draw(c, _view_zoom())
-	_lyh.layout = LayoutHandles.target(selected_shapes)
+	_lyh.layout = _layout_handles_target()
 	if _lyh.layout != null:
 		_lyh.draw(c, _view_zoom())
 	_shh.shape = ShapeHandles.target(selected_shapes)

@@ -29,12 +29,14 @@ func _live_selection() -> Array[Node2D]:
 	# propias asas y medida (antes: recuadro de 40×40 en su esquina).
 	var res: Array[Node2D] = []
 	for n in out:
-		# los ya borrados pasan tal cual (el resto del script ya los descarta);
-		# `is` sobre un objeto liberado es un error
-		if not is_instance_valid(n) or not (n is ArtboardEditor):
+		# Los ya borrados NO pasan: añadir un objeto liberado a una lista tipada
+		# tumba la versión exportada (SIGSEGV al abrir otro archivo, 2026-12-21;
+		# el editor solo avisa).
+		if is_instance_valid(n) and not (n is ArtboardEditor):
 			res.append(n)
 	return res
 var target_node: Node2D = null # SOLUCIÓN AL CRASH: Satisface la verificación del controlador externo
+const _LayoutRef = preload("res://script_gdscript/shapes/auto_layout.gd")
 var _is_dragging_canvas_area: bool = false
 var _pool_initialized: bool = false
 
@@ -706,6 +708,12 @@ func _connect_handle_signals() -> void:
 func _on_handle_gui_input(event: InputEvent, handle_code: String) -> void:
 	if not is_instance_valid(move_tool_reference):
 		return
+	# Un punto del degradado encima de este tirador (en el borde de la caja)
+	# manda: antes el arrastre cambiaba el tamaño y el punto no se movía.
+	if event is InputEventMouse and has_gradient_annotator() and (_annotator_drag_mode != "" \
+			or _hit_gradient_annotator(_get_annotator_mouse_local(event), _zoom_comp(_get_zoom_scale())).get("hit", "none") in ["start", "end", "rot", "stop"]):
+		if _handle_annotator_input(event):
+			return
 
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
@@ -843,6 +851,12 @@ func _sincronizar_dimensiones_en_canvas() -> void:
 			_grad_target = shape
 		elif shape is Line2D:
 			_grad_target = BrushStrokeRender.attach(shape)
+		elif TextGradient.is_text(shape):
+			if _text_grad == null or _text_grad.shape != shape:
+				_text_grad = TextGradient.new(shape)
+			_grad_target = _text_grad
+		elif _LayoutRef.is_layout(shape) and _LayoutRef.background(shape) is VectorShape:
+			_grad_target = _LayoutRef.background(shape)   # contenedor: el de su fondo
 		else:
 			_grad_target = null
 	else:
@@ -1201,6 +1215,10 @@ func _hit_selected_geometry(gm: Vector2) -> bool:
 	for s in sel:
 		if not is_instance_valid(s) or not (s is Node2D):
 			continue
+		# Contenedor: toda su caja lo coge, aunque el fondo sea transparente
+		var lbg: Node2D = _LayoutRef.background(s) if _LayoutRef.is_layout(s) else null
+		if lbg and _LayoutRef.box(lbg).has_point((s as Node2D).to_local(gm)):
+			return true
 		if move_tool_reference.has_method("_es_grupo_movetool") and move_tool_reference._es_grupo_movetool(s):
 			if move_tool_reference.has_method("_rama_contiene_punto") and move_tool_reference._rama_contiene_punto(s, gm):
 				return true
@@ -1491,6 +1509,9 @@ var is_gradient_tool_active: bool = false
 ## trazo de pincel (Line2D), su render (brush_stroke_render.gd), que expone la
 ## misma API. Sin tipo: son clases distintas.
 var _grad_target = null
+const TextGradient = preload("res://script_gdscript/text/text_gradient.gd")
+## El del texto seleccionado (se conserva: guarda el degradado en edición).
+var _text_grad = null
 
 func is_gradient_active() -> bool:
 	if is_instance_valid(move_tool_reference) and "is_gradient_mode" in move_tool_reference:

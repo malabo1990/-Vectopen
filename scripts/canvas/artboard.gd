@@ -677,14 +677,14 @@ func render_to_image(img_scale: float = 1.0, transparent: bool = false, only: Ar
 		artboard_copy.add_child(bg)
 	var Ser = load("res://scripts/canvas/canvas_serializer.gd")
 	var elements: Array = []
+	var ER = load("res://script_gdscript/system/export_raster.gd")
 	if not only.is_empty():
-		for n in only:
-			if is_instance_valid(n) and n.get_parent() == self:
-				var e: Dictionary = Ser._serialize_element(n)
-				if not e.is_empty():
-					elements.append(e)
+		for n in only:   # también objetos dentro de grupos (antes salían vacíos)
+			if is_instance_valid(n) and is_ancestor_of(n):
+				ER.add_copy(artboard_copy, n, self)
 	else:
 		elements = dormant_content() if is_dormant else Ser.serialize_elements(self)
+		elements = elements.filter(func(e) -> bool: return not e.has("export_slice"))   # sectores
 	Ser.instantiate_elements(artboard_copy, elements)
 	if only.is_empty():   # página maestra debajo del contenido (informe §5)
 		load("res://script_gdscript/shapes/master_pages.gd").attach_to_copy(self, artboard_copy)
@@ -702,14 +702,19 @@ func render_to_image(img_scale: float = 1.0, transparent: bool = false, only: Ar
 				# VAL-25: los textos de la copia ajustan su nitidez solo si los
 				# ve la cámara del lienzo; aquí se fija a la escala del PNG
 				# (si no, los que estaban fuera de pantalla salían borrosos).
-				for lb in artboard_copy.find_children("DisplayLabel", "", true, false):
-					if lb.has_method("_sync_vrt_oversampling"):
-						lb._sync_vrt_oversampling()
+				ER.sharpen(artboard_copy)
 			if not is_inside_tree():
 				# la mesa se quitó a mitad (cerrar documento, pruebas): sin imagen
 				if is_instance_valid(sub_viewport):
 					sub_viewport.queue_free()
 				return Image.new()
+
+		if transparent and DisplayServer.get_name() != "headless":
+			# color sin multiplicar por el alfa (si no, bordes y sombras oscuros)
+			var straight: Array = await ER.straight_images(sub_viewport, [sub_viewport], get_tree())
+			if is_instance_valid(sub_viewport):
+				sub_viewport.queue_free()
+			return straight[0] if not straight.is_empty() and straight[0] else Image.new()
 
 	var image: Image = sub_viewport.get_texture().get_image()
 	sub_viewport.queue_free()

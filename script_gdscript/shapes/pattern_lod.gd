@@ -23,4 +23,4 @@ func _process(_d: float) -> void:
 		if n == null or not is_instance_valid(n):
 			P._users.erase(k)
 		elif (n as CanvasItem).is_visible_in_tree():
-			(n as CanvasItem).queue_redraw()
+			P.redraw_user(n as CanvasItem)

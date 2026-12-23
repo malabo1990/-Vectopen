@@ -319,6 +319,15 @@ func _snap_equal(a: Dictionary, b: Dictionary) -> bool:
 		return false
 	if a.has("scale") and b.has("scale") and not (a["scale"] as Vector2).is_equal_approx(b["scale"]):
 		return false
+	if a.has("layout") and b.has("layout") and (a["layout"]["bg"] != b["layout"]["bg"] or var_to_str(a["layout"]["meta"]) != var_to_str(b["layout"]["meta"])):
+		return false
+	if a.get("font_size", 0) != b.get("font_size", 0):
+		return false
+	# Puntos: agrandar un trazo de pincel o una forma libre no mueve su origen;
+	# sin mirarlos, el cambio no entraba en el historial (no se podía deshacer).
+	for k in ["g_pts", "g_verts", "g_poly_pts", "g_path_nodes"]:
+		if a.has(k) and b.has(k) and a[k] != b[k]:
+			return false
 	if not NodeState.equal(a.get("_ns", {}), b.get("_ns", {})):
 		return false
 	return true
@@ -340,6 +349,11 @@ func _restore_transform(shape: Node2D, snap: Dictionary) -> void:
 	# 2) posición — gpos (global) es la autoridad; doc_position se re-sincroniza.
 	if snap.has("gpos"):
 		shape.global_position = snap["gpos"]
+	# contenedor: solo si cambió de tamaño (moverlo no toca lo de dentro)
+	if snap.has("layout") and _LayoutStroke.is_layout(shape):
+		var lay: Dictionary = snap["layout"]
+		if lay["bg"] != _LayoutStroke.background(shape) or var_to_str(lay["meta"]) != var_to_str(shape.get_meta(_LayoutStroke.META)):
+			_LayoutStroke.restore(shape, lay)
 	# 3) tamaño / extent — el `size` nativo es la verdad de render
 	if snap.has("size") and "size" in shape:
 		shape.set("size", snap["size"])
@@ -1130,9 +1144,15 @@ func _sync_doc_position_from_native(shape: Node2D) -> void:
 	if shape is VectorShape:
 		shape.doc_position = DVec2.from_v2(shape.position)
 
+const _LayoutStroke = preload("res://script_gdscript/shapes/auto_layout.gd")
+
 func _get_shape_stroke_width(shape: Node2D) -> float:
 	if not is_instance_valid(shape):
 		return 1.0
+	# Contenedor: su trazo es el de su fondo (sin fondo aún = 0)
+	if _LayoutStroke.is_layout(shape):
+		var lbg := _LayoutStroke.background(shape)
+		return float(lbg.get("stroke_width")) if lbg else 0.0
 	if "stroke_width" in shape:
 		return float(shape.stroke_width)
 	if shape is Line2D:
@@ -1143,6 +1163,10 @@ func _get_shape_stroke_width(shape: Node2D) -> float:
 
 func _set_shape_stroke_width(shape: Node2D, w: float) -> void:
 	if not is_instance_valid(shape):
+		return
+	if _LayoutStroke.is_layout(shape):
+		if w > 0.0 or _LayoutStroke.background(shape):
+			InspectorCore._write(shape, "stroke_width", w)
 		return
 	if "stroke_width" in shape:
 		shape.stroke_width = w
@@ -1185,6 +1209,8 @@ func _snapshot(shape: Node2D) -> Dictionary:
 	}
 	if "stroke_sides" in shape:
 		snap["stroke_sides"] = shape.stroke_sides
+	if _LayoutStroke.is_layout(shape):
+		snap["layout"] = _LayoutStroke.capture(shape)
 	if _is_text_shape(shape):
 		snap["font_weight"] = int(shape.get_meta("font_weight", 400))
 		snap["has_stroke_color"] = shape.has_meta("stroke_color")

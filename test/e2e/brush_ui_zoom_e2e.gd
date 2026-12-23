@@ -145,6 +145,8 @@ func _run() -> void:
 			var tb: Button = null
 			for x in root.find_children("*", "Button", true, false):
 				var bx := x as Button
+				if String(bx.get_path()).contains("/BrushShelf/"):
+					continue   # la barra de pinceles de abajo no abre el panel
 				if bx.is_visible_in_tree() and (String(bx.name).to_lower().contains("brush") or String(bx.tooltip_text).to_lower().contains("pincel") or String(bx.tooltip_text).to_lower().contains("brush")) and not String(bx.name).begins_with("Style_"):
 					tb = bx
 					break

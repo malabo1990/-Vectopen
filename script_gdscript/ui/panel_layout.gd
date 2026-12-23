@@ -1,7 +1,9 @@
 # =============================================================================
 # RUTA: res://script_gdscript/ui/panel_layout.gd
 # PANEL «CONTENEDOR PRO» (Flexbox + CSS Grid avanzado, estilo Figma / Webflow):
-#   · Plantillas rápidas (Barra, Tarjeta, Grid 2×, Bento, Chips)
+#   · Compacto y con ICONOS (2026-12-22, petición del usuario: como Penpot):
+#     sin títulos de sección; cada icono lleva su ayuda y su nombre accesible
+#   · Plantillas rápidas (Barra, Tarjeta, Grid 2×, Bento, Chips) en un menú
 #   · Modos: Fila (Flex H), Columna (Flex V), Rejilla (CSS Grid 2D), Salto (Wrap) + Invertir
 #   · Matriz visual 3×3 interactiva (estilo Figma) + distribución (Entre/Alrededor/Uniforme) + Estirar
 #   · Separación X / Y independiente + Margen uniforme o 4 lados (Arr/Der/Abj/Izq)
@@ -14,28 +16,34 @@ extends PanelContainer
 const TPS = preload("res://script_gdscript/ui/components/tool_panel_style.gd")
 const NF = preload("res://script_gdscript/ui/components/numeric_field.gd")
 const AL = preload("res://script_gdscript/shapes/auto_layout.gd")
+const Icons = preload("res://script_gdscript/ui/components/layout_icons.gd")
 
 const MODE_ITEMS := [
-	["row", "→", "Fila", "Elementos en fila (Flex horizontal)"],
-	["column", "↓", "Columna", "Elementos en columna (Flex vertical)"],
-	["grid", "▦", "Rejilla", "Rejilla 2D de filas y columnas (CSS Grid)"],
-	["wrap", "↩", "Salto", "Fila con salto automático (Flex wrap)"],
+	["row", "Fila", "Fila: elementos en horizontal"],
+	["column", "Columna", "Columna: elementos en vertical"],
+	["grid", "Rejilla", "Rejilla de filas y columnas"],
+	["wrap", "Salto", "Fila con salto automático de línea"],
 ]
 const DIST_ITEMS := [
-	["normal", "Normal", "Usa la alineación de la matriz 3×3"],
-	["space-between", "Entre", "space-between: reparte espacio entre elementos"],
-	["space-around", "Alred.", "space-around: margen igual alrededor de cada elemento"],
-	["space-evenly", "Unif.", "space-evenly: espacio idéntico en bordes y huecos"],
+	["normal", "Juntos: usa la alineación de la cuadrícula"],
+	["space-between", "Repartir entre elementos"],
+	["space-around", "Repartir alrededor de cada elemento"],
+	["space-evenly", "Repartir por igual, bordes incluidos"],
 ]
 const ALIGN_SELF_ITEMS := [
 	["auto", "Auto"], ["start", "Inicio"], ["center", "Centro"], ["end", "Fin"], ["stretch", "Estirar"]
 ]
 
+const FIELD_H := 28.0
+const PAD_SIDES := ["layout_pad_left", "layout_pad_right", "layout_pad_top", "layout_pad_bottom"]
+
 var _title: Label
 var _info: Label
-var _labels: Array = []
-var _sections: Array = []
-var _cards: Array = []
+var _icon_toggles: Array = []
+var _tracks: Array = []
+var _pads_equal := false
+var _self_btns := {}
+var _presets_btn: MenuButton
 var _toggles := {}      # prop → {valor: Button}
 var _nums := {}         # prop → NF
 var _rows := {}         # prop → [controles]
@@ -48,11 +56,9 @@ var _pad4_box: GridContainer
 var _grid_extra_box: VBoxContainer
 var _tracks_edit: LineEdit
 var _track_preset_btns := {}
-var _col_quick_btns := {}
-var _auto: CheckButton
-var _fill: CheckButton
-var _abs_btn: CheckButton
-var _align_self_opt: OptionButton
+var _auto: Button
+var _fill: Button
+var _abs_btn: Button
 var _item_card: VBoxContainer
 var _item_flex_rows: Array = []
 var _item_grid_rows: Array = []
@@ -94,8 +100,11 @@ func _ready() -> void:
 	visibility_changed.connect(func() -> void:
 		if visible:
 			sync())
-	_apply_theme()
-	sync()
+	if is_visible_in_tree():
+		_apply_theme()
+		sync()
+	else:
+		set_meta("_theme_dirty", true)   # oculto: se pinta al abrirse (ARRANQUE)
 
 func container() -> Node2D:
 	var ic := get_node_or_null("/root/InspectorCore")
@@ -120,6 +129,14 @@ func item() -> Node2D:
 		return sel[0]
 	return null
 
+const PRESETS := [
+	["Navbar", "Barra", {"mode": "row", "align": "space-between", "cross": "center", "gap": 16.0, "pad_individual": true, "pad_top": 10.0, "pad_bottom": 10.0, "pad_left": 18.0, "pad_right": 18.0}],
+	["Card", "Tarjeta", {"mode": "column", "align": "start", "cross": "stretch", "gap": 12.0, "pad_individual": false, "padding": 16.0}],
+	["Grid2", "Grid 2×", {"mode": "grid", "columns": 2, "grid_tracks": "equal", "gap": 12.0, "row_gap": 12.0, "cross": "stretch", "pad_individual": false, "padding": 14.0}],
+	["Bento", "Bento", {"mode": "grid", "columns": 3, "grid_tracks": "1fr 2fr 1fr", "gap": 10.0, "row_gap": 10.0, "cross": "stretch", "pad_individual": false, "padding": 12.0}],
+	["Chips", "Chips", {"mode": "wrap", "wrap_width": 320.0, "gap": 8.0, "row_gap": 8.0, "align": "start", "cross": "center", "pad_individual": false, "padding": 10.0}],
+]
+
 func _build() -> void:
 	_scroll = ScrollContainer.new()
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -127,7 +144,7 @@ func _build() -> void:
 	var m := MarginContainer.new()
 	m.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for k in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
-		m.add_theme_constant_override(k, 8)
+		m.add_theme_constant_override(k, 12)
 	_scroll.add_child(m)
 	_content = m
 	m.minimum_size_changed.connect(_fit_height)
@@ -136,204 +153,148 @@ func _build() -> void:
 
 	var vb := VBoxContainer.new()
 	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vb.add_theme_constant_override("separation", 6)
+	vb.add_theme_constant_override("separation", 10)
 	m.add_child(vb)
 
+	# ── Cabecera: título · resumen · plantillas · quitar ─────────────────────
+	var head := _hrow(vb)
+	var names := VBoxContainer.new()
+	names.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	names.add_theme_constant_override("separation", 0)
+	head.add_child(names)
 	_title = Label.new()
-	_title.text = tr("Contenedor · Flex & Grid")
-	vb.add_child(_title)
+	_title.text = tr("Contenedor")
+	names.add_child(_title)
 	_info = Label.new()
 	_info.name = "Info"
 	_info.add_theme_font_size_override("font_size", 10)
 	_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	vb.add_child(_info)
+	names.add_child(_info)
+	_presets_btn = MenuButton.new()
+	_presets_btn.flat = false
+	_setup_icon(_presets_btn, "LayoutPresets", "presets", "Plantillas rápidas")
+	_presets_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+	for i in PRESETS.size():
+		_presets_btn.get_popup().add_item(tr(String(PRESETS[i][1])), i)
+	_presets_btn.get_popup().id_pressed.connect(func(id: int) -> void: _apply_preset(String(PRESETS[id][0]), PRESETS[id][2]))
+	head.add_child(_presets_btn)
+	_actions.append(_presets_btn)
+	_release = _icon_btn("Release", "release", "Quitar contenedor: deja los elementos sueltos, donde están", false)
+	_release.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_release.pressed.connect(_on_release)
+	head.add_child(_release)
 
-	# ── 1. Plantillas rápidas (1 clic) ───────────────────────────────────────
-	var pcard := _card(vb, tr("PLANTILLAS RÁPIDAS"))
-	var prow := HBoxContainer.new()
-	prow.name = "LayoutPresets"
-	prow.add_theme_constant_override("separation", 3)
-	pcard.add_child(prow)
-	for ps in [
-		["Navbar", "Barra", {"mode": "row", "align": "space-between", "cross": "center", "gap": 16.0, "pad_individual": true, "pad_top": 10.0, "pad_bottom": 10.0, "pad_left": 18.0, "pad_right": 18.0}],
-		["Card", "Tarjeta", {"mode": "column", "align": "start", "cross": "stretch", "gap": 12.0, "pad_individual": false, "padding": 16.0}],
-		["Grid2", "Grid 2×", {"mode": "grid", "columns": 2, "grid_tracks": "equal", "gap": 12.0, "row_gap": 12.0, "cross": "stretch", "pad_individual": false, "padding": 14.0}],
-		["Bento", "Bento", {"mode": "grid", "columns": 3, "grid_tracks": "1fr 2fr 1fr", "gap": 10.0, "row_gap": 10.0, "cross": "stretch", "pad_individual": false, "padding": 12.0}],
-		["Chips", "Chips", {"mode": "wrap", "wrap_width": 320.0, "gap": 8.0, "row_gap": 8.0, "align": "start", "cross": "center", "pad_individual": false, "padding": 10.0}],
-	]:
-		var b := Button.new()
-		b.name = "Preset_" + String(ps[0])
-		b.text = tr(String(ps[1]))
-		b.focus_mode = Control.FOCUS_NONE
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.custom_minimum_size = Vector2(0, 22)
-		b.add_theme_font_size_override("font_size", 10)
-		var preset_id := String(ps[0])
-		var patch: Dictionary = ps[2]
-		b.pressed.connect(func() -> void: _apply_preset(preset_id, patch))
-		prow.add_child(b)
-		_actions.append(b)
+	_build_item(vb)
 
-	# ── 2. Tipo (Flex / Grid / Wrap) + Invertir ──────────────────────────────
-	var tbox := _card(vb, tr("DIRECCIÓN Y MODO"))
-	tbox.add_child(_toggle_row("layout_mode", MODE_ITEMS, true))
-	var rev_row := HBoxContainer.new()
-	rev_row.add_theme_constant_override("separation", 4)
-	_reverse_btn = Button.new()
-	_reverse_btn.name = "Layout_reverse"
-	_reverse_btn.text = "⇄ " + tr("Invertir orden")
-	_reverse_btn.tooltip_text = tr("Invierte el orden visual (flex-direction: reverse)")
-	_reverse_btn.toggle_mode = true
-	_reverse_btn.focus_mode = Control.FOCUS_NONE
-	_reverse_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_reverse_btn.custom_minimum_size = Vector2(0, 22)
-	_reverse_btn.add_theme_font_size_override("font_size", 10)
+	# ── Dirección · invertir · tamaño automático ─────────────────────────────
+	var dirs := _hrow(vb)
+	dirs.add_theme_constant_override("separation", 8)
+	var dir := _track(dirs, 4.0)
+	var bmap := {}
+	for it in MODE_ITEMS:
+		var val := String(it[0])
+		var b := _icon_btn("mode_" + val, val, String(it[2]))
+		b.pressed.connect(func() -> void: _commit("layout_mode", val))
+		dir.add_child(b)
+		bmap[val] = b
+	_toggles["layout_mode"] = bmap
+	dir = _track(dirs, 2.0)
+	_reverse_btn = _icon_btn("Layout_reverse", "reverse", "Invertir orden")
 	_reverse_btn.toggled.connect(func(on: bool) -> void: _commit("layout_reverse", on))
-	rev_row.add_child(_reverse_btn)
-	tbox.add_child(rev_row)
+	dir.add_child(_reverse_btn)
+	_auto = _icon_btn("Layout_auto", "auto", "Tamaño automático: el contenedor crece o encoge con su contenido")
+	_auto.toggled.connect(func(on: bool) -> void: _commit("layout_auto", on))
+	dir.add_child(_auto)
 
-	# ── 3. Alineación Visual 3×3 (estilo Figma) + Distribución ───────────────
-	var abox := _card(vb, tr("ALINEACIÓN Y DISTRIBUCIÓN"))
-	var ah := HBoxContainer.new()
+	# ── Alineación 3×3 · reparto · separación ────────────────────────────────
+	var ah := _hrow(vb)
 	ah.add_theme_constant_override("separation", 8)
-	abox.add_child(ah)
-
-	# Matriz visual 3×3 (izquierda)
-	var mat_frame := PanelContainer.new()
-	mat_frame.name = "AlignMatrix"
-	mat_frame.custom_minimum_size = Vector2(78, 78)
-	_cards.append(mat_frame)
+	var mtrack := _track(ah, 0.0)
 	var mgrid := GridContainer.new()
+	mgrid.name = "AlignMatrix"
 	mgrid.columns = 3
-	mgrid.add_theme_constant_override("h_separation", 2)
-	mgrid.add_theme_constant_override("v_separation", 2)
-	mat_frame.add_child(mgrid)
+	mgrid.add_theme_constant_override("h_separation", 1)
+	mgrid.add_theme_constant_override("v_separation", 1)
 	var hv_vals := ["start", "center", "end"]
+	var h_names := ["Izquierda", "Centro", "Derecha"]
+	var v_names := ["Arriba", "Centro", "Abajo"]
 	for vy in 3:
 		for hx in 3:
 			var mb := Button.new()
 			mb.name = "AlignCell_%d_%d" % [hx, vy]
-			mb.text = "•"
 			mb.toggle_mode = true
 			mb.focus_mode = Control.FOCUS_NONE
-			mb.custom_minimum_size = Vector2(22, 22)
-			mb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			mb.size_flags_vertical = Control.SIZE_EXPAND_FILL
-			mb.add_theme_font_size_override("font_size", 11)
+			mb.custom_minimum_size = Vector2(26, 19)
+			Icons.attach(mb, "dot")
 			var h_val: String = hv_vals[hx]
 			var v_val: String = hv_vals[vy]
-			mb.tooltip_text = "%s / %s" % [h_val, v_val]
+			_describe(mb, "%s: %s · %s" % [tr("Alinear"), tr(h_names[hx]), tr(v_names[vy])])
 			mb.pressed.connect(func() -> void: _on_matrix_click(h_val, v_val))
 			mgrid.add_child(mb)
 			_matrix_btns.append({"btn": mb, "h": h_val, "v": v_val})
-	ah.add_child(mat_frame)
-
-	# Distribución + Estirar (derecha de la matriz)
-	var dist_col := VBoxContainer.new()
-	dist_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	dist_col.add_theme_constant_override("separation", 3)
-	var dgrid := GridContainer.new()
-	dgrid.columns = 2
-	dgrid.add_theme_constant_override("h_separation", 3)
-	dgrid.add_theme_constant_override("v_separation", 3)
+	mtrack.add_child(mgrid)
+	var right := VBoxContainer.new()
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.add_theme_constant_override("separation", 6)
+	ah.add_child(right)
+	var drow := _track(right, 1.0)
 	for dit in DIST_ITEMS:
-		var db := Button.new()
 		var dk := String(dit[0])
-		db.name = "Dist_" + dk
-		db.text = tr(String(dit[1]))
-		db.tooltip_text = tr(String(dit[2]))
-		db.toggle_mode = true
-		db.focus_mode = Control.FOCUS_NONE
-		db.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		db.custom_minimum_size = Vector2(0, 23)
-		db.add_theme_font_size_override("font_size", 10)
+		var db := _icon_btn("Dist_" + dk, "dist_" + dk.trim_prefix("space-"), String(dit[1]))
 		db.pressed.connect(func() -> void: _on_dist_click(dk))
-		dgrid.add_child(db)
+		drow.add_child(db)
 		_dist_btns[dk] = db
-	dist_col.add_child(dgrid)
-
-	_stretch_btn = Button.new()
-	_stretch_btn.name = "Cross_stretch"
-	_stretch_btn.text = "⇕ " + tr("Estirar (stretch)")
-	_stretch_btn.tooltip_text = tr("Estira los elementos en el eje cruzado / celda")
-	_stretch_btn.toggle_mode = true
-	_stretch_btn.focus_mode = Control.FOCUS_NONE
-	_stretch_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_stretch_btn.custom_minimum_size = Vector2(0, 23)
-	_stretch_btn.add_theme_font_size_override("font_size", 10)
+	_stretch_btn = _icon_btn("Cross_stretch", "stretch", "Estirar los elementos a todo el alto o ancho")
 	_stretch_btn.toggled.connect(func(on: bool) -> void:
 		if not _syncing:
 			_commit("layout_cross", "stretch" if on else "start"))
-	dist_col.add_child(_stretch_btn)
-	ah.add_child(dist_col)
+	drow.add_child(_stretch_btn)
+	var gaps := _hrow(right)
+	_num(gaps, "layout_gap", "gap", "Separación entre elementos", 0, 2000, 1)
+	_num(gaps, "layout_row_gap", "row_gap", "Separación entre filas", 0, 2000, 1)
 
-	# ── 4. Espaciado & Rejilla avanzada ──────────────────────────────────────
-	var sbox := _card(vb, tr("ESPACIADO Y REJILLA"))
-	var g := GridContainer.new()
-	g.columns = 2
-	g.add_theme_constant_override("h_separation", 6)
-	g.add_theme_constant_override("v_separation", 4)
-	sbox.add_child(g)
-	_num(g, "layout_gap", "Separación", 0, 2000, 1, " px")
-	_num(g, "layout_row_gap", "Sep. filas", 0, 2000, 1, " px")
-	_num(g, "layout_padding", "Margen", 0, 2000, 1, " px")
-	_num(g, "layout_columns", "Columnas", 1, 64, 1, "")
-	_num(g, "layout_wrap_width", "Ancho línea", 10, 20000, 5, " px")
-
-	# Toggle 4 lados de padding (como Figma)
-	_pad_ind_btn = Button.new()
-	_pad_ind_btn.name = "PadIndividual"
-	_pad_ind_btn.text = "⊞ " + tr("Márgenes por lado (Arr/Der/Abj/Izq)")
-	_pad_ind_btn.toggle_mode = true
-	_pad_ind_btn.focus_mode = Control.FOCUS_NONE
-	_pad_ind_btn.custom_minimum_size = Vector2(0, 22)
-	_pad_ind_btn.add_theme_font_size_override("font_size", 10)
-	_pad_ind_btn.toggled.connect(func(on: bool) -> void:
-		if not _syncing:
-			_commit("layout_pad_individual", on))
-	sbox.add_child(_pad_ind_btn)
-
+	# ── Margen: uno para todos o los cuatro lados ────────────────────────────
+	var prow := _hrow(vb)
+	_num(prow, "layout_padding", "pad", "Margen interior, los cuatro lados", 0, 2000, 1)
 	_pad4_box = GridContainer.new()
 	_pad4_box.name = "Pad4Box"
 	_pad4_box.columns = 2
 	_pad4_box.visible = false
+	_pad4_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_pad4_box.add_theme_constant_override("h_separation", 6)
-	_pad4_box.add_theme_constant_override("v_separation", 4)
-	_num(_pad4_box, "layout_pad_top", "Arriba", 0, 2000, 1, " px")
-	_num(_pad4_box, "layout_pad_right", "Derecha", 0, 2000, 1, " px")
-	_num(_pad4_box, "layout_pad_bottom", "Abajo", 0, 2000, 1, " px")
-	_num(_pad4_box, "layout_pad_left", "Izquierda", 0, 2000, 1, " px")
-	sbox.add_child(_pad4_box)
+	_pad4_box.add_theme_constant_override("v_separation", 6)
+	_num(_pad4_box, "layout_pad_left", "pad_left", "Margen izquierdo", 0, 2000, 1)
+	_num(_pad4_box, "layout_pad_right", "pad_right", "Margen derecho", 0, 2000, 1)
+	_num(_pad4_box, "layout_pad_top", "pad_top", "Margen de arriba", 0, 2000, 1)
+	_num(_pad4_box, "layout_pad_bottom", "pad_bottom", "Margen de abajo", 0, 2000, 1)
+	prow.add_child(_pad4_box)
+	_pad_ind_btn = _icon_btn("PadIndividual", "pad_sides", "Márgenes por lado: arriba, derecha, abajo, izquierda")
+	_pad_ind_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_pad_ind_btn.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_pad_ind_btn.custom_minimum_size = Vector2(FIELD_H, FIELD_H)
+	_pad_ind_btn.toggled.connect(func(on: bool) -> void:
+		if not _syncing:
+			_commit("layout_pad_individual", on))
+	prow.add_child(_pad_ind_btn)
 
-	# Controles extra de CSS Grid (columnas rápidas + proporción fr)
+	# ── Salto: ancho de línea · Rejilla: columnas y proporciones ─────────────
+	_num(vb, "layout_wrap_width", "wrap_width", "Ancho de línea antes de saltar", 10, 20000, 5)
 	_grid_extra_box = VBoxContainer.new()
 	_grid_extra_box.name = "GridExtraBox"
 	_grid_extra_box.visible = false
-	_grid_extra_box.add_theme_constant_override("separation", 4)
-	var cq_row := HBoxContainer.new()
-	cq_row.add_theme_constant_override("separation", 3)
-	var cql := Label.new()
-	cql.text = tr("Cols:")
-	cql.add_theme_font_size_override("font_size", 10)
-	_labels.append(cql)
-	cq_row.add_child(cql)
-	for cn in [2, 3, 4, 6]:
-		var cb := Button.new()
-		cb.name = "GridCols_%d" % cn
-		cb.text = "%d" % cn
-		cb.toggle_mode = true
-		cb.focus_mode = Control.FOCUS_NONE
-		cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		cb.custom_minimum_size = Vector2(0, 22)
-		cb.add_theme_font_size_override("font_size", 10)
-		var cval: int = cn
-		cb.pressed.connect(func() -> void: _commit("layout_columns", float(cval)))
-		cq_row.add_child(cb)
-		_col_quick_btns[cval] = cb
-	_grid_extra_box.add_child(cq_row)
-
-	var tr_row := HBoxContainer.new()
-	tr_row.add_theme_constant_override("separation", 3)
+	_grid_extra_box.add_theme_constant_override("separation", 6)
+	var crow := _hrow(_grid_extra_box)
+	_num(crow, "layout_columns", "columns", "Número de columnas", 1, 64, 1)
+	_tracks_edit = LineEdit.new()
+	_tracks_edit.name = "GridTracksEdit"
+	_tracks_edit.placeholder_text = "1fr 2fr 1fr"
+	_tracks_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_tracks_edit.custom_minimum_size = Vector2(0, FIELD_H)
+	_tracks_edit.add_theme_font_size_override("font_size", 10)
+	_describe(_tracks_edit, tr("Proporción de las columnas: equal, auto o 1fr 2fr 1fr"))
+	_tracks_edit.text_submitted.connect(func(t: String) -> void: _commit("layout_grid_tracks", t.strip_edges()))
+	crow.add_child(_tracks_edit)
+	var tr_row := _track(_grid_extra_box, 1.0)
 	for ts in [["equal", "Igual"], ["auto", "Auto"], ["1fr 2fr 1fr", "1:2:1"], ["2fr 1fr", "2:1"]]:
 		var tb := Button.new()
 		tb.name = "Track_" + String(ts[0]).replace(" ", "_")
@@ -341,223 +302,143 @@ func _build() -> void:
 		tb.toggle_mode = true
 		tb.focus_mode = Control.FOCUS_NONE
 		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tb.custom_minimum_size = Vector2(0, 22)
+		tb.custom_minimum_size = Vector2(0, 24)
 		tb.add_theme_font_size_override("font_size", 10)
 		var tspec := String(ts[0])
 		tb.pressed.connect(func() -> void: _commit("layout_grid_tracks", tspec))
 		tr_row.add_child(tb)
 		_track_preset_btns[tspec] = tb
-	_grid_extra_box.add_child(tr_row)
+	vb.add_child(_grid_extra_box)
 
-	var te_row := HBoxContainer.new()
-	te_row.add_theme_constant_override("separation", 4)
-	var tel := Label.new()
-	tel.text = tr("Pistas")
-	tel.add_theme_font_size_override("font_size", 10)
-	_labels.append(tel)
-	_tracks_edit = LineEdit.new()
-	_tracks_edit.name = "GridTracksEdit"
-	_tracks_edit.placeholder_text = "equal · auto · 1fr 2fr 1fr"
-	_tracks_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_tracks_edit.custom_minimum_size = Vector2(0, 24)
-	_tracks_edit.add_theme_font_size_override("font_size", 10)
-	_tracks_edit.text_submitted.connect(func(t: String) -> void: _commit("layout_grid_tracks", t.strip_edges()))
-	te_row.add_child(tel)
-	te_row.add_child(_tracks_edit)
-	_grid_extra_box.add_child(te_row)
-	sbox.add_child(_grid_extra_box)
-
-	# ── 5. Apariencia (fondo del contenedor) ─────────────────────────────────
-	_look_card = _card(vb, tr("APARIENCIA"))
-	var lg := GridContainer.new()
-	lg.columns = 2
-	lg.add_theme_constant_override("h_separation", 6)
-	lg.add_theme_constant_override("v_separation", 4)
-	_look_card.add_child(lg)
+	# ── Fondo: relleno · trazo · grosor · redondeo en UNA fila ───────────────
+	_look_card = _card(vb, "APARIENCIA")
+	var lg := _hrow(_look_card)
 	for spec in [["fill_color", "Relleno"], ["stroke_color", "Trazo"]]:
-		var cl := Label.new()
-		cl.text = tr(String(spec[1]))
-		cl.add_theme_font_size_override("font_size", 11)
-		lg.add_child(cl)
-		_labels.append(cl)
 		var cp := ColorPickerButton.new()
 		cp.name = "Layout_" + String(spec[0])
 		cp.edit_alpha = true
-		cp.custom_minimum_size = Vector2(80, 22)
-		cp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cp.custom_minimum_size = Vector2(FIELD_H + 4, FIELD_H)
+		_describe(cp, tr(String(spec[1])))
 		var key := String(spec[0])
 		cp.color_changed.connect(func(c: Color) -> void:
 			if not _syncing:
 				var ic2 := get_node_or_null("/root/InspectorCore")
 				if ic2: ic2.apply(key, c))
+		# Transparente de partida: el selector se abre OPACO, para que el color
+		# elegido se vea (antes se aplicaba con opacidad 0 y no aparecía).
+		cp.get_popup().about_to_popup.connect(func() -> void:
+			if cp.color.a < 0.01:
+				cp.get_picker().color = Color(cp.color, 1.0))
 		lg.add_child(cp)
 		_colors[key] = cp
-	_num(lg, "stroke_width", "Grosor", 0, 500, 0.5, " px")
-	_num(lg, "corner_radius", "Redondeo", 0, 2000, 1, " px")
+	_num(lg, "stroke_width", "stroke_width", "Grosor del trazo", 0, 500, 0.5)
+	_num(lg, "corner_radius", "radius", "Redondeo de las esquinas", 0, 2000, 1)
 
-	# ── 6. Elemento seleccionado dentro del contenedor (Flex & Grid item) ───
-	_item_card = _card(vb, tr("ELEMENTO SELECCIONADO"))
-	var ord_row := HBoxContainer.new()
-	ord_row.add_theme_constant_override("separation", 4)
-	var b_prev := Button.new()
-	b_prev.name = "ItemMoveBack"
-	b_prev.text = "← " + tr("Atrás")
-	b_prev.focus_mode = Control.FOCUS_NONE
-	b_prev.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b_prev.custom_minimum_size = Vector2(0, 22)
-	b_prev.add_theme_font_size_override("font_size", 10)
+## Elemento seleccionado dentro del contenedor.
+func _build_item(vb: Control) -> void:
+	_item_card = _card(vb, "ELEMENTO SELECCIONADO")
+	var r0 := _hrow(_item_card)
+	r0.add_theme_constant_override("separation", 8)
+	var r1 := _track(r0, 1.0)
+	var b_prev := _icon_btn("ItemMoveBack", "prev", "Mover atrás en el orden", false)
 	b_prev.pressed.connect(func() -> void: _reorder_selected(-1))
-	var b_next := Button.new()
-	b_next.name = "ItemMoveFwd"
-	b_next.text = tr("Adelante") + " →"
-	b_next.focus_mode = Control.FOCUS_NONE
-	b_next.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b_next.custom_minimum_size = Vector2(0, 22)
-	b_next.add_theme_font_size_override("font_size", 10)
+	var b_next := _icon_btn("ItemMoveFwd", "next", "Mover adelante en el orden", false)
 	b_next.pressed.connect(func() -> void: _reorder_selected(1))
-	ord_row.add_child(b_prev)
-	ord_row.add_child(b_next)
-	_actions.append(b_prev)
-	_actions.append(b_next)
-	_item_card.add_child(ord_row)
-
+	for b in [b_prev, b_next]:
+		r1.add_child(b)
+		_actions.append(b)
+	r1 = _track(r0, 1.0)
+	_fill = _icon_btn("Layout_item_fill", "fill", "Rellenar: ocupa el espacio que sobra")
+	_fill.toggled.connect(func(on: bool) -> void: _commit("layout_item_fill", on))
+	r1.add_child(_fill)
+	_abs_btn = _icon_btn("Layout_item_absolute", "absolute", "Posición absoluta: flota encima sin mover a los demás")
+	_abs_btn.toggled.connect(func(on: bool) -> void: _commit("layout_item_absolute", on))
+	r1.add_child(_abs_btn)
+	var r2 := _track(_item_card, 1.0)
+	r2.name = "Layout_item_align_self"
+	for asi in ALIGN_SELF_ITEMS:
+		var sv := String(asi[0])
+		var sb := _icon_btn("self_" + sv, "self_" + sv, "%s: %s" % [tr("Alinear este"), tr(String(asi[1]))])
+		sb.pressed.connect(func() -> void: _commit("layout_item_align_self", sv))
+		r2.add_child(sb)
+		_self_btns[sv] = sb
 	var ig := GridContainer.new()
 	ig.columns = 2
 	ig.add_theme_constant_override("h_separation", 6)
 	ig.add_theme_constant_override("v_separation", 4)
 	_item_card.add_child(ig)
-	_num(ig, "layout_item_col_span", "Ocupar cols", 1, 12, 1, "")
-	_num(ig, "layout_item_row_span", "Ocupar filas", 1, 12, 1, "")
+	_num(ig, "layout_item_col_span", "col_span", "Columnas que ocupa", 1, 12, 1)
+	_num(ig, "layout_item_row_span", "row_span", "Filas que ocupa", 1, 12, 1)
 	_item_grid_rows.append_array(_rows["layout_item_col_span"])
 	_item_grid_rows.append_array(_rows["layout_item_row_span"])
-
-	_num(ig, "layout_item_grow", "Peso (grow)", 0, 12, 1, "")
+	_num(ig, "layout_item_grow", "grow", "Peso al repartir el espacio (grow)", 0, 12, 1)
 	_item_flex_rows.append_array(_rows["layout_item_grow"])
+	_num(ig, "layout_item_margin", "margin", "Margen exterior", 0, 2000, 1)
+	_num(ig, "layout_item_min", "min", "Tamaño mínimo", 0, 20000, 1)
+	_num(ig, "layout_item_max", "max", "Tamaño máximo", 0, 20000, 1)
 
-	var fl := Label.new()
-	fl.text = tr("Rellenar")
-	fl.tooltip_text = tr("Ocupa el espacio que sobra")
-	fl.add_theme_font_size_override("font_size", 11)
-	ig.add_child(fl)
-	_labels.append(fl)
-	_fill = CheckButton.new()
-	_fill.name = "Layout_item_fill"
-	_fill.focus_mode = Control.FOCUS_NONE
-	_fill.toggled.connect(func(on: bool) -> void: _commit("layout_item_fill", on))
-	ig.add_child(_fill)
+# ── piezas ───────────────────────────────────────────────────────────────────
+func _hrow(parent: Node) -> HBoxContainer:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 6)
+	h.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(h)
+	return h
 
-	var asl := Label.new()
-	asl.text = tr("Alinear este")
-	asl.add_theme_font_size_override("font_size", 11)
-	ig.add_child(asl)
-	_labels.append(asl)
-	_align_self_opt = OptionButton.new()
-	_align_self_opt.name = "Layout_item_align_self"
-	_align_self_opt.focus_mode = Control.FOCUS_NONE
-	_align_self_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_align_self_opt.custom_minimum_size = Vector2(0, 22)
-	_align_self_opt.add_theme_font_size_override("font_size", 10)
-	for asi in ALIGN_SELF_ITEMS:
-		_align_self_opt.add_item(tr(String(asi[1])))
-		_align_self_opt.set_item_metadata(_align_self_opt.item_count - 1, String(asi[0]))
-	_align_self_opt.item_selected.connect(func(idx: int) -> void:
-		if not _syncing:
-			_commit("layout_item_align_self", String(_align_self_opt.get_item_metadata(idx))))
-	ig.add_child(_align_self_opt)
-
-	var abl := Label.new()
-	abl.text = tr("Pos. absoluta")
-	abl.tooltip_text = tr("Flota libremente encima sin alterar el flujo Flex/Grid")
-	abl.add_theme_font_size_override("font_size", 11)
-	ig.add_child(abl)
-	_labels.append(abl)
-	_abs_btn = CheckButton.new()
-	_abs_btn.name = "Layout_item_absolute"
-	_abs_btn.focus_mode = Control.FOCUS_NONE
-	_abs_btn.toggled.connect(func(on: bool) -> void: _commit("layout_item_absolute", on))
-	ig.add_child(_abs_btn)
-
-	_num(ig, "layout_item_margin", "Margen ext.", 0, 2000, 1, " px")
-	_num(ig, "layout_item_min", "Mínimo", 0, 20000, 1, " px")
-	_num(ig, "layout_item_max", "Máximo", 0, 20000, 1, " px")
-
-	# ── 7. Opciones y Quitar contenedor ──────────────────────────────────────
-	var obox := _card(vb, tr("OPCIONES"))
-	var row := HBoxContainer.new()
-	obox.add_child(row)
-	var al := Label.new()
-	al.text = tr("Tamaño automático")
-	al.tooltip_text = tr("El contenedor crece o encoge con su contenido")
-	al.add_theme_font_size_override("font_size", 11)
-	al.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(al)
-	_labels.append(al)
-	_auto = CheckButton.new()
-	_auto.name = "Layout_auto"
-	_auto.focus_mode = Control.FOCUS_NONE
-	_auto.toggled.connect(func(on: bool) -> void: _commit("layout_auto", on))
-	row.add_child(_auto)
-	_release = Button.new()
-	_release.name = "Release"
-	_release.text = "⊟ " + tr("Quitar contenedor")
-	_release.tooltip_text = tr("Deja los elementos sueltos, donde están")
-	_release.focus_mode = Control.FOCUS_NONE
-	_release.custom_minimum_size = Vector2(0, 24)
-	_release.add_theme_font_size_override("font_size", 11)
-	_release.pressed.connect(_on_release)
-	obox.add_child(_release)
-
-func _card(parent: Control, title: String) -> VBoxContainer:
+## Barra segmentada: botones juntos sobre una pista redondeada.
+func _track(parent: Node, ratio: float) -> HBoxContainer:
 	var pc := PanelContainer.new()
-	pc.name = "Card_" + title
+	if ratio > 0.0:
+		pc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pc.size_flags_stretch_ratio = ratio
 	parent.add_child(pc)
-	_cards.append(pc)
-	var inner := MarginContainer.new()
-	for k in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
-		inner.add_theme_constant_override(k, 6)
-	pc.add_child(inner)
+	_tracks.append(pc)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 1)
+	pc.add_child(h)
+	return h
+
+## Ayuda al pasar el ratón y nombre para el lector de pantalla.
+func _describe(c: Control, text: String) -> void:
+	c.tooltip_text = text
+	c.accessibility_name = text
+
+func _setup_icon(b: Button, nm: String, icon_id: String, tip: String) -> void:
+	b.name = nm
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = Vector2(26, 24)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_describe(b, tr(tip))
+	Icons.attach(b, icon_id)
+
+func _icon_btn(nm: String, icon_id: String, tip: String, toggle := true) -> Button:
+	var b := Button.new()
+	b.toggle_mode = toggle
+	_setup_icon(b, nm, icon_id, tip)
+	if toggle:
+		_icon_toggles.append(b)
+	return b
+
+## Bloque que se muestra u oculta entero (sin título: lo dicen los iconos).
+func _card(parent: Control, nm: String) -> VBoxContainer:
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 4)
-	inner.add_child(v)
-	var l := Label.new()
-	l.text = title
-	v.add_child(l)
-	_sections.append(l)
+	v.name = "Card_" + tr(nm)
+	v.add_theme_constant_override("separation", 6)
+	parent.add_child(v)
 	return v
 
-func _toggle_row(prop: String, items_spec: Array, with_text: bool) -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.name = "Row_" + prop
-	row.add_theme_constant_override("separation", 3)
-	var bmap := {}
-	for it in items_spec:
-		var b := Button.new()
-		var val := String(it[0])
-		b.name = "%s_%s" % [prop.trim_prefix("layout_"), val]
-		b.text = ("%s %s" % [it[1], tr(String(it[2]))]) if with_text else String(it[1])
-		b.tooltip_text = tr(String(it[3] if it.size() > 3 else it[2]))
-		b.toggle_mode = true
-		b.focus_mode = Control.FOCUS_NONE
-		b.custom_minimum_size = Vector2(0, 24)
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.add_theme_font_size_override("font_size", 10 if with_text else 12)
-		b.pressed.connect(func() -> void: _commit(prop, val))
-		row.add_child(b)
-		bmap[val] = b
-	_toggles[prop] = bmap
-	return row
-
-func _num(grid: GridContainer, prop: String, text: String, lo: float, hi: float, step: float, suffix: String) -> void:
-	var l := Label.new()
-	l.text = tr(text)
-	l.add_theme_font_size_override("font_size", 11)
-	grid.add_child(l)
-	_labels.append(l)
-	var nf := NF.new("", suffix, lo, hi, step)
+## Número con su icono delante.
+func _num(parent: Node, prop: String, icon_id: String, text: String, lo: float, hi: float, step: float) -> void:
+	var nf := NF.new("", "", lo, hi, step)
 	nf.name = "Layout_" + prop.trim_prefix("layout_")
 	nf.decimals = 1 if prop == "stroke_width" else 0
-	nf.custom_minimum_size = Vector2(82, 22)
+	nf.lead_space = 18.0
+	nf.corner_radius = 6
+	nf.ctrl_fast = not (prop in PAD_SIDES)
+	Icons.attach_left(nf, icon_id)
+	nf.custom_minimum_size = Vector2(66, FIELD_H)
 	nf.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_describe(nf, tr(text))
 	nf.value_changed.connect(func(v: float) -> void:
 		if nf.get("_is_dragging"):
 			_preview(prop, v)
@@ -566,9 +447,9 @@ func _num(grid: GridContainer, prop: String, text: String, lo: float, hi: float,
 	nf.drag_ended.connect(func() -> void: _commit(prop, nf.value))
 	nf.live_typing = true
 	nf.live_value.connect(func(v: float) -> void: _preview(prop, v))
-	grid.add_child(nf)
+	parent.add_child(nf)
 	_nums[prop] = nf
-	_rows[prop] = [l, nf]
+	_rows[prop] = [nf]
 
 func _on_matrix_click(h_val: String, v_val: String) -> void:
 	if _syncing:
@@ -614,6 +495,8 @@ func _apply_preset(preset_id: String, patch: Dictionary) -> void:
 	var before: Dictionary = (g.get_meta(AL.META, {}) as Dictionary).duplicate(true)
 	var after := AL.params(g).duplicate(true)
 	after.merge(patch, true)
+	if patch.has("wrap_width"):
+		after["size_w"] = 0.0   # la plantilla trae su propio ancho
 	# Bento cambia el primer elemento: guardarlo para deshacer (antes se
 	# quedaba ocupando dos columnas tras Ctrl+Z).
 	var its0 := AL.items(g)
@@ -665,6 +548,14 @@ func _preview(prop: String, value) -> void:
 	var g := _target(prop)
 	if g == null or _syncing:
 		return
+	if prop in PAD_SIDES:
+		# Ctrl mientras se arrastra: los cuatro lados iguales
+		_pads_equal = Input.is_key_pressed(KEY_CTRL) or Input.is_key_pressed(KEY_META)
+		for q in PAD_SIDES:
+			if not _live_orig.has(q):
+				_live_orig[q] = _read(g, q)
+			AL.write_prop(g, q, value if q == prop or _pads_equal else _live_orig[q])
+		return
 	if not _live_orig.has(prop):
 		_live_orig[prop] = _read(g, prop)
 	if AL.bg_prop(prop):
@@ -678,6 +569,17 @@ func _commit(prop: String, value) -> void:
 	var g := _target(prop)
 	if g == null:
 		return
+	if prop in PAD_SIDES and _live_orig.has(prop):
+		for q in PAD_SIDES:
+			AL.write_prop(g, q, _live_orig[q])
+			_live_orig.erase(q)
+		if _pads_equal:
+			_pads_equal = false
+			var icp := get_node_or_null("/root/InspectorCore")
+			if icp:
+				icp.apply_multi({PAD_SIDES[0]: value, PAD_SIDES[1]: value, PAD_SIDES[2]: value, PAD_SIDES[3]: value}, "Contenedor · márgenes iguales")
+			sync()
+			return
 	if _live_orig.has(prop):
 		if AL.bg_prop(prop):
 			get_node_or_null("/root/InspectorCore")._write(g, prop, _live_orig[prop])
@@ -763,7 +665,6 @@ func sync() -> void:
 		var on: bool = String(entry["h"]) == active_h and String(entry["v"]) == active_v
 		var b: Button = entry["btn"]
 		b.set_pressed_no_signal(on)
-		b.text = "▪" if on else "·"
 
 	# Sincronizar distribución
 	var dist_key := align_v if align_v in ["space-between", "space-around", "space-evenly"] else "normal"
@@ -771,13 +672,12 @@ func sync() -> void:
 		(_dist_btns[dk] as Button).set_pressed_no_signal(dk == dist_key)
 
 	var it := item()
-	var item_pc := _item_card.get_parent().get_parent() as Control
-	item_pc.visible = it != null
-	if it != null and item_pc.get_parent() != null:
-		# Mostrar controles del ELEMENTO arriba del todo (justo debajo de Info)
-		# para que al clicar un hijo no haya que hacer scroll.
-		item_pc.get_parent().move_child(item_pc, 2)
-	_look_card.get_parent().get_parent().visible = it == null
+	_item_card.visible = it != null
+	_look_card.visible = it == null
+	# En columna, el reparto y la separación se entienden girados
+	var vert := mode == "column"
+	for b in _dist_btns.values() + [_stretch_btn] + [_nums["layout_gap"]] + _self_btns.values():
+		Icons.set_turn(b, vert)
 	for n in _item_grid_rows:
 		(n as Control).visible = mode == "grid"
 	for n in _item_flex_rows:
@@ -798,9 +698,8 @@ func sync() -> void:
 		_fill.set_pressed_no_signal(AL.read_prop(it, "layout_item_fill") == true)
 		_abs_btn.set_pressed_no_signal(AL.read_prop(it, "layout_item_absolute") == true)
 		var as_v := String(AL.read_prop(it, "layout_item_align_self"))
-		for i in _align_self_opt.item_count:
-			if String(_align_self_opt.get_item_metadata(i)) == as_v:
-				_align_self_opt.select(i)
+		for sv in _self_btns:
+			(_self_btns[sv] as Button).set_pressed_no_signal(sv == as_v)
 
 	var pad_ind := bool(AL.read_prop(g, "layout_pad_individual"))
 	_pad_ind_btn.set_pressed_no_signal(pad_ind)
@@ -816,9 +715,6 @@ func sync() -> void:
 	_grid_extra_box.visible = mode == "grid"
 
 	if mode == "grid":
-		var cols_i := int(round(float(AL.read_prop(g, "layout_columns"))))
-		for cn in _col_quick_btns:
-			(_col_quick_btns[cn] as Button).set_pressed_no_signal(cn == cols_i)
 		var tr_s := String(AL.read_prop(g, "layout_grid_tracks"))
 		if _tracks_edit.text != tr_s:
 			_tracks_edit.text = tr_s
@@ -826,13 +722,15 @@ func sync() -> void:
 			(_track_preset_btns[tspec] as Button).set_pressed_no_signal(tspec == tr_s)
 
 	_auto.set_pressed_no_signal(bool(AL.read_prop(g, "layout_auto")))
-	var names := {"row": tr("Flex Fila"), "column": tr("Flex Columna"), "grid": tr("Grid %d cols") % int(AL.read_prop(g, "layout_columns")), "wrap": tr("Flex Salto")}
+	var names := {"row": tr("Fila"), "column": tr("Columna"), "grid": tr("Rejilla de %d") % int(AL.read_prop(g, "layout_columns")), "wrap": tr("Salto")}
 	var extra_s := ""
 	if mode == "grid":
 		var gt := String(AL.read_prop(g, "layout_grid_tracks"))
 		if gt != "equal":
 			extra_s = " · " + gt
 	_info.text = tr("%d elementos · %s%s") % [AL.items(g).size(), names.get(mode, mode), extra_s]
+	if it:
+		_info.text = "%s · %s" % [String(it.name), _info.text]
 	_syncing = false
 	_apply_theme()
 
@@ -840,32 +738,23 @@ func _apply_theme() -> void:
 	TPS.apply_frame(self)
 	TPS.style_title(_title)
 	TPS.style_muted(_info)
-	for l in _labels:
-		TPS.style_text(l)
-	for l in _sections:
-		TPS.style_section_label(l)
-	for prop in _toggles:
-		for v in _toggles[prop]:
-			TPS.style_toggle(_toggles[prop][v], (_toggles[prop][v] as Button).button_pressed)
+	for b in _icon_toggles:
+		TPS.style_toggle(b, (b as Button).button_pressed)
 	for entry in _matrix_btns:
 		var b: Button = entry["btn"]
 		TPS.style_toggle(b, b.button_pressed)
-	for dk in _dist_btns:
-		var db: Button = _dist_btns[dk]
-		TPS.style_toggle(db, db.button_pressed)
-	if is_instance_valid(_stretch_btn):
-		TPS.style_toggle(_stretch_btn, _stretch_btn.button_pressed)
-	if is_instance_valid(_reverse_btn):
-		TPS.style_toggle(_reverse_btn, _reverse_btn.button_pressed)
-	if is_instance_valid(_pad_ind_btn):
-		TPS.style_toggle(_pad_ind_btn, _pad_ind_btn.button_pressed)
-	for cn in _col_quick_btns:
-		TPS.style_toggle(_col_quick_btns[cn], (_col_quick_btns[cn] as Button).button_pressed)
 	for ts in _track_preset_btns:
 		TPS.style_toggle(_track_preset_btns[ts], (_track_preset_btns[ts] as Button).button_pressed)
-	for pc in _cards:
-		TPS.style_card(pc)
-	for a in _actions:
-		TPS.style_action(a)
-	if _release:
-		TPS.style_action(_release)
+	for pc in _tracks:
+		(pc as PanelContainer).add_theme_stylebox_override("panel", ProUIStyle.flat(ProUIStyle.col("INPUT_BG"), 7, ProUIStyle.col("INPUT_BORDER"), 2, 2))
+	# plantillas, quitar y orden: planos, solo se marcan al pasar el ratón
+	for a in _actions + [_release]:
+		TPS.style_toggle(a, false)
+	# muestras de color: la misma píldora que los números, sin marco pesado
+	for prop in _colors:
+		var cp: ColorPickerButton = _colors[prop]
+		for st in ["normal", "hover", "pressed", "focus"]:
+			var sw := ProUIStyle.flat(ProUIStyle.col("INPUT_BG"), 6, ProUIStyle.col("BORDER_STRONG" if st == "hover" else "INPUT_BORDER"), 4, 4)
+			cp.add_theme_stylebox_override(st, sw)
+	for st in ["normal", "focus"]:
+		_tracks_edit.add_theme_stylebox_override(st, ProUIStyle.flat(ProUIStyle.col("INPUT_BG"), 6, ProUIStyle.col("ACCENT" if st == "focus" else "INPUT_BORDER"), 8, 1))

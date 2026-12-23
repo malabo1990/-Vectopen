@@ -108,14 +108,22 @@ func test_pdf_valido_con_xref() -> void:
 	assert_str(txt.substr(0, 8)).is_equal("%PDF-1.4")
 	assert_str(pdf.slice(pdf.size() - 6).get_string_from_ascii()).is_equal("%%EOF\n")
 	# cada entrada de la tabla xref apunta a "N 0 obj"
-	var xref_at := int(txt.substr(txt.rfind("startxref") + 10).strip_edges().get_slice("\n", 0))
+	var tail := pdf.slice(maxi(0, pdf.size() - 64)).get_string_from_ascii()   # antes hay imágenes binarias
+	var xref_at := int(tail.substr(tail.rfind("startxref") + 10).strip_edges().get_slice("\n", 0))
 	var lines := pdf.slice(xref_at).get_string_from_ascii().split("\n")
 	var count := int(lines[1].get_slice(" ", 1))
 	for i in range(1, count):
 		var off := int(lines[2 + i].get_slice(" ", 0))
 		assert_str(pdf.slice(off, off + 12).get_string_from_ascii()).starts_with("%d 0 obj" % i)
-	assert_str(txt).contains("/Im1 Do")
-	assert_bool(txt.contains(" Tj")).is_false()   # texto como curvas (tu fuente)
+	# el contenido de la página va comprimido si es grande
+	var at := txt.find("/FlateDecode")
+	var body := txt
+	if at >= 0 and txt.find("4 0 obj") < at:
+		var from := txt.find("stream\n", at) + 7
+		var size := int(txt.substr(txt.find("/Length", at) + 8, 12))
+		body = pdf.slice(from, from + size).decompress_dynamic(-1, FileAccess.COMPRESSION_DEFLATE).get_string_from_utf8()
+	assert_str(body).contains("/Im1 Do")
+	assert_bool(body.contains(" Tj")).is_false()   # texto como curvas (tu fuente)
 
 func test_eps() -> void:
 	_doc()
@@ -125,7 +133,38 @@ func test_eps() -> void:
 	# En puntos (72/pulgada): px × 0,75 (VAL-12).
 	assert_str(eps).contains("%%%%BoundingBox: 0 0 %d %d" % [ceili(sz.x * 0.75), ceili(sz.y * 0.75)])
 	assert_str(eps).contains("curveto")
-	assert_str(eps).contains("colorimage")
+	assert_str(eps).contains("/ImageType 1")
+
+## Auditoría de exportación (2026-12-22): bordes alineados, degradados
+## vectoriales en PDF y EPS, trazos especiales y pasos de las fusiones.
+func test_bordes_degradados_y_fusiones() -> void:
+	var r := _api.add_rect(Vector2(100, 100), Vector2(50, 50))
+	r.stroke_width = 10.0
+	r.stroke_align = 1
+	var items: Array = VX.collect(_ab)["items"]
+	assert_int(items.size()).is_equal(2)
+	assert_vector(_bounds(items[1]["subs"]).size).is_equal_approx(Vector2(40, 40), Vector2(0.01, 0.01))
+	r.stroke_align = 0
+	r.stroke_style = 4
+	items = VX.collect(_ab)["items"]
+	assert_bool(items[-1].has("is_stroke") and items[-1]["stroke"] == null).is_true()   # doble: contorno relleno
+	r.stroke_style = 0
+	var g := Gradient.new()
+	g.colors = PackedColorArray([Color.RED, Color(0, 0, 1, 0.2)])
+	r.fill_gradient = g
+	var d := VX.collect(_ab)
+	var pdf := VX.to_pdf(d).get_string_from_ascii()
+	assert_str(pdf).contains("/ShadingType 2")
+	assert_str(pdf).contains("/Luminosity")
+	assert_str(VX.to_eps(d)).contains("shfill")
+	assert_str(VX.to_svg(d)).contains("userSpaceOnUse")
+	assert_str(VX.to_svg(VX.offset(d, Vector2(7, 0), Vector2(200, 200)))).contains(" 82.0 75.0)")
+	var step := _api.add_rect(Vector2(200, 100), Vector2(10, 10))
+	var n0 := (VX.collect(_ab)["items"] as Array).size()
+	step.set_meta(&"_vectopen_internal", true)
+	assert_int((VX.collect(_ab)["items"] as Array).size()).is_equal(n0 - 1)
+	step.set_meta(&"_blend_step", 1)
+	assert_int((VX.collect(_ab)["items"] as Array).size()).is_equal(n0)
 
 func test_avisa_de_lo_que_solo_existe_en_imagen() -> void:
 	var r := _api.add_rect(Vector2(100, 100), Vector2(50, 50))

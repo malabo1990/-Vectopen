@@ -551,7 +551,7 @@ func _populate_interface_section() -> void:
 		_slot_container.add_child(rc)
 		var lc := Label.new()
 		lc.text = tr("Tamaño de cursor")
-		lc.tooltip_text = tr("Agranda o reduce el puntero (hasta 300 % para baja visión).")
+		lc.tooltip_text = tr("Agranda o reduce el puntero (hasta 300 %).")
 		lc.mouse_filter = Control.MOUSE_FILTER_STOP
 		lc.size_flags_horizontal = SIZE_EXPAND | SIZE_FILL
 		rc.add_child(lc)
@@ -681,7 +681,8 @@ func _populate_files_section() -> void:
 	ck_sel.button_pressed = SP.deep_select()
 	ck_sel.toggled.connect(func(on: bool) -> void: SP.set_deep_select(on))
 	r_sel.add_child(ck_sel)
-	# Cursor moderno de Vectopen (todos los modos) y su tamaño (accesibilidad)
+	# Cursor moderno de Vectopen (todos los modos). Su tamaño está en «Interfaz
+	# y ventana»: aquí estaba repetido, con otras medidas.
 	var smc := get_node_or_null("/root/SmartCursor")
 	if smc and smc.has_method("set_modern_enabled"):
 		var r_mc := HBoxContainer.new()
@@ -696,28 +697,7 @@ func _populate_files_section() -> void:
 		ck_mc.name = "ModernCursorCheck"
 		ck_mc.button_pressed = bool(smc.modern_enabled)
 		r_mc.add_child(ck_mc)
-		var r_cs := HBoxContainer.new()
-		_slot_container.add_child(r_cs)
-		var l_cs := Label.new()
-		l_cs.text = tr("Tamaño del cursor")
-		l_cs.size_flags_horizontal = SIZE_EXPAND | SIZE_FILL
-		r_cs.add_child(l_cs)
-		var ob_cs := OptionButton.new()
-		ob_cs.name = "CursorSizeOption"
-		var sizes := [1.0, 1.5, 2.0]
-		for t in [tr("Normal"), tr("Grande"), tr("Muy grande")]:
-			ob_cs.add_item(t)
-		var cur_i := 0
-		for i in sizes.size():
-			if absf(float(smc.cursor_scale) - sizes[i]) < 0.01:
-				cur_i = i
-		ob_cs.select(cur_i)
-		ob_cs.disabled = not ck_mc.button_pressed
-		ob_cs.item_selected.connect(func(i: int) -> void: smc.set_cursor_scale(sizes[i]))
-		ck_mc.toggled.connect(func(on: bool) -> void:
-			smc.set_modern_enabled(on)
-			ob_cs.disabled = not on)
-		r_cs.add_child(ob_cs)
+		ck_mc.toggled.connect(func(on: bool) -> void: smc.set_modern_enabled(on))
 	var r_dc := HBoxContainer.new()
 	_slot_container.add_child(r_dc)
 	var l_dc := Label.new()

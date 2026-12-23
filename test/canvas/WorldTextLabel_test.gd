@@ -81,6 +81,7 @@ func test_world_size_autowrap_estable() -> void:
 	await get_tree().process_frame
 	var antes: Vector2 = l.size * l.scale
 	l._apply_zoom(2.0)
+	await get_tree().process_frame   # Label recoloca sus líneas en el fotograma siguiente
 	var despues: Vector2 = l.size * l.scale
 	# Con wrap correcto el ancho en mundo nunca baja de 350 y la altura
 	# cubre las lineas (>= antes) — sin saltos de orden de magnitud.

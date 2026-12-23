@@ -15,7 +15,7 @@ func _tree(panel: Node) -> Tree:
 	return panel.get_node("HBoxContainer/FileFlowLayout/FileLibraryPanel/VBoxContainer/RecentFilesTree")
 
 func _label(panel: Node) -> Label:
-	return panel.get_node("HBoxContainer/FileFlowLayout/FileLibraryPanel/VBoxContainer/ViewHeader/ViewLabel")
+	return panel.get_node("HBoxContainer/FileFlowLayout/FileLibraryPanel/VBoxContainer/ViewBar/HBoxContainer/ViewLabel")
 
 func _format_panel(panel: Node) -> Node:
 	return panel.get_node("HBoxContainer/FileFlowLayout/ExportPanel")
@@ -196,7 +196,7 @@ func test_formatos_sin_jpeg_xl_y_escala_solo_en_imagen() -> void:
 	var panel := _panel()
 	var rows := _rows(panel)
 	assert_bool("JPEG XL" in rows.FORMATS).is_false()
-	for f in ["SVG", "PNG", "JPEG", "WEBP", "PDF", "EPS", "VOP", "TSCN", "SCN"]:
+	for f in ["SVG", "PNG", "JPEG", "WEBP", "PDF", "EPS", "VTP", "VOP", "TSCN", "SCN"]:
 		assert_bool(f in rows.FORMATS).override_failure_message(f).is_true()
 	var row = rows.ExportRow.new()
 	row.owner_panel = rows
@@ -206,7 +206,7 @@ func test_formatos_sin_jpeg_xl_y_escala_solo_en_imagen() -> void:
 		row.format = f
 		row._sync_scale()
 		assert_bool(row._scale.visible).override_failure_message(f).is_true()
-	for f in ["SVG", "PDF", "EPS", "VOP"]:
+	for f in ["SVG", "PDF", "EPS", "VTP", "VOP"]:
 		row.format = f
 		row._sync_scale()
 		assert_bool(row._scale.visible).override_failure_message(f).is_false()

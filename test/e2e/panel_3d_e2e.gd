@@ -123,6 +123,8 @@ func _run() -> void:
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	for i in 30:
 		await process_frame
+	# la copia que pide el propio Ctrl+Z (150–300 ms después) no es del arrastre
+	await create_timer(0.8).timeout
 	var c0: int = m.capture_count
 	var t0 := Time.get_ticks_usec()
 	for i in 30:

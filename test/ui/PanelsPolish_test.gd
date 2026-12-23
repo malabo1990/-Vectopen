@@ -100,8 +100,11 @@ func test_transform_corners_are_a_2x2_grid_above_rotation() -> void:
 	assert_int(grid.columns).is_equal(2)
 	for k in ["corner_tl", "corner_tr", "corner_bl", "corner_br"]:
 		assert_object(tp._corners[k].get_parent()).is_same(grid)
-	# Rotation row comes after the corners block
-	assert_bool(tp._rot.get_parent().get_index() > grid.get_index()).is_true()
+	# Debajo de la fila de rotación y radio, y plegada hasta pulsar «⊞»
+	assert_bool(grid.get_index() > tp._rot.get_parent().get_index()).is_true()
+	assert_bool(grid.visible).is_false()
+	tp._btn_indep.pressed.emit()
+	assert_bool(grid.visible).is_true()
 
 func test_rotate_90_is_relative_per_shape_and_undoable() -> void:
 	var sc: Node2D = auto_free(load("res://scenes/canvas/canvas.tscn").instantiate())

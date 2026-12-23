@@ -128,6 +128,8 @@ func _handle_key_shortcuts(keycode: int, shift_pressed: bool = false) -> bool:
 				return true
 	return false
 
+const TextGradient = preload("res://script_gdscript/text/text_gradient.gd")
+
 func _toggle_gradient_mode() -> void:
 	is_gradient_mode = !is_gradient_mode
 	Input.set_default_cursor_shape(Input.CURSOR_CROSS if is_gradient_mode else Input.CURSOR_ARROW)
@@ -143,27 +145,47 @@ func _toggle_gradient_mode() -> void:
 					if GlobalEvents.has_signal("gradient_changed"):
 						GlobalEvents.gradient_changed.emit(rr.fill_gradient)
 				continue
-			if is_instance_valid(s) and s is VectorShape:
-				if not s.has_gradient_fill():
+			# Texto: su degradado también tiene dos puntos en el lienzo.
+			if is_instance_valid(s) and TextGradient.is_text(s):
+				var tg = TextGradient.new(s)
+				if not tg.has_gradient_fill():
+					tg.ensure_default_gradient()
+				elif GlobalEvents.has_signal("gradient_changed"):
+					GlobalEvents.gradient_changed.emit(tg.fill_gradient)
+				continue
+			# Figura, o contenedor (su fondo). El degradado se pone SOLO por
+			# ColorCore: antes se escribía aquí primero, el historial no veía
+			# ningún cambio y Ctrl+Z no lo quitaba (2026-12-23).
+			var is_lay: bool = is_instance_valid(s) and _LayoutStroke.is_layout(s)
+			if is_instance_valid(s) and (s is VectorShape or is_lay):
+				var own = _LayoutStroke.background(s) if is_lay else s
+				var ml_g := Engine.get_main_loop() as SceneTree
+				var cc_g := ml_g.root.get_node_or_null("ColorCore") if ml_g and ml_g.root else null
+				if cc_g == null:
+					continue
+				if own is VectorShape and own.has_gradient_fill():
+					cc_g.set_paint(cc_g.make_linear(own.fill_gradient, own.fill_gradient_angle, own.get_gradient_p0_norm(), own.get_gradient_p1_norm()) \
+						if own.fill_gradient_type == 0 else InspectorCore._read(s, "fill_paint"), "fill")
+				else:
 					var g := Gradient.new()
-					var base_col: Color = s.fill_color if s.fill_color.a > 0.0 else Color(0.2, 0.5, 0.9, 1.0)
+					var base_col: Color = InspectorCore._read(s, "fill_color")
+					if base_col.a <= 0.0:
+						base_col = Color(0.2, 0.5, 0.9, 1.0)
 					g.set_color(0, base_col)
 					g.set_color(1, Color.WHITE if base_col.get_luminance() < 0.6 else Color(0.1, 0.1, 0.1, 1.0))
-					s.fill_gradient = g
-					s.set_gradient_points(Vector2(0.1, 0.5), Vector2(0.9, 0.5))
-					s.queue_redraw()
+					var p_new: Dictionary = cc_g.make_linear(g, 0.0, Vector2(0.1, 0.5), Vector2(0.9, 0.5))
+					cc_g.set_paint(p_new, "fill")
+					own = _LayoutStroke.background(s) if is_lay else s
+					if not (own is VectorShape and own.has_gradient_fill()):
+						InspectorCore._write(s, "fill_paint", p_new)   # herramienta sin la selección global
+						own = _LayoutStroke.background(s) if is_lay else s
+					_update_bounding_box()
 					if GlobalEvents.has_signal("object_style_changed"):
 						GlobalEvents.object_style_changed.emit()
-					if GlobalEvents.has_signal("gradient_changed"):
-						GlobalEvents.gradient_changed.emit(s.fill_gradient)
-				if s.has_gradient_fill():
-					var ml_g := Engine.get_main_loop() as SceneTree
-					var cc_g := ml_g.root.get_node_or_null("ColorCore") if ml_g and ml_g.root else null
-					if cc_g and cc_g.has_method("make_linear") and cc_g.has_method("set_paint"):
-						var p_g: Dictionary = cc_g.make_linear(s.fill_gradient, s.fill_gradient_angle, s.get_gradient_p0_norm(), s.get_gradient_p1_norm())
-						cc_g.set_paint(p_g, "fill")
-					if GlobalEvents.has_signal("gradient_stop_selected") and s.fill_gradient.get_point_count() > 0:
-						GlobalEvents.gradient_stop_selected.emit(s.fill_gradient.get_color(0), 0)
+					if own is VectorShape and own.has_gradient_fill() and GlobalEvents.has_signal("gradient_changed"):
+						GlobalEvents.gradient_changed.emit(own.fill_gradient)
+				if own is VectorShape and own.has_gradient_fill() and GlobalEvents.has_signal("gradient_stop_selected") and own.fill_gradient.get_point_count() > 0:
+					GlobalEvents.gradient_stop_selected.emit(own.fill_gradient.get_color(0), 0)
 	if is_instance_valid(_bounding_box):
 		_bounding_box.is_gradient_tool_active = is_gradient_mode
 		if not is_gradient_mode and _bounding_box.has_method("deactivate_gradient_mode"):
@@ -201,7 +223,7 @@ func _start_key_mode(mode: KeyMode) -> void:
 	initial_macro_center = transform_macro_rect.get_center()
 	transform_initial_states.clear()
 
-	for shape in selected_shapes:
+	for shape in (_resize_targets() if mode == KeyMode.SCALE else selected_shapes):
 		if is_instance_valid(shape):
 			transform_initial_states[shape] = _snapshot(shape)
 
@@ -213,7 +235,7 @@ func _confirm_key_transform() -> void:
 		KeyMode.SCALE: accion = "Redimensionar"
 		KeyMode.ROTATE: accion = "Rotar"
 	if not selected_shapes.is_empty():
-		_commit_transform(accion, selected_shapes.duplicate(),
+		_commit_transform(accion, _resize_targets() if current_key_mode == KeyMode.SCALE else selected_shapes.duplicate(),
 			current_key_mode != KeyMode.TRANSLATE)
 	transform_initial_states.clear()
 	_clear_key_transform()
@@ -222,8 +244,8 @@ func _cancel_key_transform() -> void:
 	# Restaura el estado COMPLETO (posición/rotación/tamaño/vértices/…), no solo
 	# posición+rotación+texto como antes — cancelar un escalado dejaba la figura
 	# a medio transformar.
-	for shape in selected_shapes:
-		if is_instance_valid(shape) and transform_initial_states.has(shape):
+	for shape in transform_initial_states:
+		if is_instance_valid(shape):
 			_restore_transform(shape, transform_initial_states[shape])
 	_clear_key_transform()
 	_update_bounding_box()

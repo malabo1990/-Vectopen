@@ -178,7 +178,7 @@ const VECTOPEN_SHAPES := [
 const CURSOR_SCALE_MIN := 0.75
 const CURSOR_SCALE_MAX := 3.0
 const CURSOR_SCALE_STEPS := [0.75, 1.0, 1.35, 1.85, 2.5, 3.0]
-const CURSOR_SCALE_LABELS := ["Pequeño", "Normal", "Grande", "Muy grande", "Extra grande", "Máximo (baja visión)"]
+const CURSOR_SCALE_LABELS := ["Pequeño", "Normal", "Grande", "Muy grande", "Extra grande", "Máximo"]
 
 signal modern_cursor_changed
 

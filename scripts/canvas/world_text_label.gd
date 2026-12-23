@@ -144,11 +144,23 @@ func has_letter_proportions() -> bool:
 ## sabe sangrar la primera línea, el texto sangrado se renderiza SOLO por
 ## el overlay vectorial (mismo precedente que letter_proportions).
 func indent_world() -> Vector3:
+	var lm := _list_margins()
 	return Vector3(
-		float(_text_meta("indent_left", 0.0)),
-		float(_text_meta("indent_right", 0.0)),
+		float(_text_meta("indent_left", 0.0)) + lm.x,
+		float(_text_meta("indent_right", 0.0)) + lm.y,
 		float(_text_meta("indent_first", 0.0))
 	)
+
+## Hueco de las marcas de lista (izquierda, derecha): lo mide el nativo.
+func _list_margins() -> Vector2:
+	if String(_text_meta("list_type", "")) == "" or get_parent() == null:
+		return Vector2.ZERO
+	var v := get_parent().get_node_or_null("VectorRichText")
+	return v.get_list_margins() if v and v.has_method("get_list_margins") else Vector2.ZERO
+
+## Espacio entre párrafos (después de uno + antes del siguiente), en mundo.
+func para_gap_world() -> float:
+	return maxf(0.0, float(_text_meta("space_before", 0.0))) + maxf(0.0, float(_text_meta("space_after", 0.0)))
 
 ## Meta de párrafo: del label o, si no, del contenedor. _spec_source() solo
 ## mira el contenedor cuando este tiene metas de FUENTE, así que en un
@@ -448,6 +460,7 @@ func set_rich_runs(runs: Array) -> void:
 	queue_redraw()
 
 func _process(_delta: float) -> void:
+	sync_text_mask()
 	# CULLING: fuera del viewport => no hacemos nada (con 10.000 textos
 	# solo se paga lo que se ve en pantalla).
 	if not _is_visible_in_view():
@@ -597,7 +610,20 @@ func _apply_zoom(z: float) -> void:
 	# NOTA: el outline se construye a VECTOR_FONT fijo y NO depende del zoom:
 	# solo se invalida al cambiar el texto (== > _sync_layout_if_content_changed).
 	_refresh_local_rect()
+	# Label no recalcula su alto mínimo hasta el siguiente fotograma: al bajar de
+	# letra, `size` se quedaba con el alto viejo (×11 al alejar mucho) y el
+	# recorte de textos ilegibles no los apagaba.
+	if not _rect_pending:
+		_rect_pending = true
+		_settle_rect.call_deferred()
 	queue_redraw()
+
+var _rect_pending := false
+
+func _settle_rect() -> void:
+	_rect_pending = false
+	update_minimum_size()
+	_refresh_local_rect()
 
 func _refresh_local_rect() -> void:
 	var font := get_theme_font("font")
@@ -759,7 +785,111 @@ func get_world_minimum_size(custom_text: String = "") -> Vector2:
 	return Vector2(maxf(total_w, 20.0), maxf(max_h, 24.0))
 
 # ------------------------------------------------------------------ drawing
+# ── TEXTO COMO MÁSCARA DE RECORTE ───────────────────────────────────────────
+# El TEXTO (contenedor Node2D) recorta a sus hijos como una figura: Godot
+# recorta a lo que dibuja el nodo, y el contenedor no dibuja nada → aquí se
+# le dibujan las LETRAS REALES (polígonos del editor nativo) mientras tiene
+# clip_children. El contenido sigue siendo hijo directo del texto: se ve en
+# Capas, se selecciona y se arrastra; y el texto sigue visible (2026-12-21,
+# petición del usuario: antes el contenido iba dentro de esta etiqueta,
+# invisible en Capas, y el texto se ocultaba).
+var _mask_on := false
+var _mask_polys_ref = null
+var _mask_xf_ref := Transform2D()
+
+func _text_root() -> CanvasItem:
+	return get_parent() as CanvasItem
+
+func sync_text_mask() -> void:
+	var p := _text_root()
+	var on := p != null and p.clip_children != CanvasItem.CLIP_CHILDREN_DISABLED
+	if on != _mask_on:
+		_mask_on = on
+		if p:
+			if on and not p.draw.is_connected(_draw_root_mask):
+				p.draw.connect(_draw_root_mask)
+			elif not on and p.draw.is_connected(_draw_root_mask):
+				p.draw.disconnect(_draw_root_mask)
+			p.queue_redraw()
+		_mask_polys_ref = null
+	elif on and (not is_same(_get_triangle_polys(), _mask_polys_ref) or not get_transform().is_equal_approx(_mask_xf_ref) or _stroke_sig() != _mask_stroke_ref or String(p.get_meta("mask_by", "")) != _mask_by_ref):
+		p.queue_redraw()   # cambió el texto o su maqueta: el recorte sigue a las letras
+
+## TRAZO de un texto que es máscara: lo dibuja el mismo nodo hermano que el
+## de las figuras (mask_stroke.gd, con draw_mask_stroke_on), pero DETRÁS del
+## texto, como se ve un texto con trazo: encima, un trazo grueso tapaba las
+## letras enteras y el contenido no se veía (2026-12-21, documento del usuario). Según el tipo de máscara (mask_mode.gd) el recorte es
+## el relleno de las letras, su trazo o los dos (2026-12-21).
+var _mask_stroke_ref := ""
+var _mask_by_ref := ""
+
+func _stroke_sig() -> String:
+	return "%s|%s|%s" % [stroke_width(), stroke_color().to_html(), str(_effective_runs().hash())] if has_stroke() else ""
+
+## Trazo encima del contenido, en `ci` (hermano del texto, misma transformación).
+func draw_mask_stroke_on(ci: CanvasItem) -> void:
+	var k := float(maxi(1, get_theme_font_size("font_size"))) / float(_outline_fs)
+	ci.draw_set_transform_matrix(get_transform() * Transform2D(0.0, Vector2(k, k), 0.0, Vector2.ZERO))
+	_draw_stroke_rings(ci, null)
+	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
+
+## Trazo de las letras (colores y grosores por tramo) sobre `ci`, en el
+## espacio del contorno. `force_col`: un color fijo (el recorte: blanco).
+func _draw_stroke_rings(ci: CanvasItem, force_col) -> void:
+	if not has_stroke():
+		return
+	var runs := _effective_runs()
+	var base_scale := float(_outline_fs) / float(maxi(1, base_font_size))
+	var def_sw := stroke_width() * base_scale
+	var def_sc := stroke_color()
+	for s in _get_stroke_polys():
+		var run_idx: int = s.get("run", 0)
+		var sw := def_sw
+		var sc := def_sc
+		if run_idx >= 0 and run_idx < runs.size():
+			var r: Dictionary = runs[run_idx]
+			if r.has("stroke_width"):
+				sw = float(r["stroke_width"]) * base_scale
+			if r.has("stroke_color"):
+				sc = r["stroke_color"]
+		if sw <= 0.001 or sc.a <= 0.001:
+			continue
+		if force_col is Color:
+			sc = force_col
+		for contour in s.get("contours", []):
+			var ring: PackedVector2Array = contour
+			if ring.size() >= 2:
+				if not ring[0].is_equal_approx(ring[-1]):
+					ring = PackedVector2Array(ring)
+					ring.append(ring[0])
+				ci.draw_polyline(ring, sc, sw, true)
+
+## Dibujo del CONTENEDOR (señal draw): las letras opacas = área de recorte.
+func _draw_root_mask() -> void:
+	var p := _text_root()
+	if p == null or not _mask_on:
+		return
+	var polys: Array = _get_triangle_polys()
+	_mask_polys_ref = polys
+	_mask_xf_ref = get_transform()
+	var k := float(maxi(1, get_theme_font_size("font_size"))) / float(_outline_fs)
+	p.draw_set_transform_matrix(get_transform() * Transform2D(0.0, Vector2(k, k), 0.0, Vector2.ZERO))
+	var col := Color.WHITE
+	# tipo (mask_mode.gd): sin guardar = «relleno»
+	var by := String(p.get_meta("mask_by", ""))
+	_mask_by_ref = by
+	if by != "stroke":
+		for poly in polys:
+			p.draw_colored_polygon(poly["poly"], col)
+	_mask_stroke_ref = _stroke_sig()
+	if by in ["stroke", "both"]:
+		_draw_stroke_rings(p, col)   # el trazo también es área de recorte
+	p.draw_set_transform_matrix(Transform2D.IDENTITY)
+
 func _draw() -> void:
+	# _process puede estar parado en reposo: un cambio (trazo, texto) llega
+	# por aquí y el recorte y su trazo lo siguen
+	sync_text_mask()
 	# El bitmap del Label siempre visible por debajo (garantía), salvo si el régimen vectorial está activo
 	if _last_zoom < ZOOM_VECTOR_MIN and not is_vector_override_active():
 		return
@@ -793,28 +923,7 @@ func _draw() -> void:
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2(k, k))
 
 	# 1. Dibujar trazo (stroke) detrás del relleno para mantener legibilidad perfecta de la fuente
-	if has_stroke():
-		var base_scale := float(_outline_fs) / float(maxi(1, base_font_size))
-		var def_sw := stroke_width() * base_scale
-		var def_sc := stroke_color()
-		for s in _get_stroke_polys():
-			var run_idx: int = s.get("run", 0)
-			var sw := def_sw
-			var sc := def_sc
-			if run_idx >= 0 and run_idx < runs.size():
-				var r: Dictionary = runs[run_idx]
-				if r.has("stroke_width"):
-					sw = float(r["stroke_width"]) * base_scale
-				if r.has("stroke_color"):
-					sc = r["stroke_color"]
-			if sw > 0.001 and sc.a > 0.001:
-				for contour in s.get("contours", []):
-					var ring: PackedVector2Array = contour
-					if ring.size() >= 2:
-						if not ring[0].is_equal_approx(ring[-1]):
-							ring = PackedVector2Array(ring)
-							ring.append(ring[0])
-						draw_polyline(ring, sc, sw, true)
+	_draw_stroke_rings(self, null)
 
 	# 2. Dibujar relleno con color por run
 	var entries := _get_triangle_polys()
@@ -1190,7 +1299,7 @@ func _current_k() -> float:
 var _native_sig := 0
 
 func _native_signature(v: Control) -> int:
-	return hash([String(v.call("get_text")), v.call("get_font_size"), v.size, v.position, v.call("get_line_count"), get_parent().get_meta("runs", []) if get_parent() else []])
+	return hash([String(v.call("get_text")), v.call("get_font_size"), v.size, v.position, v.call("get_line_count"), _text_meta("list_type", ""), _text_meta("list_start", 1), _text_meta("list_base", 0), _text_meta("list_indent", 0.0), _text_meta("drop_cap", 0), _text_meta("drop_cap_chars", 1), _text_meta("drop_cap_gap", 0.0), _text_meta("tab_stops", ""), get_parent().get_meta("runs", []) if get_parent() else []])
 
 func _check_native() -> void:
 	if not _polys_baked or not _native_used:
@@ -1620,6 +1729,9 @@ func _build_outline_at(fs_use: int, grouped: bool = true) -> Node2D:
 				lf = maxi(lf, cfs)
 		line_fss.append(lf)
 		total_text_h += font.get_height(lf)
+	var para_gap := para_gap_world() * font_scale
+	if para_gap > 0.0:
+		total_text_h += para_gap * (lines.filter(func(l: Dictionary) -> bool: return bool(l.get("first", false))).size() - 1)
 	var y_top := 0.0
 	if box_h > total_text_h:
 		match vertical_alignment:
@@ -1632,6 +1744,8 @@ func _build_outline_at(fs_use: int, grouped: bool = true) -> Node2D:
 		var line: Dictionary = lines[li]
 		var line_text: String = line["text"]
 		var line_start: int = line["start"]
+		if li > 0 and bool(line.get("first", false)):
+			y_top += para_gap
 		var y_offset: float = y_top + font.get_ascent(line_fss[li])
 		var line_w := 0.0
 		if has_prop or sized:
@@ -1963,6 +2077,8 @@ func wrapped_content_height(src: String = "") -> float:
 	var h := maxf(0.0, float(lines.size() - 1)) * ls
 	for line in lines:
 		h += float(font.get_height(_line_fs(line, fs) if sized else fs))
+		if bool(line.get("first", false)) and line != lines[0]:
+			h += para_gap_world()
 	return h
 
 ## Cada línea: {"text", "start", "first"}. `start` = índice del primer carácter
@@ -2061,7 +2177,7 @@ func to_svg() -> String:
 			inner = _svg_line_runs(runs, int(line["start"]), String(line["text"]))
 		else:
 			inner = String(line["text"]).xml_escape()
-		body += '<tspan x="%f" dy="%f">%s</tspan>' % [lx, 0.0 if li == 0 else lh, inner]
+		body += '<tspan x="%f" dy="%f">%s</tspan>' % [lx, 0.0 if li == 0 else lh + (para_gap_world() if bool(line.get("first", false)) else 0.0), inner]
 	return '<text x="%f" y="%f" dominant-baseline="hanging"%s>%s</text>' % [position.x, position.y, attrs, body]
 
 ## Trozos <tspan> por run dentro de una línea [start, start + len).

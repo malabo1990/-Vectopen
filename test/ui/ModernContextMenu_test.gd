@@ -82,10 +82,15 @@ func test_modern_context_menu_two_levels_and_contextual_items() -> void:
 	menu._build_level_2_contextual_items("multi")
 	assert_bool(menu._items.has("distribute_horizontal")).is_true()
 	assert_bool(menu._items.has("distribute_vertical")).is_true()
+	# Booleanas con varios objetos (2026-12-22): existen y llevan icono
+	for op in ["boolean_union", "boolean_subtract", "boolean_intersect", "boolean_exclude"]:
+		assert_bool(menu._items.has(op)).override_failure_message("Falta " + op).is_true()
+		var ic := (menu._items[op] as Button).find_children("", "TextureRect", true, false)
+		assert_object((ic[0] as TextureRect).texture).is_not_null()
 	# Placeholders with no implementation are no longer offered
 	for dead in ["convert_to_curves", "simplify_nodes", "vectorize_autotrace", "crop_image",
 			"replace_image", "extract_palette", "enter_group", "isolate_group",
-			"boolean_union", "boolean_difference", "boolean_intersection"]:
+			"boolean_difference", "boolean_intersection"]:
 		assert_bool(menu._items.has(dead)).override_failure_message("Acción sin implementar: " + dead).is_false()
 
 func test_modern_context_menu_items_are_monochrome_icons_with_right_shortcut() -> void:
