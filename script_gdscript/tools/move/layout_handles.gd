@@ -12,6 +12,8 @@ extends RefCounted
 
 const AL = preload("res://script_gdscript/shapes/auto_layout.gd")
 const GRAB_PX := 11.0
+const EDGE_PX := 16.0        # distancia mínima del tirador de margen al borde
+const MIN_SIDE_PX := 88.0    # lado mínimo para que quepan los de margen
 const PINK := Color(0.95, 0.28, 0.55)
 const CYAN := Color(0.14, 0.78, 0.88)
 const GRID_LINE := Color(0.35, 0.52, 0.92, 0.45)
@@ -68,13 +70,19 @@ func points() -> Dictionary:
 	var mode := String((g["p"] as Dictionary)["mode"])
 
 	# 4 tiradores de padding (Izquierda mantiene la clave "pad" para retrocompatibilidad)
-	out["pad"] = xf * Vector2(outer.position.x + ep.w * 0.5, outer.get_center().y)
-	out["pad_right"] = xf * Vector2(outer.end.x - ep.y * 0.5, outer.get_center().y)
-	# Sin fondo la caja de selección es la de los elementos y su tirador de GIRO
-	# cae justo aquí, en el centro: el de margen se aparta a un cuarto del ancho.
-	var top_x := outer.get_center().x if AL.background(layout) else outer.position.x + outer.size.x * 0.25
-	out["pad_top"] = xf * Vector2(top_x, outer.position.y + ep.x * 0.5)
-	out["pad_bottom"] = xf * Vector2(outer.get_center().x, outer.end.y - ep.z * 0.5)
+	# A un CUARTO del lado: en el centro están el tirador de tamaño, la flecha de
+	# mover en un eje y el giro, y costaba acertar (2026-12-23). Con márgenes
+	# finos se apartan del borde un mínimo en pantalla; en un lado demasiado
+	# corto para que quepan sin estorbar no salen (el panel los tiene igual).
+	var px := 1.0 / maxf(_view_scale(), 0.0001)
+	var near := EDGE_PX * px
+	var q := outer.position + outer.size * 0.25
+	if outer.size.y >= MIN_SIDE_PX * px:
+		out["pad"] = xf * Vector2(outer.position.x + maxf(ep.w * 0.5, near), q.y)
+		out["pad_right"] = xf * Vector2(outer.end.x - maxf(ep.y * 0.5, near), q.y)
+	if outer.size.x >= MIN_SIDE_PX * px:
+		out["pad_top"] = xf * Vector2(q.x, outer.position.y + maxf(ep.x * 0.5, near))
+		out["pad_bottom"] = xf * Vector2(q.x, outer.end.y - maxf(ep.z * 0.5, near))
 
 	if mode == "row" or mode == "column":
 		var main := _main()
@@ -99,16 +107,58 @@ func points() -> Dictionary:
 		var rgap: float = gm["rgap"]
 		if col_x.size() >= 2:
 			var gx := st.x + float(col_x[0]) + float(col_w[0]) + cgap * 0.5
-			out["col_gap"] = xf * Vector2(gx, outer.get_center().y)
+			out["col_gap"] = xf * Vector2(gx, st.y + float(row_y[0]) + float(row_h[0]) * 0.5)
 		if row_y.size() >= 2:
 			var gy := st.y + float(row_y[0]) + float(row_h[0]) + rgap * 0.5
-			out["row_gap"] = xf * Vector2(outer.get_center().x, gy)
-	elif mode == "wrap" and float((g["p"] as Dictionary)["size_w"]) <= 0.0:
+			out["row_gap"] = xf * Vector2(st.x + float(col_x[0]) + float(col_w[0]) * 0.5, gy)
+	elif mode == "wrap":
+		# separación entre columnas y entre filas, cada una con su tirador
+		var strips := _wrap_strips(g["boxes"])
+		if not (strips["cols"] as Array).is_empty():
+			out["col_gap"] = xf * (strips["cols"][0] as Rect2).get_center()
+		if not (strips["rows"] as Array).is_empty():
+			var rs: Rect2 = strips["rows"][0]
+			out["row_gap"] = xf * Vector2(float(strips["first_x"]), rs.get_center().y)
+	if mode == "wrap" and float((g["p"] as Dictionary)["size_w"]) <= 0.0:
 		var p: Dictionary = g["p"]
 		var ww := float(p.get("wrap_width", 600.0))
 		var wx := outer.position.x + ep.w + ww
-		out["wrap_w"] = xf * Vector2(wx, outer.get_center().y)
+		out["wrap_w"] = xf * Vector2(wx, outer.position.y + outer.size.y * 0.75)   # lejos de la flecha
 	return out
+
+## Huecos de «salto»: entre vecinos de una línea (cols) y entre líneas (rows).
+func _wrap_strips(boxes: Array) -> Dictionary:
+	var lines: Array = []   # [cajas de la línea en orden, unión]
+	var order := boxes.duplicate()
+	order.sort_custom(func(a, b) -> bool: return (a as Rect2).get_center().y < (b as Rect2).get_center().y)
+	for b in order:
+		var last: Array = lines.back() if not lines.is_empty() else []
+		if not last.is_empty() and (b as Rect2).position.y < (last[1] as Rect2).end.y - 0.01:
+			last[0].append(b)
+			last[1] = (last[1] as Rect2).merge(b)
+		else:
+			lines.append([[b], b])
+	var cols: Array = []
+	var rows: Array = []
+	var first_x := 0.0
+	for i in lines.size():
+		var lb: Array = lines[i][0]
+		var u: Rect2 = lines[i][1]
+		lb.sort_custom(func(a, b) -> bool: return (a as Rect2).position.x < (b as Rect2).position.x)
+		if i == 0:
+			first_x = (lb[0] as Rect2).get_center().x
+		for k in range(lb.size() - 1):
+			var x0: float = (lb[k] as Rect2).end.x
+			cols.append(Rect2(x0, u.position.y, maxf(0.0, (lb[k + 1] as Rect2).position.x - x0), u.size.y))
+		if i > 0:
+			var up: Rect2 = lines[i - 1][1]
+			var both := up.merge(u)
+			rows.append(Rect2(both.position.x, up.end.y, both.size.x, maxf(0.0, u.position.y - up.end.y)))
+	return {"cols": cols, "rows": rows, "first_x": first_x}
+
+func _view_scale() -> float:
+	var vp := layout.get_viewport() if layout.is_inside_tree() else null
+	return absf(vp.get_canvas_transform().get_scale().x) if vp else 1.0
 
 func hit(gm: Vector2, zoom: float) -> String:
 	var tol := GRAB_PX / maxf(zoom, 0.0001)
@@ -317,7 +367,15 @@ func draw(c: Node2D, zoom: float) -> void:
 				var rr := Rect2(st + Vector2(0.0, float(row_y[ri]) + float(row_h[ri])), Vector2(content.x, rgap))
 				var rpts := PackedVector2Array([to_c * rr.position, to_c * Vector2(rr.end.x, rr.position.y), to_c * rr.end, to_c * Vector2(rr.position.x, rr.end.y)])
 				c.draw_colored_polygon(rpts, Color(PINK, 0.26 if (hover == "row_gap" or drag == "row_gap") else 0.10))
-	elif mode == "wrap" and float(p["size_w"]) <= 0.0:
+	elif mode == "wrap":
+		var strips := _wrap_strips(g["boxes"])
+		for kind in [["cols", "col_gap"], ["rows", "row_gap"]]:
+			var strong: bool = hover == kind[1] or drag == kind[1]
+			for s in strips[kind[0]]:
+				var r: Rect2 = s
+				if r.has_area():
+					c.draw_colored_polygon(PackedVector2Array([to_c * r.position, to_c * Vector2(r.end.x, r.position.y), to_c * r.end, to_c * Vector2(r.position.x, r.end.y)]), Color(PINK, 0.26 if strong else 0.10))
+	if mode == "wrap" and float(p["size_w"]) <= 0.0:
 		var ww := float(p.get("wrap_width", 600.0))
 		var wx := outer.position.x + ep.w + ww
 		var a := to_c * Vector2(wx, outer.position.y)

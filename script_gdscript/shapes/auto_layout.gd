@@ -1044,6 +1044,10 @@ static func write_prop(n: Node, prop: String, value: Variant) -> void:
 		"mode":
 			p[k] = String(value) if String(value) in MODES else "row"
 		"gap":
+			# Rejilla y salto: columnas y filas van por separado (mientras la de
+			# filas no se había tocado, cambiaba con la de columnas).
+			if String(p.get("mode", "row")) in ["grid", "wrap"] and float(p.get("row_gap", -1.0)) < 0.0:
+				p["row_gap"] = effective_row_gap(params(n))
 			p[k] = maxf(0.0, float(value))
 		"row_gap":
 			p[k] = maxf(0.0, float(value))

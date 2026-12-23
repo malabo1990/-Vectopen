@@ -99,6 +99,53 @@ func case_(tag: String, g, h: String, d: Vector2, sizes_same := true) -> void:
 		hm.redo(); await K.frames(4)
 		K.check(tag + ": rehacer", state(g) == s1, "" if state(g) == s1 else "\n   " + s1 + "\n   " + state(g))
 	K.api.select([g]); await K.frames(3)
+## Tiradores de margen y separación: lejos (≥ 17 px; se cogen a 11) de los de tamaño, giro y
+## flechas, y entre sí; en salto y rejilla, columnas y filas por separado.
+func handles_(tag: String, g, lm: String) -> void:
+	var lh = K.canvas.current_tool._lyh
+	lh.layout = g
+	var pts: Dictionary = lh.points()
+	var bg = AL.background(g)
+	var b: Rect2 = AL.box(bg) if bg else AL.items_box(g)
+	var z: float = K.canvas.get_viewport().get_canvas_transform().get_scale().x
+	var others: Array = []
+	for fx in [0.0, 0.5, 1.0]:
+		for fy in [0.0, 0.5, 1.0]:
+			if fx != 0.5 or fy != 0.5: others.append(scr(g.to_global(b.position + b.size * Vector2(fx, fy))))
+	others.append(scr(g.to_global(Vector2(b.end.x, b.get_center().y))) + Vector2(41, 0))
+	others.append(scr(g.to_global(Vector2(b.get_center().x, b.end.y))) + Vector2(0, 41))
+	var least := 9999.0
+	var who := ""
+	for k in pts:
+		for q in others:
+			var dd: float = scr(pts[k]).distance_to(q)
+			if dd < least: least = dd; who = k
+		for k2 in pts:
+			if k2 != k and scr(pts[k]).distance_to(scr(pts[k2])) < least: least = scr(pts[k]).distance_to(scr(pts[k2])); who = k + "/" + k2
+	K.check(tag + ": tiradores separados", least >= 17.0, "%.1f px, %s" % [least, who])
+	if not lm in ["wrap", "grid"]: return
+	for kk in [["col_gap", "gap", Vector2(12, 0)], ["row_gap", "row_gap", Vector2(0, 14)]]:
+		if not pts.has(kk[0]):
+			K.check(tag + ": tirador " + kk[0], false); continue
+		var p0 := AL.params(g)
+		var c0: float = p0["gap"]; var r0: float = AL.effective_row_gap(p0)
+		var d0 := depth()
+		var from := scr(lh.points()[kk[0]])
+		await create_timer(0.45).timeout
+		await mouse(from, false); await K.frames(4)
+		var hid := await clear_over(from)
+		await btn(from, true)
+		for i in range(1, 5): await mouse(from + kk[2] * z * i / 4.0, true)
+		await btn(from + kk[2] * z, false)
+		for l in hid: l.visible = true
+		await K.frames(4)
+		var p1 := AL.params(g)
+		var dc: float = p1["gap"] - c0; var dr: float = AL.effective_row_gap(p1) - r0
+		K.check(tag + " " + kk[0] + ": solo cambia la suya", (absf(dc - 12) < 1.6 and dr == 0.0) if kk[0] == "col_gap" else (absf(dr - 14) < 1.6 and dc == 0.0), "columnas %+.1f filas %+.1f" % [dc, dr])
+		K.check(tag + " " + kk[0] + ": un paso", depth() == d0 + 1)
+		hm.undo(); await K.frames(3)
+		K.check(tag + " " + kk[0] + ": deshacer", AL.params(g)["gap"] == c0 and AL.effective_row_gap(AL.params(g)) == r0)
+		K.api.select([g]); await K.frames(3); lh.layout = g
 func _run() -> void:
 	K = load("res://test/e2e/lib/campaign_kit.gd").new(self, "user://lay_resize")
 	var only := OS.get_environment("SOLO_GESTOS")
@@ -123,6 +170,7 @@ func _run() -> void:
 					ic.apply("fill_color", Color(0.85, 0.9, 1.0))
 				api.select([g])
 				await K.frames(6)
+				await handles_(tag, g, lm)
 				var r0 := first_row(g)
 				await case_(tag + " derecha", g, "rc", Vector2(120, 0))
 				if lm == "wrap":

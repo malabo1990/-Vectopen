@@ -6,6 +6,11 @@ extends GdUnitTestSuite
 const CANVAS := "res://scenes/canvas/canvas.tscn"
 const CS = preload("res://scripts/canvas/canvas_serializer.gd")
 
+## Una página con historial de deshacer no se duerme: el que dejen otras
+## pruebas (p. ej. la tecla G) no debe influir aquí.
+func before_test() -> void:
+	HistoryManager.clear()
+
 func _scene() -> Node2D:
 	var s: Node2D = load(CANVAS).instantiate()
 	add_child(s)
