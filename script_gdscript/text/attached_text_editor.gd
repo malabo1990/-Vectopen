@@ -74,8 +74,7 @@ static func target_for(hit: Node2D, selected: Array, gm: Vector2 = Vector2.INF) 
 	var on: Vector2 = l.to_global(TPH._at(ax, TPH._cum(ax), s)[0])
 	var k := l.get_global_transform().get_scale().x
 	var reach := (l.width + ((hit as Line2D).width * 0.5 if hit is Line2D else 4.0)) * k
-	var sp: Vector2 = lay["span"]
-	return l if s >= sp.x - l.width and s <= sp.y + l.width and on.distance_to(gm) <= reach else null
+	return l if TPH.in_span(lay, s, l.width) and on.distance_to(gm) <= reach else null
 
 static func current() -> Control:
 	var t := Engine.get_main_loop() as SceneTree

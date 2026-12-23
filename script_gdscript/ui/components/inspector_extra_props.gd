@@ -96,6 +96,7 @@ const SPECS := {
 	"pattern_end_piece": ["Pieza final", "num", 0, 20, 1, "", 1.0],
 	"path_text_valign": ["Posición", "option", [["baseline", "Encima del trazo"], ["top", "Debajo del trazo"], ["center", "Centrado en el trazo"]]],
 	"path_text_shift": ["Distancia al trazo", "num", -1000, 1000, 1, " px", 1.0],
+	"path_text_overflow": ["Si no cabe", "option", [["fit", "Ajustar el tamaño"], ["hide", "Ocultar lo que sobra"]]],
 	"path_text_reverse": ["Invertir dirección", "check"],
 	"path_text_content": ["Texto", "text"],
 	"path_text_size": ["Tamaño de letra", "num", 4, 1000, 1, " px", 1.0],

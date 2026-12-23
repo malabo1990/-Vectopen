@@ -66,19 +66,50 @@ static func layout(l: Line2D) -> Dictionary:
 		flip = -flip
 	if String(pa.get("valign", "baseline")) == "top":
 		flip = -flip
-	var out := {"span": tx, "range": rg, "total": sp["total"]}
-	for k in [["start", rg.x], ["end", rg.y], ["mid", lerpf(tx.x, tx.y, MID_AT)]]:
-		var at := _at(pts, cum, clampf(float(k[1]), 0.0, float(sp["total"])))
+	var tot := float(sp["total"])
+	var loop: bool = sp["loop"]
+	var on := func(s: float) -> float: return fposmod(s, tot) if loop and (s < 0.0 or s > tot) else clampf(s, 0.0, tot)
+	var out := {"span": tx, "range": rg, "total": tot, "loop": loop, "fit": sp["fit"], "hidden": sp["hidden"]}
+	var out_cap := INF   # forma pequeña: los tiradores no pasan de su centro
+	if loop:
+		var bb := Rect2(xf * pts[0], Vector2.ZERO)
+		for q in pts:
+			bb = bb.expand(xf * q)
+		out_cap = minf(bb.size.x, bb.size.y)
+	for k in [["start", rg.x], ["end", rg.y]]:
+		var at := _at(pts, cum, on.call(float(k[1])))
 		var p: Vector2 = xf * at[0]
 		var t: Vector2 = xf.basis_xform(at[1]).normalized()
 		out[k[0]] = {"p": p, "t": t, "n": Vector2(-t.y, t.x) * flip}
+	# ◆ lejos de las esquinas y los lados del cuadro de selección
+	var vp := l.get_viewport()
+	var z := maxf(vp.get_canvas_transform().get_scale().x, 0.0002) if vp else 1.0
+	var bx: Rect2 = OB.letters_rect(l)
+	var best := -1.0
+	for f in [MID_AT, 0.4, 0.2, 0.55, 0.7]:
+		var at := _at(pts, cum, on.call(lerpf(tx.x, tx.y, f)))
+		var t: Vector2 = xf.basis_xform(at[1]).normalized()
+		var h := {"p": xf * at[0], "t": t, "n": Vector2(-t.y, t.x) * flip}
+		if out_cap < INF:
+			h["cap"] = out_cap * 0.42
+		var hp := _handle_pos(h, "mid", z)
+		var free := INF
+		for i in 9:
+			if i != 4:
+				@warning_ignore("integer_division")
+				free = minf(free, hp.distance_to(bx.position + bx.size * Vector2(i % 3, i / 3) * 0.5) * z)
+		if free > best:
+			best = free
+			out["mid"] = h
+		if free >= 16.0:
+			break
 	# dirección común de los dos extremos (en una esquina, la media)
 	# Distancia entre el texto y el trazado: al final del texto, por fuera
 	var sc := maxf(xf.get_scale().x, 0.0001)
-	var e_at := _at(pts, cum, clampf(tx.y, 0.0, float(sp["total"])))
+	var e_at := _at(pts, cum, on.call(float(sp["anchor"])))
 	var e_t: Vector2 = xf.basis_xform(e_at[1]).normalized()
 	out["dist"] = {"p": xf * e_at[0], "t": e_t, "n": Vector2(-e_t.y, e_t.x) * flip,
-		"shift": float(pa.get("shift", 0.0)), "scale": sc, "h": l.width * sc}
+		"shift": float(pa.get("shift", 0.0)), "scale": sc, "h": l.width * sc * float(sp["fit"])}
 	var tc: Vector2 = ((out["start"]["t"] as Vector2) + (out["end"]["t"] as Vector2)).normalized()
 	if tc == Vector2.ZERO:
 		tc = out["start"]["t"]
@@ -86,6 +117,8 @@ static func layout(l: Line2D) -> Dictionary:
 		out[k]["other"] = out["end" if k == "start" else "start"]["p"]
 		out[k]["tc"] = tc
 		out[k]["nc"] = Vector2(-tc.y, tc.x) * flip
+		if out_cap < INF:
+			out[k]["cap"] = out_cap * 0.18
 	return out
 
 static func _cum(pts: PackedVector2Array) -> PackedFloat32Array:
@@ -94,6 +127,30 @@ static func _cum(pts: PackedVector2Array) -> PackedFloat32Array:
 	for i in range(1, pts.size()):
 		c[i] = c[i - 1] + pts[i].distance_to(pts[i - 1])
 	return c
+
+## ¿Cae la distancia `s` sobre las letras (± m)? En un trazado cerrado el texto
+## puede cruzar la unión.
+static func in_span(lay: Dictionary, s: float, m: float) -> bool:
+	var sp: Vector2 = lay["span"]
+	for t in ([s, s + lay["total"], s - lay["total"]] if lay["loop"] else [s]):
+		if t >= sp.x - m and t <= sp.y + m:
+			return true
+	return false
+
+## Aviso bajo el texto cuando no cabe entero; un clic cambia entre ajustar el
+## tamaño y ocultar lo que sobra. {rect (global), text} o {}.
+static func note(l: Line2D, lay: Dictionary, zoom: float) -> Dictionary:
+	var txt := ""
+	if int(lay["hidden"]) > 0:
+		txt = TranslationServer.translate("+%d letras no caben · Ajustar") % int(lay["hidden"])
+	elif float(lay["fit"]) < 0.995:
+		txt = TranslationServer.translate("Ajustado al %d %%") % int(roundf(float(lay["fit"]) * 100.0))
+	else:
+		return {}
+	var z := maxf(zoom, 0.0002)
+	var box: Rect2 = OB.letters_rect(l)
+	var sz := ThemeDB.fallback_font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12) + Vector2(20, 12)
+	return {"text": txt, "rect": Rect2(Vector2(box.get_center().x - sz.x * 0.5 / z, box.end.y + 54.0 / z), sz / z)}
 
 ## [punto, tangente] a la distancia s.
 static func _at(pts: PackedVector2Array, cum: PackedFloat32Array, s: float) -> Array:
@@ -127,14 +184,16 @@ static func _handle_pos(h: Dictionary, k: String, zoom: float) -> Vector2:
 	# ◆ también al lado contrario de las letras: encima de ellas tapaba el
 	# arrastre del texto entero.
 	var z := maxf(zoom, 0.0002)
+	var cap := float(h.get("cap", INF))
 	if k == "dist":
 		return h["p"] - h["n"] * (maxf(float(h["shift"]) * float(h["scale"]) + float(h["h"]), 0.0) + GAP_DIST_PX / z)
 	if k == "mid":
-		return h["p"] + h["n"] * (GAP_MID_PX / z)
-	var at: Vector2 = h["p"] + h["n"] * (GAP_PX / z)
+		return h["p"] + h["n"] * minf(GAP_MID_PX / z, cap)
+	var gap := minf(GAP_PX / z, cap)
+	var at: Vector2 = h["p"] + h["n"] * gap
 	# Círculo, polígono…: inicio y final son el MISMO punto → uno a cada lado
 	if h.has("other") and (h["other"] as Vector2).distance_to(h["p"]) * z < SIZE_PX * 2.6:
-		at = h["p"] + h["nc"] * (GAP_PX / z) + h["tc"] * ((SIZE_PX * 1.3 if k == "start" else -SIZE_PX * 1.3) / z)
+		at = h["p"] + h["nc"] * gap + h["tc"] * ((SIZE_PX * 1.3 if k == "start" else -SIZE_PX * 1.3) / z)
 	return at
 
 ## Tirador bajo el ratón ("start" | "end" | "mid" | "").
@@ -144,6 +203,9 @@ func hit(gp: Vector2, zoom: float) -> String:
 	var lay := layout(line)
 	if lay.is_empty():
 		return ""
+	var nt := note(line, lay, zoom)
+	if not nt.is_empty() and (nt["rect"] as Rect2).has_point(gp):
+		return "fit"
 	var best := ""
 	var best_d := HIT_PX / zoom
 	for k in ["mid", "start", "end", "dist"]:
@@ -183,8 +245,13 @@ var _dist_n := Vector2.UP     # hacia dónde se aleja el texto
 var _dist_k := 1.0
 
 func begin(k: String, gp: Vector2, zoom: float = 1.0) -> void:
+	if k == "fit":
+		var ic := line.get_node_or_null("/root/InspectorCore")
+		if ic:
+			ic.apply("path_text_overflow", "fit" if String(_params(line).get("overflow", "fit")) == "hide" else "hide")
+		return
 	var lay := layout(line)
-	_off = _handle_pos(lay[k], k, zoom) - (lay[k]["p"] as Vector2) if k == "mid" and not lay.is_empty() else Vector2.ZERO
+	_off = _handle_pos(lay[k], k, zoom) - (lay[k]["p"] as Vector2) if k == "mid" and not lay.is_empty() and not lay["loop"] else Vector2.ZERO
 	drag = k
 	_before = _params(line).duplicate(true)
 	_drag_s0 = project(line, gp - _off)
@@ -221,6 +288,11 @@ func update(gp: Vector2) -> void:
 	var prm := _before.duplicate(true)
 	var a := float(prm.get("start_at", 0.0))
 	var b := float(prm.get("end_at", 1.0))
+	# Trazado cerrado sin final puesto: el inicio y el rombo giran sin tope
+	if closed and b >= 0.999 and drag in ["start", "mid"]:
+		prm["start_at"] = fposmod(_edge(a, s, total, gp, closed) if drag == "start" else a + d, 1.0)
+		_set_params(prm)
+		return
 	match drag:
 		"start":
 			prm["start_at"] = clampf(_edge(a, s, total, gp, closed), 0.0, maxf(b - 0.01, 0.0))
@@ -300,6 +372,18 @@ func draw(c: Node2D, zoom: float) -> void:
 		c.draw_colored_polygon(tri, col)
 		tri.append(tri[0])
 		c.draw_polyline(tri, COL_EDGE, 1.0 * k, true)
+	var nt := note(line, lay, zoom)
+	if not nt.is_empty():
+		var r0: Rect2 = nt["rect"]
+		var nf := ThemeDB.fallback_font
+		c.draw_set_transform(c.to_local(r0.position), 0.0, Vector2(k, k))
+		var bx := _label_box().duplicate() as StyleBoxFlat
+		bx.bg_color = Color(0.75, 0.1, 0.1) if int(lay["hidden"]) > 0 else Color(0.13, 0.15, 0.19)
+		if hover == "fit":
+			bx.bg_color = bx.bg_color.lightened(0.12)
+		c.draw_style_box(bx, Rect2(Vector2.ZERO, r0.size / k))
+		c.draw_string(nf, Vector2(10, 6 + nf.get_ascent(12)), nt["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.WHITE)
+		c.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	var m: Dictionary = lay["mid"]
 	c.draw_line(c.to_local(m["p"]), c.to_local(_handle_pos(m, "mid", zoom)), COL, 1.25 * k, true)
 	var mp := c.to_local(_handle_pos(m, "mid", zoom))

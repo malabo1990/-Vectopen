@@ -619,7 +619,7 @@ static func params_for(ctx: Dictionary, host: Node) -> Array:
 		"text":
 			cands = ["opacity"]   # la tipografía completa va en el panel incrustado
 		"path_text":
-			cands = ["path_text_size", "path_text_spacing", "path_text_shift", "font_weight", "path_text_align", "path_text_valign", "opacity"]
+			cands = ["path_text_size", "path_text_spacing", "path_text_shift", "font_weight", "path_text_align", "path_text_valign", "path_text_overflow", "opacity"]
 		"page":
 			cands = ["page_format", "width", "height"]
 		"image":
@@ -747,7 +747,7 @@ const _SHORT := {
 	"layout_padding": "Margen", "table_font_size": "Letra", "table_row_h": "Fila",
 	"extrude_depth": "Fondo", "camera_fov": "Visión", "drop_curvature": "Curva",
 	"corner_tl": "Esta", "corner_tr": "Esta", "corner_br": "Esta", "corner_bl": "Esta",
-	"path_text_align": "Lugar", "path_text_size": "Tamaño", "path_text_shift": "Distancia", "path_text_valign": "Posición",
+	"path_text_align": "Lugar", "path_text_overflow": "Si no cabe", "path_text_size": "Tamaño", "path_text_shift": "Distancia", "path_text_valign": "Posición",
 	"opacity": "Opacidad", "font_family": "Letra", "brush_nib_angle": "Plumilla",
 	"brush_style": "Estilo", "page_format": "Formato",
 }

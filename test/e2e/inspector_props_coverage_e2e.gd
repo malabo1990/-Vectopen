@@ -31,6 +31,7 @@ const EXCLUDED := {
 	"path_text_range": "texto en trazado: su propio panel (text_on_path_e2e)",
 	"path_text_shift": "texto en trazado: su propio panel y tirador (shift_gestures_e2e)",
 	"path_text_valign": "texto en trazado: su propio panel (text_on_path_e2e)",
+	"path_text_overflow": "texto en trazado: su propio panel (text_curve_stays_e2e)",
 	"path_text_reverse": "texto en trazado: su propio panel (text_on_path_e2e)",
 	"pattern_start_piece": "trazo de pincel de patrón / texturas: panel Pincel (brush_fx_e2e)",
 	"pattern_corner_piece": "trazo de pincel de patrón / texturas: panel Pincel (brush_fx_e2e)",

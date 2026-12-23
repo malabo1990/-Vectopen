@@ -46,6 +46,8 @@ const DEFAULTS := {
 	#   "tracking": espacio extra entre letras, en altos del texto
 	#   "valign": "baseline" (encima, apoyado) | "top" (debajo, colgando) | "center"
 	#   "reverse": recorre el trazado al revés (al otro lado, se lee bien girado)
+	#   "overflow": texto más largo que su tramo: "fit" (letras más pequeñas, lo
+	#      justo para que quepa) | "hide" (se ocultan las que sobran)
 	#   ("flip" refleja las letras: modo espejo)
 }
 
@@ -751,7 +753,11 @@ static func _pattern_ctx(pts: PackedVector2Array, half: PackedFloat32Array, aspe
 		count = 1
 		gap = 0.0
 		seg_len = float(aspects[0]) * 2.0 * hmax
-		var r := range_of(pr, total)
+		var r := _span_of(pr, pts, total)
+		if not _is_rigid(pr) and bool(pr.get("baseline", false)) and seg_len > r.y - r.x and r.y > r.x:
+			var k0 := (r.y - r.x) / seg_len   # deformado con la curva: también cabe
+			seg_len *= k0
+			half = _scaled(half, k0)
 		start = r.x + (r.y - r.x - seg_len) * clampf(float(pr.get("align", 0.0)), 0.0, 1.0) + float(pr.get("offset", 0.0)) * total
 	var order := PackedInt32Array()
 	for ti in count:
@@ -795,7 +801,13 @@ static func _pattern_ctx(pts: PackedVector2Array, half: PackedFloat32Array, aspe
 			order[0] = sp
 		if ep >= 0:
 			order[count - 1] = ep
-	return {"pts": pts, "half": half, "cum": cum, "nrm": nrm, "total": total,
+	var loop := not bool(pr.get("repeat", true)) and _is_loop(pts)
+	if loop:   # unión del trazado cerrado: la misma dirección a los dos lados
+		var nn := (nrm[0] + nrm[n - 1]).normalized()
+		if nn != Vector2.ZERO:
+			nrm[0] = nn
+			nrm[n - 1] = nn
+	return {"pts": pts, "half": half, "cum": cum, "nrm": nrm, "total": total, "loop": loop,
 		"count": count, "seg_len": seg_len, "gap": gap, "order": order, "start": start,
 		"starts": starts, "lens": lens,
 		"flip": -1.0 if bool(pr.get("flip", false)) else 1.0,
@@ -861,6 +873,154 @@ static func range_of(pr: Dictionary, total: float) -> Vector2:
 		b = t
 	return Vector2(a * total, b * total)
 
+static func _is_loop(pts: PackedVector2Array) -> bool:
+	return pts.size() > 3 and pts[0].distance_to(pts[pts.size() - 1]) < 0.05
+
+static func _scaled(a: PackedFloat32Array, k: float) -> PackedFloat32Array:
+	var out := a.duplicate()
+	for i in out.size():
+		out[i] *= k
+	return out
+
+## Trazado cerrado con solo el INICIO movido (o nada): el texto puede dar la
+## vuelta entera desde ahí, como en Illustrator. Con el final también puesto,
+## se respeta ese tramo. (`pr` ya orientado: con «reverse» los papeles cambian.)
+static func _is_lap(pr: Dictionary, pts: PackedVector2Array) -> bool:
+	if not _is_loop(pts):
+		return false
+	return float(pr.get("start_at", 0.0)) <= 0.001 if bool(pr.get("reverse", false)) else float(pr.get("end_at", 1.0)) >= 0.999
+
+static func _span_of(pr: Dictionary, pts: PackedVector2Array, total: float) -> Vector2:
+	var r := range_of(pr, total)
+	if not _is_lap(pr, pts):
+		return r
+	return Vector2(r.y - total, r.y) if bool(pr.get("reverse", false)) else Vector2(r.x, r.x + total)
+
+## Alturas (desde la línea base) a las que se mide el hueco entre dos letras.
+const GAP_AT := [0.06, 0.2, 0.34, 0.48, 0.62]
+
+## Borde izquierdo y derecho de cada letra a cada altura: grp["l"], grp["r"].
+static func _profiles(groups: Array, polys: Array, base: float, top: float) -> void:
+	for g in groups:
+		var l := PackedFloat32Array()
+		var r := PackedFloat32Array()
+		for f in GAP_AT:
+			var v := lerpf(base, top, f)
+			var lo := INF
+			var hi := -INF
+			for i in g["polys"]:
+				var p: PackedVector2Array = polys[i]["pts"]
+				var q := p[p.size() - 1]
+				for w in p:
+					if (q.y <= v) != (w.y <= v):
+						var u := q.x + (w.x - q.x) * (v - q.y) / (w.y - q.y)
+						lo = minf(lo, u)
+						hi = maxf(hi, u)
+					q = w
+			l.append(lo if lo != INF else float(g["u0"]))   # sin tinta ahí: su caja
+			r.append(hi if hi != -INF else float(g["u1"]))
+		g["l"] = l
+		g["r"] = r
+
+## Misma separación VISIBLE entre todas las letras que en el texto recto. Con
+## la distancia a lo largo de la curva sola, por fuera de un círculo las anchas
+## («C o») se abrían más que las estrechas, y en un rincón se pisaban.
+static func _even_gaps(ctx: Dictionary, groups: Array, aspect: float, trk: float) -> void:
+	var v := PackedFloat32Array()
+	for f in GAP_AT:
+		v.append(lerpf(float(ctx["v_base"]), float(ctx["v_top"]), f))
+	var m := v.size()
+	var acc := 0.0   # corrección acumulada: la arrastran las siguientes
+	for i in range(1, groups.size()):
+		var a: Dictionary = groups[i - 1]
+		var b: Dictionary = groups[i]
+		var xa := _glyph_xf(ctx, 0, a, aspect)
+		b["du"] = trk * i + acc
+		for it in 3:
+			var xb := _glyph_xf(ctx, 0, b, aspect)
+			var t := (xa.x.normalized() + xb.x.normalized())
+			t = t.normalized() if t.length() > 0.2 else xb.x.normalized()
+			var hu := maxf(xb.x.length(), 0.000001)
+			var err := 0.0
+			var g_min := INF
+			var f_min := INF
+			for k in m:
+				var flat: float = b["l"][k] - a["r"][k] + trk
+				var cur := (xb * Vector2(b["l"][k], v[k]) - xa * Vector2(a["r"][k], v[k])).dot(t) / hu
+				err += (cur - flat) / m
+				g_min = minf(g_min, cur)
+				f_min = minf(f_min, flat)
+			var move := -err
+			# …pero sin que lleguen a tocarse por el pie (o por arriba en un rincón)
+			var floor_gap := f_min * 0.55 if f_min > 0.0 else f_min
+			move = maxf(move, floor_gap - g_min)
+			b["du"] = maxf(float(b["du"]) + move, float(a["du"]) + trk - (float(b["u1"]) - float(b["u0"])) * 0.6)
+			if absf(move) < 0.001:
+				break
+		acc = float(b["du"]) - trk * i
+
+## El texto NUNCA se sale de su trazado (antes seguía recto por la tangente y,
+## en un círculo, se cruzaba con su principio). Si no cabe: letras más pequeñas
+## o se ocultan las que sobran, según "overflow".
+static func _keep_on_path(ctx: Dictionary, groups: Array, polys: Array, aspect: float, pr: Dictionary) -> Array:
+	if groups.is_empty() or int(ctx["count"]) != 1 or bool(pr.get("repeat", true)) or not bool(pr.get("baseline", false)):
+		return groups
+	var total: float = ctx["total"]
+	var pts: PackedVector2Array = ctx["pts"]
+	var trk := float(pr.get("tracking", 0.0))
+	var hide := String(pr.get("overflow", "fit")) == "hide"
+	var r := _span_of(pr, pts, total)
+	var avail := maxf(r.y - r.x, 0.001)
+	var half: PackedFloat32Array = ctx["half"]
+	var seg0 := float(ctx["seg_len"])
+	var sh := float(ctx.get("vshift_px", 0.0))
+	var v0 := float(ctx["vshift"]) - sh
+	# vuelta entera: un hueco entre la última letra y la primera
+	var gap := half[0] * 0.3 if _is_lap(pr, pts) else 0.0
+	_profiles(groups, polys, float(ctx["v_base"]), float(ctx["v_top"]))
+	var k := 1.0
+	var n_all := groups.size()
+	# final del texto si fuera recto: no depende de la distancia al trazado, así
+	# el tirador de esa distancia no se corre por la curva mientras se arrastra
+	var last: Dictionary = groups[n_all - 1]
+	var flat := minf(_s_free(ctx, 0, float(last["u1"]) + trk * (n_all - 1), aspect) - _s_free(ctx, 0, float(groups[0]["u0"]), aspect), avail)
+	ctx["anchor"] = r.x + (avail - flat) * clampf(float(pr.get("align", 0.0)), 0.0, 1.0) + flat + float(pr.get("offset", 0.0)) * total
+	for it in 6:
+		_even_gaps(ctx, groups, aspect, trk)
+		var e := Vector2(INF, -INF)
+		for g in groups:
+			var hi := _s_free(ctx, 0, float(g["u1"]) + float(g["du"]), aspect)
+			if hide and e.y > -INF and hi - e.x + gap > avail + 0.01:
+				groups = groups.slice(0, groups.find(g))
+				break
+			e.x = minf(e.x, _s_free(ctx, 0, float(g["u0"]) + float(g["du"]), aspect))
+			e.y = maxf(e.y, hi)
+		var need := e.y - e.x
+		var ratio := avail / maxf(need + gap * k, 0.001)
+		var k2 := clampf(k * ratio, 0.01, 1.0)
+		var over := ratio < 0.9999
+		if over or (k < 1.0 and ratio > 1.004):
+			ctx["start"] = float(ctx["start"]) + (e.x - float(ctx["start"])) * (1.0 - k2 / k)
+			k = k2
+			ctx["seg_len"] = seg0 * k
+			ctx["half"] = _scaled(half, k)
+			ctx["vshift"] = v0 + sh / k   # la distancia al trazado no encoge
+			e = Vector2(INF, -INF)
+			for g in groups:
+				e.x = minf(e.x, _s_free(ctx, 0, float(g["u0"]) + float(g["du"]), aspect))
+				e.y = maxf(e.y, _s_free(ctx, 0, float(g["u1"]) + float(g["du"]), aspect))
+			need = e.y - e.x
+		var want := r.x + (avail - need) * clampf(float(pr.get("align", 0.0)), 0.0, 1.0) + float(pr.get("offset", 0.0)) * total
+		if not bool(ctx.get("loop", false)):
+			want = clampf(want, 0.0, maxf(total - need, 0.0))
+		var dx := want - e.x
+		ctx["start"] = float(ctx["start"]) + dx
+		if not over and absf(dx) < 0.05:
+			break
+	ctx["fit"] = k
+	ctx["hidden"] = n_all - groups.size()
+	return groups
+
 ## Punto (u, v) de la tesela `ti` → curva: a la distancia s(u) y apartado
 ## v·grosor por la normal.
 static func _warp(ctx: Dictionary, ti: int, q: Vector2, aspect: float) -> Vector2:
@@ -907,6 +1067,8 @@ static func _rigid_groups(ctx: Dictionary, polys: Array, aspect: float, pr: Dict
 		var top := 0.0
 		for i in polys.size():
 			top = minf(top, _obj_rect([polys[i]]).position.y)
+		ctx["v_base"] = base
+		ctx["v_top"] = top
 		match String(pr.get("valign", "baseline")):
 			"top": ctx["vshift"] = -top                     # cuelga: la parte de arriba toca el trazo
 			"center": ctx["vshift"] = -(top + base) * 0.5   # centrado en el trazo
@@ -914,13 +1076,14 @@ static func _rigid_groups(ctx: Dictionary, polys: Array, aspect: float, pr: Dict
 		# "shift": distancia entre el texto y el trazado (hacia el lado de las letras)
 		var half: PackedFloat32Array = ctx["half"]
 		if half.size() > 0 and absf(float(pr.get("shift", 0.0))) > 0.0:
-			ctx["vshift"] = float(ctx["vshift"]) + (1.0 if String(pr.get("valign", "baseline")) == "top" else -1.0) \
+			ctx["vshift_px"] = (1.0 if String(pr.get("valign", "baseline")) == "top" else -1.0) \
 				* float(pr["shift"]) / maxf(half[0] * 2.0, 0.0001)
+			ctx["vshift"] = float(ctx["vshift"]) + float(ctx["vshift_px"])
 	if int(ctx["count"]) == 1 and groups.size() > 1 and absf(trk) > 0.0:
 		var body := float(ctx["seg_len"]) / (1.0 + float(ctx["gap"]))
 		var extra := trk * (groups.size() - 1) / maxf(aspect, 0.000001) * body
 		ctx["start"] = float(ctx["start"]) - extra * clampf(float(pr.get("align", 0.0)), 0.0, 1.0)
-	return groups
+	return _keep_on_path(ctx, groups, polys, aspect, pr)
 
 ## Tramo que ocupa el texto (una copia) a lo largo del trazado: Vector2(s0, s1)
 ## en distancia, y el tramo permitido. Para los tiradores del lienzo.
@@ -944,7 +1107,10 @@ static func text_span(pts0: PackedVector2Array, half0: PackedFloat32Array, src: 
 		b = maxf(b, _s_free(ctx, 0, float(grp["u1"]) + float(grp["du"]), asp))
 	var total := float(ctx["total"])
 	var tx := Vector2(total - b, total - a) if bool(pr0.get("reverse", false)) else Vector2(a, b)
-	return {"text": tx, "range": range_of(pr0, total), "total": total}
+	var an := float(ctx.get("anchor", b))
+	return {"text": tx, "range": range_of(pr0, total), "total": total, "loop": ctx["loop"],
+		"anchor": total - an if bool(pr0.get("reverse", false)) else an,
+		"fit": float(ctx.get("fit", 1.0)), "hidden": int(ctx.get("hidden", 0))}
 
 ## «Invertir dirección»: el trazado recorrido al revés. Inicio, final,
 ## alineación y desplazamiento se traducen para que sigan refiriéndose al
@@ -973,6 +1139,8 @@ static func _axis_at(ctx: Dictionary, s: float) -> Dictionary:
 	var half: PackedFloat32Array = ctx["half"]
 	var n := pts.size()
 	var total: float = ctx["total"]
+	if bool(ctx.get("loop", false)):   # trazado cerrado: da la vuelta
+		s = fposmod(s, total)
 	if s < 0.0 or s > total:
 		# una copia que se sale del trazado: sigue recta por la tangente
 		var e := 0 if s < 0.0 else n - 1

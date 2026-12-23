@@ -163,9 +163,10 @@ static func layout_glyphs(pts: PackedVector2Array, opts: Dictionary, font: Font 
 		var ch := txt.substr(i, 1)
 		var w := widths[i]
 		var mid_s := cursor + w * 0.5
-		if mid_s > total:
+		var lap := pts[0].distance_to(pts[pts.size() - 1]) < 0.05 and align != "center" and align != "right"
+		if mid_s > (s0 + total if lap else total):
 			break
-		var st := sample_at(pts, cum, mid_s)
+		var st := sample_at(pts, cum, fposmod(mid_s, total) if lap else mid_s)
 		var pos: Vector2 = st[0]
 		var tang: Vector2 = st[1]
 		if flip:

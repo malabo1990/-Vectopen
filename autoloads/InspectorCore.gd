@@ -74,7 +74,7 @@ const PROPS := [
 	"mode3d", "revolve_angle", "revolve_axis", "revolve_sides", "bevel_shape", "ground_shadow", "ground_shadow_strength",
 	"path_text_align", "path_text_offset", "path_text_flip",
 	"path_text_content", "path_text_size", "path_text_spacing", "path_text_start", "path_text_end",
-	"path_text_range", "path_text_valign", "path_text_reverse", "path_text_shift",
+	"path_text_range", "path_text_valign", "path_text_reverse", "path_text_shift", "path_text_overflow",
 	"pattern_start_piece", "pattern_corner_piece", "pattern_end_piece",
 	"brush_texture", "brush_texture_mode", "brush_texture_scale", "brush_texture_strength",
 	"brush_geo", "brush_geo_amount", "brush_geo_size", "brush_color_jitter", "brush_texture_image",
@@ -723,6 +723,10 @@ func _read(shape, prop):
 			if prop == "path_text_valign":
 				return String(prm4.get("valign", "baseline"))
 			return bool(prm4.get("reverse", false))
+		"path_text_overflow":
+			if not (shape is Line2D and shape.has_meta("brush_ref")):
+				return null
+			return String(((shape.get_meta("brush_obj", {}) as Dictionary).get("params", {}) as Dictionary).get("overflow", "fit"))
 		"path_text_shift":
 			if not (shape is Line2D and shape.has_meta("brush_ref")):
 				return null
@@ -2153,13 +2157,15 @@ func _write_prop(shape, prop, value) -> void:
 				for rc in shape.get_children(true):
 					if rc.has_method("visual_mesh"):   # el renderizador del trazo
 						rc.queue_redraw()
-		"path_text_valign", "path_text_reverse":
+		"path_text_valign", "path_text_reverse", "path_text_overflow":
 			if shape is Line2D and shape.has_meta("brush_ref"):
 				var bo4: Dictionary = (shape.get_meta("brush_obj", {}) as Dictionary).duplicate(true)
 				var prm4: Dictionary = bo4.get("params", {})
 				if prop == "path_text_valign":
 					var va := String(value)
 					prm4["valign"] = va if va in ["baseline", "top", "center"] else "baseline"
+				elif prop == "path_text_overflow":
+					prm4["overflow"] = "hide" if String(value) == "hide" else "fit"
 				else:
 					prm4["reverse"] = bool(value)
 				bo4["params"] = prm4
