@@ -90,6 +90,7 @@ static func has_vector_material_selected(host: Node) -> bool:
 
 ## Actions that only make sense with at least one selected shape.
 const NEEDS_SELECTION: Array[String] = [
+	"edit_attached_text",
 	"copy", "cut", "duplicate", "delete",
 	"bring_to_front", "bring_forward", "send_backward", "send_to_back",
 	"flip_h", "flip_v", "rotate_cw", "rotate_ccw", "group", "ungroup", "ungroup_all", "rename",
@@ -370,68 +371,80 @@ static func _execute(id: String, host: Node) -> void:
 						ge3.emit_safe("request_tool_panel", "blend")
 		"text_in_shape":
 			var sel_tis := selection(host)
+			var pr := text_in_shape_pair(host)
+			var target_shape: Node2D = pr[1] if not pr.is_empty() else null
+			var src: Node2D = pr[0] if not pr.is_empty() else null
+			if target_shape == null and sel_tis.size() == 1 and sel_tis[0] is Node2D and not String(sel_tis[0].get_meta("shape_type", "")).begins_with("text"):
+				target_shape = sel_tis[0]
+			if target_shape == null:
+				_notify_info(host, "Selecciona un texto y una forma cerrada.")
+				return
+			var o_tis := {"font_size": 16, "padding": 10.0, "align": "center"}
 			var txt_str := "Texto fluido dentro de la forma"
-			var target_shape: Node2D = null
-			var src_area_txt: Node2D = null
-			for n in sel_tis:
-				if n is Node2D:
-					var dl_tis: Node = (n as Node).get_node_or_null("DisplayLabel")
-					if dl_tis != null and "text" in dl_tis and not String(dl_tis.get("text")).strip_edges().is_empty():
-						txt_str = String(dl_tis.get("text"))
-						src_area_txt = n as Node2D
-					elif n.has_meta("text") and not String(n.get_meta("text")).is_empty():
-						txt_str = String(n.get_meta("text"))
-						src_area_txt = n as Node2D
-					else:
-						target_shape = n as Node2D
-			if target_shape == null and sel_tis.size() == 1 and sel_tis[0] is Node2D:
-				target_shape = sel_tis[0] as Node2D
-			if target_shape != null:
-				_TextInShapeRef.attach(target_shape, txt_str, {"font_size": 16, "padding": 10.0, "align": "center"})
-				if is_instance_valid(src_area_txt) and src_area_txt != target_shape:
-					src_area_txt.visible = false
-				var sm_a := host.get_node_or_null("/root/SelectionManager")
-				if sm_a and sm_a.has_method("select"):
-					sm_a.select(target_shape)
+			var both: Array = [target_shape]
+			if src != null:   # con la letra, el tamaño y el color del texto
+				both.append(src)
+				txt_str = String(src.get_meta("text", txt_str))
+				o_tis["font_size"] = int(src.get_meta("font_size", 16))
+				o_tis["font_family"] = String(src.get_meta("font_family", "Inter"))
+				o_tis["font_weight"] = int(src.get_meta("font_weight", 400))
+				o_tis["font_italic"] = bool(src.get_meta("font_italic", false))
+				if src.has_meta("text_color") and src.get_meta("text_color") is Color:
+					o_tis["color"] = "#" + (src.get_meta("text_color") as Color).to_html()
+			var b_tis := _HandleUndo.snapshot(both, [_TextInShapeRef.META], false, ["visible"])
+			_TextInShapeRef.attach(target_shape, txt_str, o_tis)
+			if src != null:
+				src.visible = false
+			_HandleUndo.commit("Texto dentro de la forma", b_tis,
+				_HandleUndo.snapshot(both, [_TextInShapeRef.META], false, ["visible"]), _resync_attached.bind([target_shape]))
+			var sm_a := host.get_node_or_null("/root/SelectionManager")
+			if sm_a and sm_a.has_method("select"):
+				sm_a.select(target_shape)
+			if ic and ic.has_method("refresh"):
+				ic.refresh()
+			_notify_info(host, "Texto dentro de la forma. Doble clic para editarlo.")
+		"edit_attached_text":
+			var se := selection(host)
+			if se.size() == 1:
+				load("res://script_gdscript/text/attached_text_editor.gd").open_for(se[0])
+		"release_text_in_shape", "release_universal_text_on_path":
+			var rel: Array = []
+			for n in selection(host):
+				if n is Line2D and n.has_meta("brush_ref"):   # texto enlazado
+					var pm3 := host.get_node_or_null("/root/PluginManager")
+					if pm3 and pm3.api:
+						pm3.api.release_text_on_path(n)
+				elif n is Node2D and (_TextInShapeRef.is_area_text(n) or _TextOnPathRef.is_path_text(n)):
+					rel.append(n)
+			if not rel.is_empty():
+				var mk: String = _TextInShapeRef.META if id == "release_text_in_shape" else _TextOnPathRef.META
+				var b_rel := _HandleUndo.snapshot(rel, [mk])
+				for n in rel:
+					n.remove_meta(mk)
+				_resync_attached(rel)
+				_HandleUndo.commit("Quitar texto", b_rel, _HandleUndo.snapshot(rel, [mk]), _resync_attached.bind(rel))
 				if ic and ic.has_method("refresh"):
 					ic.refresh()
-				_notify_info(host, "Texto fluido activo: se adapta automáticamente al deformar la forma.")
-		"release_text_in_shape":
-			for n in selection(host):
-				if n is Node2D and _TextInShapeRef.is_area_text(n):
-					_TextInShapeRef.detach(n as Node2D)
 		"universal_text_on_path":
+			# Un texto y un trazado: SIEMPRE el texto enlazado (conserva letra,
+			# color y tamaño, se edita y se deshace en un paso).
+			if not text_on_path_pair(host).is_empty():
+				text_on_path(host)
+				_notify_info(host, "Texto en trazado. Doble clic para editarlo.")
+				return
 			var sel_top := selection(host)
-			var txt_p := "Texto en trazado Vectopen"
-			var target_path: Node2D = null
-			var src_text_node: Node2D = null
-			for n in sel_top:
-				if n is Node2D:
-					var dl_top: Node = (n as Node).get_node_or_null("DisplayLabel")
-					if dl_top != null and "text" in dl_top and not String(dl_top.get("text")).strip_edges().is_empty():
-						txt_p = String(dl_top.get("text"))
-						src_text_node = n as Node2D
-					elif n.has_meta("text") and not String(n.get_meta("text")).is_empty():
-						txt_p = String(n.get_meta("text"))
-						src_text_node = n as Node2D
-					else:
-						target_path = n as Node2D
-			if target_path == null and sel_top.size() == 1 and sel_top[0] is Node2D:
-				target_path = sel_top[0] as Node2D
-			if target_path != null:
-				_TextOnPathRef.attach(target_path, txt_p, {"font_size": 20, "align": "center"})
-				if is_instance_valid(src_text_node) and src_text_node != target_path:
-					src_text_node.visible = false
-				var sm_t := host.get_node_or_null("/root/SelectionManager")
-				if sm_t and sm_t.has_method("select"):
-					sm_t.select(target_path)
-				if ic and ic.has_method("refresh"):
-					ic.refresh()
-				_notify_info(host, "Texto en trazado activo: arrastra el tirador cian sobre la curva o edítalo en el Inspector.")
-		"release_universal_text_on_path":
-			for n in selection(host):
-				if n is Node2D and _TextOnPathRef.is_path_text(n):
-					_TextOnPathRef.detach(n as Node2D)
+			var solo: Node = sel_top[0] if sel_top.size() == 1 else null
+			if not (solo is Node2D) or String(solo.get_meta("shape_type", "")).begins_with("text"):
+				_notify_info(host, "Selecciona un texto y un trazado (Bézier, pincel o forma).")
+				return
+			if solo.has_meta("brush_ref"):
+				return
+			var b_top := _HandleUndo.snapshot([solo], [_TextOnPathRef.META])
+			_TextOnPathRef.attach(solo, "Texto en trazado Vectopen", {"font_size": 20, "align": "center"})
+			_HandleUndo.commit("Texto en trazado", b_top, _HandleUndo.snapshot([solo], [_TextOnPathRef.META]), _resync_attached.bind([solo]))
+			if ic and ic.has_method("refresh"):
+				ic.refresh()
+			_notify_info(host, "Texto en trazado. Doble clic para editarlo.")
 		"envelope_flag", "envelope_arch", "envelope_perspective":
 			var preset := "flag" if id == "envelope_flag" else ("arch_upper" if id == "envelope_arch" else "perspective")
 			var _tfx_e = load("res://script_gdscript/text/text_shape_fx.gd")
@@ -898,6 +911,15 @@ static func layers_system(host: Node):
 		ls = tree.current_scene.find_child("LayersSystem", true, false)
 	return ls
 
+## Rehace (o quita) el dibujo del texto colocado tras deshacer o rehacer.
+static func _resync_attached(nodes: Array) -> void:
+	for n in nodes:
+		if not is_instance_valid(n):
+			continue
+		for R in [_TextInShapeRef, _TextOnPathRef]:
+			if n.has_meta(R.META): R.sync(n)
+			else: R.detach(n)
+
 ## ¿Hay exactamente un texto y un trazado/figura seleccionados?
 static func text_on_path_pair(host: Node) -> Array:
 	var sel := selection(host)
@@ -906,11 +928,20 @@ static func text_on_path_pair(host: Node) -> Array:
 	var text: Node = null
 	var path: Node = null
 	for n in sel:
-		if n is Node2D and String(n.get_meta("shape_type", "")).begins_with("text"):
+		if not (n is Node2D):
+			continue
+		if String(n.get_meta("shape_type", "")).begins_with("text"):
 			text = n
-		elif n is Node2D and not (n is Line2D):
-			path = n
+		elif (n is Line2D and not n.has_meta("brush_ref")) or n is Path2D or (n is VectorShape and not n.has_meta("layout")):
+			path = n   # Bézier, pincel o figura
 	return [text, path] if text and path else []
+
+## ¿Un texto y una forma CERRADA? (para meter el texto dentro)
+static func text_in_shape_pair(host: Node) -> Array:
+	var p := text_on_path_pair(host)
+	if p.is_empty() or p[1] is Line2D or ("closed" in p[1] and not bool(p[1].closed)):
+		return []
+	return p
 
 ## «Texto en trazado»: el texto seleccionado sigue al trazado seleccionado.
 static func text_on_path(host: Node) -> void:

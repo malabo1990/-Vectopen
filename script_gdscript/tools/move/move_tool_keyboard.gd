@@ -102,6 +102,9 @@ func _handle_key_shortcuts(keycode: int, shift_pressed: bool = false) -> bool:
 			return false
 		if selected_shapes.size() == 1 and is_instance_valid(selected_shapes[0]):
 			var s0: Node2D = selected_shapes[0]
+			var ate = load("res://script_gdscript/text/attached_text_editor.gd")
+			if ate.kind_of(s0) != "":   # texto en trazado o dentro de una forma
+				return ate.open_for(s0)
 			if String(s0.get_meta("shape_type", "")).begins_with("text"):
 				return has_method("_on_double_click") and call("_on_double_click", _global_rect(s0).get_center())
 			if _es_grupo_movetool(s0):

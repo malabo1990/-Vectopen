@@ -96,11 +96,11 @@ func _applies(action: String) -> bool:
 	if action == "make_blend_3d":
 		return ContextMenuActions.can_make_blend_3d(_menu)
 	if action == "text_in_shape":
-		return not sel.is_empty() and not ContextMenuActions.is_area_text_selected(_menu)
+		return not ContextMenuActions.text_in_shape_pair(_menu).is_empty() or (sel.size() == 1 and not String(sel[0].get_meta("shape_type", "")).begins_with("text") and not ContextMenuActions.is_area_text_selected(_menu))
 	if action == "release_text_in_shape":
 		return ContextMenuActions.is_area_text_selected(_menu)
 	if action == "universal_text_on_path":
-		return not sel.is_empty() and not ContextMenuActions.is_universal_path_text_selected(_menu)
+		return not ContextMenuActions.text_on_path_pair(_menu).is_empty() or (sel.size() == 1 and not String(sel[0].get_meta("shape_type", "")).begins_with("text") and not sel[0].has_meta("brush_ref") and not ContextMenuActions.is_universal_path_text_selected(_menu))
 	if action == "release_universal_text_on_path":
 		return ContextMenuActions.is_universal_path_text_selected(_menu) or (sel.size() == 1 and sel[0] is Line2D and sel[0].has_meta("brush_ref"))
 	if action == "expand_blend":

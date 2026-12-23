@@ -706,6 +706,12 @@ func _connect_handle_signals() -> void:
 				handle_panel.gui_input.connect(bound_callable)
 
 func _on_handle_gui_input(event: InputEvent, handle_code: String) -> void:
+	# Texto en trazado pequeño: el tirador queda encima de las letras.
+	if event is InputEventMouseButton and event.pressed and event.double_click and event.button_index == MOUSE_BUTTON_LEFT \
+			and is_instance_valid(move_tool_reference) and move_tool_reference.has_method("edit_placed_text") \
+			and move_tool_reference.edit_placed_text(move_tool_reference.canvas.get_viewport().get_canvas_transform().affine_inverse() * event.global_position):
+		get_viewport().set_input_as_handled()
+		return
 	if not is_instance_valid(move_tool_reference):
 		return
 	# Un punto del degradado encima de este tirador (en el borde de la caja)

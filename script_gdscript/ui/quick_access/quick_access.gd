@@ -18,6 +18,7 @@ extends RefCounted
 
 const CMA = preload("res://script_gdscript/ui/context_menu_actions.gd")
 const _BlendRef = preload("res://script_gdscript/shapes/blend.gd")
+const _AttachedText = preload("res://script_gdscript/text/attached_text_editor.gd")
 const ICON_DIR := "res://icon/UI/menu/"
 
 ## Nombre corto (cabe en la tarjeta) e icono de cada acción.
@@ -29,7 +30,10 @@ const LABELS := {
 	"invert_fill_stroke": "Invertir", "outline_stroke": "Contornear",
 	"make_blend_3d": "3D falso", "make_blend": "Fusión", "expand_blend": "Expandir fusión",
 	"text_to_curves": "A curvas", "align_text_left": "Texto izq.", "align_text_center": "Centrar texto",
-	"align_text_right": "Texto der.", "universal_text_on_path": "En trazado",
+	"align_text_right": "Texto der.", "universal_text_on_path": "Texto en trazado", "text_on_path": "Texto en trazado",
+	"text_in_shape": "Texto dentro de la forma", "edit_attached_text": "Editar texto  ·  doble clic",
+	"release_text_on_path": "Separar texto del trazado", "release_text_in_shape": "Quitar texto de la forma",
+	"release_universal_text_on_path": "Quitar texto del trazado",
 	"make_mask": "Máscara", "release_mask": "Quitar máscara", "recolor": "Recolorear",
 	"make_layout": "Contenedor", "release_layout": "Quitar contenedor",
 	"align_left": "Alinear izq.", "align_center_h": "Centrar H", "align_right": "Alinear der.",
@@ -63,7 +67,7 @@ const LABELS := {
 const ICONS := {
 	"qa_select_all": "res://icon/UI/frame-select.svg", "qa_fit": "res://icon/UI/zoom-in.svg",
 	"qa_tool_rectangle": "res://icon/UI/square.svg", "qa_tool_ellipse": "res://icon/UI/quick/ellipse.svg",
-	"qa_tool_text": "res://icon/UI/text-square.svg", "qa_tool_brush": "res://icon/UI/draw.svg",
+	"edit_attached_text": "res://icon/UI/text-square.svg", "qa_tool_text": "res://icon/UI/text-square.svg", "qa_tool_brush": "res://icon/UI/draw.svg",
 	"qa_tool_pen": "res://icon/UI/design_nodoblack.svg", "undo": "res://icon/UI/quick/undo.svg",
 	"redo": "res://icon/UI/quick/redo.svg", "qa_tool_star": "res://icon/UI/quick/star.svg",
 	"qa_tool_pentagon": "res://icon/UI/quick/polygon.svg",
@@ -117,7 +121,7 @@ static func icon_texture(id: String) -> Texture2D:
 ## Título de cada contexto.
 const TITLES := {
 	"page": "Página", "outside": "Lienzo", "shape": "Figura", "text": "Texto", "image": "Imagen",
-	"group": "Grupo", "blend": "Fusión 3D", "brush": "Trazo de pincel", "multi": "Varios objetos",
+	"group": "Grupo", "blend": "Fusión 3D", "brush": "Trazo de pincel", "path_text": "Texto en trazado", "multi": "Varios objetos",
 	"stroke": "Trazo", "corner": "Esquina",
 	"node": "Nodo", "segment": "Tramo", "handle": "Tirador", "path": "Trazado",
 }
@@ -159,6 +163,8 @@ static func resolve(canvas: Node, gm: Vector2) -> Dictionary:
 		var kind := CMA.selected_kind(canvas)
 		if _BlendRef.blend_of(hit) != null:
 			kind = "blend"
+		elif _AttachedText.kind_of(hit) == "linked":
+			kind = "path_text"
 		var out := {"kind": kind, "target": hit, "count": 1, "name": String(hit.name)}
 		# Dentro de una figura: ¿esquina, borde (trazo) o relleno?
 		if kind == "shape":
@@ -444,7 +450,7 @@ static func actions_for(ctx: Dictionary, host: Node) -> Array:
 			ids = ["align_text_left", "align_text_center", "align_text_right",
 				"duplicate", "copy", "cut", "delete", "toggle_lock",
 				"flip_h", "rotate_cw", "bring_to_front", "send_backward", "send_to_back",
-				"text_to_curves", "universal_text_on_path", "make_blend_3d",
+				"text_to_curves", "make_blend_3d",
 				"qa_panel_transform", "qa_panel_align"]
 		"image":
 			ids = ["duplicate", "copy", "cut", "delete", "toggle_lock",
@@ -471,6 +477,9 @@ static func actions_for(ctx: Dictionary, host: Node) -> Array:
 		"brush":
 			ids = ["duplicate", "copy", "delete", "flip_h", "bring_to_front", "send_backward",
 				"text_to_curves", "universal_text_on_path", "qa_panel_stroke"]
+		"path_text":
+			ids = ["edit_attached_text", "release_text_on_path", "duplicate", "copy", "delete",
+				"bring_to_front", "send_backward", "text_to_curves", "qa_panel_typography"]
 		"multi":
 			ids = ["align_left", "align_center_h", "align_right", "align_top", "align_middle", "align_bottom", "dist_h", "dist_v",
 				"duplicate", "copy", "cut", "delete", "toggle_lock",
@@ -478,10 +487,20 @@ static func actions_for(ctx: Dictionary, host: Node) -> Array:
 				"boolean_union", "boolean_subtract", "boolean_intersect", "boolean_exclude", "make_mask"]
 			if not CMA.blend_parts(host).is_empty():
 				ids.append("make_blend")
+			# un texto con un Bézier, un pincel o una figura
+			if not CMA.text_on_path_pair(host).is_empty():
+				ids.append("text_on_path")
+			if not CMA.text_in_shape_pair(host).is_empty():
+				ids.append("text_in_shape")
 	# Una figura booleana sola: aplanar o volver a sus piezas
 	var bc := host.get_node_or_null("/root/BooleanCore")
 	if bc and is_instance_valid(ctx.get("target")) and bc.is_boolean(ctx["target"]):
 		ids += ["boolean_flatten", "boolean_release"]
+	# Figura o trazo con texto encima o dentro: editarlo o quitarlo
+	var ak := _AttachedText.kind_of(ctx.get("target"))
+	if ak in ["path", "area"]:
+		ids.erase("universal_text_on_path")
+		ids += ["edit_attached_text", "release_text_in_shape" if ak == "area" else "release_universal_text_on_path"]
 	if "clear_guides" in ids and not CMA.has_guides(host):
 		ids.erase("clear_guides")
 	return ids.filter(func(id): return String(id).begins_with("qa_") or CMA.is_enabled(String(id), host))
@@ -489,11 +508,13 @@ static func actions_for(ctx: Dictionary, host: Node) -> Array:
 ## Nada que ya esté en la propia tarjeta (2026-12-22, petición del usuario):
 ## ni el panel de color si hay fila de color, ni el de tipografía si va dentro.
 const RULER_ACTIONS := ["toggle_rulers", "toggle_guides", "clear_guides", "ruler_settings"]
+const _TEXT_IDS := ["text_on_path", "text_in_shape", "edit_attached_text", "release_text_on_path",
+	"release_text_in_shape", "release_universal_text_on_path"]
 const _COMBINE_IDS := ["boolean_union", "boolean_subtract", "boolean_intersect", "boolean_exclude",
 	"boolean_flatten", "boolean_release", "make_blend", "make_mask"]
 ## Rótulo de cada fila de la tarjeta.
 const GROUP_TITLES := {"edit": "Editar", "align": "Alinear", "create": "Crear", "brush": "Pincel", "style": "Estilo",
-	"arrange": "Ordenar", "combine": "Combinar", "rulers": "Reglas", "more": "Más", "nodes": "Nodos"}
+	"arrange": "Ordenar", "combine": "Combinar", "text": "Texto", "rulers": "Reglas", "more": "Más", "nodes": "Nodos"}
 
 const _EDIT_IDS := ["copy", "cut", "paste", "duplicate", "delete", "qa_select_all", "qa_fit", "toggle_lock", "toggle_visibility"]
 const _ARRANGE_IDS := ["flip_h", "flip_v", "rotate_cw", "rotate_ccw", "bring_to_front", "bring_forward",
@@ -505,6 +526,8 @@ static func group_of(s: String) -> String:
 		return "edit"
 	if s in RULER_ACTIONS:
 		return "rulers"
+	if s in _TEXT_IDS:
+		return "text"
 	if s in _COMBINE_IDS:
 		return "combine"
 	if s.begins_with("qa_node") or s.begins_with("qa_seg_") or s.begins_with("qa_handle_") or s.begins_with("qa_path_") or s == "qa_tool_move":
@@ -556,6 +579,8 @@ static func values_for(ctx: Dictionary) -> Array:
 			return ["fill"]
 		"outside":
 			return ["canvas"]   # color del lienzo (fuera de la página)
+		"path_text":
+			return ["fill"]   # color de las letras
 		"brush", "stroke":
 			return ["stroke"]
 	return []
@@ -585,6 +610,8 @@ static func params_for(ctx: Dictionary, host: Node) -> Array:
 					cands += ["stroke_caps", "stroke_pointer_start", "stroke_pointer_end"]
 		"text":
 			cands = ["opacity"]   # la tipografía completa va en el panel incrustado
+		"path_text":
+			cands = ["path_text_size", "path_text_spacing", "path_text_align", "path_text_valign", "opacity"]
 		"page":
 			cands = ["page_format", "width", "height"]
 		"image":

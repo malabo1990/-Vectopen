@@ -212,6 +212,18 @@ static func sync(path_node: Node2D) -> void:
 		path_node.add_child(r)
 	r.rebuild(path_node)
 
+## Tipografía elegida (familia, grosor, cursiva) por FontCore; los documentos
+## antiguos sin ella siguen con la de siempre.
+static func font_for(p: Dictionary) -> Font:
+	var fp := String(p.get("font_path", ""))
+	if not fp.is_empty() and ResourceLoader.exists(fp):
+		return load(fp) as Font
+	var t := Engine.get_main_loop() as SceneTree
+	var fc := t.root.get_node_or_null("FontCore") if t else null
+	if fc and String(p.get("font_family", "")) != "":
+		return fc.get_font(fc.make_spec(String(p["font_family"]), int(p.get("font_weight", 400)), bool(p.get("font_italic", false))))
+	return ThemeDB.fallback_font
+
 class _PathTextNode extends Node2D:
 	var _glyphs: Array = []
 	var _fs := 22
@@ -253,8 +265,7 @@ class _PathTextNode extends Node2D:
 		_fs = maxi(6, int(p.get("font_size", 22)))
 		var cr = p.get("color", "#111827")
 		_col = cr if cr is Color else Color.from_string(String(cr), Color(0.07, 0.09, 0.15, 1.0))
-		var fp := String(p.get("font_path", ""))
-		_font = load(fp) as Font if (not fp.is_empty() and ResourceLoader.exists(fp)) else ThemeDB.fallback_font
+		_font = TextOnPath.font_for(p)
 		var pts := TextOnPath.path_points(host)
 		_geo_sig = _sig(pts)
 		_glyphs = TextOnPath.layout_glyphs(pts, p, _font)

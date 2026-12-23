@@ -227,6 +227,8 @@ static func path_points(path: Node, into: Node2D) -> PackedVector2Array:
 	var closed: bool = not ("closed" in path) or bool(path.closed)
 	if "curve" in path and path.curve != null:
 		pts = (path.curve as Curve2D).get_baked_points()
+	elif path is Line2D:   # trazo de pincel: su recorrido, no su contorno
+		pts = (path as Line2D).points.duplicate()
 	else:
 		var g: Array = GeomCore.get_evaluated_geometry(path)
 		if not g.is_empty():

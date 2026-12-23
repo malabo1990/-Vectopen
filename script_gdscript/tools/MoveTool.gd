@@ -14,6 +14,7 @@ const _BlendEditRef = preload("res://script_gdscript/shapes/blend.gd")
 const _TextBoxEditRef = preload("res://script_gdscript/text/text_box.gd")
 const _CadSolverLive = preload("res://script_gdscript/cad/parametric_solver.gd")
 const _TextInShapeLive = preload("res://script_gdscript/text/text_in_shape.gd")
+const _AttachedText = preload("res://script_gdscript/text/attached_text_editor.gd")
 const _TextOnPathLive = preload("res://script_gdscript/text/text_on_path.gd")
 # Herramienta Mover. Dividida en módulos (script_gdscript/tools/move/):
 #   move_tool_core → transform → ops → threading → keyboard → 3d → draw → MoveTool
@@ -247,6 +248,11 @@ func handle_input(event: InputEvent) -> bool:
 			return true
 
 	if (event is InputEventMouseButton or event is InputEventMouseMotion) and current_key_mode == KeyMode.NONE:
+		# Doble clic en un texto en trazado o dentro de una forma: escribir. Antes
+		# que los tiradores: el rombo de deslizar queda junto a las letras.
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed and event.double_click:
+			if edit_placed_text(gm):
+				return true
 		if _text_path_input(event, gm):
 			return true
 		if _table_input(event, gm):
@@ -350,6 +356,16 @@ func _is_own_text_double_click(gm: Vector2) -> bool:
 	_last_press_shape = hit
 	return ok
 
+## Doble clic sobre las letras del texto colocado YA seleccionado: editarlo.
+## También lo llama el recuadro, cuyos tiradores tapan los textos pequeños.
+func edit_placed_text(gm: Vector2) -> bool:
+	if selected_shapes.size() != 1 or _AttachedText.kind_of(selected_shapes[0]) == "":
+		return false
+	var hit := _shape_at(gm)
+	if not is_instance_valid(hit) or _AttachedText.target_for(hit, selected_shapes) != selected_shapes[0]:
+		return false
+	return _AttachedText.open_for(selected_shapes[0])
+
 func _on_double_click(gm: Vector2) -> bool:
 	var hit: Node2D = _shape_at(gm)
 	# Usamos is_instance_valid para mayor seguridad de memoria en Godot 4
@@ -362,6 +378,14 @@ func _on_double_click(gm: Vector2) -> bool:
 	var ctx_child := _context_child_at(hit, gm)
 	if ctx_child != null:
 		hit = ctx_child
+
+	# TEXTO EN TRAZADO o dentro de una forma: doble clic = escribir en él
+	# (antes abría los nodos de la línea y el texto no se podía editar).
+	var placed: Node2D = _AttachedText.target_for(hit, selected_shapes)
+	if placed != null:
+		if not (selected_shapes.size() == 1 and selected_shapes[0] == placed):
+			_select_only([placed])
+		return _AttachedText.open_for(placed)
 
 	# TEXTO CONVERTIDO A CURVAS: doble clic = nodos Bézier de la letra bajo el
 	# cursor, directamente (antes: un doble clic para entrar al grupo y otro

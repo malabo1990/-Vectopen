@@ -1237,6 +1237,13 @@ static func _add_visual_state(d: Dictionary, node: CanvasItem) -> void:
 		d["layout_item"] = node.get_meta(_AutoLayout.ITEM_META)   # ajustes del hijo
 	if node.has_meta(_AutoLayout.NAT_META):
 		d["layout_nat"] = node.get_meta(_AutoLayout.NAT_META)   # tamaño propio si está estirado
+	# Texto dentro de una forma / sobre su contorno (antes NO se guardaba)
+	for tk in ["text_in_shape", "text_on_path"]:
+		if node.get_meta(tk, {}) is Dictionary and node.has_meta(tk):
+			var td: Dictionary = (node.get_meta(tk) as Dictionary).duplicate()
+			if td.get("color") is Color:
+				td["color"] = "#" + (td["color"] as Color).to_html()
+			d[tk] = td
 	if node.has_meta("toc"):
 		d["toc"] = true   # índice de páginas que se actualiza solo
 	if node.has_meta("export_slice"):
@@ -1364,6 +1371,10 @@ static func _read_visual_state(node: CanvasItem, d: Dictionary) -> void:
 		node.set_meta(_AutoLayout.ITEM_META, d["layout_item"])
 	if d.get("layout_nat") is Dictionary:
 		node.set_meta(_AutoLayout.NAT_META, d["layout_nat"])
+	for tk in ["text_in_shape", "text_on_path"]:
+		if d.get(tk) is Dictionary and node is Node2D:
+			node.set_meta(tk, (d[tk] as Dictionary).duplicate())
+			load("res://script_gdscript/text/%s.gd" % tk).sync(node)
 	if bool(d.get("export_slice", false)):
 		node.set_meta("export_slice", true)
 	if bool(d.get("toc", false)):

@@ -305,10 +305,36 @@ static func _walk(n: Node, inv: Transform2D, opacity: float, out: Dictionary) ->
 			_walk(ch, inv, op, out)
 		_tag_blend(n, n0, out)
 		return
+	_attached_text(n, xf, op, out)
 	if out.has("_lights"):
 		_light_shadows(n, n0, out)
 	_child_layers(n, n0, inv, op, out)
 	_tag_blend(n, n0, out)
+
+## Texto dentro de una forma o sobre su contorno: sus letras como curvas
+## (2026-12-23: antes no salía en SVG / PDF / EPS).
+static func _attached_text(n: Node, xf: Transform2D, op: float, out: Dictionary) -> void:
+	for nm in ["_TextInShapeRender", "_TextOnPathRender"]:
+		var r = n.get_node_or_null(nm)
+		if r == null or r._font == null:
+			continue
+		var up := Transform2D(0.0, Vector2(0.0, -r._font.get_ascent(r._fs)))   # la línea base en el origen
+		var subs: Array = []
+		var it := {"font": r._font, "size": r._fs, "line_height": 1.0}
+		if nm == "_TextInShapeRender":
+			for ln in r._lines:
+				it["text"] = String(ln["text"])
+				it["xf"] = xf * Transform2D(0.0, Vector2(float(ln["x"]), float(ln["y"]))) * up
+				subs.append_array(text_outline_subs(it))
+		else:
+			for g in r._glyphs:
+				it["text"] = String(g["ch"])
+				it["xf"] = xf * Transform2D(float(g["angle"]), g["pos"]) * Transform2D(0.0, Vector2(-float(g["width"]) * 0.5, 0.0)) * up
+				subs.append_array(text_outline_subs(it))
+		if not subs.is_empty():
+			var item := _item(subs, r._col, null, 0.0, op, 0, false)
+			item["nonzero_glyphs"] = true
+			out["items"].append(item)
 
 ## Modo de fusión del panel Capas: los elementos de `n` (y de sus hijos que
 ## no tengan uno propio) lo llevan al SVG (mix-blend-mode) y al PDF (/BM).
