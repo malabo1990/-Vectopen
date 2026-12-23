@@ -278,11 +278,133 @@ func _notification(what: int) -> void:
 			uninstall()
 
 func _process(_dt: float) -> void:
+	_tick += 1
+	if is_instance_valid(shape) and _host.is_valid():
+		if _tick % 8 == 0:
+			_outer_need = _inside_group()
+		if (_inner != null) != (_filtering() and (_is_clip(shape) or _clip_inside)) or (_outer != null) != (_filtering() and _outer_need):
+			_layout()
+			_l2s = NO_XF
+			_margin = -1.0
 	refresh(false)
+
+# ── imágenes aparte (filter_offscreen.gd) ───────────────────────────────────
+const _Off = preload("res://script_gdscript/shapes/filter_offscreen.gd")
+var _inner = null              # la máscara, ya recortada
+var _outer = null              # el resultado del filtro, si vive dentro de otra máscara o filtro
+var _outer_need := false
+var _clip_inside := false      # grupo con filtro que contiene una máscara
+var _guests := {}              # piezas hermanas de la máscara (borde, sombra): id -> nodo
+var _tick := 0
+var _box := Rect2()
+var _box_dirty := true
+
+static func _is_clip(n: Node) -> bool:
+	return n is CanvasItem and int((n as CanvasItem).clip_children) != CanvasItem.CLIP_CHILDREN_DISABLED
+
+func _filtering() -> bool:
+	return _group.is_valid() or _cgroup.is_valid()
+
+func _inside_group() -> bool:
+	var n := shape.get_parent()
+	while n is CanvasItem and not ("artboard_size" in n):
+		if _is_clip(n) or n is CanvasGroup:
+			return true
+		var f := n.get_node_or_null(NAME)
+		if f and f._filtering():
+			return true
+		n = n.get_parent()
+	return false
+
+func _find_clip_inside() -> bool:
+	for c in shape.find_children("*", "CanvasItem", true, false):
+		if _is_clip(c):
+			return true
+	return false
+
+## Tras cada paso del historial: ¿ha entrado o salido una máscara del grupo?
+func _on_history(_a = null, _b = null, _c = null, _d = null) -> void:
+	if is_instance_valid(shape):
+		_clip_inside = _find_clip_inside()
+		_box_dirty = true
+
+func _guest_nodes() -> Array:
+	var id := str(shape.get_instance_id())
+	var par := shape.get_parent()
+	return ["_MaskStroke_" + id, "_TextFxBackHost_" + id].map(func(k): return par.get_node_or_null(k)).filter(func(x): return x != null) if par and _is_clip(shape) else []
+
+func _sync_guests() -> void:
+	var now := {}
+	for g in _guest_nodes():
+		now[g.get_instance_id()] = g
+		if not _guests.has(g.get_instance_id()):
+			RenderingServer.canvas_item_set_parent(g.get_canvas_item(), _inner.canvas())
+	_guests = now
+
+func _drop_inner() -> void:
+	if _inner == null:
+		return
+	for g in _guests.values():
+		if is_instance_valid(g) and g.is_inside_tree():
+			RenderingServer.canvas_item_set_parent(g.get_canvas_item(), _parent_rid())
+			RenderingServer.canvas_item_set_draw_index(g.get_canvas_item(), g.get_index())
+	_guests = {}
+	_inner.free_all()
+	_inner = null
+
+## Caja local de lo que se ve de la máscara (letras, contorno, efectos).
+func _visible_box() -> Rect2:
+	var out := Rect2()
+	if _clip_inside and not _is_clip(shape):
+		return out   # grupo: toda la pantalla
+	var sr := shape.get_node_or_null("StrokeRender")
+	if sr:
+		out = sr.visual_bounds()
+	else:
+		var first := true
+		for poly in _silhouette():
+			for q in PackedVector2Array(poly):
+				out = Rect2(q, Vector2.ZERO) if first else out.expand(q)
+				first = false
+	if not out.has_area():
+		return Rect2()
+	var w = shape.get("stroke_width")
+	var dl := shape.get_node_or_null("DisplayLabel")
+	if dl and dl.has_method("stroke_width"):
+		w = dl.stroke_width()
+	return out.grow((float(w) if w is float or w is int else 0.0) + load("res://script_gdscript/system/export_raster.gd")._margin(shape) + 2.0)
+
+func _place_off(v: Viewport) -> void:
+	if _inner == null and _outer == null:
+		return
+	if _inner:
+		_sync_guests()
+	if _box_dirty or shape is Line2D or _text_polys_changed():
+		_box_dirty = false
+		_box = _visible_box()
+	var fin := v.get_final_transform() * shape.get_global_transform_with_canvas()
+	var screen := Rect2(Vector2.ZERO, v.get_visible_rect().size)
+	if v is SubViewport:
+		screen.size = Vector2((v as SubViewport).size)
+	else:
+		screen = v.get_final_transform() * v.get_visible_rect()
+	var zoom := fin.get_scale().abs().x
+	var mg := ceilf((_needed_margin_local() + float(get_custom(shape).get("margin", 0.0))) * zoom) + 8.0
+	var scr := screen.grow(mg)
+	var box := (fin * _box).grow(4.0) if _box.has_area() else scr
+	var par := fin * shape.get_transform().affine_inverse()
+	if _inner:
+		_inner.place(par, box, scr)
+	if _outer and _outer.place(par, box.grow(mg), scr):
+		_l2s = NO_XF   # el filtro mide en los píxeles de SU imagen
 
 func refresh(force: bool) -> void:
 	if not is_instance_valid(shape) or not shape.is_inside_tree():
 		return
+	if force:
+		_outer_need = _inside_group()
+		_clip_inside = _find_clip_inside()
+		_box_dirty = true
 	var raw = shape.get_meta("filters") if shape.has_meta("filters") else null
 	var craw = shape.get_meta("custom_shader") if shape.has_meta("custom_shader") else null
 	if suspended != _susp:
@@ -320,6 +442,8 @@ func refresh(force: bool) -> void:
 	if idx != _idx:
 		_idx = idx
 		RenderingServer.canvas_item_set_draw_index(_host, idx)
+		if _inner:
+			RenderingServer.canvas_item_set_draw_index(shape.get_canvas_item(), idx)
 	var vis := shape.visible
 	if vis != _vis:
 		_vis = vis
@@ -342,7 +466,10 @@ func refresh(force: bool) -> void:
 	var vp := shape.get_viewport()
 	if vp == null:
 		return
+	_place_off(vp)
 	var l2s := vp.get_final_transform() * shape.get_global_transform_with_canvas()
+	if _outer:
+		l2s = Transform2D(0.0, -_outer.pos) * l2s
 	if not l2s.is_equal_approx(_l2s):
 		_l2s = l2s
 		_update_transform_uniforms()
@@ -366,6 +493,9 @@ func _install() -> void:
 	RenderingServer.canvas_item_set_parent(shape.get_canvas_item(), _host)
 	if not shape.draw.is_connected(_on_shape_draw):
 		shape.draw.connect(_on_shape_draw)
+	var hm := get_node_or_null("/root/HistoryManager")
+	if hm and not hm.history_changed.is_connected(_on_history):
+		hm.history_changed.connect(_on_history)
 
 func uninstall() -> void:
 	if is_instance_valid(shape) and shape.draw.is_connected(_on_shape_draw):
@@ -375,6 +505,13 @@ func uninstall() -> void:
 	if is_instance_valid(shape) and shape.is_inside_tree():
 		RenderingServer.canvas_item_set_parent(shape.get_canvas_item(), _parent_rid())
 		RenderingServer.canvas_item_set_draw_index(shape.get_canvas_item(), shape.get_index())
+	_drop_inner()
+	if _outer:
+		for r in [_group, _cgroup]:
+			if r.is_valid():
+				RenderingServer.canvas_item_set_parent(r, _host)
+		_outer.free_all()
+		_outer = null
 	for r in [_glass, _group, _cgroup, _host]:
 		if r.is_valid():
 			RenderingServer.free_rid(r)
@@ -433,11 +570,33 @@ func _layout() -> void:
 			_cmat = ShaderMaterial.new()
 		RenderingServer.canvas_item_set_material(_cgroup, _cmat.get_rid())
 		_cmargin = -1.0
-	var outer := _cgroup if need_custom else _host
+	# Dentro de otra máscara o filtro: el grupo se pinta en su propia imagen
+	var filt := need_group or need_custom
+	var root_item := _host
+	if filt and _outer_need:
+		if _outer == null:
+			_outer = _Off.new(self, shape.get_viewport())
+			RenderingServer.canvas_item_set_parent(_outer.pic, _host)
+		root_item = _outer.canvas()
+	if need_custom:
+		RenderingServer.canvas_item_set_parent(_cgroup, root_item)
+	var outer := _cgroup if need_custom else root_item
 	if _group.is_valid():
 		RenderingServer.canvas_item_set_parent(_group, outer)
 	var target := _group if need_group else outer
-	RenderingServer.canvas_item_set_parent(shape.get_canvas_item(), target)
+	if filt and (_is_clip(shape) or _clip_inside):
+		# MÁSCARA: recortada primero en su imagen; el filtro lee esa imagen
+		if _inner == null:
+			_inner = _Off.new(_outer.vp if _outer else self, shape.get_viewport())
+		RenderingServer.canvas_item_set_parent(_inner.pic, target)
+		RenderingServer.canvas_item_set_parent(shape.get_canvas_item(), _inner.canvas())
+		RenderingServer.canvas_item_set_draw_index(shape.get_canvas_item(), shape.get_index())
+	else:
+		RenderingServer.canvas_item_set_parent(shape.get_canvas_item(), target)
+		_drop_inner()
+	if _outer and not (filt and _outer_need):
+		_outer.free_all()
+		_outer = null
 	if not need_group and _group.is_valid():
 		RenderingServer.free_rid(_group)
 		_group = RID()
@@ -579,6 +738,7 @@ func _update_transform_uniforms() -> void:
 
 # ── cristal ─────────────────────────────────────────────────────────────────
 func _on_shape_draw() -> void:
+	_box_dirty = true
 	_glass_dirty = true
 	if not _stack.is_empty():
 		_rect_dirty = true
