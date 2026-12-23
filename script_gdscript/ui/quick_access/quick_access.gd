@@ -28,7 +28,7 @@ const LABELS := {
 	"flip_h": "Voltear H", "flip_v": "Voltear V", "rotate_cw": "Girar 90°",
 	"group": "Agrupar", "ungroup": "Desagrupar", "to_bezier": "A Bézier",
 	"invert_fill_stroke": "Invertir", "outline_stroke": "Contornear",
-	"make_blend_3d": "3D falso", "make_blend": "Fusión", "expand_blend": "Expandir fusión",
+	"make_blend_3d": "3D falso", "make_blend": "Fusión", "expand_blend": "Expandir fusión", "release_blend": "Quitar fusión",
 	"text_to_curves": "A curvas", "align_text_left": "Texto izq.", "align_text_center": "Centrar texto",
 	"align_text_right": "Texto der.", "universal_text_on_path": "Texto en trazado", "text_on_path": "Texto en trazado",
 	"text_in_shape": "Texto dentro de la forma", "edit_attached_text": "Editar texto  ·  doble clic",
@@ -65,6 +65,7 @@ const LABELS := {
 	"toggle_lock": "Bloquear", "toggle_visibility": "Ocultar", "rotate_ccw": "Girar −90°", "bring_forward": "Adelante",
 }
 const ICONS := {
+	"release_blend": "res://icon/UI/menu/release_layout.svg",
 	"qa_select_all": "res://icon/UI/frame-select.svg", "qa_fit": "res://icon/UI/zoom-in.svg",
 	"qa_tool_rectangle": "res://icon/UI/square.svg", "qa_tool_ellipse": "res://icon/UI/quick/ellipse.svg",
 	"edit_attached_text": "res://icon/UI/text-square.svg", "qa_tool_text": "res://icon/UI/text-square.svg", "qa_tool_brush": "res://icon/UI/draw.svg",
@@ -165,7 +166,7 @@ static func resolve(canvas: Node, gm: Vector2) -> Dictionary:
 			kind = "blend"
 		elif _AttachedText.kind_of(hit) == "linked":
 			kind = "path_text"
-		var out := {"kind": kind, "target": hit, "count": 1, "name": String(hit.name)}
+		var out := {"kind": kind, "target": hit, "count": 1, "name": String(hit.name).replace(" (en trazado)", "") if kind == "path_text" else String(hit.name)}
 		# Dentro de una figura: ¿esquina, borde (trazo) o relleno?
 		if kind == "shape":
 			var zoom: float = canvas.get_viewport().get_canvas_transform().get_scale().x if canvas.get_viewport() else 1.0
@@ -465,7 +466,7 @@ static func actions_for(ctx: Dictionary, host: Node) -> Array:
 				ids.append("make_layout")
 			ids += ["qa_panel_transform", "qa_panel_align"]
 		"blend":
-			ids = ["duplicate", "copy", "delete", "flip_h", "bring_to_front", "send_backward", "expand_blend"]
+			ids = ["duplicate", "copy", "delete", "flip_h", "bring_to_front", "send_backward", "release_blend", "expand_blend"]
 		"stroke":
 			ids = ["qa_stroke_solid", "qa_stroke_dashed", "qa_stroke_dotted", "qa_stroke_double",
 				"qa_align_inside", "qa_align_center", "qa_align_outside", "outline_stroke", "invert_fill_stroke", "qa_panel_stroke"]
@@ -480,6 +481,8 @@ static func actions_for(ctx: Dictionary, host: Node) -> Array:
 		"path_text":
 			ids = ["edit_attached_text", "release_text_on_path", "duplicate", "copy", "delete",
 				"bring_to_front", "send_backward", "text_to_curves", "qa_panel_typography"]
+			if CMA.can_make_blend_3d(host):
+				ids.append("make_blend_3d")
 		"multi":
 			ids = ["align_left", "align_center_h", "align_right", "align_top", "align_middle", "align_bottom", "dist_h", "dist_v",
 				"duplicate", "copy", "cut", "delete", "toggle_lock",

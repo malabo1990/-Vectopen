@@ -60,6 +60,11 @@ func rebuild() -> void:
 	var kind := ContextMenuActions.selected_kind(self)
 
 	# Object-specific actions first, like desktop editors do.
+	# Una fusión, o algo de dentro de ella: siempre se puede quitar
+	if ContextMenuActions.is_blend_selected(self):
+		_add(self, "release_blend", "Quitar fusión (conserva los originales)")
+		_add(self, "expand_blend", "Expandir fusión")
+		add_separator()
 	match kind:
 		"text":
 			if ContextMenuActions.can_data_merge(self):
@@ -102,9 +107,13 @@ func rebuild() -> void:
 				_add(self, "release_universal_text_on_path", "Quitar texto del trazado")
 			else:
 				_add(self, "universal_text_on_path", "Texto en trazado (Path)")
-			var selb := ContextMenuActions.selection(self)
-			if selb.size() == 1 and selb[0].has_meta("brush_ref"):
-				_add(self, "release_text_on_path", "Separar texto del trazado")
+			add_separator()
+		"path_text":
+			_add(self, "edit_attached_text", "Editar texto")
+			_add(self, "release_text_on_path", "Separar texto del trazado")
+			if ContextMenuActions.can_make_blend_3d(self):
+				_add(self, "make_blend_3d", "Fusión 3D Falso / Interpolación")
+			_add(self, "text_to_curves", "Convertir a curvas (Bézier)", KEY_O | KEY_MASK_CTRL | KEY_MASK_SHIFT)
 			add_separator()
 		"multi":
 			_add(_sub_boolean, "boolean_union", "Unir")
@@ -134,8 +143,6 @@ func rebuild() -> void:
 		"group":
 			if ContextMenuActions.can_data_merge(self):
 				_add(self, "data_merge", "Combinar datos (CSV)…")
-			if ContextMenuActions.is_blend_selected(self):
-				_add(self, "expand_blend", "Expandir fusión")
 			if ContextMenuActions.is_layout_selected(self):
 				_add(self, "release_layout", "Quitar contenedor")
 			elif ContextMenuActions.can_make_layout(self):

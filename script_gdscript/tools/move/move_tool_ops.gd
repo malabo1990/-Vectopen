@@ -76,11 +76,15 @@ func copy_selected() -> void:
 			# el nombre no necesita ser único aquí, solo cuando de verdad se
 			# inserten (paste_clipboard, contra target_artboard).
 			clones.append(_dup(s))
+	OBrush.pair_paths(_zip(selected_shapes.filter(is_instance_valid), clones))
 	SessionManager.session.clipboard_shapes = clones
 
 func cut_selected() -> void:
 	copy_selected()
 	delete_selected()
+
+func _zip(a: Array, b: Array) -> Array:
+	return range(mini(a.size(), b.size())).map(func(i) -> Array: return [a[i], b[i]])
 
 func paste_clipboard() -> void:
 	if not SessionManager or not target_artboard:
@@ -98,6 +102,7 @@ func paste_clipboard() -> void:
 			new_nodes.append(clone)
 	if new_nodes.is_empty():
 		return
+	OBrush.pair_paths(_zip(clipboard.filter(is_instance_valid), new_nodes))
 
 	_commit_add_nodes("Pegar", new_nodes)
 
@@ -114,6 +119,7 @@ func paste_clipboard() -> void:
 ## a ciegas — si `original` es a su vez un clon todavía fuera de árbol (como
 ## los del portapapeles en paste_clipboard), `original.get_parent()` es null
 ## y la comprobación de unicidad no serviría de nada.
+const OBrush = preload("res://script_gdscript/shapes/object_brush.gd")
 func _duplicate_named(original: Node2D, insert_parent: Node) -> Node2D:
 	var clone: Node2D = _dup(original)
 	clone.name = _unique_sibling_name(original.name, insert_parent)
@@ -125,6 +131,7 @@ func _duplicate_named(original: Node2D, insert_parent: Node) -> Node2D:
 func _dup(original: Node) -> Node2D:
 	var clone: Node2D = original.duplicate(DUPLICATE_SIGNALS | DUPLICATE_GROUPS | DUPLICATE_SCRIPTS)
 	TextCore.resync_texts(clone)
+	OBrush.own_copies(original, clone)
 	return clone
 
 func _unique_sibling_name(base_name: String, parent: Node) -> String:
@@ -145,6 +152,7 @@ func duplicate_selected() -> void:
 	if selected_shapes.is_empty():
 		return
 	var pairs: Array = []   # [clon, padre, índice]
+	var both: Array = []   # [original, clon]
 	for s in selected_shapes:
 		if not is_instance_valid(s) or s.get_parent() == null:
 			continue
@@ -152,8 +160,10 @@ func duplicate_selected() -> void:
 		var clone = _duplicate_named(s, parent)
 		clone.position = s.position + Vector2(20, 20)
 		pairs.append([clone, parent, s.get_index() + 1])
+		both.append([s, clone])
 	if pairs.is_empty():
 		return
+	OBrush.pair_paths(both)
 	var do_fn := func() -> void:
 		for p in pairs:
 			var c: Node = p[0]
@@ -209,6 +219,7 @@ func _perform_alt_drag_duplication(_gm: Vector2) -> void:
 	_alt_drag_duplicated = true
 
 	var placements: Array = []   # [clone, parent, index]
+	var both: Array = []
 	for s in selected_shapes:
 		if not is_instance_valid(s) or not transform_initial_states.has(s):
 			continue
@@ -221,9 +232,11 @@ func _perform_alt_drag_duplication(_gm: Vector2) -> void:
 		parent.move_child(clone, idx)
 		_restore_transform(clone, transform_initial_states[s])
 		placements.append([clone, parent, idx])
+		both.append([s, clone])
 
 	if placements.is_empty():
 		return
+	OBrush.pair_paths(both)
 
 	var clones: Array = placements.map(func(p): return p[0])
 	HistoryManager.register_action("Duplicar por arrastre (Alt)")

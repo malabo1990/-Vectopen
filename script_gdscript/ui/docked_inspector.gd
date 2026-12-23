@@ -197,6 +197,8 @@ func _ready() -> void:
 	var cc := get_node_or_null("/root/ColorCore")
 	if cc and cc.has_signal("paint_changed") and not cc.paint_changed.is_connected(_on_colorcore_paint_changed_modern):
 		cc.paint_changed.connect(_on_colorcore_paint_changed_modern)
+	if cc and cc.has_signal("changed") and not cc.changed.is_connected(_on_colorcore_target_modern):
+		cc.changed.connect(_on_colorcore_target_modern)
 
 ## UX-15: las etiquetas (cabeceras de sección, «Opacidad»…) se colorean al
 ## crearse; al cambiar de tema se quedaban con el gris del tema anterior
@@ -2792,6 +2794,22 @@ func _hook_full_stroke_color() -> void:
 
 var _opening_color_popover: bool = false
 
+func _title_color_popover(target: String) -> void:
+	if is_instance_valid(_color_popover_header_title):
+		match target:
+			"fill": _color_popover_header_title.text = tr("Relleno")
+			"stroke": _color_popover_header_title.text = tr("Trazo")
+			"canvas": _color_popover_header_title.text = tr("Color de lienzo")
+			_: _color_popover_header_title.text = "Color"
+
+## Un solo objetivo para todos: el selector abierto cambiaba uno y ColorCore
+## pintaba el otro.
+func _on_colorcore_target_modern(_f: Color, _s: Color, target: String) -> void:
+	if _opening_color_popover or not (_active_color_target in ["fill", "stroke"]) or _active_color_target == target:
+		return
+	_active_color_target = target
+	_title_color_popover(target)
+
 func _on_external_gradient_active(_col: Color, _idx: int = 0) -> void:
 	if _opening_color_popover or not is_visible_in_tree():
 		return
@@ -2831,12 +2849,7 @@ func _open_color_popover(target: String, anchor: Control, force_open: bool = fal
 		return
 
 	_active_color_target = target
-	if is_instance_valid(_color_popover_header_title):
-		match target:
-			"fill": _color_popover_header_title.text = "Relleno (Fill)"
-			"stroke": _color_popover_header_title.text = "Trazo (Stroke)"
-			"canvas": _color_popover_header_title.text = "Color de Lienzo"
-			_: _color_popover_header_title.text = "Color"
+	_title_color_popover(target)
 
 	var cur_col: Color = Color.WHITE
 	if target == "fill" and is_instance_valid(picker_fill):

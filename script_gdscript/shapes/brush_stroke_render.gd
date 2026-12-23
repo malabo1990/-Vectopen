@@ -115,6 +115,24 @@ func _sync_ref() -> void:
 	var ref: Dictionary = line.get_meta("brush_ref", {})
 	var moved := _ref_parent != parent
 	var fixed := {}
+	# copia con su propio texto dentro (object_brush.gd, embed)
+	var own := line.get_node_or_null(ObjectBrush.OWN)
+	if own:
+		var want := String(line.name) + "/" + ObjectBrush.OWN
+		if String(ref.get("source", "")) != want:
+			ref = ref.duplicate()
+			ref["source"] = want
+			line.set_meta("brush_ref", ref)
+		_ref_nodes["source"] = own
+	if line.has_meta(ObjectBrush.PATH_COPY):   # se copió con su curva
+		var pc = instance_from_id(int(line.get_meta(ObjectBrush.PATH_COPY)))
+		if is_instance_valid(pc) and pc.is_inside_tree():
+			line.remove_meta(ObjectBrush.PATH_COPY)
+			ref = ref.duplicate()
+			ref["path"] = String(parent.get_path_to(pc))
+			ref.erase("rel")
+			line.set_meta("brush_ref", ref)
+			_ref_nodes["path"] = pc
 	for key in ["source", "path"]:
 		var now := parent.get_node_or_null(NodePath(String(ref.get(key, ""))))
 		var old = _ref_nodes.get(key)
@@ -132,6 +150,13 @@ func _sync_ref() -> void:
 		var other: Line2D = ObjectBrush.line_of_source(src)
 		if other == null:
 			src.set_meta(ObjectBrush.LINE_META, line.get_instance_id())
+		elif other != line and own == null and is_node_ready():
+			# otra copia (símbolo, página duplicada, documento anterior) comparte
+			# el texto: esta se queda con el suyo
+			ObjectBrush.embed(other, line)
+			_ref_nodes.erase("source")
+			_ref_nodes.erase("path")
+			return
 		if not src.visible and not ObjectBrush.inner_layers(src).is_empty():
 			# capas metidas en el texto oculto (documentos anteriores): al visible
 			ObjectBrush.move_layers.call_deferred(src, line)

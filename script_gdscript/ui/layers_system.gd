@@ -1369,6 +1369,8 @@ const _ObjBrush = preload("res://script_gdscript/shapes/object_brush.gd")
 const _SUF_TRAZADO := " (en trazado)"
 
 func _es_original_oculto(n: Node) -> bool:
+	if n.name == _ObjBrush.OWN and _ObjBrush.is_linked(n.get_parent()):
+		return true   # el texto propio de una copia
 	return n is Node2D and not (n as Node2D).visible and n.has_meta(_ObjBrush.LINE_META) and _ObjBrush.line_of_source(n) != null
 
 func _nombre_visible_nodo(nodo: Node) -> String:

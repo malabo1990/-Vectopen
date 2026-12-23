@@ -403,7 +403,7 @@ func _sync_buttons_enabled() -> void:
 	var count: int = ic.selection().size() if ic and ic.has_method("selection") else 0
 	var b_curves := _row.find_child("CtxConvertCurves", true, false) as Button
 	if b_curves:
-		var ok := count >= 1 and (ContextMenuActions.can_to_bezier(self) or ContextMenuActions.selected_kind(self) == "text")
+		var ok := count >= 1 and (ContextMenuActions.can_to_bezier(self) or ContextMenuActions.selected_kind(self) in ["text", "path_text"])
 		b_curves.disabled = not ok
 		b_curves.modulate.a = 1.0 if ok else 0.4
 	var b_grp := _row.find_child("CtxGroup", true, false) as Button

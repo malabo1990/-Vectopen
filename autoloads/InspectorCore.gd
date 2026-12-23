@@ -372,7 +372,7 @@ func _read(shape, prop):
 		if shape.has_method("rotate_orbit"):
 			return null
 	match prop:
-		"name":       return String(shape.name)
+		"name":       return String(shape.name).replace(" (en trazado)", "") if ObjectBrushRef.is_linked(shape) else String(shape.name)
 		"pos_x":
 			# doc-space para VectorShape (misma fuente que los campos X/Y del
 			# bounding box) → invariante: inspector y caja muestran lo mismo.
@@ -1758,8 +1758,8 @@ func _write_prop(shape, prop, value) -> void:
 	match prop:
 		"name":
 			var t := String(value).strip_edges()
-			if t != "":
-				shape.name = t
+			if t != "" and t != String(_read(shape, "name")):
+				shape.name = NameUtils.unique_child_name(shape.get_parent(), t + " (en trazado)") if ObjectBrushRef.is_linked(shape) else t
 		"pos_x":
 			if shape is VectorShape:
 				shape.set_doc_position(DVec2.new(float(value), shape.get_doc_position().y))

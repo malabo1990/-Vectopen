@@ -78,7 +78,7 @@ func _get_selected_kind() -> String:
 	if shape is Sprite2D or shape.has_meta("image_path"):
 		return "image"
 	if shape is Line2D:
-		return "brush"
+		return "path_text" if shape.has_meta("brush_ref") else "brush"
 	return "shape"
 
 func _create_vertical_micro_divider(color: Color) -> Control:
@@ -240,9 +240,13 @@ func _build_level_2_contextual_items(kind: String) -> void:
 				_add_menu_item("release_universal_text_on_path", "Quitar texto del trazado", "")
 			else:
 				_add_menu_item("universal_text_on_path", "Texto en trazado (Path)", "")
-			var selb := ContextMenuActions.selection(self)
-			if selb.size() == 1 and selb[0].has_meta("brush_ref"):
-				_add_menu_item("release_text_on_path", "Separar texto del trazado", "")
+			_add_separator()
+		"path_text":
+			_add_menu_item("edit_attached_text", "Editar texto", "")
+			_add_menu_item("release_text_on_path", "Separar texto del trazado", "")
+			if ContextMenuActions.can_make_blend_3d(self):
+				_add_menu_item("make_blend_3d", "Fusión 3D Falso / Interpolación", "")
+			_add_menu_item("text_to_curves", "Convertir a curvas (Bézier)", "Ctrl+Shift+O")
 			_add_separator()
 		"none":
 			_add_menu_item("toggle_rulers", "Mostrar / ocultar reglas", "Ctrl+R")
@@ -256,14 +260,12 @@ func _build_level_2_contextual_items(kind: String) -> void:
 		"group":
 			if ContextMenuActions.can_data_merge(self):
 				_add_menu_item("data_merge", "Combinar datos (CSV)…", "")
-			if ContextMenuActions.is_blend_selected(self):
-				_add_menu_item("expand_blend", "Expandir fusión", "")
 			if ContextMenuActions.is_layout_selected(self):
 				_add_menu_item("release_layout", "Quitar contenedor", "")
 			elif ContextMenuActions.can_make_layout(self):
 				_add_menu_item("make_layout", "Convertir en contenedor (Auto Layout)", "")
 			_add_menu_item("recolor", "Recolorear ilustración…", "")
-			if ContextMenuActions.can_to_3d(self):
+			if ContextMenuActions.can_to_3d(self) and not ContextMenuActions.is_blend_selected(self):
 				_add_menu_item("to_3d", "Convertir en 3D", "")
 			_add_menu_item("ungroup_all", "Desagrupar todo", "Ctrl+Shift+G")
 			_add_separator()
@@ -302,6 +304,11 @@ func _build_menu() -> void:
 
 	# ── NIVEL 2: MENÚ CONTEXTUAL EXTENDIDO SEGÚN OBJETO ──
 	var kind := _get_selected_kind()
+	# Una fusión, o algo de dentro de ella: siempre se puede quitar
+	if ContextMenuActions.is_blend_selected(self):
+		_add_menu_item("release_blend", "Quitar fusión (conserva los originales)", "")
+		_add_menu_item("expand_blend", "Expandir fusión", "")
+		_add_separator()
 	_build_level_2_contextual_items(kind)
 
 	# 1. Edición y portapapeles

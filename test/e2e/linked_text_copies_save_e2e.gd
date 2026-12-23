@@ -1,0 +1,30 @@
+## Copias de un texto en curva: guardar y reabrir. Cada una conserva su texto,
+## su curva y sus ajustes, y no salen textos de más en Capas. (2026-12-23)
+extends "res://test/e2e/linked_text_fx_e2e.gd"
+func _run() -> void:
+	K = load("res://test/e2e/lib/campaign_kit.gd").new(self, "user://copias")
+	if not await K.boot("smart"): quit(1); return
+	ic = root.get_node("InspectorCore"); OB = load("res://script_gdscript/shapes/object_brush.gd")
+	var ab: Node2D = await K.artboard(Vector2(900, 700), "G")
+	await K.look_at(ab); K.canvas.switch_tool("move"); await K.frames(8)
+	var a = await nuevo(ab, 150, 250, "UNO")
+	var c = K.api.duplicate(a[0], Vector2(40, 180)); await K.frames(8)
+	ic._write(c, "path_text_content", "DOS"); ic._write(c, "fill_color", Color.RED); await K.frames(8)
+	var r0: Rect2 = OB.letters_rect(c); var o0: Rect2 = OB.letters_rect(a[0])
+	await K.shot("antes")
+	var abs: Array = await K.save_reload("copias"); await K.frames(12)
+	var ls: Array = abs[0].find_children("*", "Line2D", true, false).filter(func(x): return OB.is_linked(x))
+	ck("reabrir: dos textos en curva", ls.size() == 2, ls)
+	if ls.size() == 2:
+		var s: Array = ls.map(func(x): return ic.path_text_source(x))
+		ck("reabrir: cada uno con su texto", s[0] != null and s[1] != null and s[0] != s[1], s)
+		ck("reabrir: contenido", s.map(func(x): return String(x.get_meta("text", ""))) == ["UNO", "DOS"], s.map(func(x): return x.get_meta("text", "")))
+		ck("reabrir: los originales siguen ocultos", not s[0].visible and not s[1].visible)
+		var q: Rect2 = OB.letters_rect(ls[1]); var p: Rect2 = OB.letters_rect(ls[0])
+		var d := (q.get_center() - p.get_center()) - (r0.get_center() - o0.get_center())
+		ck("reabrir: mismo sitio y tamaño", d.length() < 2.0 and (q.size - r0.size).length() < 2.0, [d, q.size, r0.size])
+		ic._write(ls[1], "path_text_content", "TRES"); await K.frames(8)
+		ck("reabrir: editar una no cambia la otra", String(s[0].get_meta("text", "")) == "UNO" and String(s[1].get_meta("text", "")) == "TRES")
+		ck("reabrir: el color de la copia", (ic._read(ls[1], "fill_color") as Color).is_equal_approx(Color.RED), ic._read(ls[1], "fill_color"))
+	await K.shot("despues")
+	print("RESULT: ", "OK" if K.fails == 0 else "FAIL %d" % K.fails); quit(1 if K.fails else 0)

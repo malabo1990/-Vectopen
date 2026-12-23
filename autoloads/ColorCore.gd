@@ -158,10 +158,18 @@ static func visible_on(c: Color, bg: Color) -> Color:
 	return out
 
 func set_target(t: String) -> void:
-	if t == active_target or not (t in ["fill", "stroke"]):
+	if not (t in ["fill", "stroke"]):
+		return
+	# Lo que elige el usuario manda mientras siga con la misma selección. Si ahí
+	# lo automático era «trazo» (línea abierta, pincel), vale solo para ella.
+	var sel := _selection()
+	_sel_ids = _ids(sel)
+	_sel_target = t
+	if not _prefers_stroke(sel):
+		_user_target = t
+	if t == active_target:
 		return
 	active_target = t
-	_user_target = t
 	changed.emit(fill_color, stroke_color, active_target)
 	paint_changed.emit(active_paint())
 
@@ -190,15 +198,50 @@ static func is_open_line(n: Node) -> bool:
 ## siempre con el TRAZO, haya o no algo seleccionado.
 var tool_target := ""
 
-func _auto_target(sel: Array) -> void:
-	var all_open := not sel.is_empty()
+## Relleno o trazo elegido a mano para la selección actual ("" = automático).
+## Antes lo automático se repetía con CADA cambio (color, mover, deshacer…) y
+## devolvía a «trazo» aunque se acabara de pulsar «relleno» (2026-12-23).
+var _sel_target := ""
+var _sel_ids: Array = []
+
+func _selection() -> Array:
+	var ic := get_node_or_null("/root/InspectorCore")
+	return ic.selection() if ic and ic.has_method("selection") else []
+
+static func _ids(sel: Array) -> Array:
+	return sel.filter(is_instance_valid).map(func(n) -> int: return n.get_instance_id())
+
+func _prefers_stroke(sel: Array) -> bool:
+	if tool_target == "stroke":
+		return true
+	if sel.is_empty():
+		return false
+	var ic := get_node_or_null("/root/InspectorCore")
 	for n in sel:
-		if not (is_instance_valid(n) and is_open_line(n)):
-			all_open = false
-			break
-	var want := "stroke" if all_open else (tool_target if tool_target != "" else _user_target)
-	if want != active_target:
-		active_target = want
+		if not is_instance_valid(n) or not is_open_line(n):
+			return false
+		# TEXTO en curva: es una línea por dentro, pero sus letras tienen relleno
+		if ic and ic.has_method("path_text_source") and ic.path_text_source(n) != null:
+			return false
+	return true
+
+func _auto_target(sel: Array) -> void:
+	var ids := _ids(sel)
+	if ids != _sel_ids:
+		_sel_ids = ids
+		_sel_target = ""
+	active_target = _sel_target if _sel_target != "" else ("stroke" if _prefers_stroke(sel) else _user_target)
+
+## La herramienta que imponía un objetivo se cierra: vuelve el del usuario
+## (al salir del pincel se quedaba en «trazo»).
+func release_tool_target() -> void:
+	tool_target = ""
+	_sel_target = ""
+	var before := active_target
+	_auto_target(_selection())
+	if active_target != before:
+		changed.emit(fill_color, stroke_color, active_target)
+		paint_changed.emit(active_paint())
 
 # ── color sólido ─────────────────────────────────────────────────────────────
 ## Fija el color del objetivo activo, lo registra en recientes y lo aplica a la
@@ -240,6 +283,7 @@ func show_color(c: Color, target: String = "stroke") -> void:
 		stroke_color = c
 		_stroke_paint = {"type": "solid", "color": c}
 	active_target = target
+	_sel_target = ""
 	_sync_guard = false
 	changed.emit(fill_color, stroke_color, active_target)
 	paint_changed.emit(active_paint())

@@ -27,6 +27,8 @@ const _ITEMS := [
 	["DataMerge", "data_merge", "Combinar datos (CSV)…"],
 	["InsertToc", "insert_toc", "Insertar índice de páginas"],
 	["ReleaseLayout", "release_layout", "Quitar contenedor"],
+	["EditAttachedText", "edit_attached_text", "Editar texto"],
+	["ReleaseBlend", "release_blend", "Quitar fusión (conserva los originales)"],
 	["ExpandBlend", "expand_blend", "Expandir fusión"],
 	["OutlineStroke", "outline_stroke", "Contornear trazo"],
 	["ExpandShapeFx", "expand_shape_fx", "Expandir efectos de forma"],
@@ -102,8 +104,10 @@ func _applies(action: String) -> bool:
 	if action == "universal_text_on_path":
 		return not ContextMenuActions.text_on_path_pair(_menu).is_empty() or (sel.size() == 1 and not String(sel[0].get_meta("shape_type", "")).begins_with("text") and not sel[0].has_meta("brush_ref") and not ContextMenuActions.is_universal_path_text_selected(_menu))
 	if action == "release_universal_text_on_path":
-		return ContextMenuActions.is_universal_path_text_selected(_menu) or (sel.size() == 1 and sel[0] is Line2D and sel[0].has_meta("brush_ref"))
-	if action == "expand_blend":
+		return ContextMenuActions.is_universal_path_text_selected(_menu)
+	if action == "edit_attached_text":
+		return sel.size() == 1 and sel[0] is Line2D and sel[0].has_meta("brush_ref")
+	if action in ["expand_blend", "release_blend"]:
 		return ContextMenuActions.is_blend_selected(_menu)
 	if action == "recolor":
 		return not sel.is_empty()
@@ -137,6 +141,8 @@ func _ensure_button(list: Container, spec: Array) -> Button:
 	# Icono PROPIO de cada acción (icon/UI/menu/<acción>.svg; antes todas
 	# llevaban la misma curva). En blanco: el tema lo tiñe como al resto.
 	var own := "res://icon/UI/menu/%s.svg" % String(spec[1])
+	if not ResourceLoader.exists(own):
+		own = load("res://script_gdscript/ui/quick_access/quick_access.gd").icon_path(String(spec[1]))
 	var raw: Texture2D = load(own) if ResourceLoader.exists(own) else load("res://icon/UI/stroke_curve.svg")
 	var tm := get_node_or_null("/root/ThemeManager")
 	b.icon = tm.make_white_icon(raw, 16) if tm and tm.has_method("make_white_icon") else raw

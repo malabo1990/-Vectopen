@@ -95,7 +95,7 @@ const NEEDS_SELECTION: Array[String] = [
 	"copy", "cut", "duplicate", "delete",
 	"bring_to_front", "bring_forward", "send_backward", "send_to_back",
 	"flip_h", "flip_v", "rotate_cw", "rotate_ccw", "group", "ungroup", "ungroup_all", "rename",
-	"make_blend", "make_blend_3d", "expand_blend", "make_layout", "release_layout", "data_merge",
+	"make_blend", "make_blend_3d", "expand_blend", "release_blend", "make_layout", "release_layout", "data_merge",
 	"text_in_shape", "release_text_in_shape", "universal_text_on_path", "release_universal_text_on_path",
 	"envelope_flag", "envelope_arch", "envelope_perspective", "envelope_clear",
 	"mat_gold", "mat_chrome", "mat_glass", "mat_wood", "mat_plastic", "mat_neon_animated", "mat_clear",
@@ -577,6 +577,13 @@ static func _execute(id: String, host: Node) -> void:
 			for n in selection(host):
 				if pme and pme.api and _BlendRef.blend_of(n) != null:
 					pme.api.expand_blend(n)
+		"release_blend":
+			var pmr := host.get_node_or_null("/root/PluginManager")
+			for n in selection(host):
+				if pmr and pmr.api and is_instance_valid(n) and _BlendRef.blend_of(n) != null:
+					var kr: Array = _BlendRef.keys(_BlendRef.blend_of(n))
+					pmr.api.release_blend(n)
+					pmr.api.select(kr)
 		"make_symbol":
 			var pm3 := host.get_node_or_null("/root/PluginManager")
 			var sel3 := selection(host)
@@ -703,7 +710,7 @@ static func selected_kind(host: Node) -> String:
 	if shape is Sprite2D or shape.has_meta("image_path"):
 		return "image"
 	if shape is Line2D:
-		return "brush"
+		return "path_text" if shape.has_meta("brush_ref") else "brush"   # texto en trazado: es un TEXTO
 	return "shape"
 
 ## Z-order change for every selected shape, as one undoable step.
@@ -1050,6 +1057,9 @@ static func text_to_curves(host: Node) -> void:
 		return
 	var groups: Array = []
 	for n in selection(host):
+		if _BlendRef.blend_of(n) != null:
+			_notify_info(host, "Quita o expande antes la fusión para convertir su texto en curvas.")
+			continue
 		if n is Node2D and String(n.get_meta("shape_type", "")).begins_with("text_"):
 			var g = api.text_to_curves(n)
 			if g:

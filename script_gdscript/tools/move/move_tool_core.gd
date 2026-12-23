@@ -789,7 +789,7 @@ func _es_grupo_movetool(n: Node) -> bool:
 ## contaba como «grupo» por su StrokeRender y se comprobaba dos veces.
 static func _is_internal_child(c: Node) -> bool:
 	var nm := String(c.name)
-	return nm == "Contorno_Stroke" or nm == "StrokeRender" or nm == "Render_Visual" or nm.begins_with("_") or nm.begins_with("TextFx")
+	return nm == "Texto original" or nm == "Contorno_Stroke" or nm == "StrokeRender" or nm == "Render_Visual" or nm.begins_with("_") or nm.begins_with("TextFx")
 
 ## ¿`n` tiene geometría propia dibujable (para comprobar su cuerpo en el hit-test)?
 func _tiene_cuerpo_propio(n: Node) -> bool:

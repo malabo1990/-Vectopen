@@ -370,8 +370,8 @@ func deactivate() -> void:
 	var cc := get_node_or_null("/root/ColorCore")
 	if cc and cc.has_signal("color_picked") and cc.color_picked.is_connected(_on_color_picked):
 		cc.color_picked.disconnect(_on_color_picked)
-	if cc and "tool_target" in cc:
-		cc.tool_target = ""
+	if cc and cc.has_method("release_tool_target"):
+		cc.release_tool_target()
 	if _settings_dirty:
 		save_pressure_settings()
 	Input.use_accumulated_input = _prev_accumulated

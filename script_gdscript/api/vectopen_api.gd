@@ -725,6 +725,7 @@ func duplicate(node: Node2D, offset: Vector2 = Vector2(20, 20)) -> Node2D:
 	if not is_instance_valid(node) or node.get_parent() == null:
 		return null
 	var c: Node2D = node.duplicate(Node.DUPLICATE_SIGNALS | Node.DUPLICATE_GROUPS | Node.DUPLICATE_SCRIPTS)
+	ObjectBrushA.own_copies(node, c)
 	var added := add(c, node.get_parent())
 	if added:
 		_resync_texts(added)
@@ -1031,10 +1032,19 @@ func _object_stroke_to_shapes(l: Line2D, ax: Array) -> Node2D:
 	var rings: Array = OB.outlines(ax[0], ax[1], src, bo.get("params", {}))
 	if rings.is_empty():
 		return null
+	var linked: bool = OB.is_linked(l)
+	if linked and not OB.inner_layers(l).is_empty():
+		# como en un texto normal: el contenido de la máscara desaparecía
+		_notice("warning", "El texto es una máscara: quítala antes de convertirlo en curvas")
+		error("text_to_curves: el texto es una máscara de recorte")
+		return null
 	var parent := l.get_parent()
+	# su texto original (oculto) se va con él: ya no se usa
+	var srcs: Array = OB.with_sources([l]).filter(func(n) -> bool: return n != l)
+	var src_at: Array = srcs.map(func(n) -> Array: return [n.get_parent(), n.get_index()])
 	var idx := l.get_index()
 	var g := Node2D.new()
-	g.name = NameUtils.unique_child_name(parent, String(l.name) + " (figuras)")
+	g.name = NameUtils.unique_child_name(parent, String(l.name).replace(" (en trazado)", "") + " (curvas)" if linked else String(l.name) + " (figuras)")
 	g.set_meta("shape_type", "group")
 	g.transform = l.transform
 	g.modulate = l.modulate
@@ -1067,7 +1077,14 @@ func _object_stroke_to_shapes(l: Line2D, ax: Array) -> Node2D:
 			parent.add_child(g)
 			parent.move_child(g, mini(idx, parent.get_child_count() - 1))
 			g.owner = parent if "artboard_size" in parent else parent.owner
+		for n in srcs:
+			if n.get_parent():
+				n.get_parent().remove_child(n)
 	var undo_fn := func() -> void:
+		for i in srcs.size():
+			if srcs[i].get_parent() == null:
+				src_at[i][0].add_child(srcs[i])
+				src_at[i][0].move_child(srcs[i], mini(src_at[i][1], src_at[i][0].get_child_count() - 1))
 		if g.get_parent() == parent:
 			parent.remove_child(g)
 		if l.get_parent() == null:
@@ -1169,6 +1186,8 @@ func release_text_on_path(line: Node2D) -> Node2D:
 			text.reparent(parent, true)
 			parent.move_child(text, mini(idx, parent.get_child_count() - 1))
 			text.global_position += ObjectBrushA.letters_rect(line).get_center() - ObjectBrushA.letters_rect(text).get_center()
+		if home == line:   # copia con su texto dentro
+			text.name = NameUtils.unique_child_name(parent, String(line.name).replace(" (en trazado)", ""))
 		ObjectBrushA.move_layers(line, text, true)
 		ObjectBrushA.set_look(text, look)
 		if line.get_parent() == parent:
@@ -1186,6 +1205,8 @@ func release_text_on_path(line: Node2D) -> Node2D:
 		if end != null:
 			text.remove_meta(BL.END_META)
 		if home != parent:
+			if home == line:
+				text.name = ObjectBrushA.OWN
 			text.reparent(home, true)
 			home.move_child(text, mini(home_idx, home.get_child_count() - 1))
 			text.transform = home_xf

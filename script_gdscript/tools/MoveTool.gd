@@ -365,6 +365,9 @@ func edit_placed_text(gm: Vector2) -> bool:
 	if not is_instance_valid(hit):   # hueco dentro de su recuadro
 		if not _global_rect(selected_shapes[0]).has_point(gm):
 			return false
+	elif hit.is_ancestor_of(selected_shapes[0]):   # dentro de una fusión o un grupo
+		if not _node_contains_point(selected_shapes[0], gm):
+			return false
 	elif _AttachedText.target_for(hit, selected_shapes, gm) != selected_shapes[0]:
 		return false
 	return _AttachedText.open_for(selected_shapes[0])
@@ -571,7 +574,7 @@ func _context_child_at(top: Node2D, gm: Vector2) -> Node2D:
 	var s := _primer_seleccionado_en_rama(top)
 	if s == null or s == top:
 		return null
-	var is_text := String(s.get_meta("shape_type", "")).begins_with("text")
+	var is_text := String(s.get_meta("shape_type", "")).begins_with("text") or _AttachedText.kind_of(s) != ""
 	if _es_grupo_movetool(s) and not is_text:
 		return null   # un grupo dentro: el doble clic sigue bajando de nivel
 	if not _node_contains_point(s, gm):

@@ -284,15 +284,21 @@ static func line_of_source(src) -> Line2D:
 	if not is_instance_valid(src) or not src.has_meta(LINE_META):
 		return null
 	var l = instance_from_id(int(src.get_meta(LINE_META)))
-	if not is_linked(l) or not l.is_inside_tree() or l.get_parent() == null \
-			or l.get_parent().get_node_or_null(NodePath(String((l.get_meta("brush_ref") as Dictionary).get("source", "")))) != src:
+	if not is_linked(l) or not l.is_inside_tree() or l.get_parent() == null:
+		return null
+	# recién metido en una fusión o un grupo, su ruta aún es la vieja (se pone al
+	# día en el siguiente fotograma): Capas volvía a enseñar el texto original
+	var r = l.get_node_or_null("StrokeRender")
+	if r and r.get("_ref_nodes") is Dictionary and r._ref_nodes.get("source") == src:
+		return l
+	if l.get_parent().get_node_or_null(NodePath(String((l.get_meta("brush_ref") as Dictionary).get("source", "")))) != src:
 		return null
 	return l
 
 ## Capas metidas dentro de `n` (sin sus piezas internas de dibujo).
 static func inner_layers(n: Node) -> Array:
 	return n.get_children().filter(func(c) -> bool: return c is Node2D and not c.has_meta(&"_vectopen_internal") \
-		and not String(c.name).begins_with("_") and not (String(c.name) in ["StrokeRender", "TextFxBack", "TextFxFront", "VectorRichText"]) \
+		and not String(c.name).begins_with("_") and not (String(c.name) in [OWN, "StrokeRender", "TextFxBack", "TextFxFront", "VectorRichText"]) \
 		and (c is VectorShape or c is Line2D or c is Path2D or c is Polygon2D or c is Sprite2D or c.has_meta("shape_type")))
 
 ## Pasa las capas (y el recorte) del texto original al que se ve, o al revés.
@@ -375,15 +381,75 @@ static func set_look(n: Node2D, d: Dictionary) -> void:
 
 ## `nodes` + los textos originales ocultos de los textos en trazado que haya
 ## (borrar el texto visible borra también el suyo).
+## También los de los textos en trazado que haya DENTRO (un grupo, una fusión):
+## al borrar la fusión su texto oculto se quedaba suelto en Capas.
 static func with_sources(nodes: Array) -> Array:
 	var out: Array = []
 	for n in nodes:
-		if is_linked(n) and n.get_parent():
-			var s: Node = n.get_parent().get_node_or_null(NodePath(String((n.get_meta("brush_ref") as Dictionary).get("source", ""))))
-			if s is Node2D and not s.visible and line_of_source(s) == n and not (s in nodes) and not (s in out):
-				out.append(s)
+		if is_instance_valid(n):
+			for l in ([n] if is_linked(n) else n.find_children("*", "Line2D", true, false).filter(is_linked)):
+				var s := _source_node(l)
+				if s != null and not s.visible and not n.is_ancestor_of(s) and line_of_source(s) == l and not (s in nodes) and not (s in out):
+					out.append(s)
 		out.append(n)
 	return out
+
+static func _source_node(l: Node) -> Node2D:
+	if l.get_parent() == null:
+		return l.get_node_or_null(OWN) as Node2D
+	return l.get_parent().get_node_or_null(NodePath(String((l.get_meta("brush_ref") as Dictionary).get("source", "")))) as Node2D
+
+# ── copias ───────────────────────────────────────────────────────────────────
+## Una COPIA de un texto en trazado lleva su propio texto, oculto y dentro de
+## ella (compartía el del original: editar una cambiaba las dos).
+const OWN := "Texto original"
+const PATH_COPY := &"_path_copy"   # id del trazado copiado a la vez
+
+static func own_copies(orig: Node, clone: Node) -> void:
+	var list: Array = [orig] if is_linked(orig) else orig.find_children("*", "Line2D", true, false).filter(is_linked)
+	for o in list:
+		var c: Node = clone if o == orig else clone.get_node_or_null(orig.get_path_to(o))
+		if c != null and o.get_parent() != null and not o.has_node(OWN):
+			embed(o, c, orig)
+
+## Copia el texto de `o` dentro de `c` (copia de `o`). `whole`: lo copiado; si
+## ya contiene el texto, no hace falta.
+static func embed(o: Line2D, c: Line2D, whole: Node = null) -> void:
+	var src := _source_node(o)
+	if src == null or c.has_node(OWN) or (whole != null and whole != o and whole.is_ancestor_of(src)):
+		return
+	var s: Node2D = src.duplicate(Node.DUPLICATE_SIGNALS | Node.DUPLICATE_GROUPS | Node.DUPLICATE_SCRIPTS)
+	load("res://script_gdscript/text/text_core.gd").resync_texts(s)
+	if s.has_meta(LINE_META):
+		s.remove_meta(LINE_META)
+	s.name = OWN
+	s.visible = false
+	c.add_child(s)
+	var ref: Dictionary = (o.get_meta("brush_ref") as Dictionary).duplicate()
+	ref["source"] = String(c.name) + "/" + OWN
+	var path := o.get_parent().get_node_or_null(NodePath(String(ref.get("path", "")))) as Node2D
+	# sigue la forma de la misma curva, pero en su propio sitio
+	if path != null and not ref.has("rel") and (whole == null or whole == o or not whole.is_ancestor_of(path)):
+		var r: Transform2D = o.global_transform.affine_inverse() * path.global_transform
+		ref["rel"] = [r.x.x, r.x.y, r.y.x, r.y.y, r.origin.x, r.origin.y]
+	c.set_meta("brush_ref", ref)
+
+## Copiados a la vez el texto y su curva: cada copia va con la suya.
+## `pairs`: [[original, copia], …]
+static func pair_paths(pairs: Array) -> void:
+	for p in pairs:
+		if not is_linked(p[0]):
+			continue
+		var path: Node = null
+		if p[0].has_meta(PATH_COPY):
+			path = instance_from_id(int(p[0].get_meta(PATH_COPY)))
+		elif p[0].get_parent():
+			path = p[0].get_parent().get_node_or_null(NodePath(String((p[0].get_meta("brush_ref") as Dictionary).get("path", ""))))
+		if p[1].has_meta(PATH_COPY):
+			p[1].remove_meta(PATH_COPY)
+		for q in pairs:
+			if path != null and q[0] == path:
+				p[1].set_meta(PATH_COPY, q[1].get_instance_id())
 
 ## Rehace un texto en trazado (u otro trazo enlazado) a partir de sus objetos
 ## fuente: el texto (contenido, formato) y el trazado (forma, posición).
