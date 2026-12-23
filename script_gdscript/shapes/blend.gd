@@ -1801,7 +1801,10 @@ static func release(g: Node2D) -> void:
 	var k := keys(g)
 	var sp := spine_of(g)
 	var at := g.get_index()
-	var members: Array = load("res://script_gdscript/shapes/object_brush.gd").with_sources(([sp] if sp else []) + k)
+	var members: Array = load("res://script_gdscript/shapes/object_brush.gd").with_sources(([sp] if sp else []) + k).filter(func(n) -> bool: return n.get_parent() == g)
+	# si la fusión se movió, giró o escaló, lo de dentro se queda donde se ve
+	# (volvía a su sitio de antes de fusionar, 2026-12-23)
+	var xfs: Array = members.map(func(n) -> Transform2D: return n.transform)
 	var marks: Array = []
 	for n in members:
 		for m in [END_META, SPINE_META]:
@@ -1816,6 +1819,7 @@ static func release(g: Node2D) -> void:
 		for n in members:
 			if is_instance_valid(n) and n.get_parent() == g:
 				g.remove_child(n)
+				n.transform = g.transform * n.transform
 				parent.add_child(n)
 				parent.move_child(n, mini(at + i, parent.get_child_count() - 1))
 				i += 1
@@ -1828,9 +1832,11 @@ static func release(g: Node2D) -> void:
 	var undo_fn := func() -> void:
 		parent.add_child(g)
 		parent.move_child(g, mini(at, parent.get_child_count() - 1))
-		for n in members:
+		for i in members.size():
+			var n = members[i]
 			if is_instance_valid(n) and n.get_parent():
 				n.get_parent().remove_child(n)
+				n.transform = xfs[i]
 				g.add_child(n)
 		for mk in marks:
 			if is_instance_valid(mk[0]):

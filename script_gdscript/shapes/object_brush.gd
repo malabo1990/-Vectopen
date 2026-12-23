@@ -306,7 +306,7 @@ static func is_linked(n) -> bool:
 ## Letras de un texto en trazado como polígonos simples, en local del trazo.
 static func letter_polys(line: Line2D) -> Array:
 	var bo: Dictionary = line.get_meta("brush_obj", {})
-	return placed(line, from_data(bo.get("src", [])), bo.get("params", {})).map(func(o) -> PackedVector2Array: return o["pts"])
+	return placed(line, pieces_of(bo.get("src", [])), bo.get("params", {})).map(func(o) -> PackedVector2Array: return o["pts"])
 
 ## Contornos de las figuras de un trazo POR DONDE SE VEN: con sus efectos de forma
 ## y los de su grupo (onda, espejo, repetir…: un eje por copia). Antes la sombra,
@@ -718,7 +718,7 @@ static func _to_tile(obj: Array) -> Dictionary:
 		var poly := PackedVector2Array()
 		for q in pc["pts"]:
 			poly.append(Vector2((q.x - r.position.x) / h, (q.y - r.get_center().y) / h))
-		polys.append({"pts": poly, "col": pc["col"], "g": int(pc.get("g", -1)), "e": int(pc.get("e", 0))})
+		polys.append({"pts": poly, "col": pc["col"], "g": int(pc.get("g", -1)), "e": int(pc.get("e", 0)), "r": _obj_rect([{"pts": poly}])})
 	return {"aspect": aspect, "polys": polys}
 
 ## Tesela cortada en franjas finas en u y triangulada: al llevarla a la
@@ -969,6 +969,12 @@ const GAP_AT := [0.06, 0.2, 0.34, 0.48, 0.62]
 
 ## Borde izquierdo y derecho de cada letra a cada altura: grp["l"], grp["r"].
 static func _profiles(groups: Array, polys: Array, base: float, top: float) -> void:
+	var saved: Array = polys[0].get("_prof", []) if not polys.is_empty() else []
+	if saved.size() == 3 and saved[0] == base and saved[1] == top and (saved[2] as Array).size() == groups.size():
+		for i in groups.size():
+			groups[i]["l"] = saved[2][i][0]
+			groups[i]["r"] = saved[2][i][1]
+		return
 	for g in groups:
 		var l := PackedFloat32Array()
 		var r := PackedFloat32Array()
@@ -989,6 +995,8 @@ static func _profiles(groups: Array, polys: Array, base: float, top: float) -> v
 			r.append(hi if hi != -INF else float(g["u1"]))
 		g["l"] = l
 		g["r"] = r
+	if not polys.is_empty():
+		polys[0]["_prof"] = [base, top, groups.map(func(g): return [g["l"], g["r"]])]
 
 ## Misma separación VISIBLE entre todas las letras que en el texto recto. Con
 ## la distancia a lo largo de la curva sola, por fuera de un círculo las anchas
@@ -1121,9 +1129,20 @@ static func _s_free(ctx: Dictionary, ti: int, u: float, aspect: float) -> float:
 ## Letras de una tesela listas para colocar: agrupadas, con su espaciado
 ## extra ("du") y la línea base (mediana del pie de las letras: la «p» o la
 ## «g» bajan, pero no mueven la base). Ajusta ctx: base y alineación.
+## Caja de una pieza preparada (guardada al prepararla).
+static func _poly_rect(p: Dictionary) -> Rect2:
+	return p["r"] if p.has("r") else _obj_rect([p])
+
 static func _rigid_groups(ctx: Dictionary, polys: Array, aspect: float, pr: Dictionary) -> Array:
-	var groups := _glyph_groups(polys)
-	groups.sort_custom(func(a, b): return a["u0"] < b["u0"])
+	# las letras del texto, en orden: una vez por texto (guardado en su 1.ª pieza)
+	var groups: Array
+	if not polys.is_empty() and polys[0].has("_groups"):
+		groups = (polys[0]["_groups"] as Array).map(func(g): return g.duplicate())
+	else:
+		groups = _glyph_groups(polys)
+		groups.sort_custom(func(a, b): return a["u0"] < b["u0"])
+		if not polys.is_empty():
+			polys[0]["_groups"] = groups.map(func(g): return g.duplicate())
 	var trk := float(pr.get("tracking", 0.0))
 	var bottoms: Array = []
 	for k in groups.size():
@@ -1131,7 +1150,7 @@ static func _rigid_groups(ctx: Dictionary, polys: Array, aspect: float, pr: Dict
 		grp["du"] = trk * k
 		var bot := -INF
 		for i in grp["polys"]:
-			bot = maxf(bot, _obj_rect([polys[i]]).end.y)
+			bot = maxf(bot, _poly_rect(polys[i]).end.y)
 		bottoms.append(bot)
 	if bool(pr.get("baseline", false)) and not bottoms.is_empty():
 		bottoms.sort()
@@ -1139,7 +1158,7 @@ static func _rigid_groups(ctx: Dictionary, polys: Array, aspect: float, pr: Dict
 		var base := float(bottoms[(bottoms.size() - 1) / 2])
 		var top := 0.0
 		for i in polys.size():
-			top = minf(top, _obj_rect([polys[i]]).position.y)
+			top = minf(top, _poly_rect(polys[i]).position.y)
 		ctx["v_base"] = base
 		ctx["v_top"] = top
 		match String(pr.get("valign", "baseline")):
@@ -1241,7 +1260,7 @@ static func _glyph_groups(polys: Array) -> Array:
 	var loose: Array = []
 	for i in polys.size():
 		var pc: Dictionary = polys[i]
-		var r := _obj_rect([pc])
+		var r := _poly_rect(pc)
 		var it := {"u0": r.position.x, "u1": r.end.x, "polys": [i]}
 		var g := int(pc.get("g", -1))
 		if g < 0:
@@ -1324,6 +1343,31 @@ static func build_pattern(pts: PackedVector2Array, half: PackedFloat32Array, src
 	m["stamps"] = int(ctx["count"])
 	return m
 
+## Letras preparadas y trianguladas, UNA vez por texto: al mover o cambiar la curva
+## solo cambian de sitio (se rehacían las 18 letras en cada movimiento del ratón).
+static var _TILES := {}   # firma → [letras, preparadas]
+
+static func _tile_tris(obj: Array) -> Dictionary:
+	var k := hash(obj)
+	var e: Array = _TILES.get(k, [])
+	if not e.is_empty() and e[0] == obj:
+		return e[1]
+	var t := _to_tile(obj)
+	var tris: Array = []
+	for pc in t["polys"]:
+		var tp: Array = []
+		var ti0 := Geometry2D.triangulate_polygon(pc["pts"])
+		if ti0.is_empty():
+			tp = _strip_tris(pc)   # contorno raro (letras con hueco puenteado)
+		else:
+			tp = [{"pts": pc["pts"], "idx": ti0, "col": pc["col"]}]
+		tris.append(tp)
+	t["tris"] = tris
+	if _TILES.size() > 32:
+		_TILES.clear()
+	_TILES[k] = [obj, t]
+	return t
+
 ## Patrón con letras rígidas: cada letra entera, girada con la curva.
 static func _build_rigid(pts0: PackedVector2Array, half0: PackedFloat32Array, src: Array, pr0: Dictionary) -> Dictionary:
 	var rv := _oriented(pts0, half0, pr0)
@@ -1334,17 +1378,7 @@ static func _build_rigid(pts0: PackedVector2Array, half0: PackedFloat32Array, sr
 	var tiles: Array = []
 	var aspects: Array = []
 	for obj in src:
-		var t := _to_tile(obj)
-		var tris: Array = []
-		for pc in t["polys"]:
-			var tp: Array = []
-			var ti0 := Geometry2D.triangulate_polygon(pc["pts"])
-			if ti0.is_empty():
-				tp = _strip_tris(pc)   # contorno raro (letras con hueco puenteado)
-			else:
-				tp = [{"pts": pc["pts"], "idx": ti0, "col": pc["col"]}]
-			tris.append(tp)
-		t["tris"] = tris
+		var t := _tile_tris(obj)
 		tiles.append(t)
 		aspects.append(t["aspect"])
 	var ctx := _pattern_ctx(pts, half, aspects, pr)
@@ -1352,20 +1386,49 @@ static func _build_rigid(pts0: PackedVector2Array, half0: PackedFloat32Array, sr
 	var idx: PackedInt32Array = m["indices"]
 	var cols: PackedColorArray = m["colors"]
 	var edge := PackedByteArray()   # 1 = vértice del contorno de la letra
+	var seq := PackedInt32Array()   # qué piezas y en qué orden
 	for ti in int(ctx["count"]):
 		var tile: Dictionary = tiles[(ctx["order"] as PackedInt32Array)[ti]]
 		var asp := float(tile["aspect"])
 		for grp in _rigid_groups(ctx, tile["polys"], asp, pr):
 			var gx := _glyph_xf(ctx, ti, grp, asp)
 			for k in grp["polys"]:
+				seq.append(k)
 				for tp in tile["tris"][k]:
-					var base := verts.size()
-					for q in tp["pts"]:
-						verts.append(gx * q)
-						cols.append(tp["col"])
-						edge.append(int(tile["polys"][k]["e"]))
+					verts.append_array(gx * (tp["pts"] as PackedVector2Array))
+			seq.append(-1 - (ctx["order"] as PackedInt32Array)[ti])
+	# triángulos, colores y contorno: los mismos mientras sean las mismas letras
+	var first: Dictionary = tiles[0]
+	var done: Array = first.get("joined", []) if tiles.size() == 1 else []
+	if done.is_empty() or done[0] != seq:
+		var base := 0
+		var ks: Array = []
+		for s in seq:
+			if s >= 0:
+				ks.append(s)
+				continue
+			var tile: Dictionary = tiles[-1 - s]
+			for k in ks:
+				for tp in tile["tris"][k]:
+					var nv := (tp["pts"] as PackedVector2Array).size()
+					var cc := PackedColorArray()
+					cc.resize(nv)
+					cc.fill(tp["col"])
+					cols.append_array(cc)
+					var ee := PackedByteArray()
+					ee.resize(nv)
+					ee.fill(int(tile["polys"][k]["e"]))
+					edge.append_array(ee)
 					for t in tp["idx"]:
 						idx.append(base + t)
+					base += nv
+			ks.clear()
+		done = [seq, idx, cols, edge]
+		if tiles.size() == 1:
+			first["joined"] = done
+	idx = done[1]
+	cols = done[2]
+	edge = done[3]
 	m["points"] = verts
 	m["indices"] = idx
 	m["colors"] = cols
@@ -1394,7 +1457,7 @@ static func outlines(pts: PackedVector2Array, half: PackedFloat32Array, src: Arr
 		var tiles: Array = []
 		var aspects: Array = []
 		for obj in src:
-			var t := _to_tile(obj)
+			var t := _tile_tris(obj) if _is_rigid(pr) else _to_tile(obj)
 			tiles.append(t)
 			aspects.append(t["aspect"])
 		var ctx := _pattern_ctx(pts, half, aspects, pr)
@@ -1436,6 +1499,21 @@ static func to_data(src: Array) -> Array:
 				d["e"] = 1
 			o.append(d)
 		out.append(o)
+	return out
+
+## Las figuras de un trazo, ya leídas (SOLO LECTURA: se comparten). Leer las
+## letras de un texto en cada paso de un arrastre costaba 0,6 ms.
+static var _READ: Array = []   # [[datos, figuras], …], las últimas
+
+static func pieces_of(data) -> Array:
+	for e in _READ:
+		if is_same(e[0], data):
+			return e[1]
+	var out := from_data(data)
+	if data is Array:
+		_READ.push_front([data, out])
+		if _READ.size() > 12:
+			_READ.pop_back()
 	return out
 
 static func from_data(data) -> Array:

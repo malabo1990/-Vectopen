@@ -176,7 +176,7 @@ func _collect(n: Node, xf: Transform2D, out: Array, is_root: bool, sig_only := f
 		if fc:
 			var bo: Dictionary = fc.get_meta("brush_obj", {})
 			var ls := "l%d" % hash([_BrushRL._obj_hash(bo), (n as Line2D).points, (n as Line2D).width, _BrushRL.shape_fx_key(n)])
-			var lets: Array = [] if _MESH_CACHE.has(ls) else _OBL.placed(n, _OBL.from_data(bo.get("src", [])), bo.get("params", {})).map(func(o): return o["pts"])
+			var lets: Array = [] if _MESH_CACHE.has(ls) else _OBL.placed(n, _OBL.pieces_of(bo.get("src", [])), bo.get("params", {})).map(func(o): return o["pts"])
 			out.append([4, xf, [lets, (n.get_meta(&"_vol_tint")["steps"] as Array).map(func(st): return st[0])], ls, 0.0])
 	elif n is Line2D and n.has_meta("brush_ref"):   # texto en trazado: sus letras
 		var lsig := "l%d" % hash([_BrushRL._obj_hash(n.get_meta("brush_obj", {})), (n as Line2D).points, (n as Line2D).width, _BrushRL.shape_fx_key(n)])
@@ -317,77 +317,38 @@ static func _band_mesh(p: Array) -> Array:
 	var key := String(p[3])
 	if _MESH_CACHE.has(key):
 		return _MESH_CACHE[key]
-	var groups: Array = (p[2] as Node).glyph_shapes() if int(p[0]) == 3 else (p[2][0] as Array).map(func(q): return [q])
 	var v := PackedVector2Array()
 	var uv := PackedVector2Array()
 	var c := PackedColorArray()
 	var ix := PackedInt32Array()
-	var core := Color(0, 0, 0, 1)      # la letra
-	var rim := Color(1, 0, 0, 1)       # crece
-	var soft := Color(1, 1, 0, 0)      # crece y se desvanece
-	var trio := PackedColorArray([core, rim, soft])
-	var six := trio + trio
-	for g in groups:
-		for poly_v in (_dilate(g, 0.0) if (g as Array).size() > 1 else g):
-			var poly: PackedVector2Array = poly_v
-			if poly.size() < 3:
+	var parts: Array = []
+	var ids := PackedInt64Array()
+	for g in ((p[2] as Node).glyph_shapes() if int(p[0]) == 3 else p[2][0]):
+		var b: Array
+		if g is PackedVector2Array:   # letra de un texto en curva
+			if g.size() < 3:
 				continue
-			var tri := Geometry2D.triangulate_polygon(poly)
-			if tri.is_empty():
-				var fixp := Geometry2D.offset_polygon(poly, 0.01)
-				if not fixp.is_empty():
-					poly = fixp[0]
-					tri = Geometry2D.triangulate_polygon(poly)
-			var b0 := v.size()
-			for t in tri:
-				ix.append(b0 + t)
-			v.append_array(poly)
-			var z := PackedVector2Array()
-			z.resize(poly.size())
-			uv.append_array(z)
-			var cc := PackedColorArray()
-			cc.resize(poly.size())
-			cc.fill(core)
-			c.append_array(cc)
-		# un solo contorno: basta hacia fuera; con huecos, a los dos lados (lo de
-		# dentro ya está lleno y el hueco se cierra como debe)
-		for ring_v in g:
-			var ring := PackedVector2Array()
-			for q in ring_v:
-				if ring.is_empty() or q.distance_squared_to(ring[-1]) > 1e-8:
-					ring.append(q)
-			while ring.size() > 1 and ring[0].distance_squared_to(ring[-1]) <= 1e-8:
-				ring.remove_at(ring.size() - 1)
-			var n := ring.size()
-			if n < 3:
-				continue
-			var sides: Array = [-1.0, 1.0] if (g as Array).size() > 1 else [1.0 if _area(ring) > 0.0 else -1.0]
-			for sd: float in sides:
-				var prev: Vector2 = (ring[0] - ring[n - 1]).normalized()
-				for i in n:
-					var a := ring[i]
-					var b := ring[(i + 1) % n]
-					var d := (b - a).normalized()
-					var nr := Vector2(d.y, -d.x) * sd
-					var o := v.size()
-					v.append_array([a, a, a, b, b, b])
-					uv.append_array([Vector2.ZERO, nr, nr, Vector2.ZERO, nr, nr])
-					c.append_array(six)
-					ix.append_array([o, o + 1, o + 4, o, o + 4, o + 3, o + 1, o + 2, o + 5, o + 1, o + 5, o + 4])
-					var turn := prev.angle_to(d)
-					if turn * sd > 0.001:   # esquina hacia fuera: redonda
-						var k := ceili(absf(turn) / 0.35)
-						var n0 := Vector2(prev.y, -prev.x) * sd
-						var f := v.size()
-						for j in k + 1:
-							var nj := n0.rotated(turn * float(j) / float(k))
-							v.append_array([a, a, a])
-							uv.append_array([Vector2.ZERO, nj, nj])
-							c.append_array(trio)
-							if j < k:
-								var h := f + j * 3
-								ix.append_array([h, h + 1, h + 4, h + 1, h + 2, h + 5, h + 1, h + 5, h + 4])
-					prev = d
+			b = _placed_band(g)
+		else:
+			b = _band(g)
+		var o := v.size()
+		v.append_array(b[0])
+		uv.append_array(b[1])
+		parts.append([o, b[2], b[3]])
+		ids.append(b[4])
+	# colores y triángulos: los mismos mientras sean las mismas letras
+	var jk := hash(ids)
+	if _JOINED.has(jk) and _JOINED[jk][0] == ids:
+		c = _JOINED[jk][1]
+		ix = _JOINED[jk][2]
+	else:
+		for q in parts:
+			c.append_array(q[1])
+			for t in q[2]:
+				ix.append(q[0] + t)
+		if _JOINED.size() > 64:
+			_JOINED.clear()
+		_JOINED[jk] = [ids, c, ix]
 	var am: ArrayMesh = null
 	var box := Rect2()
 	if not v.is_empty():
@@ -399,13 +360,123 @@ static func _band_mesh(p: Array) -> Array:
 		arr[Mesh.ARRAY_INDEX] = ix
 		am = ArrayMesh.new()
 		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-		box = Rect2(v[0], Vector2.ZERO)
-		for q in v:
-			box = box.expand(q)
+		var ab := am.get_aabb()
+		box = Rect2(ab.position.x, ab.position.y, ab.size.x, ab.size.y)
 	if _MESH_CACHE.size() > 64:
 		_MESH_CACHE.clear()   # las que se ven siguen vivas en _meshes
 	_MESH_CACHE[key] = [am, box]
 	return _MESH_CACHE[key]
+
+## Banda de una letra ya calculada, puesta en su sitio. Al cambiar la curva las
+## letras solo se mueven y giran: calcularlas otra vez costaba 13 ms por paso.
+static var _band_n := 0
+static var _JOINED := {}   # letras en orden → [cuáles, colores, triángulos]
+static var _BANDS := {}   # firma de la forma → [contorno, banda]
+
+static func _placed_band(q: PackedVector2Array) -> Array:
+	# firma que no depende del sitio ni del giro: distancias al primer punto
+	var n := q.size()
+	var far := 1
+	for i in range(2, n, maxi(1, n / 24)):
+		if q[i].distance_squared_to(q[0]) > q[far].distance_squared_to(q[0]):
+			far = i
+	var len := q[0].distance_to(q[far])
+	var k := hash([n, far, snappedf(len, 0.05), snappedf(q[n / 2].distance_to(q[0]), 0.05), snappedf(q[n / 3].distance_to(q[far]), 0.05)])
+	var e: Array = _BANDS.get(k, [])
+	if not e.is_empty() and len > 0.001:
+		var a: PackedVector2Array = e[0]
+		if a.size() == n:
+			var t := Transform2D((q[far] - q[0]).angle() - (a[far] - a[0]).angle(), Vector2.ZERO)
+			t.origin = q[0] - t.basis_xform(a[0])
+			var same := true   # comprobado: es la misma letra
+			var at := t * a
+			for i in range(0, n, maxi(1, n / 16)):
+				if at[i].distance_squared_to(q[i]) > 0.0025:
+					same = false
+					break
+			if same:
+				var b: Array = e[1]
+				return [t * (b[0] as PackedVector2Array), Transform2D(t.x, t.y, Vector2.ZERO) * (b[1] as PackedVector2Array), b[2], b[3], b[4]]
+	var nb := _band([q])
+	if _BANDS.size() > 512:
+		_BANDS.clear()
+	_BANDS[k] = [q, nb]
+	return nb
+
+## Una letra (contornos: el primero y sus huecos) → [puntos, hacia dónde crecen,
+## papel de cada punto, triángulos].
+static func _band(g: Array) -> Array:
+	var v := PackedVector2Array()
+	var uv := PackedVector2Array()
+	var c := PackedColorArray()
+	var ix := PackedInt32Array()
+	var core := Color(0, 0, 0, 1)      # la letra
+	var rim := Color(1, 0, 0, 1)       # crece
+	var soft := Color(1, 1, 0, 0)      # crece y se desvanece
+	var trio := PackedColorArray([core, rim, soft])
+	var six := trio + trio
+	for poly_v in (_dilate(g, 0.0) if (g as Array).size() > 1 else g):
+		var poly: PackedVector2Array = poly_v
+		if poly.size() < 3:
+			continue
+		var tri := Geometry2D.triangulate_polygon(poly)
+		if tri.is_empty():
+			var fixp := Geometry2D.offset_polygon(poly, 0.01)
+			if not fixp.is_empty():
+				poly = fixp[0]
+				tri = Geometry2D.triangulate_polygon(poly)
+		var b0 := v.size()
+		for t in tri:
+			ix.append(b0 + t)
+		v.append_array(poly)
+		var z := PackedVector2Array()
+		z.resize(poly.size())
+		uv.append_array(z)
+		var cc := PackedColorArray()
+		cc.resize(poly.size())
+		cc.fill(core)
+		c.append_array(cc)
+	# un solo contorno: basta hacia fuera; con huecos, a los dos lados (lo de
+	# dentro ya está lleno y el hueco se cierra como debe)
+	for ring_v in g:
+		var ring := PackedVector2Array()
+		for q in ring_v:
+			if ring.is_empty() or q.distance_squared_to(ring[-1]) > 1e-8:
+				ring.append(q)
+		while ring.size() > 1 and ring[0].distance_squared_to(ring[-1]) <= 1e-8:
+			ring.remove_at(ring.size() - 1)
+		var n := ring.size()
+		if n < 3:
+			continue
+		var sides: Array = [-1.0, 1.0] if (g as Array).size() > 1 else [1.0 if _area(ring) > 0.0 else -1.0]
+		for sd: float in sides:
+			var prev: Vector2 = (ring[0] - ring[n - 1]).normalized()
+			for i in n:
+				var a := ring[i]
+				var b := ring[(i + 1) % n]
+				var d := (b - a).normalized()
+				var nr := Vector2(d.y, -d.x) * sd
+				var o := v.size()
+				v.append_array([a, a, a, b, b, b])
+				uv.append_array([Vector2.ZERO, nr, nr, Vector2.ZERO, nr, nr])
+				c.append_array(six)
+				ix.append_array([o, o + 1, o + 4, o, o + 4, o + 3, o + 1, o + 2, o + 5, o + 1, o + 5, o + 4])
+				var turn := prev.angle_to(d)
+				if turn * sd > 0.001:   # esquina hacia fuera: redonda
+					var k := ceili(absf(turn) / 0.35)
+					var n0 := Vector2(prev.y, -prev.x) * sd
+					var f := v.size()
+					for j in k + 1:
+						var nj := n0.rotated(turn * float(j) / float(k))
+						v.append_array([a, a, a])
+						uv.append_array([Vector2.ZERO, nj, nj])
+						c.append_array(trio)
+						if j < k:
+							var h := f + j * 3
+							ix.append_array([h, h + 1, h + 4, h + 1, h + 2, h + 5, h + 1, h + 5, h + 4])
+				prev = d
+	_band_n += 1
+	return [v, uv, c, ix, _band_n]
 
 func _draw_letters(it: RID, p: Array, spread: float) -> void:
 	var e := _band_mesh(p)

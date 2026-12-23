@@ -133,6 +133,7 @@ func _sync_ref() -> void:
 			ref = ref.duplicate()
 			ref["path"] = String(parent.get_path_to(pc))
 			ref.erase("rel")
+			ref["joined"] = true   # va con SU curva: la sigue también dentro de un grupo
 			line.set_meta("brush_ref", ref)
 			_ref_nodes["path"] = pc
 	for key in ["source", "path"]:
@@ -184,6 +185,75 @@ func _sync_ref() -> void:
 			ref[k] = fixed[k]
 	line.set_meta("brush_ref", ref)
 
+# ── seguir a la curva desde dentro de un grupo ───────────────────────────────
+var _fp_path: Node2D = null
+var _fp_xf := Transform2D.IDENTITY     # la curva, la última vez
+var _fp_line := Transform2D.IDENTITY   # el texto, la última vez
+
+## El texto está en una fusión, un grupo o una máscara y su curva fuera: lo que
+## se mueva, gire o escale la CURVA lo hace también el texto. Antes, al crear una
+## fusión 3D, guardaba su sitio fijo y dejaba de seguir al círculo (2026-12-23).
+## Al revés no: el grupo se puede separar de la curva, y esa distancia se conserva.
+func _follow_path() -> void:
+	var path = _ref_nodes.get("path")
+	var ref: Dictionary = line.get_meta("brush_ref", {})
+	if not ref.has("rel") or not is_instance_valid(path) or not path.is_inside_tree() \
+			or (line.has_node(ObjectBrush.OWN) and not ref.has("joined")):   # un clon tiene su propio sitio
+		_fp_path = null
+		return
+	var p1: Transform2D = path.get_global_transform()
+	var g1 := line.get_global_transform()
+	if _fp_path != path or absf(_fp_xf.determinant()) < 1e-9 or absf(g1.determinant()) < 1e-9:
+		_fp_path = path
+		_fp_xf = p1
+		_fp_line = g1
+		return
+	if p1.is_equal_approx(_fp_xf):
+		_fp_line = g1
+		return
+	var d := p1 * _fp_xf.affine_inverse()
+	_fp_xf = p1
+	if g1.is_equal_approx(d * _fp_line):   # se movieron juntos (los dos elegidos, su página…)
+		_fp_line = g1
+		return
+	var B = load("res://script_gdscript/shapes/blend.gd")
+	var par := line.get_parent()
+	if d.x.is_equal_approx(Vector2.RIGHT) and d.y.is_equal_approx(Vector2.DOWN):
+		# solo se movió: la fusión entera va con ella, sin rehacer nada
+		var who: Node2D = par if B.is_single_blend(par) else line
+		who.global_position += d.origin
+		if who == line and B.is_blend(par):
+			B.rebuild(par)
+	else:
+		var r: Transform2D = g1.affine_inverse() * d * g1 * (ObjectBrush.ref_rel(line) as Transform2D)
+		ref = ref.duplicate()
+		ref["rel"] = [r.x.x, r.x.y, r.y.x, r.y.y, r.origin.x, r.origin.y]
+		line.set_meta("brush_ref", ref)
+	_fp_line = line.get_global_transform()
+
+## Forma de una curva (tamaño, puntos, esquinas…), una vez por fotograma aunque la
+## compartan 500 textos. Antes solo se miraban los trazados Bézier: al cambiar el
+## TAMAÑO de un círculo su texto no se enteraba.
+static var _shape_keys := {}
+static var _shape_frame := -1
+
+static func _shape_key(n: Node) -> int:
+	var fr := Engine.get_process_frames()
+	if fr != _shape_frame:
+		_shape_frame = fr
+		_shape_keys.clear()
+	var id := n.get_instance_id()
+	if not _shape_keys.has(id):
+		var k := 0
+		if "curve" in n and n.curve != null:
+			k = hash((n.curve as Curve2D).get_baked_points())
+		elif n is Line2D:
+			k = hash((n as Line2D).points)
+		elif n.has_method("get_effect_points"):
+			k = hash(n.get_effect_points())
+		_shape_keys[id] = k
+	return _shape_keys[id]
+
 func _carry_linked() -> void:
 	var parent := line.get_parent()
 	if parent == null:
@@ -233,6 +303,7 @@ func _process(_delta: float) -> void:
 		return
 	_sync_ref()
 	_carry_linked()
+	_follow_path()
 	# Dos firmas: el CONTENIDO del texto (letras, formato, escala) y la
 	# COLOCACIÓN (curva y su posición relativa al trazo). Mover todo junto no
 	# rehace nada; mover solo la curva recoloca sin releer las letras. Antes,
@@ -253,6 +324,9 @@ func _process(_delta: float) -> void:
 		_ref_path_key = kp
 		if ObjectBrush.refresh_ref(line, false):
 			queue_redraw()
+			var B = load("res://script_gdscript/shapes/blend.gd")
+			if B.is_blend(line.get_parent()):   # su volumen 3D, en el mismo fotograma
+				B.rebuild(line.get_parent())
 
 var _ref_path_key := 0
 var fresh_copy := false   # copia recién hecha: sus letras ya están al día
@@ -282,14 +356,16 @@ func _ref_watch_key(source_part: bool = true) -> int:
 				parts.append(Transform2D(gx.x, gx.y, Vector2.ZERO))   # escala / giro, no posición
 			elif not ref.has("rel"):
 				parts.append(line.get_global_transform().affine_inverse() * gx)
+			else:
+				parts.append(ref["rel"])
 		else:
 			parts.append(null)
 		if source_part:   # cualquier ajuste del texto (formato, OpenType, degradado…)
 			for mk in n.get_meta_list():
 				if mk != ObjectBrush.LINE_META:
 					parts.append(hash(n.get_meta(mk)))
-		if "curve" in n and n.curve != null:
-			parts.append((n.curve as Curve2D).get_baked_points())
+		if not source_part or ("curve" in n and n.curve != null):
+			parts.append(_shape_key(n))
 		for c in n.get_children():
 			if c is CanvasItem and not c.has_method("get_glyph_outlines"):
 				parts.append((c as CanvasItem).get_transform())
@@ -952,7 +1028,7 @@ func _build_geom_axis(ax: Array) -> Dictionary:
 	if String(line.get_meta("brush_style", "")) == "object":
 		# Pincel de objeto (VGSE fase 2): figuras estampadas a lo largo del eje.
 		var bo: Dictionary = line.get_meta("brush_obj", {})
-		var src: Array = ObjectBrush.from_data(bo.get("src", []))
+		var src: Array = ObjectBrush.pieces_of(bo.get("src", []))
 		if src.is_empty():
 			src = ObjectBrush.preset("star")
 		var mo: Dictionary = ObjectBrush.build(pts, half, src, bo.get("params", {}))
