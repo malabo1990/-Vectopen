@@ -15,6 +15,7 @@
 extends Node
 
 const _PathFxT = preload("res://script_gdscript/shapes/path_fx.gd")
+const _Pat = preload("res://script_gdscript/shapes/patterns.gd")
 
 const NAME := "TextFx"
 const BLUR_SHADER := "res://shaders/text_fx_blur.gdshader"
@@ -23,10 +24,12 @@ const OUTLINE_SHADER := "res://shaders/text_fx_outline.gdshader"
 const LIGHT_MUL_SHADER := "res://shaders/text_fx_light_mul.gdshader"
 const LIGHT_SCR_SHADER := "res://shaders/text_fx_light_scr.gdshader"
 const FxLight = preload("res://script_gdscript/shapes/fx_light.gd")
+const _BackHost = preload("res://script_gdscript/text/text_fx_back_host.gd")
 
 var shape: Node2D = null
 var _back: Node2D = null
 var _front: Node2D = null
+var _top: Node2D = null      # solo máscaras con contenido: relieve y brillos, encima de él
 var _sig := ""
 var _zoom := -1.0
 var _polys_ref: Array = []
@@ -38,7 +41,7 @@ static func sync(s: Node2D) -> void:
 	if not is_instance_valid(s):
 		return
 	var node = s.get_node_or_null(NAME)
-	if enabled_effects(s).is_empty() and not _has_shape(s):
+	if enabled_effects(s).is_empty() and not _has_shape(s) and not _has_pattern(s):
 		if node:
 			node.teardown()
 			# Fuera del árbol YA: si no, un sync en el mismo frame lo reutilizaría
@@ -62,6 +65,35 @@ static func sync(s: Node2D) -> void:
 ## deformadas (text_shape_fx.gd) en lugar del texto original.
 static func _has_shape(s: Node) -> bool:
 	return load("res://script_gdscript/text/text_shape_fx.gd").has_shape(s)
+
+## ¿Texto con PATRÓN de relleno (panel Patrones)? Se pinta en las letras.
+static func _has_pattern(s: Node) -> bool:
+	if s.has_meta("brush_ref"):
+		return false   # texto en curva: lo pinta él mismo (brush_stroke_render.gd)
+	return _Pat.has_fill(s) or _pat_stroke(s)
+
+## Patrón en el TRAZO de un texto normal. (Como máscara lo pinta mask_stroke.)
+static func _pat_stroke(s: Node) -> bool:
+	if s is Line2D or not _Pat.has_stroke(s) or int((s as CanvasItem).clip_children) != CanvasItem.CLIP_CHILDREN_DISABLED:
+		return false
+	var dl := s.get_node_or_null("DisplayLabel")
+	return dl != null and dl.has_method("has_stroke") and dl.has_stroke()
+
+## Un grupo de efecto (CanvasGroup) DENTRO de otro no se dibuja bien en vivo
+## (cuadro negro, efecto perdido): pasa si el objeto o algo que lo contiene
+## tiene un filtro, un shader o es una máscara. Ahí se usa siempre el horneado.
+func _in_group() -> bool:
+	var n: Node = shape
+	while n is CanvasItem:
+		if n is CanvasGroup or int((n as CanvasItem).clip_children) != CanvasItem.CLIP_CHILDREN_DISABLED:
+			return true
+		var f := n.get_node_or_null("FilterFx")
+		if f and not bool(f.get("_susp")):
+			return true
+		n = n.get_parent()
+	return false
+var _nested := false
+var _tick := 0
 
 static func canonical(t: String) -> String:
 	return FxLight.canonical(t)
@@ -88,6 +120,17 @@ func _ready() -> void:
 
 func _process(_dt: float) -> void:
 	refresh(false)
+	_tick += 1
+	if _tick % 8 == 0 and not _groups.is_empty():
+		var ns := _in_group()
+		if ns != _nested:
+			_nested = ns
+			if _baked.is_empty():
+				_show_groups()
+				_bake_at = Time.get_ticks_msec()
+	if _tick % 8 == 0 and _want_top() != is_instance_valid(_top):
+		refresh(true)   # entró o salió el contenido de la máscara
+	_sync_back_host()
 	_update_centers()
 	if _bake_at > 0 and Time.get_ticks_msec() >= _bake_at and not _baking:
 		_bake_at = 0
@@ -96,14 +139,45 @@ func _process(_dt: float) -> void:
 func teardown() -> void:
 	_unbake()
 	_bake_at = 0
-	for n in [_back, _front]:
+	var host = _back.get_parent() if is_instance_valid(_back) else null
+	for n in [_back, _front, _top]:
 		if is_instance_valid(n):
 			if n.get_parent():
 				n.get_parent().remove_child(n)
 			n.queue_free()
+	if host and String(host.name).begins_with(_BackHost.PREFIX):
+		if host.get_parent():
+			host.get_parent().remove_child(host)
+		host.queue_free()
 	_back = null
 	_front = null
+	_top = null
 	_restore_label()
+
+## Texto MÁSCARA: la capa trasera (sombra, 3D, contorno) pasa a un nodo hermano
+## justo antes del texto; dentro del texto la recortaban sus propias letras.
+func _sync_back_host() -> void:
+	if not is_instance_valid(_back) or not is_instance_valid(shape) or (shape is Line2D and not _is_curve()):
+		return
+	var par := shape.get_parent()
+	var masking: bool = par != null and shape.is_inside_tree() \
+		and int(shape.clip_children) != CanvasItem.CLIP_CHILDREN_DISABLED \
+		and _back.get_child_count() > 0
+	var bp := _back.get_parent()
+	if masking:
+		if bp == shape:
+			var host := par.get_node_or_null(_BackHost.host_name(shape))
+			if host == null:
+				host = _BackHost.new()
+				host.name = _BackHost.host_name(shape)
+				host.text = shape
+				host.set_meta(&"_vectopen_internal", true)
+				par.add_child(host)
+			shape.remove_child(_back)
+			host.add_child(_back)
+			host.sync()
+	elif bp != shape and bp != null and bp.has_method("release"):
+		bp.release()
 
 func _exit_tree() -> void:
 	# Si el texto se borra, las capas se van con él (son hermanas).
@@ -118,6 +192,14 @@ var _xf_ref := Transform2D()
 
 var _shaped := false
 var _shape_geom = null
+var _pat_ref = null
+var _stroke_sig_ref := ""
+var _pst_ref = null
+var _rev := -1
+var _letters_dirty := false
+
+func _is_curve() -> bool:
+	return shape is Line2D and shape.has_meta("brush_ref")
 
 func refresh(force: bool) -> void:
 	if not is_instance_valid(shape):
@@ -125,6 +207,10 @@ func refresh(force: bool) -> void:
 	var dl = _geom()
 	if dl == null or not dl.has_method("_get_triangle_polys"):
 		return
+	if is_instance_valid(_front) and _front.get_parent() == shape:
+		_place_front(_front)   # reordenar en Capas no deja el contenido debajo
+	if is_instance_valid(_top) and _top.get_index() != shape.get_child_count() - 1:
+		shape.move_child(_top, -1)
 	var polys: Array = dl._get_triangle_polys()
 	var raw = shape.get_meta("effects") if shape.has_meta("effects") else null
 	var z := shape.get_global_transform_with_canvas().get_scale().x
@@ -133,14 +219,36 @@ func refresh(force: bool) -> void:
 	var shaped := _has_shape(shape)
 	if shaped != _shaped:
 		fx_changed = true
+	var pat = shape.get_meta(_Pat.META_FILL) if shape.has_meta(_Pat.META_FILL) else null
+	if not is_same(pat, _pat_ref):
+		_pat_ref = pat
+		fx_changed = true
+	var pst = shape.get_meta(_Pat.meta_for("stroke")) if shape.has_meta(_Pat.meta_for("stroke")) else null
+	if not is_same(pst, _pst_ref):
+		_pst_ref = pst
+		fx_changed = true
+	if _is_curve():
+		# se repintó (color, patrón, degradado…): su copia en las capas también
+		var rr := shape.get_node_or_null("StrokeRender")
+		if rr and int(rr.paint_rev) != _rev:
+			_rev = int(rr.paint_rev)
+			_letters_dirty = true
+	# trazo del texto (lo redibuja esta capa si el texto original está oculto)
+	var stroke_sig := ""
+	if dl.has_method("stroke_width"):
+		stroke_sig = "%s|%s" % [dl.stroke_width(), dl.stroke_color().to_html()]
+	if stroke_sig != _stroke_sig_ref:
+		_stroke_sig_ref = stroke_sig
+		fx_changed = true
 	if fx_changed:
 		fx = enabled_effects(shape)
-		var sig := var_to_str(fx) + str(shaped)
+		var sig := _signature(fx, shaped, pat, stroke_sig)
 		fx_changed = force or sig != _sig
 		_sig = sig
 		_fx_ref = raw
 	var xf := _glyph_xform(dl)
-	var geom_changed := not is_same(polys, _polys_ref) or not xf.is_equal_approx(_xf_ref)
+	var geom_changed := not is_same(polys, _polys_ref) or not xf.is_equal_approx(_xf_ref) or (_letters_dirty and _hid_label)
+	_letters_dirty = false
 	var zoom_changed := not is_equal_approx(z, _zoom)
 	if not fx_changed and not geom_changed and not zoom_changed:
 		return
@@ -162,8 +270,11 @@ func refresh(force: bool) -> void:
 	# desenfoque, interiores) se renderiza UNA vez a textura. Un zoom grande
 	# (×1,5) lo rehace con la resolución adecuada.
 	if fx_changed or geom_changed:
-		_unbake()
-		_bake_at = Time.get_ticks_msec() + BAKE_DELAY_MS
+		if _nested:
+			_bake_at = Time.get_ticks_msec()   # lo anterior sigue a la vista hasta tener lo nuevo
+		else:
+			_unbake()
+			_bake_at = Time.get_ticks_msec() + BAKE_DELAY_MS
 	elif _baked_zoom > 0.0 and (z / _baked_zoom > 1.5 or _baked_zoom / z > 1.5):
 		# Zoom: se sigue mostrando la textura horneada (escalada) y se
 		# rehornea a la nueva resolución al parar. Volver a en vivo durante el
@@ -177,6 +288,34 @@ func refresh(force: bool) -> void:
 		# imagen de la GPU y frena el fotograma; con 100 textos, en mitad
 		# del gesto)
 		_bake_at = Time.get_ticks_msec() + BAKE_DELAY_MS
+
+func _signature(fx: Array, shaped: bool, pat, stroke_sig: String) -> String:
+	return var_to_str(fx) + str(shaped) + var_to_str(pat if _has_pattern(shape) else null) + stroke_sig \
+		+ (var_to_str(_pst_ref) if _pat_stroke(shape) else "")
+
+## Efectos nuevos que SOLO cambian el degradado del relleno (arrastrar sus
+## puntos o sus colores en el lienzo): se guardan y se ponen al día los
+## uniformes de su capa. false = hay que rehacer las capas (sync normal).
+func swap_fill_gradient(raw: Array) -> bool:
+	var old = shape.get_meta("effects") if shape.has_meta("effects") else null
+	if not (old is Array) or old.size() != raw.size() or not is_same(old, _fx_ref) or not is_instance_valid(_front):
+		return false
+	var e: Dictionary = raw[0]
+	var was = old[0]
+	if not (was is Dictionary and was.get("_fill_paint", false) and was.has("p0") and e.has("p0")) or covers_fill(was) != covers_fill(e):
+		return false
+	for i in range(1, raw.size()):
+		if raw[i] != old[i]:
+			return false
+	for d in _front.get_children():
+		if String(d.get_meta("kind", "")) == "gradient_overlay" and (d.get_meta("fx", {}) as Dictionary).get("_fill_paint", false):
+			d.set_meta("fx", e)
+			_grad_uniforms(d, e)
+			shape.set_meta("effects", raw)
+			_fx_ref = raw
+			_sig = _signature(enabled_effects(shape), _shaped, _pat_ref, _stroke_sig_ref)
+			return true
+	return false
 
 # ── geometría ────────────────────────────────────────────────────────────────
 ## Fuente de polígonos: el label vectorial del texto o, en un trazo de pincel
@@ -196,6 +335,9 @@ func _geom():
 
 # ── capas ───────────────────────────────────────────────────────────────────
 func _ensure_layer(nm: String, front: bool) -> Node2D:
+	if not front and is_instance_valid(_back) and _back.name == nm and _back.get_parent() != shape \
+			and _back.get_parent() != null and String(_back.get_parent().name).begins_with(_BackHost.PREFIX):
+		return _back   # fuera del texto mientras es máscara (_sync_back_host)
 	var n := shape.get_node_or_null(nm) as Node2D
 	if n == null:
 		n = Node2D.new()
@@ -208,10 +350,44 @@ func _ensure_layer(nm: String, front: bool) -> Node2D:
 	n.show_behind_parent = (not front) and shape is Line2D
 	# Detrás de todo (antes del editor / label) o delante de todo.
 	if front:
-		shape.move_child(n, shape.get_child_count() - 1)
+		_place_front(n)
 	else:
 		shape.move_child(n, 0)
 	return n
+
+## La capa delantera va encima de las LETRAS (etiqueta y editor nativo) pero
+## DEBAJO del contenido que el usuario mete en el texto (máscara): al final
+## del todo, el patrón o el degradado puestos después de activar la máscara
+## tapaban el contenido entero (2026-12-21).
+func _place_front(n: Node) -> void:
+	var want := shape.get_child_count() - 1
+	if not (shape is Line2D):
+		var last := -1
+		for nm in ["DisplayLabel", "VectorRichText"]:
+			var c := shape.get_node_or_null(nm)
+			if c:
+				last = maxi(last, c.get_index())
+		if last >= 0:
+			want = last if n.get_index() < last else last + 1
+	elif shape.has_meta("brush_ref"):   # texto en curva: encima de sus letras, debajo de su contenido
+		var c := shape.get_node_or_null("StrokeRender")
+		if c:
+			want = c.get_index() if n.get_index() < c.get_index() else c.get_index() + 1
+	if n.get_index() != want:
+		shape.move_child(n, want)
+
+## MÁSCARA con contenido: el relieve (3D, bisel) y las sombras y brillos interiores
+## son de TODO el texto. Debajo del contenido solo se veían donde este no llega
+## (un rectángulo que cubre media frase dejaba media frase sin efecto). Los
+## colores del relleno (superposiciones) siguen debajo: si no, lo taparían.
+const _TOP_KINDS := ["3d", "bevel_emboss", "inner_shadow", "inner_glow"]
+
+func _want_top() -> bool:
+	if not is_instance_valid(shape) or int(shape.clip_children) == CanvasItem.CLIP_CHILDREN_DISABLED:
+		return false
+	if not enabled_effects(shape).any(func(e) -> bool: return canonical(String(e.get("type", ""))) in _TOP_KINDS):
+		return false
+	return not load("res://script_gdscript/shapes/object_brush.gd").inner_layers(shape).is_empty()
 
 func _clear(n: Node) -> void:
 	for c in n.get_children():
@@ -221,15 +397,71 @@ func _clear(n: Node) -> void:
 func _build_layers(fx: Array) -> void:
 	_back = _ensure_layer("TextFxBack", false)
 	_front = _ensure_layer("TextFxFront", true)
+	if _want_top():
+		if not is_instance_valid(_top):
+			_top = Node2D.new()
+			_top.name = "TextFxTop"
+			_top.set_meta(&"_vectopen_internal", true)
+			shape.add_child(_top)
+	elif is_instance_valid(_top):
+		_top.get_parent().remove_child(_top)
+		_top.queue_free()
+		_top = null
+	var over: Node2D = _top if _top else _front
+	_nested = _in_group()
+	var keep: Array = []   # lo horneado sigue a la vista mientras se rehace
+	for b in _baked:
+		if _nested and is_instance_valid(b["sprite"]):
+			var sp: Node = b["sprite"]
+			keep.append([sp, sp.get_parent()])
+			sp.get_parent().remove_child(sp)
 	_clear(_back)
 	_clear(_front)
+	if _top:
+		_clear(_top)
+	for kp in keep:
+		(kp[1] if is_instance_valid(kp[1]) and not kp[1].is_queued_for_deletion() else _front).add_child(kp[0])
 	_groups.clear()
 	_any_center = false
 	var hide_label := false
-	if _has_shape(shape):
+	# DESENFOQUE: todo lo que forma la letra (trazo, relleno, patrón, color y
+	# degradado) va DENTRO del desenfoque. Antes solo entraba el color liso: el
+	# trazo desaparecía y el patrón salía nítido por encima.
+	var blurred := fx.any(func(x) -> bool: return canonical(String(x.get("type", ""))) == "blur")
+	var body: Node = _front
+	if blurred:
+		for x in fx:
+			if canonical(String(x.get("type", ""))) == "blur":
+				var gb := _group(body, BLUR_SHADER, x)
+				if body == _front:
+					body = gb
+				else:   # dos desenfoques: no se anidan grupos, manda el mayor
+					body.remove_child(gb)
+					_groups.erase(gb)
+					gb.queue_free()
+					if float(x.get("radius", 5.0)) > float((body.get_meta("fx") as Dictionary).get("radius", 5.0)):
+						body.set_meta("fx", x)
+		hide_label = true
+		if _is_curve():
+			_tiled(_drawer(body, "curve_letters", {}))
+	var own_stroke := _pat_stroke(shape) and not _has_shape(shape)
+	if own_stroke:
+		hide_label = true
+	if not _is_curve() and not _has_shape(shape) and (blurred or own_stroke):
+		_drawer(body, "glyphs_color", {})
+	elif blurred and _has_shape(shape):
+		_drawer(body, "glyphs_color", {})
+	if _has_shape(shape) and not blurred:
 		# las letras DEFORMADAS sustituyen al texto original
 		_drawer(_front, "shape_glyphs", {})
 		hide_label = true
+	# PATRÓN de relleno: el mosaico dentro de las letras, debajo de las
+	# superposiciones. Opaco = sustituye al color del texto (antes el panel
+	# Patrones no aceptaba textos: solo se podía poner un color).
+	if _has_pattern(shape):
+		if _Pat.has_fill(shape):
+			_tiled(_drawer(body, "pattern_fill", {}))
+		hide_label = hide_label or _Pat.has_fill(shape) and float(_Pat.fill_of(shape).get("opacity", 1.0)) >= 0.999
 	for e in fx:
 		var t := canonical(String(e.get("type", "")))
 		match t:
@@ -243,7 +475,7 @@ func _build_layers(fx: Array) -> void:
 				# máscara de las letras en dos grupos — sombras (multiplicar) y
 				# luces (trama).
 				for pass_name in ["mul", "scr"]:
-					var gl := _group(_front, LIGHT_MUL_SHADER if pass_name == "mul" else LIGHT_SCR_SHADER, e)
+					var gl := _group(over, LIGHT_MUL_SHADER if pass_name == "mul" else LIGHT_SCR_SHADER, e)
 					gl.set_meta("light_pass", pass_name)
 					_drawer(gl, "mask_alpha", e)
 			"outline":
@@ -253,27 +485,44 @@ func _build_layers(fx: Array) -> void:
 			"inner_shadow", "inner_glow":
 				# Letras en ROJO + letras desplazadas en VERDE (aditivo) → el
 				# shader calcula dentro × (1 − desplazada desenfocada).
-				var g := _group(_front, INNER_SHADER, e)
+				var g := _group(over, INNER_SHADER, e)
 				var add := CanvasItemMaterial.new()
 				add.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
 				var d1 := _drawer(g, "mask", e)
 				d1.material = add
 				var d2 := _drawer(g, "mask_offset", e)
 				d2.material = add
-			"blur":
-				var g := _group(_front, BLUR_SHADER, e)
-				_drawer(g, "glyphs_color", e)
-				hide_label = true
 			"color_overlay":
-				_drawer(_front, "color_overlay", e)
-				hide_label = hide_label or covers_fill(e)
+				_drawer(body, "color_overlay", e)
+				hide_label = hide_label or (covers_fill(e) and not _is_curve())
 			"gradient_overlay":
-				_drawer(_front, "gradient_overlay", e)
-				hide_label = hide_label or covers_fill(e)
+				_drawer(body, "gradient_overlay", e)
+				hide_label = hide_label or (covers_fill(e) and not _is_curve())
+	# El texto original se oculta cuando el patrón o una superposición opaca
+	# sustituyen su relleno: su TRAZO se iba con él (2026-12-21, petición del
+	# usuario). Se redibuja aquí, DETRÁS (primer hijo), como lo pinta el texto:
+	# trazo detrás del relleno. No con letras deformadas ni desenfoque (otro
+	# contorno).
+	if hide_label and not _has_shape(shape) and not (_is_curve() and blurred):
+		var dl0 = _geom()
+		if dl0 != null and dl0.has_method("has_stroke") and dl0.has_stroke():
+			var ts := _tiled(_drawer(body, "text_stroke", {}))
+			body.move_child(ts, 0)
 	if hide_label:
 		_hide_label()
 	else:
 		_restore_label()
+	_show_groups()
+	_sync_back_host()
+
+func _tiled(n: Node2D) -> Node2D:
+	n.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+	n.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	return n
+
+func _show_groups() -> void:
+	for g in _group_list():
+		g.visible = not _nested
 
 ## ¿La superposición de color / degradado tapa POR COMPLETO el relleno de las
 ## letras (opaca)? Entonces sustituye al relleno y se oculta el texto original:
@@ -385,8 +634,16 @@ func _update_uniforms(_fx: Array) -> void:
 			g.fit_margin = 160.0   # el arrastre radial / giratorio sale lejos
 		g.clear_margin = g.fit_margin
 
+## Repinta solo el patrón (cambió su resolución por zoom o se editó).
+func redraw_pattern() -> void:
+	if not is_instance_valid(_front):
+		return
+	for n in _front.find_children("*", "Node2D", true, false):
+		if String(n.get_meta("kind", "")) in ["pattern_fill", "text_stroke"]:
+			(n as Node2D).queue_redraw()
+
 func _redraw_all() -> void:
-	for layer in [_back, _front]:
+	for layer in [_back, _front, _top]:
 		if not is_instance_valid(layer):
 			continue
 		for n in layer.find_children("*", "Node2D", true, false):
@@ -427,7 +684,7 @@ func _unbake() -> void:
 		if is_instance_valid(b["sprite"]):
 			b["sprite"].queue_free()
 		if is_instance_valid(b["group"]):
-			b["group"].visible = true
+			b["group"].visible = not _nested
 	_baked.clear()
 	_baked_zoom = 0.0
 
@@ -453,7 +710,7 @@ func _group_rect(g: CanvasGroup, dl) -> Rect2:
 		radius = float(e.get("size", e.get("radius", 20.0))) + float(e.get("soften", 0.0))
 	elif canonical(String(e.get("type", ""))) == "outline":
 		radius = float(e.get("width", 2.0))
-	if canonical(String(e.get("type", ""))) in ["outline", "drop_shadow"]:
+	if canonical(String(e.get("type", ""))) in ["outline", "drop_shadow", "blur"]:
 		# rodean también el trazo de la letra (_stroke_extra)
 		var mx := 0.0
 		for v in _stroke_extra(dl, 1.0).values():
@@ -477,7 +734,7 @@ func _bake() -> void:
 	var groups: Array = _group_list().duplicate()
 	if groups.is_empty():
 		return
-	if maxf(0.05, shape.get_global_transform_with_canvas().get_scale().x) * 1.25 > BAKE_MAX_SC:
+	if not _nested and maxf(0.05, shape.get_global_transform_with_canvas().get_scale().x) * 1.25 > BAKE_MAX_SC:
 		# MUY cerca: la textura (máx. 4 px por unidad) se veía a escalones
 		# ampliada ×5-×20; en vivo se pinta a la resolución de la pantalla
 		# (y con tanto zoom hay pocos textos a la vista). ANTES de vaciar
@@ -488,10 +745,13 @@ func _bake() -> void:
 	var old: Array = _baked.duplicate()
 	_baked.clear()
 	var z := maxf(0.05, shape.get_global_transform_with_canvas().get_scale().x)
-	var sc := clampf(z * 1.25, 1.0, BAKE_MAX_SC)     # px de textura por unidad del texto
+	var sc0 := clampf(z * 1.25, 1.0, BAKE_MAX_SC * (2.0 if _nested else 1.0))     # px de textura por unidad del texto
 	var jobs: Array = []
 	for g in groups:
 		var rect := _group_rect(g, dl)
+		var sc := sc0
+		if _nested:   # aquí no hay versión en vivo: siempre tiene que caber
+			sc = minf(sc, sqrt(6.0e6 / maxf(rect.get_area(), 1.0)))
 		var px := Vector2i(ceili(rect.size.x * sc), ceili(rect.size.y * sc))
 		if px.x < 2 or px.y < 2 or px.x * px.y > 4096 * 4096:
 			continue
@@ -534,6 +794,8 @@ func _bake() -> void:
 				if d.has_meta("off"):
 					nd.set_meta("off", d.get_meta("off"))
 				nd.material = d.material
+				nd.texture_repeat = d.texture_repeat
+				nd.texture_filter = d.texture_filter
 				nd.draw.connect(_draw_kind.bind(nd))
 				cg.add_child(nd)
 		add_child(vp)
@@ -584,6 +846,12 @@ func _visible_text_nodes() -> Array:
 func _hide_label() -> void:
 	if _hid_label:
 		return
+	if _is_curve():
+		var rr := shape.get_node_or_null("StrokeRender")
+		if rr:
+			rr.fx_hide = true
+		_hid_label = true
+		return
 	for n in _visible_text_nodes():
 		n.set_meta("fx_prev_alpha", n.self_modulate.a)
 		n.self_modulate.a = 0.0
@@ -591,6 +859,12 @@ func _hide_label() -> void:
 
 func _restore_label() -> void:
 	if not _hid_label or not is_instance_valid(shape):
+		return
+	if _is_curve():
+		var rr := shape.get_node_or_null("StrokeRender")
+		if rr:
+			rr.fx_hide = false
+		_hid_label = false
 		return
 	for n in _visible_text_nodes():
 		if n.has_meta("fx_prev_alpha"):
@@ -717,6 +991,18 @@ func _draw_kind(d: Node2D) -> void:
 				d.draw_colored_polygon(p["poly"], c2)
 		"gradient_overlay":
 			_draw_gradient(d, polys, e, xf)
+		"pattern_fill":
+			_draw_pattern(d, polys, xf)
+		"curve_letters":
+			var rr := shape.get_node_or_null("StrokeRender")
+			if rr:
+				rr.paint_letters(d)
+		"text_stroke":
+			if _pat_stroke(shape):
+				var grown: Array = _outline_polys(d, polys, 0.0, _stroke_extra(dl, k)).map(func(q): return {"poly": q})
+				_draw_pattern(d, grown, xf, "stroke")
+			else:
+				_draw_text_stroke(d, dl, xf)
 		"extrude":
 			_draw_extrude(d, dl, polys, e, xf)
 
@@ -896,7 +1182,50 @@ static func _gradient_texture(e: Dictionary) -> Texture2D:
 	_grad_cache[key] = tex
 	return tex
 
+## Tira de color del degradado (256×1), cacheada.
+static var _ramp_cache: Dictionary = {}
+
+static func _ramp(e: Dictionary) -> Texture2D:
+	var key := var_to_str([e["colors"], e["offsets"]])
+	if _ramp_cache.has(key):
+		return _ramp_cache[key]
+	var g := Gradient.new()
+	g.offsets = PackedFloat32Array(e["offsets"])
+	g.colors = PackedColorArray((e["colors"] as Array).map(func(c): return _col(c, Color.BLACK)))
+	var img := Image.create(256, 1, false, Image.FORMAT_RGBA8)
+	for x in 256:
+		img.set_pixel(x, 0, g.sample(x / 255.0))
+	var tex := ImageTexture.create_from_image(img)
+	if _ramp_cache.size() > 64:
+		_ramp_cache.clear()
+	_ramp_cache[key] = tex
+	return tex
+
+const GRAD_SHADER := "res://script_gdscript/text/text_fill_gradient.gdshader"
+
+func _grad_uniforms(d: Node2D, e: Dictionary) -> void:
+	var m := d.material as ShaderMaterial
+	if m == null:
+		m = ShaderMaterial.new()
+		m.shader = load(GRAD_SHADER)
+		d.material = m
+	m.set_shader_parameter("u_ramp", _ramp(e))
+	m.set_shader_parameter("u_p0", e["p0"])
+	m.set_shader_parameter("u_p1", e["p1"])
+	m.set_shader_parameter("u_type", int(e.get("grad_type", 0)))
+
 func _draw_gradient(d: Node2D, polys: Array, e: Dictionary, xf: Transform2D) -> void:
+	if e.get("p0") is Vector2 and e.get("p1") is Vector2 and e.get("colors") is Array and e.get("offsets") is Array:
+		var box: Rect2 = load("res://script_gdscript/text/text_gradient.gd").box_of(shape)
+		var bs := box.size.max(Vector2(0.001, 0.001))
+		_grad_uniforms(d, e)
+		(d.material as ShaderMaterial).set_shader_parameter("u_size", bs)
+		var to_uv := Transform2D(0.0, Vector2.ONE / bs, 0.0, -box.position / bs) * xf
+		d.draw_set_transform_matrix(xf)
+		var white := Color(1, 1, 1, clampf(float(e.get("opacity", 1.0)), 0.0, 1.0))
+		for p in polys:
+			d.draw_colored_polygon(p["poly"], white, to_uv * (p["poly"] as PackedVector2Array))
+		return
 	var tex := _gradient_texture(e)
 	var bb := _bbox(polys)
 	var op := clampf(float(e.get("opacity", 1.0)), 0.0, 1.0)
@@ -908,6 +1237,61 @@ func _draw_gradient(d: Node2D, polys: Array, e: Dictionary, xf: Transform2D) -> 
 		for i in pts.size():
 			uvs[i] = (pts[i] - bb.position) / Vector2(maxf(bb.size.x, 0.001), maxf(bb.size.y, 0.001))
 		d.draw_colored_polygon(pts, Color(1, 1, 1, op), uvs, tex)
+
+## Trazo del texto (con sus colores y grosores por tramo), como lo dibuja la
+## etiqueta (world_text_label.gd): en el espacio del contorno, ancho completo,
+## detrás del relleno.
+func _draw_text_stroke(d: Node2D, dl, xf: Transform2D) -> void:
+	var runs: Array = dl._effective_runs() if dl.has_method("_effective_runs") else []
+	var base_scale := float(dl.get("_outline_fs")) / float(maxi(1, int(dl.get("base_font_size"))))
+	var def_sw: float = dl.stroke_width() * base_scale
+	var def_sc: Color = dl.stroke_color()
+	d.draw_set_transform_matrix(xf)
+	for st in dl._get_stroke_polys():
+		var ri: int = int(st.get("run", 0))
+		var sw := def_sw
+		var sc := def_sc
+		if ri >= 0 and ri < runs.size() and runs[ri] is Dictionary:
+			if runs[ri].has("stroke_width"):
+				sw = float(runs[ri]["stroke_width"]) * base_scale
+			if runs[ri].has("stroke_color"):
+				sc = runs[ri]["stroke_color"]
+		if sw <= 0.001 or sc.a <= 0.001:
+			continue
+		for c in st.get("contours", []):
+			var ring := PackedVector2Array(c)
+			if ring.size() < 2:
+				continue
+			if not ring[0].is_equal_approx(ring[-1]):
+				ring.append(ring[0])
+			d.draw_polyline(ring, sc, sw, true)
+
+## Patrón en las letras: misma colocación del mosaico que en una figura
+## (escala, giro, desplazamiento en el espacio del objeto: patterns.gd).
+func _draw_pattern(d: Node2D, polys: Array, xf: Transform2D, slot: String = "fill") -> void:
+	var f := _Pat.fill_of(shape, slot)
+	if f.is_empty():
+		return
+	var def := _Pat.get_def(String(f["id"]))
+	if def.is_empty():
+		return
+	var tex := _Pat.texture(String(f["id"]), _Pat.view_scale(d) * maxf(float(f.get("scale", 1.0)), 0.001))
+	if tex == null:
+		return
+	var inv := _Pat.tile_xform(f).affine_inverse()
+	var t := _Pat.tile_size(def)
+	var col := Color(1, 1, 1, clampf(float(f.get("opacity", 1.0)), 0.0, 1.0))
+	d.draw_set_transform_matrix(Transform2D.IDENTITY)
+	for p in polys:
+		var pts: PackedVector2Array = xf * (p["poly"] as PackedVector2Array)
+		if pts.size() < 3:
+			continue
+		var tp: PackedVector2Array = inv * pts
+		var uvs := PackedVector2Array()
+		uvs.resize(tp.size())
+		for i in tp.size():
+			uvs[i] = tp[i] / t
+		d.draw_colored_polygon(pts, col, uvs, tex)
 
 ## Extrusión 3D: malla con paredes iluminadas y degradado de profundidad
 ## (script_gdscript/shapes/fx_extrude.gd). Antes: copias oscuras apiladas,
