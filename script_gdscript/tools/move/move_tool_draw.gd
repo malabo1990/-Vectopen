@@ -213,8 +213,16 @@ func _draw_modifier_hint(c: Node2D) -> void:
 				parts.append("Normal: proporción fija")
 		else:
 			if shift:
-				parts.append("Shift: grosor de trazo" if resize_handle in ["rc", "lc", "bc", "tc"] else "Shift: escala uniforme")
-		if alt:
+				var tx: Node2D = null
+				if selected_shapes.size() == 1 and is_instance_valid(selected_shapes[0]):
+					tx = selected_shapes[0] if _is_text_shape(selected_shapes[0]) else _letters_of(selected_shapes[0])
+				if resize_handle not in ["rc", "lc", "bc", "tc"]:
+					parts.append("Mayús: escala uniforme")
+				elif tx != null:
+					parts.append("Contorno %.1f px" % float(tx.get_meta("stroke_width", 0.0)) if alt else "Negrita %d" % int(tx.get_meta("font_weight", 400)))
+				else:
+					parts.append("Mayús: grosor de trazo")
+		if alt and not shift:
 			parts.append("Alt: desde el centro")
 	elif is_rotating:
 		if shift:
@@ -222,8 +230,12 @@ func _draw_modifier_hint(c: Node2D) -> void:
 		elif ctrl:
 			parts.append("Ctrl: 1°")
 	elif is_dragging_shape:
-		if shift:
-			parts.append("Shift: eje")
+		if shift and _is_stroke_adjusting and selected_shapes.size() > 0 and is_instance_valid(selected_shapes[0]):
+			var s0: Node2D = selected_shapes[0]
+			var lt := s0 if _is_text_shape(s0) else _letters_of(s0)
+			parts.append("Contorno %.1f px" % float(lt.get_meta("stroke_width", 0.0)) if lt != null else "Grosor %.1f px" % _get_shape_stroke_width(s0))
+		elif shift:
+			parts.append("Mayús: grosor")
 		if alt:
 			parts.append("Alt: duplicar")
 		if ctrl:
@@ -259,6 +271,9 @@ var _tph := TextPathHandles.new()
 ## ¿Hay un tirador de esta herramienta en `gm`? (la página no se queda el clic)
 func wants_click_at(gm: Vector2) -> bool:
 	var z := _view_zoom()
+	_tph.line = TextPathHandles.target(selected_shapes)
+	if _tph.line != null and _tph.hit(gm, z) != "":
+		return true
 	_lth.light = LightHandles.target(selected_shapes)
 	if _lth.light != null and _lth.hit(gm, z) != "":
 		return true
@@ -811,7 +826,7 @@ func _text_path_input(event: InputEvent, gm: Vector2) -> bool:
 		return false
 	var z := _view_zoom()
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		if event.pressed and not event.double_click:
+		if event.pressed and not event.double_click and not event.shift_pressed:   # Mayús: grosor
 			var k := _tph.hit(gm, z)
 			if k != "":
 				_tph.begin(k, gm, z)

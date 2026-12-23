@@ -86,8 +86,15 @@ func _apply_resize(gm: Vector2, mods: Dictionary = {}) -> void:
 			var snap_s: Dictionary = transform_initial_states.get(shape, {})
 			# TEXTO: su «grosor» es el peso de la letra (100–900, cada ~25 px
 			# de arrastre un paso); con Shift+Alt, el contorno del texto.
+			var line_t: Node2D = shape
+			var letters := _letters_of(shape)
+			if letters != null:   # texto en trazado: sus letras
+				shape = letters
+				snap_s = snap_s.get("letters", {})
 			if _is_text_shape(shape):
 				if alt:
+					if not shape.has_meta("stroke_color"):
+						InspectorCore._write(shape, "stroke_color", InspectorCore._read(shape, "stroke_color"))
 					var tw0: float = float(snap_s.get("stroke_width", float(shape.get_meta("stroke_width", 0.0))))
 					InspectorCore._write(shape, "stroke_width", maxf(0.0, tw0 + stroke_delta))
 				else:
@@ -95,6 +102,8 @@ func _apply_resize(gm: Vector2, mods: Dictionary = {}) -> void:
 					var nw: int = clampi(w0 + int(round(raw_delta * dir_sign / 25.0)) * 100, 100, 900)
 					if nw != int(shape.get_meta("font_weight", 400)):
 						InspectorCore._write(shape, "font_weight", nw)
+				if letters != null:
+					_letters_changed(line_t)
 				continue
 			var init_w: float = float(snap_s["stroke_width"]) if snap_s.has("stroke_width") else _get_shape_stroke_width(shape)
 			if not alt and shape.has_method("set_side_width"):

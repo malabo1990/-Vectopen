@@ -42,6 +42,7 @@ const DEFAULTS := {
 	# deformarse). Si no se indica: sí en una sola copia (texto en trazado).
 	# Una copia (texto en trazado), opcionales:
 	#   "start_at" / "end_at": tramo del trazado que ocupa (0..1; 0 y 1 = entero)
+	#   "shift": distancia entre el texto y el trazado, en unidades del lienzo
 	#   "tracking": espacio extra entre letras, en altos del texto
 	#   "valign": "baseline" (encima, apoyado) | "top" (debajo, colgando) | "center"
 	#   "reverse": recorre el trazado al revés (al otro lado, se lee bien girado)
@@ -164,6 +165,13 @@ static func _collect_text(node: Node, xf: Transform2D, pieces: Array) -> bool:
 			var ring := c.tessellate(5, 3.0)
 			if ring.size() >= 3:
 				rings.append(xf * ring)
+		# Contorno de las letras, debajo del relleno (antes no se veía en curva)
+		var sw := float(o.get("stroke_width", 0.0))
+		var sc: Color = o.get("stroke_color", Color(0, 0, 0, 0))
+		if sw > 0.001 and sc.a > 0.001:
+			for rg in rings:
+				for sr in _stroke_rings(rg, sw * 0.5 * maxf(xf.get_scale().x, 0.0001), true):
+					pieces.append({"pts": sr, "col": sc, "g": gi})
 		var col: Color = o.get("fill", Color(0.15, 0.15, 0.18))
 		for poly in SG.evenodd_fill(rings):
 			if (poly as PackedVector2Array).size() >= 3:
@@ -708,6 +716,11 @@ static func _rigid_groups(ctx: Dictionary, polys: Array, aspect: float, pr: Dict
 			"top": ctx["vshift"] = -top                     # cuelga: la parte de arriba toca el trazo
 			"center": ctx["vshift"] = -(top + base) * 0.5   # centrado en el trazo
 			_: ctx["vshift"] = -base
+		# "shift": distancia entre el texto y el trazado (hacia el lado de las letras)
+		var half: PackedFloat32Array = ctx["half"]
+		if half.size() > 0 and absf(float(pr.get("shift", 0.0))) > 0.0:
+			ctx["vshift"] = float(ctx["vshift"]) + (1.0 if String(pr.get("valign", "baseline")) == "top" else -1.0) \
+				* float(pr["shift"]) / maxf(half[0] * 2.0, 0.0001)
 	if int(ctx["count"]) == 1 and groups.size() > 1 and absf(trk) > 0.0:
 		var body := float(ctx["seg_len"]) / (1.0 + float(ctx["gap"]))
 		var extra := trk * (groups.size() - 1) / maxf(aspect, 0.000001) * body

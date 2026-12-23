@@ -74,7 +74,7 @@ const PROPS := [
 	"mode3d", "revolve_angle", "revolve_axis", "revolve_sides", "bevel_shape", "ground_shadow", "ground_shadow_strength",
 	"path_text_align", "path_text_offset", "path_text_flip",
 	"path_text_content", "path_text_size", "path_text_spacing", "path_text_start", "path_text_end",
-	"path_text_range", "path_text_valign", "path_text_reverse",
+	"path_text_range", "path_text_valign", "path_text_reverse", "path_text_shift",
 	"pattern_start_piece", "pattern_corner_piece", "pattern_end_piece",
 	"brush_texture", "brush_texture_mode", "brush_texture_scale", "brush_texture_strength",
 	"brush_geo", "brush_geo_amount", "brush_geo_size", "brush_color_jitter", "brush_texture_image",
@@ -292,7 +292,7 @@ func path_text_source(shape) -> Node:
 ## Ajustes de letra que, en un texto en trazado, son de su texto de origen
 ## (oculto): los paneles de tipografía editan ese texto y el trazo se rehace.
 const _PATH_TEXT_REDIRECT := ["text", "font_size", "font_family", "font_weight", "font_italic",
-	"letter_spacing", "line_spacing", "text_align", "fill_color",
+	"letter_spacing", "line_spacing", "text_align", "fill_color", "stroke_width", "stroke_color",
 	"letter_proportions", "letter_wave", "letter_tracking_ramp"]
 
 func _apply_script_to_text(shape) -> void:
@@ -722,6 +722,10 @@ func _read(shape, prop):
 			if prop == "path_text_valign":
 				return String(prm4.get("valign", "baseline"))
 			return bool(prm4.get("reverse", false))
+		"path_text_shift":
+			if not (shape is Line2D and shape.has_meta("brush_ref")):
+				return null
+			return float(((shape.get_meta("brush_obj", {}) as Dictionary).get("params", {}) as Dictionary).get("shift", 0.0))
 		"path_text_range":
 			# inicio y final juntos (tiradores del lienzo: un solo deshacer)
 			if not (shape is Line2D and shape.has_meta("brush_ref")):
@@ -2156,6 +2160,14 @@ func _write_prop(shape, prop, value) -> void:
 					prm4["reverse"] = bool(value)
 				bo4["params"] = prm4
 				shape.set_meta("brush_obj", bo4)
+				shape.queue_redraw()
+		"path_text_shift":
+			if shape is Line2D and shape.has_meta("brush_ref"):
+				var bo5: Dictionary = (shape.get_meta("brush_obj", {}) as Dictionary).duplicate(true)
+				var prm5: Dictionary = bo5.get("params", {})
+				prm5["shift"] = clampf(float(value), -1000.0, 1000.0)
+				bo5["params"] = prm5
+				shape.set_meta("brush_obj", bo5)
 				shape.queue_redraw()
 		"path_text_range":
 			if shape is Line2D and shape.has_meta("brush_ref") and value is Vector2:

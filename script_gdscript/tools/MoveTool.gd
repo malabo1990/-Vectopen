@@ -1192,11 +1192,18 @@ func _apply_body_stroke_drag(delta: Vector2) -> void:
 		# nativo y runs). Suele empezar en 0 → se suma (no se multiplica):
 		# ~1 px de trazo por cada 12 px de arrastre. Sin color de trazo
 		# propio, toma el de lectura (negro por defecto) para que se vea.
+		var line_t: Node2D = shape
+		var letters := _letters_of(shape)
+		if letters != null:
+			shape = letters
+			init_w = float((snap_s.get("letters", {}) as Dictionary).get("stroke_width", 0.0))
 		if _is_text_shape(shape) and ic0:
 			var tw := clampf(init_w + screen_px / 12.0, 0.0, 200.0)
 			if tw > 0.0 and not shape.has_meta("stroke_color"):
 				ic0._write(shape, "stroke_color", ic0._read(shape, "stroke_color"))
 			ic0._write(shape, "stroke_width", tw)
+			if letters != null:
+				_letters_changed(line_t)
 			continue
 		if init_w < 0.5 and _LayoutStroke.is_layout(shape):
 			# contenedor todavía sin trazo: se suma, como en el texto

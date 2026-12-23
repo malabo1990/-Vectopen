@@ -187,7 +187,7 @@ func easy(kind: String, l: Line2D) -> void:
 	for n in ["x", "Y", "handle_MA", "MB", "handle_IM", "handle_DM"]:
 		for c in root.find_children(n, "Control", true, false):
 			if "PANEL_BOUNDINGBOX" in String(c.get_path()) and c.is_visible_in_tree(): vis += 1
-	ck(kind + ": el cuadro no estorba", vis == 0, vis)
+	ck(kind + ": el cuadro conserva sus lados y flechas", vis == 6, vis)
 	await K.shot("facil_%s_%s" % [tag.strip_edges().trim_suffix(":"), kind])
 	var r0: Vector2 = ic._read(l, "path_text_range")
 	var lay: Dictionary = TPH.layout(l)
@@ -246,11 +246,12 @@ func area(ab) -> void:
 	K.api.redo(); K.api.redo(); await K.frames(4)
 	# sistema antiguo: al editar pasa a los tiradores nuevos
 	var v = K.api.add_ellipse(o + Vector2(-300, -130), Vector2(110, 70), "Viejo")
-	TOP.attach(v, "viejo", {"font_size": 16, "color": "#ff0000"}); await K.frames(3)
+	TOP.attach(v, "viejo", {"font_size": 16, "color": "#ff0000", "baseline_shift": -12.0}); await K.frames(3)
 	K.api.select([v]); await K.frames(3)
 	await key(KEY_ENTER)
 	var vl: Line2D = ATE.linked_to(v)
 	ck("antiguo: Intro lo convierte y edita", vl != null and ATE.current() != null and not TOP.is_path_text(v) and ATE.source_of(vl).get_meta("text") == "viejo")
+	ck("antiguo: conserva su distancia", vl != null and is_equal_approx(float(root.get_node("InspectorCore")._read(vl, "path_text_shift")), 12.0))
 	if ATE.current(): await key(KEY_ESCAPE)
 	await undo()
 	ck("antiguo: Ctrl+Z", TOP.is_path_text(v) and ATE.linked_to(v) == null)

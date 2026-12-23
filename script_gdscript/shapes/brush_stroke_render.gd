@@ -173,7 +173,7 @@ func _ref_watch_key(source_part: bool = true) -> int:
 				parts.append(line.get_global_transform().affine_inverse() * gx)
 		else:
 			parts.append(null)
-		for mk in ["text", "runs", "font_size", "text_color", "font_family"]:
+		for mk in ["text", "runs", "font_size", "text_color", "font_family", "font_weight", "font_italic", "stroke_width", "stroke_color"]:
 			parts.append(var_to_str(n.get_meta(mk)) if n.has_meta(mk) else "")
 		if "curve" in n and n.curve != null:
 			parts.append((n.curve as Curve2D).get_baked_points())
@@ -474,6 +474,10 @@ var _bounds := Rect2()
 func visual_bounds() -> Rect2:
 	var m := visual_mesh()
 	if m.is_empty():
+		# Texto en trazado cambiando (negrita, distancia…): la caja anterior
+		# hasta el próximo dibujo; antes saltaba a todo el trazado.
+		if line.has_meta("brush_ref") and _bounds.has_area() and _built_sig.size() > 4 and _cheap_sig().slice(0, 4) == _built_sig.slice(0, 4):
+			return _bounds
 		return Rect2()
 	if _bounds_key == _geom_cache_key and _bounds.has_area():
 		return _bounds   # misma malla que la última vez

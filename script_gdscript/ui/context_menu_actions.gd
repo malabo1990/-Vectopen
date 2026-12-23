@@ -936,7 +936,8 @@ static func text_on_single(path: Node2D, text: String = "", font_size: int = 22)
 		font_size = int(p["font_size"])
 		col = Color.from_string(str(p["color"]), col) if not p["color"] is Color else p["color"]
 		prm = {"align": {"left": 0.0, "center": 0.5, "right": 1.0}.get(String(p["align"]), 0.0),
-			"offset": clampf(float(p["start_offset"]), 0.0, 1.0), "flip": bool(p["flip"])}
+			"offset": clampf(float(p["start_offset"]), 0.0, 1.0), "flip": bool(p["flip"]),
+			"shift": float(p.get("baseline_shift", 0.0)) * (1.0 if bool(p["flip"]) else -1.0)}   # su «Altura»
 	api.begin("Texto en trazado")
 	if old != null:
 		var off := func() -> void:

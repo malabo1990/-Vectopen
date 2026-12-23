@@ -10,7 +10,10 @@ const OB = preload("res://script_gdscript/shapes/object_brush.gd")
 const HIT_PX := 24.0           # margen de clic (px de pantalla): fácil de acertar
 const SIZE_PX := 15.0
 const GAP_PX := 30.0           # ▶ ◀: separación de la curva
-const GAP_MID_PX := 52.0       # ◆: más lejos, para no pisarse con ellos
+const GAP_MID_PX := 60.0       # ◆: más lejos, para no pisarse con ellos
+const MID_AT := 0.3            # …y no en el centro: ahí están el lado y la flecha del cuadro
+const GAP_DIST_PX := 26.0      # ◆ naranja: por fuera de las letras
+const COL_DIST := Color(0.93, 0.55, 0.05)
 const COL := Color(0.16, 0.47, 0.95)
 const COL_EDGE := Color(1, 1, 1)
 
@@ -64,12 +67,18 @@ static func layout(l: Line2D) -> Dictionary:
 	if String(pa.get("valign", "baseline")) == "top":
 		flip = -flip
 	var out := {"span": tx, "range": rg, "total": sp["total"]}
-	for k in [["start", rg.x], ["end", rg.y], ["mid", (tx.x + tx.y) * 0.5]]:
+	for k in [["start", rg.x], ["end", rg.y], ["mid", lerpf(tx.x, tx.y, MID_AT)]]:
 		var at := _at(pts, cum, clampf(float(k[1]), 0.0, float(sp["total"])))
 		var p: Vector2 = xf * at[0]
 		var t: Vector2 = xf.basis_xform(at[1]).normalized()
 		out[k[0]] = {"p": p, "t": t, "n": Vector2(-t.y, t.x) * flip}
 	# dirección común de los dos extremos (en una esquina, la media)
+	# Distancia entre el texto y el trazado: al final del texto, por fuera
+	var sc := maxf(xf.get_scale().x, 0.0001)
+	var e_at := _at(pts, cum, clampf(tx.y, 0.0, float(sp["total"])))
+	var e_t: Vector2 = xf.basis_xform(e_at[1]).normalized()
+	out["dist"] = {"p": xf * e_at[0], "t": e_t, "n": Vector2(-e_t.y, e_t.x) * flip,
+		"shift": float(pa.get("shift", 0.0)), "scale": sc, "h": l.width * sc}
 	var tc: Vector2 = ((out["start"]["t"] as Vector2) + (out["end"]["t"] as Vector2)).normalized()
 	if tc == Vector2.ZERO:
 		tc = out["start"]["t"]
@@ -118,6 +127,8 @@ static func _handle_pos(h: Dictionary, k: String, zoom: float) -> Vector2:
 	# ◆ también al lado contrario de las letras: encima de ellas tapaba el
 	# arrastre del texto entero.
 	var z := maxf(zoom, 0.0002)
+	if k == "dist":
+		return h["p"] - h["n"] * (maxf(float(h["shift"]) * float(h["scale"]) + float(h["h"]), 0.0) + GAP_DIST_PX / z)
 	if k == "mid":
 		return h["p"] + h["n"] * (GAP_MID_PX / z)
 	var at: Vector2 = h["p"] + h["n"] * (GAP_PX / z)
@@ -135,7 +146,7 @@ func hit(gp: Vector2, zoom: float) -> String:
 		return ""
 	var best := ""
 	var best_d := HIT_PX / zoom
-	for k in ["mid", "start", "end"]:
+	for k in ["mid", "start", "end", "dist"]:
 		var d := gp.distance_to(_handle_pos(lay[k], k, zoom))
 		if d <= best_d:
 			best_d = d
@@ -163,6 +174,14 @@ func _edge(v0: float, s: float, total: float, gp: Vector2, closed: bool) -> floa
 
 var _off := Vector2.ZERO   # del punto de la curva al tirador (se dibuja apartado)
 
+## Píxeles de pantalla del ratón al tirador `k`.
+func distance_px(k: String, gp: Vector2, zoom: float) -> float:
+	var lay := layout(line)
+	return gp.distance_to(_handle_pos(lay[k], k, zoom)) * zoom if lay.has(k) else INF
+
+var _dist_n := Vector2.UP     # hacia dónde se aleja el texto
+var _dist_k := 1.0
+
 func begin(k: String, gp: Vector2, zoom: float = 1.0) -> void:
 	var lay := layout(line)
 	_off = _handle_pos(lay[k], k, zoom) - (lay[k]["p"] as Vector2) if k == "mid" and not lay.is_empty() else Vector2.ZERO
@@ -170,6 +189,9 @@ func begin(k: String, gp: Vector2, zoom: float = 1.0) -> void:
 	_before = _params(line).duplicate(true)
 	_drag_s0 = project(line, gp - _off)
 	_drag_acc = 0.0
+	if k == "dist" and not lay.is_empty():
+		_dist_n = -(lay["dist"]["n"] as Vector2)
+		_dist_k = float(lay["dist"]["scale"])
 	_grab = gp
 	_zoom = zoom
 	_last = INF
@@ -177,6 +199,12 @@ func begin(k: String, gp: Vector2, zoom: float = 1.0) -> void:
 ## Arrastre: mueve el tirador a lo largo de la curva (en vivo, sin deshacer).
 func update(gp: Vector2) -> void:
 	if drag == "" or line == null:
+		return
+	if drag == "dist":
+		var pd := _before.duplicate(true)
+		var v := roundf(float(_before.get("shift", 0.0)) + (gp - _grab).dot(_dist_n) / _dist_k)
+		pd["shift"] = 0.0 if absf(v) * _dist_k * _zoom < 3.0 else clampf(v, -1000.0, 1000.0)   # imán al trazo
+		_set_params(pd)
 		return
 	var lay := layout_cached()
 	var total: float = maxf(float(lay.get("total", 0.0)), 0.0001)
@@ -224,6 +252,9 @@ func finish() -> void:
 	var sel_ok := ic != null and ic.has_method("apply")
 	if not sel_ok:
 		_set_params(after)
+		return
+	if not is_equal_approx(float(after.get("shift", 0.0)), float(_before.get("shift", 0.0))):
+		ic.apply("path_text_shift", float(after.get("shift", 0.0)))
 		return
 	var v := Vector2(float(after.get("start_at", 0.0)), float(after.get("end_at", 1.0)))
 	var v0 := Vector2(float(_before.get("start_at", 0.0)), float(_before.get("end_at", 1.0)))
@@ -278,3 +309,33 @@ func draw(c: Node2D, zoom: float) -> void:
 	c.draw_colored_polygon(dia, COL.lightened(0.25) if hover == "mid" or drag == "mid" else COL)
 	dia.append(dia[0])
 	c.draw_polyline(dia, COL_EDGE, 1.0 * k, true)
+	# ◆ naranja: distancia entre el texto y el trazado, con su medida
+	var d: Dictionary = lay["dist"]
+	var hot: bool = hover == "dist" or drag == "dist"
+	var dp := c.to_local(_handle_pos(d, "dist", zoom))
+	var base: Vector2 = d["p"] - d["n"] * float(d["shift"]) * float(d["scale"])
+	c.draw_line(c.to_local(d["p"]), dp, COL_DIST, 1.25 * k, true)
+	for q in [d["p"], base]:   # topes: el trazo y el pie de las letras
+		var w: Vector2 = d["t"] * 5.0 * k
+		c.draw_line(c.to_local(q - w), c.to_local(q + w), COL_DIST, 1.75 * k, true)
+	var r := sz * (0.95 if hot else 0.8)
+	var d2 := PackedVector2Array([dp + d["t"] * r, dp + d["n"] * r, dp - d["t"] * r, dp - d["n"] * r])
+	c.draw_colored_polygon(d2, COL_DIST.lightened(0.15) if hot else COL_DIST)
+	d2.append(d2[0])
+	c.draw_polyline(d2, COL_EDGE, 1.0 * k, true)
+	if hot or absf(float(d["shift"])) > 0.01:
+		var txt := "%s %d px" % [TranslationServer.translate("Distancia"), int(roundf(float(d["shift"])))] if hot else "%d px" % int(roundf(float(d["shift"])))
+		var font := ThemeDB.fallback_font
+		var ts := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12)
+		c.draw_set_transform(dp + Vector2(sz * 1.4, -ts.y * 0.5 * k), 0.0, Vector2(k, k))
+		c.draw_style_box(_label_box(), Rect2(Vector2.ZERO, ts + Vector2(12, 4)))
+		c.draw_string(font, Vector2(6, 2 + font.get_ascent(12)), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.WHITE)
+		c.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+static var _lb: StyleBoxFlat
+static func _label_box() -> StyleBoxFlat:
+	if _lb == null:
+		_lb = StyleBoxFlat.new()
+		_lb.bg_color = Color(0.12, 0.13, 0.16, 0.95)
+		_lb.set_corner_radius_all(6)
+	return _lb

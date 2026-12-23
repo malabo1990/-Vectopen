@@ -320,12 +320,8 @@ func _draw() -> void:
 	draw_circle(rot_p, hs * 0.5, _HANDLE_FILL)
 	draw_arc(rot_p, hs * 0.5, 0.0, TAU, 20, _OUTLINE_COLOR, hb)
 
-	# 8 handles de redimensionado (esquinas + centros de lado). En un texto en
-	# trazado solo las esquinas y sin flechas: lo demás tapaba sus tiradores.
-	var clear_box := _is_path_text()
+	# 8 handles de redimensionado (esquinas + centros de lado)
 	for handle_name in _HANDLE_FRAC:
-		if clear_box and not _is_corner(handle_name):
-			continue
 		var frac: Vector2 = _HANDLE_FRAC[handle_name]
 		var c := Vector2(frac.x * size.x, frac.y * size.y)
 		var r := Rect2(c - Vector2(hs, hs) * 0.5, Vector2(hs, hs))
@@ -333,9 +329,8 @@ func _draw() -> void:
 		draw_rect(r, _OUTLINE_COLOR, false, hb)
 
 	# Axis gizmo arrows (drag = move on that axis only)
-	if not clear_box:
-		_draw_axis_arrow(Vector2(size.x, size.y * 0.5), Vector2.RIGHT, _AXIS_X_COLOR, inv)
-		_draw_axis_arrow(Vector2(size.x * 0.5, size.y), Vector2.DOWN, _AXIS_Y_COLOR, inv)
+	_draw_axis_arrow(Vector2(size.x, size.y * 0.5), Vector2.RIGHT, _AXIS_X_COLOR, inv)
+	_draw_axis_arrow(Vector2(size.x * 0.5, size.y), Vector2.DOWN, _AXIS_Y_COLOR, inv)
 
 	# Corner-radius handles
 	var radius_c := _radius_handle_centers(inv)
@@ -355,17 +350,31 @@ func _draw() -> void:
 	# Puerto de enlace interactivo para párrafos (Text Threading)
 	_draw_paragraph_threading_port(inv)
 
-	if not clear_box:
-		_draw_dimension_pill(inv)
+	_draw_dimension_pill(inv)
+
+## Entre un tirador del cuadro y uno del texto en trazado gana el más cercano.
+func _path_handle_wins(event: InputEventMouse, handle_code: String) -> bool:
+	var th = move_tool_reference._tph
+	if th.drag != "":
+		return true
+	if (event as InputEventWithModifiers).shift_pressed:
+		return false   # Mayús + lado: negrita / contorno
+	th.line = _live_selection()[0]
+	var k: String = th.hit(_world_from_event(event), move_tool_reference._view_zoom())
+	if k == "":
+		return false
+	var root_p := get_node_or_null("PANEL_BOUNDINGBOX")
+	var name_: String = _HANDLE_CODES.find_key(handle_code)
+	var c := root_p.find_child(name_, true, false) as Control if root_p else null
+	if c == null:
+		return true
+	var mid: Vector2 = c.get_global_transform() * (c.size * 0.5)
+	return th.distance_px(k, _world_from_event(event), move_tool_reference._view_zoom()) < mid.distance_to(event.global_position)
 
 ## ¿Lo seleccionado es UN texto en trazado?
 func _is_path_text() -> bool:
 	var sel := _live_selection()
 	return sel.size() == 1 and sel[0] is Line2D and sel[0].has_meta("brush_ref")
-
-static func _is_corner(handle_name: String) -> bool:
-	var f: Vector2 = _HANDLE_FRAC[handle_name]
-	return f.x != 0.5 and f.y != 0.5
 
 ## Arrow = thin stem + solid head, all sized in screen pixels.
 func _draw_axis_arrow(edge: Vector2, dir: Vector2, col: Color, inv: float) -> void:
@@ -701,16 +710,10 @@ func _update_axis_lock_indicators() -> void:
 	var panel_interactivo := get_node_or_null("PANEL_BOUNDINGBOX")
 	if not is_instance_valid(panel_interactivo):
 		return
-	var clear_box := _is_path_text()
 	for n in ["x", "Y"]:
 		var p := panel_interactivo.find_child(n, true, false) as Control
-		if is_instance_valid(p) and p.visible == clear_box:
-			p.visible = not clear_box
-	for n in _HANDLE_FRAC:
-		if not _is_corner(n):
-			var h := panel_interactivo.find_child(n, true, false) as Control
-			if is_instance_valid(h) and h.visible == clear_box:
-				h.visible = not clear_box
+		if is_instance_valid(p) and not p.visible:
+			p.visible = true
 
 ## Conecta cada Panel de handle (resize + rotación) para que dispare la
 ## transformación real en MoveTool, en vez de depender de su hit-testing manual.
@@ -735,8 +738,8 @@ func _on_handle_gui_input(event: InputEvent, handle_code: String) -> void:
 		return
 	if not is_instance_valid(move_tool_reference):
 		return
-	# Los tiradores del texto en trazado mandan sobre las esquinas del cuadro.
-	if event is InputEventMouse and _is_path_text() and move_tool_reference._text_path_input(event, _world_from_event(event)):
+	# Un tirador del texto en trazado más cerca del ratón que este: es suyo.
+	if event is InputEventMouse and _is_path_text() and _path_handle_wins(event, handle_code) and move_tool_reference._text_path_input(event, _world_from_event(event)):
 		accept_event()
 		return
 	# Un punto del degradado encima de este tirador (en el borde de la caja)
@@ -950,6 +953,7 @@ func _sincronizar_dimensiones_en_canvas() -> void:
 ## ratón. Antes la caja aparecía bajo el cursor y se quedaba los movimientos:
 ## el objeto no se movía (o saltaba al salir el cursor de la caja).
 var _pass_saved: Dictionary = {}
+var _shift_add_target: Node2D = null     # Mayús + clic quieto sobre otro → añadirlo
 var _shift_click_target: Node2D = null   # Mayús + clic quieto → deseleccionar
 var _shift_press_screen := Vector2.ZERO
 
@@ -1145,24 +1149,25 @@ func _on_drag_panel_gui_input(event: InputEvent) -> void:
 				accept_event()
 				return
 			_shift_click_target = null
+			_shift_add_target = null
 			if shift_held:
 				# Mayús + clic QUIETO = quitar de la selección; Mayús + ARRASTRAR =
 				# grosor del trazo (lo hace la herramienta). Antes se quitaba ya
 				# al pulsar y el ajuste de grosor nunca empezaba.
 				var hit: Node2D = null
 				var sel := _live_selection()
-				if sel.size() == 1 and _hit_selected_geometry(gm):
+				if sel.size() == 1 and (_is_path_text() or _hit_selected_geometry(gm)):
 					hit = sel[0]
 				elif move_tool_reference.has_method("_shape_at"):
 					hit = move_tool_reference._shape_at(gm)
-				if not is_instance_valid(hit) or not sel.has(hit):
-					# Shift+clic sobre otro elemento detrás del BB → añadirlo a la selección
-					_is_dragging_canvas_area = false
-					if move_tool_reference.has_method("_on_press"):
-						move_tool_reference._on_press(gm)
-					accept_event()
-					return
-				_shift_click_target = hit
+				# Dentro del cuadro, arrastrar SIEMPRE es el grosor de lo
+				# seleccionado: también en el hueco de una curva o con un fondo
+				# detrás (antes empezaba un recuadro o cogía el fondo). El clic
+				# quieto sobre otro objeto lo añade a la selección.
+				if is_instance_valid(hit) and sel.has(hit):
+					_shift_click_target = hit
+				elif is_instance_valid(hit):
+					_shift_add_target = hit
 				_shift_press_screen = (event as InputEventMouseButton).global_position
 			_is_dragging_canvas_area = true
 			if "is_dragging_shape" in move_tool_reference:
@@ -1195,7 +1200,11 @@ func _on_drag_panel_gui_input(event: InputEvent) -> void:
 			if is_instance_valid(_shift_click_target) and not was_adjusting \
 					and (event as InputEventMouseButton).global_position.distance_to(_shift_press_screen) < 3.0:
 				move_tool_reference._deselect(_shift_click_target)
+			elif is_instance_valid(_shift_add_target) and not was_adjusting \
+					and (event as InputEventMouseButton).global_position.distance_to(_shift_press_screen) < 3.0:
+				move_tool_reference._select(_shift_add_target)
 			_shift_click_target = null
+			_shift_add_target = null
 			accept_event()
 
 	elif event is InputEventMouseMotion:

@@ -315,6 +315,8 @@ func _snap_equal(a: Dictionary, b: Dictionary) -> bool:
 		return false
 	if a.has("stroke_sides") and b.has("stroke_sides") and not (a["stroke_sides"] as Vector4).is_equal_approx(b["stroke_sides"]):
 		return false
+	if a.get("letters", {}) != b.get("letters", {}):
+		return false
 	if a.get("font_weight", 0) != b.get("font_weight", 0):
 		return false
 	if a.has("scale") and b.has("scale") and not (a["scale"] as Vector2).is_equal_approx(b["scale"]):
@@ -422,6 +424,22 @@ func _restore_transform(shape: Node2D, snap: Dictionary) -> void:
 			shape.remove_meta("stroke_color")
 	elif snap.has("stroke_width"):
 		_set_shape_stroke_width(shape, float(snap["stroke_width"]))
+	var letters := _letters_of(shape)
+	if letters != null and snap.has("letters"):
+		var ls0: Dictionary = snap["letters"]
+		var changed := false
+		if int(letters.get_meta("font_weight", 400)) != int(ls0["font_weight"]):
+			InspectorCore._write(letters, "font_weight", int(ls0["font_weight"]))
+			changed = true
+		if not is_equal_approx(float(letters.get_meta("stroke_width", 0.0)), float(ls0["stroke_width"])):
+			InspectorCore._write(letters, "stroke_width", float(ls0["stroke_width"]))
+			changed = true
+		if not bool(ls0["has_stroke_color"]) and letters.has_meta("stroke_color"):
+			letters.remove_meta("stroke_color")
+			changed = true
+		# solo si cambiaron: al deshacer un MOVIMIENTO su curva aún no ha vuelto
+		if changed:
+			_letters_changed(shape)
 	if snap.has("stroke_sides") and "stroke_sides" in shape:
 		shape.stroke_sides = snap["stroke_sides"]
 	# 11) escala de Sprite2D / imágenes
@@ -1161,6 +1179,16 @@ func _get_shape_stroke_width(shape: Node2D) -> float:
 		return float(shape.get_meta("stroke_width"))
 	return 1.0
 
+## Texto en trazado: sus letras (peso, contorno) son del texto original oculto.
+func _letters_of(shape: Node2D) -> Node2D:
+	if shape is Line2D and shape.has_meta("brush_ref"):
+		return InspectorCore.path_text_source(shape) as Node2D
+	return null
+
+func _letters_changed(shape: Node2D) -> void:
+	if load("res://script_gdscript/shapes/object_brush.gd").refresh_ref(shape as Line2D):
+		shape.queue_redraw()
+
 func _set_shape_stroke_width(shape: Node2D, w: float) -> void:
 	if not is_instance_valid(shape):
 		return
@@ -1215,6 +1243,11 @@ func _snapshot(shape: Node2D) -> Dictionary:
 		snap["font_weight"] = int(shape.get_meta("font_weight", 400))
 		snap["has_stroke_color"] = shape.has_meta("stroke_color")
 		snap["stroke_width"] = float(shape.get_meta("stroke_width", 0.0))
+
+	var letters := _letters_of(shape)
+	if letters != null:
+		snap["letters"] = {"font_weight": int(letters.get_meta("font_weight", 400)), "stroke_width": float(letters.get_meta("stroke_width", 0.0)),
+			"has_stroke_color": letters.has_meta("stroke_color")}
 
 	# Captura en doble precisión para figuras VectorShape (Rectángulo/Círculo/
 	# Polígono). No sustituye la captura "gpos"/"grot" de arriba (se sigue
