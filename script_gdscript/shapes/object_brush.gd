@@ -175,7 +175,7 @@ static func _collect_text(node: Node, xf: Transform2D, pieces: Array) -> bool:
 				for sr in _stroke_rings(rg, sw * 0.5 * maxf(xf.get_scale().x, 0.0001), true):
 					pieces.append({"pts": sr, "col": sc, "g": gi, "e": 1})
 		var col: Color = o.get("fill", Color(0.15, 0.15, 0.18))
-		for poly in SG.evenodd_fill(rings):
+		for poly in SG.glyph_fill(rings):
 			if (poly as PackedVector2Array).size() >= 3:
 				pieces.append({"pts": poly, "col": col, "g": gi})
 				any = true

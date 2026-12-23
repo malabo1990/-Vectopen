@@ -314,13 +314,201 @@ static func evenodd_fill(rings: Array) -> Array:
 		if depth[i] < 0 or depth[i] % 2 == 1:
 			continue
 		var poly: PackedVector2Array = rings[i]
+		var holes: Array = []
 		for j in n:
 			if depth[j] == depth[i] + 1 and Geometry2D.is_point_in_polygon((rings[j] as PackedVector2Array)[0], rings[i]):
+				holes.append(rings[j])
 				poly = bridge(poly, rings[j])
-		if not Geometry2D.triangulate_polygon(poly).is_empty():
+		if fills(poly, rings[i], holes):
 			out.append(poly)
+			continue
+		poly = _bridge_checked(rings[i], holes)
+		if not poly.is_empty():
+			out.append(poly)
+		elif holes.is_empty():
+			out.append_array(Geometry2D.decompose_polygon_in_convex(rings[i]))
 		else:
-			out.append_array(Geometry2D.decompose_polygon_in_convex(poly))
+			out.append_array(_cut_through_holes(rings[i], holes))
+	return out
+
+## Contornos de una LETRA → polígonos rellenables. Las tipografías rellenan con
+## la regla «distinto de cero»: contornos que se solapan («ç», variables como
+## Playfair) o que se cruzan a sí mismos se SUMAN; con par-impar salían huecos o
+## la letra desaparecía (2026-12-24). Lo normal (sin solapes) no cambia.
+static func glyph_fill(rings: Array) -> Array:
+	var plain := evenodd_fill(rings)
+	var io: Object = _native_geom()
+	if io == null or not io.has_method("fill_mesh"):
+		return plain
+	var m: Dictionary = io.fill_mesh(rings, false)
+	var pts: PackedVector2Array = m.get("points", PackedVector2Array())
+	var idx: PackedInt32Array = m.get("indices", PackedInt32Array())
+	var want := _mesh_area(pts, idx)
+	if want <= 0.0 or absf(_fill_area(plain) - want) <= want * 0.01:
+		return plain
+	var united := _union_rings(rings)
+	if absf(_fill_area(united) - want) <= want * 0.02:
+		return united
+	var tris: Array = []   # último recurso: los triángulos del motor
+	for k in range(0, idx.size(), 3):
+		tris.append(PackedVector2Array([pts[idx[k]], pts[idx[k + 1]], pts[idx[k + 2]]]))
+	return tris
+
+static func _mesh_area(pts: PackedVector2Array, idx: PackedInt32Array) -> float:
+	var a := 0.0
+	for k in range(0, idx.size(), 3):
+		a += absf((pts[idx[k + 1]] - pts[idx[k]]).cross(pts[idx[k + 2]] - pts[idx[k]])) * 0.5
+	return a
+
+static func _fill_area(polys: Array) -> float:
+	var a := 0.0
+	for p: PackedVector2Array in polys:
+		a += _mesh_area(p, Geometry2D.triangulate_polygon(p))
+	return a
+
+## Une los contornos: cada cuerpo con sus agujeros (los de sentido contrario que
+## contiene el más pequeño) y luego los cuerpos entre sí.
+static func _union_rings(rings: Array) -> Array:
+	var clean_rings: Array = []   # [anillo sin cruces, ¿en el sentido del original?]
+	var big := 0.0
+	var solid_cw := false
+	for r: PackedVector2Array in rings:
+		var cw := Geometry2D.is_polygon_clockwise(r)
+		if ring_area(r) > big:
+			big = ring_area(r)
+			solid_cw = cw
+		for q in Geometry2D.offset_polygon(r, 0.001):   # suma los cruces consigo mismo
+			clean_rings.append([q, cw])
+	var solids: Array = clean_rings.filter(func(e): return e[1] == solid_cw)
+	solids.sort_custom(func(a, b): return ring_area(a[0]) < ring_area(b[0]))
+	var bodies: Array = solids.map(func(e): return [e[0]])
+	for h in clean_rings:
+		if h[1] == solid_cw:
+			continue
+		for b in bodies:
+			if Array(h[0]).all(func(p): return Geometry2D.is_point_in_polygon(p, b[0])):
+				b.append(h[0])
+				break
+	var out: Array = []
+	for b in bodies:
+		var add: Array = evenodd_fill(b)
+		for p in add:
+			var cur: PackedVector2Array = p
+			var rest: Array = []
+			for o in out:
+				if Geometry2D.intersect_polygons(cur, o).is_empty():
+					rest.append(o)
+					continue
+				var un := evenodd_fill(Geometry2D.merge_polygons(cur, o))
+				if un.is_empty():
+					rest.append(o)
+					continue
+				cur = un[0]
+				rest.append_array(un.slice(1))
+			rest.append(cur)
+			out = rest
+	return out
+
+static func ring_area(r: PackedVector2Array) -> float:
+	var a := 0.0
+	for i in r.size():
+		a += r[i].cross(r[(i + 1) % r.size()])
+	return absf(a) * 0.5
+
+## ¿El polígono puenteado se triangula y cubre el contorno menos sus agujeros?
+static func fills(poly: PackedVector2Array, outer: PackedVector2Array, holes: Array) -> bool:
+	var idx := Geometry2D.triangulate_polygon(poly)
+	if idx.is_empty():
+		return false
+	if holes.is_empty():
+		return true
+	var got := 0.0
+	for k in range(0, idx.size(), 3):
+		got += absf((poly[idx[k + 1]] - poly[idx[k]]).cross(poly[idx[k + 2]] - poly[idx[k]])) * 0.5
+	var want := ring_area(outer)
+	for h in holes:
+		want -= ring_area(h)
+	return absf(got - want) <= maxf(want * 0.01, 0.001)
+
+static func _no_repeats(r: PackedVector2Array) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for p in r:
+		if out.is_empty() or not p.is_equal_approx(out[out.size() - 1]):
+			out.append(p)
+	while out.size() > 1 and out[0].is_equal_approx(out[out.size() - 1]):
+		out.remove_at(out.size() - 1)
+	return out
+
+## Puentes con comprobación, para letras de varios agujeros («B», «8», «&»): el
+## puente al vértice más cercano podía caer en el del agujero anterior o
+## cruzarlo, y la letra se quedaba sin relleno (2026-12-24). Cada agujero prueba
+## otros vértices hasta que el resultado se triangula. Vacío = no se pudo.
+static func _bridge_checked(outer_in: PackedVector2Array, holes_in: Array) -> PackedVector2Array:
+	var outer := _no_repeats(outer_in)
+	var holes: Array = holes_in.map(func(h): return _no_repeats(h)).filter(func(h): return h.size() >= 3)
+	var poly := outer
+	var done: Array = []
+	for hole: PackedVector2Array in holes:
+		done.append(hole)
+		var hl := hole
+		if Geometry2D.is_polygon_clockwise(hl) == Geometry2D.is_polygon_clockwise(outer):
+			hl = hole.duplicate()
+			hl.reverse()
+		var cands: Array = []   # [distancia², vértice del polígono, vértice del agujero]
+		for i in poly.size():
+			var bj := 0
+			var bd := INF
+			for j in hl.size():
+				var dd := poly[i].distance_squared_to(hl[j])
+				if dd < bd:
+					bd = dd
+					bj = j
+			cands.append([bd, i, bj])
+		cands.sort_custom(func(a, b): return a[0] < b[0])
+		var ok := false
+		for c in cands.slice(0, 40):
+			var res := poly.slice(0, c[1] + 1)
+			for k in hl.size() + 1:
+				res.append(hl[(c[2] + k) % hl.size()])
+			res.append_array(poly.slice(c[1]))
+			if fills(res, outer, done):
+				poly = res
+				ok = true
+				break
+		if not ok:
+			return PackedVector2Array()
+	return poly if fills(poly, outer, holes) else PackedVector2Array()
+
+## Último recurso: corta la forma por el centro de cada agujero, así ningún
+## trozo lo contiene entero y no hacen falta puentes.
+static func _cut_through_holes(outer: PackedVector2Array, holes: Array) -> Array:
+	var bb := Rect2(outer[0], Vector2.ZERO)
+	for p in outer:
+		bb = bb.expand(p)
+	bb = bb.grow(1.0)
+	var ys := [bb.position.y, bb.end.y]
+	for h: PackedVector2Array in holes:
+		var lo := INF
+		var hi := -INF
+		for p in h:
+			lo = minf(lo, p.y)
+			hi = maxf(hi, p.y)
+		ys.append((lo + hi) * 0.5)
+	ys.sort()
+	var out: Array = []
+	for i in ys.size() - 1:
+		if ys[i + 1] - ys[i] < 0.0001:
+			continue
+		var band := PackedVector2Array([Vector2(bb.position.x, ys[i]), Vector2(bb.end.x, ys[i]), Vector2(bb.end.x, ys[i + 1]), Vector2(bb.position.x, ys[i + 1])])
+		var parts: Array = Geometry2D.intersect_polygons(outer, band)
+		for h in holes:
+			var next: Array = []
+			for q in parts:
+				next.append_array(Geometry2D.clip_polygons(q, h))
+			parts = next
+		for q in parts:
+			if not Geometry2D.triangulate_polygon(q).is_empty():
+				out.append(q)
 	return out
 
 ## Quita los micro-tramos (más cortos que `tol`) y los "picos" que vuelven
