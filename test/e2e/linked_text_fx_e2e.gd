@@ -79,7 +79,7 @@ func _run() -> void:
 	im = await img(); ck("fusión 3D: volumen con su color", px(im, g.call(D[0]).grow(40), osc) > 1500 and px(im, g.call(D[0]), azul) > 500, [px(im, g.call(D[0]).grow(40), osc), px(im, g.call(D[0]), azul)])
 	ck("fusión 3D: sigue enlazado y elegir su texto elige el visible", ic.path_text_source(D[0]) == D[1])
 	var w0: float = D[0].width; ic._write(D[1], "font_size", 80); await create_timer(0.4).timeout
-	ck("fusión 3D: cambiar el tamaño actualiza el volumen", D[0].width > w0 * 1.2 and D[0].get_parent().get_children().filter(func(q): return q.has_meta("_blend_step") and q is Line2D and is_equal_approx(q.width, D[0].width)).size() > 5, D[0].get_parent().get_children().size())
+	ck("fusión 3D: cambiar el tamaño actualiza el volumen", D[0].width > w0 * 1.2 and D[0].get_parent().get_children().filter(func(q): return q.has_meta("_vol_tint") and is_equal_approx(q.width, D[0].width) and q.get_meta("_vol_tint")["steps"].size() > 5).size() == 1, D[0].get_parent().get_children().size())
 	# dentro de una máscara
 	var E = await nuevo(ab, 340, 480)
 	var e = K.api.add_ellipse(loc.call(E[0]), Vector2(150, 150)); await K.frames(3)

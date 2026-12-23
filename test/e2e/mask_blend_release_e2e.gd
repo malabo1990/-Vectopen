@@ -12,6 +12,13 @@ func bl(n: Node) -> Node2D:
 	K.api.select([n]); await K.frames(3)
 	ContextMenuActions.execute("make_blend_3d", K.canvas); await K.frames(8)
 	return root.get_node("SelectionManager").get_selected()[0]
+## Pasos del volumen: el de un texto en curva es UN trazo que los lleva todos.
+func pasos(g: Node) -> int:
+	var n := 0
+	for c in g.get_children():
+		if c.has_meta("_vol_tint"): n += c.get_meta("_vol_tint")["steps"].size()
+		elif c.has_meta("_blend_step"): n += 1
+	return n
 func _run() -> void:
 	K = load("res://test/e2e/lib/campaign_kit.gd").new(self, "user://mask_blend")
 	if not await K.boot("smart"): quit(1); return
@@ -87,7 +94,7 @@ func _run() -> void:
 	ic._write(s2[1], "text", "NUEVO"); BL.sync_soon(s2[1]); await create_timer(0.4).timeout
 	ck("separar con 3D: se puede seguir editando", BL.keys(gb) == [s2[1]] and String(gb.get_child(3).get_meta("text", "")) == "NUEVO", gb.get_child(3).get_meta("text", ""))
 	await undo()
-	ck("separar con 3D: Ctrl+Z", BL.keys(gb) == [s2[0]] and s2[1].get_parent() == ab and gb.get_child_count() == 25, [BL.keys(gb), gb.get_child_count()])
+	ck("separar con 3D: Ctrl+Z", BL.keys(gb) == [s2[0]] and s2[1].get_parent() == ab and pasos(gb) == 24, [BL.keys(gb), gb.get_child_count()])
 	K.api.redo(); await K.frames(5)
 	var l3 = K.api.text_on_path(s2[1], s2[2]); await K.frames(6)
 	ck("a la curva con 3D: el 3D sigue", l3 != null and l3.get_parent() == gb and BL.keys(gb) == [l3], BL.keys(gb))

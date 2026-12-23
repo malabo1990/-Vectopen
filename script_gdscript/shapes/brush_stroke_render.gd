@@ -82,6 +82,8 @@ static func of(l: Node) -> Node2D:
 func _ready() -> void:
 	if line == null:
 		line = get_parent() as Line2D
+	_turns += 1
+	_turn = _turns
 	set_process(is_instance_valid(line) and line.has_meta("brush_ref"))
 	if is_processing():
 		_sync_ref()
@@ -165,7 +167,10 @@ func _sync_ref() -> void:
 		var rel: Transform2D = line.get_global_transform().affine_inverse() * path.get_global_transform()
 		var saved = ObjectBrush.ref_rel(line)
 		if path.get_parent() == parent:
-			if saved is Transform2D and (saved as Transform2D).is_equal_approx(rel):
+			# (una COPIA conserva la suya: sin ella, moverla arrastraba la curva
+			# de todas y deformaba las letras de las demás)
+			# (al abrir un documento, su texto entra después que ella)
+			if own == null and not String(ref.get("source", "")).ends_with("/" + ObjectBrush.OWN) and saved is Transform2D and (saved as Transform2D).is_equal_approx(rel):
 				fixed["rel"] = null   # juntos otra vez, en su sitio
 		elif saved == null:
 			fixed["rel"] = [rel.x.x, rel.x.y, rel.y.x, rel.y.y, rel.origin.x, rel.origin.y]
@@ -210,6 +215,22 @@ func _process(_delta: float) -> void:
 	if not is_instance_valid(line) or not line.has_meta("brush_ref"):
 		set_process(false)
 		return
+	# Con muchos textos en curva se repasan por turnos; al momento, los elegidos
+	# y los que se mueven (500 clones releían su texto en cada fotograma).
+	var fr := Engine.get_process_frames()
+	if fr != _hot_frame:
+		_hot_frame = fr
+		_stride = clampi(_seen / 24, 1, 40)
+		_seen = 0
+		_hot.clear()
+		var sm := get_node_or_null("/root/SelectionManager")
+		if sm:
+			for n in sm.get_selected():
+				_hot[n] = true
+	_seen += 1
+	if _stride > 1 and _ref_xf_set and line.get_parent() == _ref_parent and line.transform.is_equal_approx(_ref_line_xf) \
+			and (fr + _turn) % _stride != 0 and not _hot.has(line) and not _hot.has(_ref_parent) and not _hot.has(_ref_nodes.get("path")):
+		return
 	_sync_ref()
 	_carry_linked()
 	# Dos firmas: el CONTENIDO del texto (letras, formato, escala) y la
@@ -219,6 +240,9 @@ func _process(_delta: float) -> void:
 	# en trazado movidos: ~100 ms por fotograma).
 	var ks := _ref_watch_key(true)
 	var kp := _ref_watch_key(false)
+	if fresh_copy:
+		fresh_copy = false
+		_ref_key = ks
 	if ks != _ref_key:
 		_ref_key = ks
 		_ref_path_key = kp
@@ -231,6 +255,13 @@ func _process(_delta: float) -> void:
 			queue_redraw()
 
 var _ref_path_key := 0
+var fresh_copy := false   # copia recién hecha: sus letras ya están al día
+static var _hot_frame := -1
+static var _hot := {}
+static var _seen := 0
+static var _stride := 1
+static var _turns := 0
+var _turn := 0
 
 ## `source_part`: firma del texto de origen (contenido, formato y escala, no
 ## su posición); si no, la de la curva (puntos y transform RELATIVO al trazo).
@@ -337,20 +368,10 @@ func _draw() -> void:
 		line.self_modulate.a = 0.0   # dejó de ser máscara
 	# VGSE: geometría DERIVADA en caché (eje, malla, UV). Solo se recalcula
 	# si cambia lo que la define; color, degradado u opacidad solo repintan.
-	var key := _geom_key()
-	if key != _geom_cache_key or _geom.is_empty():
-		_geom = _build_geom()
-		_geom_cache_key = key
-		geom_builds += 1
-		_bounds_changed_notify()
-		var folds := style_id(line) == 1 and bool(_geom.get("folds", false))
-		if folds != _pencil_folds:
-			_pencil_folds = folds
-			_update_material()
-	# La malla corresponde al estado ACTUAL (recién hecha o con la misma
-	# firma completa): renovar las referencias baratas que usa visual_mesh().
-	_built_sig = _cheap_sig()
-	_built_obj = line.get_meta("brush_obj") if line.has_meta("brush_obj") else null
+	if line.has_meta(ObjectBrush.TINT):
+		_draw_volume(ci)
+		return
+	ensure_geom()
 	var ax: Array = _geom["ax"]
 	pts = ax[0]
 	var half: PackedFloat32Array = ax[1]
@@ -448,13 +469,94 @@ func _draw() -> void:
 					line.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 				RenderingServer.canvas_item_add_triangle_array(out_ci, idx, verts, pcol, uvs_p, PackedInt32Array(), PackedFloat32Array(), ptex.get_rid())
 				return
+	if _share != null and jit <= 0.001 and alpha >= 0.999:
+		_mesh = _share.mesh()
+		RenderingServer.canvas_item_add_mesh(ci, _mesh.get_rid())
+		return
 	RenderingServer.canvas_item_add_triangle_array(ci, idx, verts, cols, _geom["uvs"])
+
+# ── forma compartida (shared_letters.gd) ─────────────────────────────────────
+const SharedLetters = preload("res://script_gdscript/shapes/shared_letters.gd")
+var _share = null
+var _mesh: ArrayMesh = null
+var face: Line2D = null       # de un volumen 3D: el texto de delante
+
+## Geometría al día; la de otro trazo idéntico si ya está calculada.
+func ensure_geom() -> void:
+	var key := _geom_key()
+	if key != _geom_cache_key or _geom.is_empty():
+		var shareable := String(line.get_meta("brush_style", "")) == "object"
+		_share = SharedLetters.find(key, line) if shareable else null
+		if _share:
+			_geom = _share.geom
+		else:
+			_geom = _build_geom()
+			if shareable:
+				_share = SharedLetters.store(key, line, _geom)
+		_geom_cache_key = key
+		geom_builds += 1
+		_bounds_changed_notify()
+		var folds := style_id(line) == 1 and bool(_geom.get("folds", false))
+		if folds != _pencil_folds:
+			_pencil_folds = folds
+			_update_material()
+	# La malla corresponde al estado ACTUAL (recién hecha o con la misma
+	# firma completa): renovar las referencias baratas que usa visual_mesh().
+	_built_sig = _cheap_sig()
+	_built_obj = line.get_meta("brush_obj") if line.has_meta("brush_obj") else null
+
+## Volumen 3D: la forma del texto de delante, una vez por paso con su color.
+func _draw_volume(ci: RID) -> void:
+	# su Line2D no se ve: tampoco se envía a la GPU
+	RenderingServer.canvas_item_clear(line.get_canvas_item())
+	if not is_instance_valid(face) or face.get_parent() != line.get_parent():
+		face = ObjectBrush.vol_face(line)
+	var fr := of(face) if face else null
+	if fr == null:
+		return
+	fr.ensure_geom()
+	if fr._share == null or (fr._geom["m"]["indices"] as PackedInt32Array).is_empty():
+		return
+	_share = fr._share
+	_geom = fr._geom
+	if _geom_cache_key != fr._geom_cache_key:
+		_geom_cache_key = fr._geom_cache_key
+		geom_builds += 1
+	_set_group(1.0)
+	var v: Dictionary = line.get_meta(ObjectBrush.TINT)
+	_vol_meshes = []
+	for s in v["steps"]:
+		var am: ArrayMesh = _share.mesh(v["base"], v["end"], s[1])
+		_vol_meshes.append(am)
+		RenderingServer.canvas_item_add_mesh(ci, am.get_rid(), s[0], Color(1, 1, 1, s[2] * line.default_color.a))
+	paint_rev += 1
+
+var _vol_meshes: Array = []
+
+## Caja de todo el volumen (la de la cara, en cada paso).
+func _vol_bounds() -> Rect2:
+	var f := ObjectBrush.vol_face(line)
+	var fr := of(f) if f else null
+	if fr == null:
+		return Rect2()
+	if fr.line == null:
+		fr.line = f
+	fr.ensure_geom()
+	var b: Rect2 = fr.visual_bounds()
+	if not b.has_area():
+		return b
+	var steps: Array = line.get_meta(ObjectBrush.TINT)["steps"]
+	var out := Rect2()
+	for s in steps:
+		var q: Rect2 = (s[0] as Transform2D) * b
+		out = q if not out.has_area() else out.merge(q)
+	return out
 
 ## TEXTO EN TRAZADO: contorno y relleno de las letras por separado cuando hace
 ## falta (máscara, patrón, degradado). false = un color normal: todo junto.
 func _draw_letters(ci: RID, out_ci: RID, masked: bool, idx: PackedInt32Array, verts: PackedVector2Array, cols: PackedColorArray, edge: PackedByteArray) -> bool:
 	var P = load("res://script_gdscript/shapes/patterns.gd")
-	var parts := _split(idx, edge)
+	var parts := _parts()
 	var fills: PackedInt32Array = parts[0]
 	var edges: PackedInt32Array = parts[1]
 	var by := ""
@@ -495,7 +597,7 @@ func paint_letters(to: CanvasItem) -> void:
 		return
 	paint_edges(to)
 	var m: Dictionary = _geom["m"]
-	var f: PackedInt32Array = _split(m["indices"], m.get("edge", PackedByteArray()))[0]
+	var f: PackedInt32Array = _parts()[0]
 	var ci := to.get_canvas_item()
 	if f.is_empty() or _paint_pattern(ci, "fill", f, m["points"]) or _draw_text_gradient(ci, f, m["points"]):
 		return
@@ -508,6 +610,12 @@ var fx_hide := false:
 		if v != fx_hide:
 			fx_hide = v
 			queue_redraw()
+
+## Lo mismo, guardado con la forma (lo comparten todos los clones).
+func _parts() -> Array:
+	if not _geom.has("split"):
+		_geom["split"] = _split(_geom["m"]["indices"], (_geom["m"] as Dictionary).get("edge", PackedByteArray()))
+	return _geom["split"]
 
 ## Triángulos de las letras: [relleno, contorno].
 static func _split(idx: PackedInt32Array, edge: PackedByteArray) -> Array:
@@ -543,7 +651,7 @@ func paint_edges(to: CanvasItem) -> void:
 	if _geom.is_empty():
 		return
 	var m: Dictionary = _geom["m"]
-	var e: PackedInt32Array = _split(m["indices"], m.get("edge", PackedByteArray()))[1]
+	var e: PackedInt32Array = _parts()[1]
 	if e.is_empty():
 		return
 	to.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
@@ -661,6 +769,17 @@ var _geom_cache_key := 0
 
 ## Lo que define la forma: puntos, grosor, curva de presión, remates,
 ## estilo y ángulo de plumilla. NO el color, el degradado ni la opacidad.
+static var _oh: Array = []   # [datos, hash]: los clones comparten los datos
+static func _obj_hash(d: Dictionary) -> int:
+	for e in _oh:
+		if is_same(e[0], d):
+			return e[1]
+	var h := hash(d)
+	if _oh.size() >= 12:
+		_oh.pop_back()
+	_oh.push_front([d, h])
+	return h
+
 func _geom_key() -> int:
 	var wk := 0
 	var wc := line.width_curve
@@ -672,7 +791,7 @@ func _geom_key() -> int:
 		wk = hash([wc.get_instance_id(), acc, wc.bake_resolution, wc.min_value, wc.max_value])
 	return hash([line.points, line.width, wk, line.begin_cap_mode, line.end_cap_mode,
 		String(line.get_meta("brush_style", "")), float(line.get_meta("nib_angle", NIB_ANGLE_DEG)),
-		hash(line.get_meta("brush_obj", {})), line.has_meta("brush_texture"), hash(line.get_meta("brush_geo", {})),
+		_obj_hash(line.get_meta("brush_obj", {})), line.has_meta("brush_texture"), hash(line.get_meta("brush_geo", {})),
 		shape_fx_key(line), line.get_meta("stroke_bias", PackedVector2Array())])
 
 ## Malla que se dibuja ({points, indices}, en local del trazo) si ya está
@@ -681,7 +800,7 @@ func _geom_key() -> int:
 func visual_mesh() -> Dictionary:
 	# Firma BARATA (no el hash de todos los puntos): se consulta en cada
 	# movimiento del ratón para miles de trazos.
-	if _geom.is_empty() or not is_instance_valid(line) or _cheap_sig() != _built_sig:
+	if _geom.is_empty() or not is_instance_valid(line) or line.has_meta(ObjectBrush.TINT) or _cheap_sig() != _built_sig:
 		return {}
 	# los datos del pincel de figuras se sustituyen enteros al cambiar
 	if line.has_meta("brush_obj") and not is_same(line.get_meta("brush_obj"), _built_obj):
@@ -706,6 +825,10 @@ var _bounds := Rect2()
 ## Caja LOCAL de lo que se ve (presión, remates, figuras, texto en trazado);
 ## Rect2() si la malla aún no está calculada.
 func visual_bounds() -> Rect2:
+	if not is_instance_valid(line):
+		return Rect2()   # copia recién hecha, aún sin entrar en la escena
+	if line.has_meta(ObjectBrush.TINT):
+		return _vol_bounds()
 	var m := visual_mesh()
 	if m.is_empty():
 		# Texto en trazado cambiando (negrita, distancia…): la caja anterior

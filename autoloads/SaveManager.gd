@@ -106,6 +106,12 @@ func _on_autosave_timeout() -> void:
 ## Documento .vtp con nombre: comprimir y escribir en OTRO HILO (500 000
 ## figuras: antes ~6 s con la app congelada; ahora ~1 s de reunir datos).
 func _autosave_in_background(t0: int) -> bool:
+	if current_path == "":   # aún sin nombre: su copia de Recuperar
+		if load("res://scripts/canvas/canvas_serializer.gd").is_async_saving():
+			_autosave_timer.start(1.0)
+			return true
+		return IoGuard.snapshot_async(get_tree(), "autoguardado", func(_ok: bool) -> void:
+			_last_autosave_ms = Time.get_ticks_msec() - t0)
 	if current_path == "" or current_path.get_extension().to_lower() != "vtp":
 		return false
 	var pm := get_node_or_null("/root/ProjectManager")

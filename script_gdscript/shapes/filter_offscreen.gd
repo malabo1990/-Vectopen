@@ -31,7 +31,8 @@ func _init(owner: Node, main: Viewport) -> void:
 	if main:
 		vp.canvas_cull_mask = main.canvas_cull_mask
 		vp.msaa_2d = main.msaa_2d
-	owner.add_child(vp)
+	# interno: al clonar el objeto no se clona (quedaba dibujándose sin dueño)
+	owner.add_child(vp, false, Node.INTERNAL_MODE_BACK)
 	pic = RenderingServer.canvas_item_create()
 	_mat = CanvasItemMaterial.new()
 	_mat.blend_mode = CanvasItemMaterial.BLEND_MODE_PREMULT_ALPHA
@@ -44,6 +45,8 @@ func canvas() -> RID:
 ## true si cambió algo.
 func place(p: Transform2D, box: Rect2, screen: Rect2) -> bool:
 	var r := box.intersection(screen)
+	# fuera de la pantalla no se dibuja nada
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if r.has_area() else SubViewport.UPDATE_DISABLED
 	if not r.has_area():
 		r = Rect2(box.position, Vector2(2, 2))
 	var at := r.position.floor()

@@ -31,6 +31,7 @@ const GlobalColors = preload("res://script_gdscript/shapes/global_colors.gd")
 const _PageFields = preload("res://script_gdscript/text/page_fields.gd")
 const _BlendModes = preload("res://script_gdscript/shapes/blend_modes.gd")
 const _Blend = preload("res://script_gdscript/shapes/blend.gd")
+const BrushRenderS = preload("res://script_gdscript/shapes/brush_stroke_render.gd")
 const _VectorLight = preload("res://script_gdscript/shapes/vector_light.gd")
 const _AutoLayout = preload("res://script_gdscript/shapes/auto_layout.gd")
 
@@ -886,7 +887,9 @@ static func _vtc_compress_write(job: Dictionary) -> void:
 	var chunks: Array = job["chunks"]
 	for i in arts.size():
 		var part: Array = chunks[i]
+		_part_resolve(part)
 		var bytes: PackedByteArray = part[0] if bool(part[2]) else (part[0] as PackedByteArray).compress(_COMP)
+		part[0] = PackedByteArray()
 		comp_chunks.append(bytes)
 		var h: Dictionary = (arts[i] as Dictionary).duplicate()
 		h["off"] = off
@@ -1012,6 +1015,7 @@ static func _artboard_chunk_compressed(ab: ArtboardEditor) -> Array:
 	var part := _artboard_chunk_parts(ab)
 	if part.is_empty():
 		return []
+	_part_resolve(part)
 	return [part[0] if bool(part[2]) else (part[0] as PackedByteArray).compress(_COMP), part[1]]
 
 ## [bytes, tamaño sin comprimir, ya_comprimido] del chunk de una página.
@@ -1038,8 +1042,59 @@ static func _artboard_chunk_parts(ab: ArtboardEditor) -> Array:
 		return [rawj, rawj.size(), false]
 	else:
 		elements = serialize_elements(ab)
-	var raw := JSON.stringify(elements).to_utf8_buffer()
-	return [raw, raw.size(), false]
+	return _json_part(elements)
+
+## JSON de una página con las letras de pincel (`brush_obj`, decenas de KB)
+## convertidas UNA vez aunque las usen 500 clones (antes 3 s de parón en cada
+## autoguardado). El texto se completa en _part_resolve, en otro hilo si lo hay;
+## el resultado es el mismo que JSON.stringify(elements).
+static func _json_part(elements: Array) -> Array:
+	var mark := "@@bo%d_%d:" % [randi(), Time.get_ticks_usec()]
+	var seen := {}    # tamaño del diccionario y su hash → [[dic, índice]…]
+	var texts: Array = []
+	var js := JSON.stringify(_strip_brush(elements, mark, seen, texts))
+	return [PackedByteArray(), 0, false, js, texts, mark]
+
+static func _strip_brush(elements: Array, mark: String, seen: Dictionary, texts: Array) -> Array:
+	var out: Array = []
+	for e in elements:
+		if not (e is Dictionary) or not (e.has("brush_obj") or e.has("children")):
+			out.append(e)
+			continue
+		var d: Dictionary = (e as Dictionary).duplicate()   # la original no se toca
+		if d.get("children") is Array:
+			d["children"] = _strip_brush(d["children"], mark, seen, texts)
+		var bo = d.get("brush_obj")
+		if bo is Dictionary and not (bo as Dictionary).is_empty():
+			var k: int = BrushRenderS._obj_hash(bo)
+			var at := -1
+			for p in seen.get(k, []):
+				if is_same(p[0], bo) or p[0] == bo:
+					at = p[1]
+					break
+			if at < 0:
+				at = texts.size()
+				texts.append(JSON.stringify(bo))
+				if not seen.has(k):
+					seen[k] = []
+				seen[k].append([bo, at])
+			d["brush_obj"] = mark + str(at)
+		out.append(d)
+	return out
+
+## Completa el texto de _json_part (sin nodos: vale en cualquier hilo).
+static func _part_resolve(part: Array) -> void:
+	if part.size() < 6:
+		return
+	var bits: PackedStringArray = (part[3] as String).split("\"" + String(part[5]))
+	var out := PackedStringArray([bits[0]])
+	for i in range(1, bits.size()):
+		var q := bits[i].find("\"")
+		out.append(part[4][int(bits[i].left(q))])
+		out.append(bits[i].substr(q + 1))
+	part[0] = "".join(out).to_utf8_buffer()
+	part[1] = (part[0] as PackedByteArray).size()
+	part.resize(3)
 
 ## Como serialize_elements pero ya en texto JSON: los LOTES aportan su trozo
 ## de JSON guardado tal cual (500 000 figuras: sin convertir una a una).

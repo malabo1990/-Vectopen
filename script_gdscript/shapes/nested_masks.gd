@@ -45,8 +45,25 @@ static func refresh_under(root: Node, vp: Viewport = null) -> int:
 		vp = root.get_viewport()
 	if vp:
 		vp.canvas_cull_mask = vp.canvas_cull_mask & ~HIDE_BIT
+	var n := _pass(root.find_children("*", "CanvasItem", true, false))
+	# el borde de cada máscara, encima de su contenido recortado
+	_MaskStroke.refresh_under(root)
+	return n
+
+const _MaskStroke = preload("res://script_gdscript/shapes/mask_stroke.gd")
+const _Turnos = preload("res://script_gdscript/utils/turnos.gd")
+
+## Un objeto de la página con todo lo que lleva dentro.
+static func _refresh_one(o: Node) -> void:
+	var all: Array = [o] if o is CanvasItem else []
+	all.append_array(o.find_children("*", "CanvasItem", true, false))
+	if _pass(all) > 0:   # hay copias nuevas
+		all = ([o] if o is CanvasItem else []) + o.find_children("*", "CanvasItem", true, false)
+	_MaskStroke.refresh_nodes(all)
+
+static func _pass(nodes: Array) -> int:
 	var n := 0
-	for m in root.find_children("*", "CanvasItem", true, false):
+	for m in nodes:
 		if String(m.name).begins_with(BAKE) or m.get_parent() is SubViewport and String(m.get_parent().name).begins_with(BAKE):
 			continue
 		var bake: Node = m.get_parent().get_node_or_null(BAKE + "_" + str(m.get_instance_id())) if m.get_parent() else null
@@ -56,8 +73,6 @@ static func refresh_under(root: Node, vp: Viewport = null) -> int:
 		elif bake:
 			bake.queue_free()
 			_set_layer(m, 1)
-	# el borde de cada máscara, encima de su contenido recortado
-	load("res://script_gdscript/shapes/mask_stroke.gd").refresh_under(root)
 	return n
 
 static func _sig(m: Node2D) -> int:
@@ -129,5 +144,10 @@ static func on_history_step(tree: SceneTree) -> void:
 	_scheduled = true
 	(func() -> void:
 		_scheduled = false
+		var all: Array = []
 		for ab in tree.get_nodes_in_group("artboards"):
-			refresh_under(ab)).call_deferred()
+			var vp: Viewport = ab.get_viewport()
+			if vp:
+				vp.canvas_cull_mask = vp.canvas_cull_mask & ~HIDE_BIT
+			all.append_array(ab.get_children())
+		_Turnos.run(&"masks", all, _refresh_one)).call_deferred()

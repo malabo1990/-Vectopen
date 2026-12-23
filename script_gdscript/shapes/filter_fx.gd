@@ -270,6 +270,9 @@ func _notification(what: int) -> void:
 	match what:
 		NOTIFICATION_ENTER_TREE:
 			shape = get_parent() as Node2D
+			for c in get_children():   # restos en una copia
+				if String(c.name).begins_with("FilterOffscreen"):
+					c.queue_free()
 			# Al re-entrar (reordenar en capas, agrupar…) Godot ya volvió a
 			# colgar el canvas item del objeto de su padre: se reinstala.
 			_install()
@@ -277,11 +280,37 @@ func _notification(what: int) -> void:
 		NOTIFICATION_EXIT_TREE:
 			uninstall()
 
+## Dormido: al objeto lo sustituye su imagen (object_snapshots.gd). Suelta sus
+## grupos e imágenes de la GPU hasta que se vuelve a dibujar de verdad.
+var _asleep := false
+
+func set_asleep(on: bool) -> void:
+	if _asleep == on:
+		return
+	_asleep = on
+	set_process(not on)
+	if on:
+		uninstall()
+	else:
+		_install()
+		refresh(true)
+
 func _process(_dt: float) -> void:
 	_tick += 1
+	if _waiting:
+		_install()
+		if _waiting:
+			return
+		refresh(true)
 	if is_instance_valid(shape) and _host.is_valid():
-		if _tick % 8 == 0:
+		# recién puesto (abrir, pegar, copia para una imagen), enseguida: sus hijos
+		# y su máscara llegan después que él
+		if _tick % 8 == 0 or (_clip_dirty and _tick < 5):
 			_outer_need = _inside_group()
+			if _clip_dirty:
+				_clip_dirty = false
+				_clip_inside = _find_clip_inside()
+				_box_dirty = true
 		if (_inner != null) != (_filtering() and (_is_clip(shape) or _clip_inside)) or (_outer != null) != (_filtering() and _outer_need):
 			_layout()
 			_l2s = NO_XF
@@ -324,9 +353,7 @@ func _find_clip_inside() -> bool:
 
 ## Tras cada paso del historial: ¿ha entrado o salido una máscara del grupo?
 func _on_history(_a = null, _b = null, _c = null, _d = null) -> void:
-	if is_instance_valid(shape):
-		_clip_inside = _find_clip_inside()
-		_box_dirty = true
+	_clip_dirty = true   # se mira en su turno: aquí, una vez por filtro y paso
 
 func _guest_nodes() -> Array:
 	var id := str(shape.get_instance_id())
@@ -356,7 +383,7 @@ func _drop_inner() -> void:
 func _visible_box() -> Rect2:
 	var out := Rect2()
 	if _clip_inside and not _is_clip(shape):
-		return out   # grupo: toda la pantalla
+		return _tree_box(shape)
 	var sr := shape.get_node_or_null("StrokeRender")
 	if sr:
 		out = sr.visual_bounds()
@@ -374,12 +401,35 @@ func _visible_box() -> Rect2:
 		w = dl.stroke_width()
 	return out.grow((float(w) if w is float or w is int else 0.0) + load("res://script_gdscript/system/export_raster.gd")._margin(shape) + 2.0)
 
+## Caja de un grupo: la unión de lo que hay dentro. Rect2() = no se sabe (algo
+## aún sin calcular): toda la pantalla. Antes un grupo reservaba siempre la
+## pantalla entera: 16 clones con filtro ocupaban 3 GB de memoria gráfica.
+func _tree_box(g: Node2D) -> Rect2:
+	var out := Rect2()
+	for c in g.get_children():
+		if not (c is Node2D) or not (c as Node2D).visible or String(c.name).begins_with("_MaskStroke") or String(c.name).begins_with("_TextFx"):
+			continue
+		var b := Rect2()
+		var sr := c.get_node_or_null("StrokeRender")
+		if sr:
+			b = sr.visual_bounds()
+		elif String(c.get_meta("shape_type", "")) == "group":
+			b = _tree_box(c)
+		elif c.get_node_or_null("DisplayLabel") == null and c.has_method("get_rect"):
+			b = c.get_rect()
+		if not b.has_area():
+			return Rect2()
+		var w = c.get("stroke_width")
+		b = c.get_transform() * b.grow((float(w) if w is float or w is int else 0.0) + load("res://script_gdscript/system/export_raster.gd")._margin(c) + 2.0)
+		out = b if not out.has_area() else out.merge(b)
+	return out
+
 func _place_off(v: Viewport) -> void:
 	if _inner == null and _outer == null:
 		return
 	if _inner:
 		_sync_guests()
-	if _box_dirty or shape is Line2D or _text_polys_changed():
+	if _box_dirty or shape is Line2D or _text_polys_changed() or (_clip_inside and (not _box.has_area() or _tick < 8 or _tick % 8 == 0)):
 		_box_dirty = false
 		_box = _visible_box()
 	var fin := v.get_final_transform() * shape.get_global_transform_with_canvas()
@@ -399,7 +449,7 @@ func _place_off(v: Viewport) -> void:
 		_l2s = NO_XF   # el filtro mide en los píxeles de SU imagen
 
 func refresh(force: bool) -> void:
-	if not is_instance_valid(shape) or not shape.is_inside_tree():
+	if _asleep or not is_instance_valid(shape) or not shape.is_inside_tree():
 		return
 	if force:
 		_outer_need = _inside_group()
@@ -481,9 +531,27 @@ func _parent_rid() -> RID:
 		return (p as CanvasItem).get_canvas_item()
 	return shape.get_canvas()
 
+## Muchos a la vez (pegar o clonar 500 objetos con filtro): unos pocos por
+## fotograma; casi siempre su imagen compartida llega antes y no hacen falta.
+static var _inst_frame := -1
+static var _inst_n := 0
+static var editor_view: Viewport = null   # lo pone object_snapshots.gd
+var _waiting := false
+var _clip_dirty := true
+
 func _install() -> void:
-	if _host.is_valid() or not is_instance_valid(shape) or not shape.is_inside_tree():
+	if _asleep or _host.is_valid() or not is_instance_valid(shape) or not shape.is_inside_tree():
 		return
+	if editor_view != null and shape.get_viewport() == editor_view:
+		var fr := Engine.get_process_frames()
+		if fr != _inst_frame:
+			_inst_frame = fr
+			_inst_n = 0
+		_inst_n += 1
+		if _inst_n > 12:
+			_waiting = true
+			return
+	_waiting = false
 	_host = RenderingServer.canvas_item_create()
 	RenderingServer.canvas_item_set_parent(_host, _parent_rid())
 	_idx = shape.get_index()

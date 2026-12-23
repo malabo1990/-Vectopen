@@ -30,6 +30,8 @@ const DEFAULTS := {"mode": "steps", "steps": 5, "spacing": 40.0, "orient": false
 	"shadow": false, "shadow_color": "#0f172a", "shadow_opacity": 0.45,
 	"shadow_x": 18.0, "shadow_y": 24.0, "shadow_blur": 16.0}
 const EASES := ["linear", "in", "out", "inout", "smooth"]
+const _OB = preload("res://script_gdscript/shapes/object_brush.gd")
+const _BR = preload("res://script_gdscript/shapes/brush_stroke_render.gd")
 const _PathFx = preload("res://script_gdscript/shapes/path_fx.gd")
 ## (0.3) Parámetros activos durante rebuild (color perceptual…).
 static var _perceptual := true
@@ -608,7 +610,12 @@ static func signature(g: Node2D) -> int:
 		if n == null:
 			parts.append(0)
 			continue
-		parts.append(outline(n))
+		if _OB.is_linked(n):
+			# su forma sale de estos datos: calcular el contorno de todas las
+			# letras en cada paso del historial costaba ~1 ms por fusión
+			parts.append([(n as Line2D).points, n.transform, _BR.shape_fx_key(n)])
+		else:
+			parts.append(outline(n))
 		if _is_group(n):
 			parts.append(n.transform)
 			for c in _group_parts(n):
@@ -616,7 +623,7 @@ static func signature(g: Node2D) -> int:
 		for k in ["fill_color", "stroke_color", "stroke_width"]:
 			parts.append(n.get(k))
 		if n is Line2D:
-			parts.append([(n as Line2D).width, (n as Line2D).default_color, hash(n.get_meta("brush_obj", {})) if n.has_meta("brush_ref") else 0])
+			parts.append([(n as Line2D).width, (n as Line2D).default_color, _BR._obj_hash(n.get_meta("brush_obj", {})) if n.has_meta("brush_ref") else 0])
 		if _is_text(n):
 			parts.append([n.get_meta("text", ""), n.get_meta("font_size", 0), n.get_meta("fill_color") if n.has_meta("fill_color") else 0, n.position, n.rotation, n.get_meta("text_color", 0), n.get_meta("font_weight", 0), n.get_meta("font_family", ""), n.get_meta("stroke_width", 0), n.get_meta("stroke_color", 0), n.get_meta("runs", [])])
 		if _has_grad(n):
@@ -627,12 +634,21 @@ static func signature(g: Node2D) -> int:
 		if n.has_method("is_mannequin"):
 			parts.append(n.get_state() if n.has_method("get_state") else 0)
 			parts.append(n.mannequin)
-	return hash(var_to_str(parts))
+	return hash(parts)
 
 ## Rehace los intermedios (sin historial).
 static func rebuild(g: Node2D) -> void:
 	if not is_instance_valid(g):
 		return
+	_rebuild(g)
+	if g.has_meta(&"_ln_vol"):   # ya no hace falta (sin pasos, otra cara…)
+		var c = g.get_meta(&"_ln_vol")
+		g.remove_meta(&"_ln_vol")
+		if is_instance_valid(c):
+			g.remove_child(c)
+			c.queue_free()
+
+static func _rebuild(g: Node2D) -> void:
 	for c in g.get_children():
 		if c.has_meta(STEP_META):
 			if c.has_meta(&"_blend_shadow") and not g.has_meta(&"_shadow_reuse"):
@@ -647,6 +663,9 @@ static func rebuild(g: Node2D) -> void:
 				var pool: Array = g.get_meta(&"_txt_pool", [])
 				pool.append(c)
 				g.set_meta(&"_txt_pool", pool)
+				continue
+			if c.has_meta(_OB.TINT):   # volumen del texto en curva: se reutiliza
+				g.set_meta(&"_ln_vol", c)
 				continue
 			g.remove_child(c)
 			c.queue_free()
@@ -992,6 +1011,8 @@ static func _rebuild_single(g: Node2D, A: Node2D, P: Dictionary, spine: PackedVe
 		for i in range(1, n + 1):
 			indices.append(i)
 
+	var linked := _OB.is_linked(A)
+	var vol: Array = []
 	# Pasos reutilizados: casi siempre ya están en su orden; reordenar 24
 	# nodos en cada movimiento del ratón costaba ~4 ms. Se comprueba al final.
 	var placed: Array = []
@@ -1016,6 +1037,9 @@ static func _rebuild_single(g: Node2D, A: Node2D, P: Dictionary, spine: PackedVe
 			node = _text_single_step(A, step_xf, lt, use_col, end_col, end_op, txt_tpl, txt_pool, txt_fill, txt_stroke)
 		elif is_ln:
 			var la := A as Line2D
+			if linked:   # TEXTO EN TRAZADO: todos los pasos en un solo trazo
+				vol.append([step_xf * A.transform, lt, lerpf(la.modulate.a, la.modulate.a * end_op, lt)])
+				continue
 			var ln := Line2D.new()
 			var lpts := PackedVector2Array()
 			for v in la.points:
@@ -1032,14 +1056,6 @@ static func _rebuild_single(g: Node2D, A: Node2D, P: Dictionary, spine: PackedVe
 			for mk in ["brush_style", "nib_angle", "brush_obj", "brush_texture", "brush_geo"]:
 				if la.has_meta(mk):
 					ln.set_meta(mk, la.get_meta(mk))
-			if la.has_meta("brush_ref"):
-				# TEXTO EN TRAZADO: los pasos son sus letras con el color del
-				# volumen (antes salían del color de la cara: sin relieve).
-				ln.points = la.points
-				ln.width = la.width
-				ln.transform = step_xf * A.transform
-				ln.default_color = la.default_color
-				ln.set_meta("brush_obj", _tint_brush(la.get_meta("brush_obj", {}), side_col if use_side else null, end_col if use_col else null, lt))
 			node = ln
 		elif ra.size() >= 2:
 			var pts := PackedVector2Array()
@@ -1076,7 +1092,9 @@ static func _rebuild_single(g: Node2D, A: Node2D, P: Dictionary, spine: PackedVe
 			g.add_child(node)
 		placed.append(node)
 		if node is Line2D and node.has_meta("brush_style"):
-			load("res://script_gdscript/shapes/brush_stroke_render.gd").attach(node)
+			_BR.attach(node)
+	if not vol.is_empty():
+		placed.append(_volume(g, A as Line2D, {"base": side_col if use_side else null, "end": end_col if use_col else null, "steps": vol}))
 	# Orden final: pasos del más lejano al más cercano y la cara ENCIMA
 	# (front_on_top) o la cara debajo y luego los pasos. Solo se reordena si
 	# hace falta. (Ojo: move_child(n, índice_de_A) con n ANTES de A lo deja
@@ -1101,15 +1119,44 @@ static func _rebuild_single(g: Node2D, A: Node2D, P: Dictionary, spine: PackedVe
 		_add_single_shadow(g, ra, n, P, ca, cb, end_sc, end_rot, ease_mode, orient, spine, scum)
 
 ## Copia de los datos del pincel con los colores mezclados.
+## El trazo único del volumen de un texto en curva (object_brush.gd, TINT).
+static func _volume(g: Node2D, la: Line2D, tint: Dictionary) -> Line2D:
+	var ln: Line2D = null
+	if g.has_meta(&"_ln_vol"):
+		ln = g.get_meta(&"_ln_vol")
+		g.remove_meta(&"_ln_vol")
+	if not is_instance_valid(ln):
+		ln = Line2D.new()
+		ln.name = "Volumen"
+	if ln.points != la.points:
+		ln.points = la.points
+	ln.width = la.width
+	ln.default_color = la.default_color
+	ln.set_meta("brush_style", "object")
+	ln.set_meta(_OB.TINT, tint)
+	# los efectos de forma (Onda…) también dan forma al volumen
+	var sfx: Array = _BR.shape_fx(la)
+	if not sfx.is_empty():
+		ln.set_meta("effects", sfx.duplicate(true))
+	elif ln.has_meta("effects"):
+		ln.remove_meta("effects")
+	_mark_step(ln, 0)
+	if ln.get_parent() != g:
+		g.add_child(ln)
+	_BR.attach(ln)
+	return ln
+
+static func tint_col(c: Color, base: Variant, end: Variant, t: float) -> Color:
+	if base is Color:
+		c = Color(base.r, base.g, base.b, c.a)
+	return mix_col(c, end, t) if end is Color else c
+
 static func _tint_brush(bo: Dictionary, base: Variant, end: Variant, t: float) -> Dictionary:
 	var OB = load("res://script_gdscript/shapes/object_brush.gd")
 	var src: Array = OB.from_data(bo.get("src", []))
 	for obj in src:
 		for pc in obj:
-			var c: Color = pc["col"]
-			if base is Color:
-				c = Color(base.r, base.g, base.b, c.a)
-			pc["col"] = mix_col(c, end, t) if end is Color else c
+			pc["col"] = tint_col(pc["col"], base, end, t)
 	var out := bo.duplicate()
 	out["src"] = OB.to_data(src)
 	return out
@@ -1679,12 +1726,50 @@ static func expand(g: Node2D) -> void:
 		for m in [STEP_META, END_META, SPINE_META, &"_vectopen_internal"]:
 			if c.has_meta(m):
 				marks.append([c, m, c.get_meta(m)])
+	# volumen del texto en curva: se separa en un trazo por paso, cada uno con
+	# sus propias letras
+	var own: Array = []
+	for c in g.get_children():
+		if not c.has_meta(_OB.TINT):
+			continue
+		var f: Line2D = _OB.vol_face(c)
+		if f == null:
+			continue
+		var tn: Dictionary = c.get_meta(_OB.TINT)
+		var made: Array = []
+		for st in tn["steps"]:
+			var ln := Line2D.new()
+			ln.name = "Paso %d" % (made.size() + 1)
+			ln.points = f.points
+			ln.width = f.width
+			ln.default_color = f.default_color
+			ln.transform = st[0]
+			ln.modulate.a = st[2]
+			ln.set_meta("brush_style", "object")
+			ln.set_meta("brush_obj", _tint_brush(f.get_meta("brush_obj", {}), tn["base"], tn["end"], st[1]))
+			if c.has_meta("effects"):
+				ln.set_meta("effects", (c.get_meta("effects") as Array).duplicate(true))
+			made.append(ln)
+		own.append([c, made])
 	_commit("Fusión · expandir", func() -> void:
+		for o in own:
+			var at: int = o[0].get_index()
+			g.remove_child(o[0])
+			for i in o[1].size():
+				g.add_child(o[1][i])
+				g.move_child(o[1][i], at + i)
+				_BR.attach(o[1][i])
 		for mk in marks:
 			if is_instance_valid(mk[0]):
 				mk[0].remove_meta(mk[1])
 		g.remove_meta(META)
 		g.remove_from_group(GROUP), func() -> void:
+		for o in own:
+			var at: int = o[1][0].get_index()
+			for ln in o[1]:
+				g.remove_child(ln)
+			g.add_child(o[0])
+			g.move_child(o[0], at)
 		for mk in marks:
 			if is_instance_valid(mk[0]):
 				mk[0].set_meta(mk[1], mk[2])
@@ -1865,7 +1950,7 @@ static func on_history_step() -> void:
 		_scheduled = true
 		(func() -> void:
 			_scheduled = false
-			sync_now()).call_deferred()
+			_Turnos.run(&"blend", _tree().get_nodes_in_group(GROUP), _sync_one)).call_deferred()
 
 ## Al escribir en un texto que es clave de una fusión (la cara del 3D
 ## falso): rehacerla EN VIVO, agrupando las teclas (espera `delay`). Antes el
@@ -1882,19 +1967,28 @@ static func sync_soon(n: Node, delay := 0.15) -> void:
 static func sync_now() -> int:
 	if _tree() == null:
 		return 0
-	_busy = true
 	var n := 0
 	for g in _tree().get_nodes_in_group(GROUP):
-		if not is_blend(g):
-			continue
-		if int(g.get_meta("_blend_sig", 0)) == -1:
-			g.set_meta("_blend_sig", signature(g))   # recién abierta: ya trae sus pasos
-			continue
-		if int(g.get_meta("_blend_sig", 0)) != signature(g):
-			rebuild(g)
-			n += 1
-	_busy = false
+		n += int(_sync_one(g))
 	return n
+
+const _Turnos = preload("res://script_gdscript/utils/turnos.gd")
+
+## Rehace UNA fusión si cambió lo que la define.
+static func _sync_one(g: Node) -> bool:
+	if not is_blend(g):
+		return false
+	var old := int(g.get_meta("_blend_sig", 0))
+	var now := signature(g)
+	if old == -1:
+		g.set_meta("_blend_sig", now)   # recién abierta: ya trae sus pasos
+		return false
+	if old == now:
+		return false
+	_busy = true
+	rebuild(g)
+	_busy = false
+	return true
 
 ## Al abrir un documento: los grupos con meta "blend" vuelven al grupo de
 ## sincronización (los intermedios ya vienen guardados).

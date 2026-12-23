@@ -103,7 +103,7 @@ func _start(page: Node2D, z: float) -> void:
 	vp.transparent_bg = true
 	# lo mismo que ve la vista principal (sin las texturas de caché ni el
 	# contenido que las máscaras anidadas esconden con su HIDE_BIT)
-	vp.canvas_cull_mask = 0xFFFFF & ~SPRITE_BIT & ~load("res://script_gdscript/shapes/nested_masks.gd").HIDE_BIT
+	vp.canvas_cull_mask = 0xFFFFF & ~SPRITE_BIT & ~load("res://script_gdscript/shapes/nested_masks.gd").HIDE_BIT & ~load("res://script_gdscript/canvas/object_snapshots.gd").HIDE_BIT
 	vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	add_child(vp)
 	var sp := Sprite2D.new()

@@ -125,6 +125,11 @@ func _ready() -> void:
 	var ps: Node2D = load("res://script_gdscript/canvas/page_snapshots.gd").new()
 	ps.canvas = self
 	add_child.call_deferred(ps)
+	# Objetos pesados y sus clones: una imagen compartida
+	var old_os := get_node_or_null("ObjectSnapshots")
+	if old_os:
+		old_os.queue_free()
+	add_child.call_deferred(load("res://script_gdscript/canvas/object_snapshots.gd").new())
 	_drag_cursor = load("res://script_gdscript/tools/move/drag_cursor.gd").new()
 	_drag_cursor.canvas = self
 	get_tree().root.add_child.call_deferred(_drag_cursor)

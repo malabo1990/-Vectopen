@@ -49,6 +49,19 @@ static func target(selected: Array) -> Node2D:
 		return n as Node2D
 	return null
 
+## Centro de un extremo, en el espacio de la fusión. Un texto en curva, el de
+## sus LETRAS (antes el de la curva: los tiradores quedaban lejos del texto).
+static func _center(n: Node2D) -> Vector2:
+	if ObjectBrushB.is_linked(n):
+		var r = n.get_node_or_null("StrokeRender")
+		var b: Rect2 = r.visual_bounds() if r and r.has_method("visual_bounds") else Rect2()
+		if b.has_area():
+			return n.transform * b.get_center()
+	var o := BlendScript.outline(n)
+	return BlendScript._centroid(o) if o.size() >= 2 else n.position
+
+const ObjectBrushB = preload("res://script_gdscript/shapes/object_brush.gd")
+
 static func layout(g: Node2D, zoom: float) -> Dictionary:
 	if not is_instance_valid(g) or not BlendScript.is_blend(g):
 		return {}
@@ -59,15 +72,13 @@ static func layout(g: Node2D, zoom: float) -> Dictionary:
 	var single := bool(p.get("single", false))
 	var xf := g.get_global_transform()
 	var a_n: Node2D = k[0]
-	var ra := BlendScript.outline(a_n)
-	var ca_l := BlendScript._centroid(ra) if ra.size() >= 2 else a_n.position
+	var ca_l := _center(a_n)
 	var cb_l: Vector2
 	if single:
 		cb_l = ca_l + Vector2(float(p.get("offset_x", 36.0)), float(p.get("offset_y", 36.0)))
 	elif k.size() >= 2:
 		var b_n: Node2D = k[-1]
-		var rb := BlendScript.outline(b_n)
-		cb_l = BlendScript._centroid(rb) if rb.size() >= 2 else b_n.position
+		cb_l = _center(b_n)
 	else:
 		return {}
 

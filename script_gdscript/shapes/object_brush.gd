@@ -186,6 +186,11 @@ static func _collect_text(node: Node, xf: Transform2D, pieces: Array) -> bool:
 static func _collect_brush_stroke(l: Line2D, xf: Transform2D, pieces: Array) -> void:
 	if l.points.size() < 1:
 		return
+	if l.has_meta(TINT):
+		for s in vol_pieces(l):
+			for p in s["pcs"]:
+				pieces.append({"pts": xf * (s["xf"] as Transform2D) * (p["pts"] as PackedVector2Array), "col": p["col"]})
+		return
 	var R = load("res://script_gdscript/shapes/brush_stroke_render.gd")
 	var SG = load("res://script_gdscript/shapes/stroke_geom.gd")
 	var ax: Array = R.centerline(l)
@@ -254,12 +259,46 @@ static func path_points(path: Node, into: Node2D, rel: Variant = null) -> Packed
 ## oculto (el texto de un texto en trazado se oculta).
 static func source_of(node: Node, into: Node2D) -> Dictionary:
 	var pieces: Array = []
-	_collect(node, pieces, true)
+	# Un texto se lee SIN su posición en la página (da igual: se centra): lejos
+	# del origen el redondeo cambiaba las letras y dos clones no eran iguales.
+	var gx: Transform2D = (node as CanvasItem).get_global_transform() if node is CanvasItem else Transform2D()
+	if not (String(node.get_meta("shape_type", "")).begins_with("text") and _collect_text(node, Transform2D(gx.x, gx.y, Vector2.ZERO), pieces)):
+		pieces = []
+		_collect(node, pieces, true)
 	if pieces.is_empty():
 		return {}
 	var inv := into.get_global_transform().affine_inverse()
 	var r := _obj_rect(pieces.map(func(pc): return {"pts": inv * (pc["pts"] as PackedVector2Array), "col": pc["col"]}))
 	return {"src": [_normalize(pieces)], "height": maxf(r.size.y, 0.01)}
+
+## VOLUMEN 3D de un texto en curva: UN solo trazo que pinta todos los pasos
+## (antes, 61 trazos con sus 61 copias de las letras: 122 nodos y 52 MB por
+## fusión). Meta: {base: color del lateral, end: color final,
+## steps: [[Transform2D, t, opacidad], …]}. Las letras son las de la cara.
+const TINT := &"_vol_tint"
+
+static func vol_face(l: Node) -> Line2D:
+	if l.get_parent():
+		for c in l.get_parent().get_children():
+			if c is Line2D and c.has_meta("_blend_end"):
+				return c
+	return null
+
+## Piezas de cada paso: [{xf, op, pcs: [{pts, col}]}], en el espacio del volumen.
+static func vol_pieces(l: Line2D) -> Array:
+	var f := vol_face(l)
+	if f == null:
+		return []
+	var B = load("res://script_gdscript/shapes/blend.gd")
+	var bo: Dictionary = f.get_meta("brush_obj", {})
+	var tint: Dictionary = l.get_meta(TINT)
+	var ax: Array = load("res://script_gdscript/shapes/brush_stroke_render.gd").centerline(l)
+	var pcs := outlines(ax[0], ax[1], from_data(bo.get("src", [])), bo.get("params", {}))
+	var out: Array = []
+	for s in tint["steps"]:
+		out.append({"xf": s[0], "op": s[2], "pcs": pcs.map(func(p) -> Dictionary:
+			return {"pts": p["pts"], "col": B.tint_col(p["col"], tint["base"], tint["end"], s[1])})})
+	return out
 
 ## ¿Es un texto en trazado (un trazo enlazado a su texto)?
 static func is_linked(n) -> bool:
@@ -411,7 +450,15 @@ static func own_copies(orig: Node, clone: Node) -> void:
 	var list: Array = [orig] if is_linked(orig) else orig.find_children("*", "Line2D", true, false).filter(is_linked)
 	for o in list:
 		var c: Node = clone if o == orig else clone.get_node_or_null(orig.get_path_to(o))
-		if c != null and o.get_parent() != null and not o.has_node(OWN):
+		if c == null:
+			continue
+		# la copia ya trae las letras exactas: no hace falta releer su texto
+		if o.has_meta("brush_obj"):
+			c.set_meta("brush_obj", o.get_meta("brush_obj"))
+		var r = c.get_node_or_null("StrokeRender")
+		if r:
+			r.fresh_copy = true
+		if o.get_parent() != null and not o.has_node(OWN):
 			embed(o, c, orig)
 
 ## Copia el texto de `o` dentro de `c` (copia de `o`). `whole`: lo copiado; si
@@ -471,6 +518,10 @@ static func refresh_ref(line: Line2D, with_source: bool = true) -> bool:
 	var pts := path_points(path_node, line, ref_rel(line)) if path_node != null else line.points
 	if pts.size() < 2:
 		return false
+	# solo redondeo (la misma curva vista desde el sitio de un clon): no es un
+	# cambio, y así todos los clones comparten la misma forma
+	if _same_curve(line.points, pts):
+		pts = line.points
 	if not with_source:
 		# solo se movió / cambió la curva: recolocar, sin releer las letras
 		if line.points == pts:
@@ -485,6 +536,14 @@ static func refresh_ref(line: Line2D, with_source: bool = true) -> bool:
 	line.set_meta("brush_obj", bo)
 	line.width = float(so["height"])
 	line.points = pts
+	return true
+
+static func _same_curve(a: PackedVector2Array, b: PackedVector2Array) -> bool:
+	if a.size() != b.size():
+		return false
+	for i in a.size():
+		if absf(a[i].x - b[i].x) > 0.004 or absf(a[i].y - b[i].y) > 0.004:
+			return false
 	return true
 
 ## Cada objeto normalizado (centro 0,0 y lado mayor 1).

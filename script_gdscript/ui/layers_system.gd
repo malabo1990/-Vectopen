@@ -1149,6 +1149,7 @@ func sincronizar_arbol_completo() -> void:
 		return
 
 	_bloquear_sincronizacion = true
+	_arbol_pendiente = false
 	layer_tree.clear()
 	_node_to_item_map.clear()
 	_pending_changes.clear()
@@ -1391,11 +1392,10 @@ func _obtener_rect_global(node: Node2D) -> Rect2:
 	if node is Line2D:
 		if node.points.is_empty():
 			return Rect2(node.global_position - Vector2(1, 1), Vector2(2, 2))
-		var p0 := node.to_global(node.points[0])
-		var min_p := p0
-		var max_p := p0
-		for pt in node.points:
-			var gp := node.to_global(pt)
+		var pts: PackedVector2Array = node.get_global_transform() * node.points
+		var min_p := pts[0]
+		var max_p := pts[0]
+		for gp in pts:
 			min_p.x = minf(min_p.x, gp.x)
 			min_p.y = minf(min_p.y, gp.y)
 			max_p.x = maxf(max_p.x, gp.x)
@@ -2361,8 +2361,42 @@ func _seleccionar_solo(nodo: Node) -> void:
 ## (agrupar / desagrupar / duplicar / eliminar / orden Z). Diferido para
 ## coalescer varias señales de la misma acción.
 func _marcar_arbol_sucio() -> void:
-	if not _bloquear_sincronizacion:
-		sincronizar_arbol_completo.call_deferred()
+	# UNA reconstrucción por fotograma, se pida las veces que se pida (clonar 25
+	# textos en curva rehacía el panel entero 25 veces: 0,8 s).
+	if _arbol_pendiente:
+		return
+	_arbol_pendiente = true
+	(func() -> void:
+		if _arbol_pendiente:
+			_arbol_pendiente = false
+			sincronizar_arbol_completo()).call_deferred()
+
+var _arbol_pendiente := false
+
+## Un texto en curva entra o sale: solo importa si su texto original está fuera
+## (gana o pierde su fila). El de un clon va dentro y nunca tiene fila.
+func _original_cambia(linea: Node) -> bool:
+	return not linea.has_node(NodePath(_ObjBrush.OWN))
+
+## ¿La capa espera, sin fila, en «Mostrar N más…» o en un grupo cerrado?
+func _espera_fila(nodo: Node) -> bool:
+	var a := nodo
+	while a.get_parent() and not _node_to_item_map.has(a.get_parent()):
+		a = a.get_parent()
+	if a.get_parent() == null:
+		return false
+	var it: TreeItem = _node_to_item_map[a.get_parent()]
+	if not is_instance_valid(it):
+		return false
+	if _es_perezoso(it):
+		return true
+	var n := it.get_child_count()
+	var last := it.get_child(n - 1) if n > 0 else null
+	if last == null or str(last.get_metadata(0)) != "more":
+		return false
+	if last.has_meta("more_set"):
+		return (last.get_meta("more_set") as Dictionary).has(a)
+	return (last.get_meta("more_nodes", []) as Array).has(a)
 
 ## Espacio sobre la fila enfocada → alterna visibilidad con undo.
 func _on_key_toggle_visibility(item: TreeItem) -> void:
@@ -2409,7 +2443,7 @@ func _on_layer_tree_item_edited() -> void:
 
 func _on_node_added(nodo: Node) -> void:
 	# Se dispara cuando se agrega un nodo
-	if _ObjBrush.is_linked(nodo):
+	if _ObjBrush.is_linked(nodo) and _original_cambia(nodo):
 		_marcar_arbol_sucio()   # su texto original deja de tener fila
 	if nodo is Node2D:
 		_pending_changes.append({"node": nodo, "action": "added"})
@@ -2437,7 +2471,7 @@ func _on_any_node_removed(nodo: Node) -> void:
 
 func _on_node_removed(nodo: Node) -> void:
 	# Se dispara cuando se quita un nodo
-	if _ObjBrush.is_linked(nodo):
+	if _ObjBrush.is_linked(nodo) and _original_cambia(nodo):
 		_marcar_arbol_sucio()
 	if nodo is Node2D:
 		# DBG-05: la entrada del mapa se quita YA (el nodo aún es válido); la
@@ -2555,7 +2589,7 @@ func _process_pending_changes() -> void:
 				else:
 					# Figura SUELTA (hija directa del contenedor) → grupo "Fuera de artboard".
 					_anadir_fila_paginada(_get_sueltos_item(), nodo, null)
-			else:
+			elif not _espera_fila(nodo):
 				# Padre no mapeado (anidamiento profundo, orden raro): una
 				# reconstrucción completa — O(N) UNA vez, no O(N) por figura.
 				necesita_full = true

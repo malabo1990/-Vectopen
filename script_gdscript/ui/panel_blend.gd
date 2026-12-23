@@ -450,10 +450,12 @@ func _summary(g: Node2D) -> String:
 	var k: Array = BlendScript.keys(g)
 	var n := 0
 	for c in g.get_children():
-		if c.has_meta(BlendScript.STEP_META) and not c.has_meta(&"_blend_shadow"):
+		if c.has_meta(&"_vol_tint"):
+			n += (c.get_meta(&"_vol_tint")["steps"] as Array).size()
+		elif c.has_meta(BlendScript.STEP_META) and not c.has_meta(&"_blend_shadow"):
 			n += 1
 	var guide := tr(" · con guía") if BlendScript.spine_of(g) != null else ""
-	return tr("%d objetos · %d pasos%s") % [k.size(), n, guide]
+	return (tr("%d objetos · %d pasos%s") if k.size() != 1 else tr("%d objeto · %d pasos%s")) % [k.size(), n, guide]
 
 ## Rendimiento (clic / soltar sobre figuras): sincronizar SOLO si el panel se
 ## ve, y como mucho UNA vez por fotograma. Antes cada cambio de selección

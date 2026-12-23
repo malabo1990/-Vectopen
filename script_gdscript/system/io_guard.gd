@@ -172,6 +172,24 @@ static func snapshot_if_unsaved(tree: SceneTree, reason: String, force := false)
 	_prune_snapshots()
 	return path
 
+## La copia automática de un documento sin nombre, escrita en otro hilo.
+static func snapshot_async(tree: SceneTree, reason: String, done: Callable) -> bool:
+	if tree == null or Time.get_ticks_msec() - _last_snapshot_ms < SNAPSHOT_MIN_GAP_MS:
+		return false
+	var canvas := tree.get_first_node_in_group("_vectopen_canvas")
+	var container: Node = canvas.get_node_or_null("ArtboardsContainer") if canvas else null
+	if container == null:
+		return false
+	DirAccess.make_dir_recursive_absolute(RECOVERY_DIR)
+	var stamp := Time.get_datetime_string_from_system().replace(":", "-").replace("T", "_")
+	var path := RECOVERY_DIR.path_join("%s_antes-de-%s.vtp" % [stamp, reason.validate_filename()])
+	var CS = load("res://scripts/canvas/canvas_serializer.gd")
+	return CS.write_vtc_async(path, container, {}, func(ok: bool) -> void:
+		if ok:
+			_last_snapshot_ms = Time.get_ticks_msec()
+			_prune_snapshots()
+		done.call(ok), false)
+
 static func _prune_snapshots() -> void:
 	var d := DirAccess.open(RECOVERY_DIR)
 	if d == null:

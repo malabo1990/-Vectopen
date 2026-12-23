@@ -69,7 +69,10 @@ static func outline(m: Node) -> PackedVector2Array:
 static func refresh_under(root: Node) -> void:
 	if root == null:
 		return
-	for m in root.find_children("*", "CanvasItem", true, false):
+	refresh_nodes(root.find_children("*", "CanvasItem", true, false))
+
+static func refresh_nodes(nodes: Array) -> void:
+	for m in nodes:
 		if String(m.name).begins_with(PREFIX):
 			var ms = m.get("mask")
 			if not is_instance_valid(ms) or not wants(ms) or ms.get_parent() != m.get_parent():

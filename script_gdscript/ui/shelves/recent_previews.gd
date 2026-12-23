@@ -255,7 +255,7 @@ func _capture_current() -> void:
 	var vp := _new_view()
 	vp.world_2d = get_viewport().world_2d
 	vp.canvas_cull_mask = 0xFFFFF & ~load("res://script_gdscript/canvas/page_snapshots.gd").SPRITE_BIT \
-		& ~load("res://script_gdscript/shapes/nested_masks.gd").HIDE_BIT
+		& ~load("res://script_gdscript/shapes/nested_masks.gd").HIDE_BIT & ~load("res://script_gdscript/canvas/object_snapshots.gd").HIDE_BIT
 	add_child(vp)
 	vp.canvas_transform = _frame(page.global_position, page.artboard_size)
 	await _shoot(vp, sm.current_path, page.artboard_size)

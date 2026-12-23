@@ -369,6 +369,11 @@ static func _brush(l: Line2D, xf: Transform2D, op: float, out: Dictionary) -> vo
 		return
 	var R = load("res://script_gdscript/shapes/brush_stroke_render.gd")
 	var SG = load("res://script_gdscript/shapes/stroke_geom.gd")
+	if l.has_meta(&"_vol_tint"):   # volumen 3D: todos sus pasos
+		for s in load("res://script_gdscript/shapes/object_brush.gd").vol_pieces(l):
+			for p in s["pcs"]:
+				out["items"].append(_item(_lines(xf * (s["xf"] as Transform2D), [p["pts"]], true), p["col"], null, 0.0, op * float(s["op"]), 0, false))
+		return
 	var ax: Array = R.centerline(l)
 	if String(l.get_meta("brush_style", "")) == "object":
 		var OB = load("res://script_gdscript/shapes/object_brush.gd")

@@ -148,6 +148,11 @@ func _collect(n: Node, xf: Transform2D, out: Array, is_root: bool) -> void:
 		else:
 			for pl in ppolys:
 				out.append([2, xf, [pl, maxf(float(n.get("stroke_width")), 1.0)], "pl%d" % (pl as PackedVector2Array).size()])
+	elif n is Line2D and n.has_meta(&"_vol_tint"):   # volumen 3D: letras de cada paso
+		var vsig := "v%d" % hash([n.get_meta(&"_vol_tint"), (n as Line2D).points, (n as Line2D).width])
+		for st in load("res://script_gdscript/shapes/object_brush.gd").vol_pieces(n):
+			for pc in st["pcs"]:
+				out.append([0, xf * (st["xf"] as Transform2D), [pc["pts"]], vsig, 0.0])
 	elif n is Line2D and n.has_meta("brush_ref"):   # texto en trazado: sus letras
 		var lsig := str(hash([n.get_meta("brush_obj", {}), (n as Line2D).points, (n as Line2D).width]))
 		for lp in load("res://script_gdscript/shapes/object_brush.gd").letter_polys(n):
