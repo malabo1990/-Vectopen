@@ -501,6 +501,11 @@ static func actions_for(ctx: Dictionary, host: Node) -> Array:
 	if ak in ["path", "area"]:
 		ids.erase("universal_text_on_path")
 		ids += ["edit_attached_text", "release_text_in_shape" if ak == "area" else "release_universal_text_on_path"]
+	elif _AttachedText.linked_to(ctx.get("target")) != null:   # su guía
+		ids.erase("universal_text_on_path")
+		ids += ["edit_attached_text", "release_text_on_path"]
+	elif String(ctx.get("kind", "")) in ["shape", "stroke"]:
+		ids.append("universal_text_on_path")
 	if "clear_guides" in ids and not CMA.has_guides(host):
 		ids.erase("clear_guides")
 	return ids.filter(func(id): return String(id).begins_with("qa_") or CMA.is_enabled(String(id), host))
@@ -508,7 +513,7 @@ static func actions_for(ctx: Dictionary, host: Node) -> Array:
 ## Nada que ya esté en la propia tarjeta (2026-12-22, petición del usuario):
 ## ni el panel de color si hay fila de color, ni el de tipografía si va dentro.
 const RULER_ACTIONS := ["toggle_rulers", "toggle_guides", "clear_guides", "ruler_settings"]
-const _TEXT_IDS := ["text_on_path", "text_in_shape", "edit_attached_text", "release_text_on_path",
+const _TEXT_IDS := ["text_on_path", "universal_text_on_path", "text_in_shape", "edit_attached_text", "release_text_on_path",
 	"release_text_in_shape", "release_universal_text_on_path"]
 const _COMBINE_IDS := ["boolean_union", "boolean_subtract", "boolean_intersect", "boolean_exclude",
 	"boolean_flatten", "boolean_release", "make_blend", "make_mask"]

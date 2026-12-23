@@ -72,7 +72,7 @@ func pair(ab, kind: String, i: int) -> void:
 	elif kind == "pincel":
 		var pts := PackedVector2Array()
 		for k in 30: pts.append(o - ab.global_position + Vector2(k * 8, sin(k * 0.25) * 25))
-		p = K.brush(pts, 6.0, "pen", Color.RED, false, "Pincel")
+		p = K.brush(pts, 22.0, "pen", Color.RED, false, "Pincel")
 	else:
 		p = K.api.add_polygon(o + Vector2(110, 20), 100.0, 6)
 	var t: Node2D = K.api.add_text(o + Vector2(0, -210), "Hola curva", 26, Color.BLUE)
@@ -123,7 +123,23 @@ func pair(ab, kind: String, i: int) -> void:
 		await type("zz")
 		await key(KEY_ESCAPE)
 	ck(kind + ": Esc lo deja como estaba", ATE.current() == null and ic._read(l, "path_text_content") == "vgr b", ic._read(l, "path_text_content"))
+	# Tocar el TRAZO junto a las letras (no las letras) también edita el texto
+	K.api.select([]); await K.frames(2)
+	var lay: Dictionary = TPH.layout(l)
+	var g: Vector2 = lay["mid"]["p"] + Vector2(lay["mid"]["n"]) * 2.0
+	await click(g, MOUSE_BUTTON_LEFT, 2)
+	ck(kind + ": doble clic en el trazo, junto a las letras, edita el texto", ATE.current() != null, K.canvas.get_current_tool()._shape_at(g))
+	if ATE.current(): await key(KEY_ESCAPE)
+	K.api.select([p]); await K.frames(3)
+	await key(KEY_ENTER)
+	ck(kind + ": Intro con el trazo elegido edita el texto", ATE.current() != null)
+	if ATE.current(): await key(KEY_ESCAPE)
 	if tag.begins_with("smart"):
+		K.api.select([p]); await K.frames(3)
+		var far: Vector2 = l.to_global(TPH._at(TPH._axis(l)[0], TPH._cum(TPH._axis(l)[0]), lay["total"] * 0.6)[0])
+		await click(far, MOUSE_BUTTON_RIGHT)
+		ck(kind + ": la tarjeta del trazo ofrece «Editar texto»", has_btn("edit_attached_text"), card().action_ids if card() else "")
+		if card(): card().close()
 		await click(on_text(l), MOUSE_BUTTON_RIGHT)
 		ck(kind + ": tarjeta del texto con «Editar texto»", has_btn("edit_attached_text") and has_btn("release_text_on_path") and card().ctx["kind"] == "path_text", card().action_ids if card() else "")
 		if kind == "Bézier": await K.shot("tarjeta_texto")
@@ -220,11 +236,25 @@ func area(ab) -> void:
 	var q = K.api.add_ellipse(o + Vector2(-300, 0), Vector2(160, 160), "Anillo")
 	await K.frames(3)
 	K.api.select([q]); ContextMenuActions.execute("universal_text_on_path", K.canvas); await K.frames(4)
-	ck("figura sola: texto en su contorno", TOP.is_path_text(q))
-	await key(KEY_ENTER)
+	var ql: Line2D = ATE.linked_to(q)
+	ck("figura sola: texto enlazado (mismos tiradores) y listo para escribir", ql != null and ATE.current() != null and not TOP.is_path_text(q) and TPH.target(K.sm.get_selected()) == ql)
 	if ATE.current():
 		await type("anillo"); await key(KEY_ENTER)
-	ck("figura sola: se edita", TOP.params(q)["text"] == "anillo", TOP.params(q)["text"])
+	ck("figura sola: se edita", ATE.source_of(ql).get_meta("text") == "anillo")
+	await undo(); await undo()
+	ck("figura sola: Ctrl+Z quita el texto entero", ATE.linked_to(q) == null and is_instance_valid(q) and q.is_inside_tree())
+	K.api.redo(); K.api.redo(); await K.frames(4)
+	# sistema antiguo: al editar pasa a los tiradores nuevos
+	var v = K.api.add_ellipse(o + Vector2(-300, -130), Vector2(110, 70), "Viejo")
+	TOP.attach(v, "viejo", {"font_size": 16, "color": "#ff0000"}); await K.frames(3)
+	K.api.select([v]); await K.frames(3)
+	await key(KEY_ENTER)
+	var vl: Line2D = ATE.linked_to(v)
+	ck("antiguo: Intro lo convierte y edita", vl != null and ATE.current() != null and not TOP.is_path_text(v) and ATE.source_of(vl).get_meta("text") == "viejo")
+	if ATE.current(): await key(KEY_ESCAPE)
+	await undo()
+	ck("antiguo: Ctrl+Z", TOP.is_path_text(v) and ATE.linked_to(v) == null)
+	TOP.attach(v, "anillo")
 	var data: Dictionary = VX.collect(ab)
 	var letras: int = data["items"].filter(func(it): return it.get("nonzero_glyphs", false)).size()
 	ck("exportar: salen las letras de los dos", letras >= 2, letras)
@@ -235,7 +265,7 @@ func area(ab) -> void:
 		if TIS.is_area_text(n) and TIS.params(n)["text"] == "hola\nmundo" and n.get_node_or_null("_TextInShapeRender") and not n.get_node("_TextInShapeRender")._lines.is_empty(): a += 1
 		if TOP.is_path_text(n) and TOP.params(n)["text"] == "anillo" and n.get_node_or_null("_TextOnPathRender") and not n.get_node("_TextOnPathRender")._glyphs.is_empty(): b += 1
 		if ATE.kind_of(n) == "linked": c += 1
-	ck("guardar y abrir conserva los tres tipos", a == 1 and b == 1 and c == 3, [a, b, c])
+	ck("guardar y abrir conserva los tres tipos", a == 1 and b == 1 and c == 4, [a, b, c])
 func _run() -> void:
 	K = load("res://test/e2e/lib/campaign_kit.gd").new(self, "user://attached_text")
 	var solo := OS.get_environment("SOLO_GESTOS")

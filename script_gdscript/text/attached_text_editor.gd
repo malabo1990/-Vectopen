@@ -16,6 +16,7 @@ const TIS = preload("res://script_gdscript/text/text_in_shape.gd")
 const TextCoreRef = preload("res://script_gdscript/text/text_core.gd")
 const ObjectBrushRef = preload("res://script_gdscript/shapes/object_brush.gd")
 const HandleUndoRef = preload("res://script_gdscript/tools/move/handle_undo.gd")
+const TPH = preload("res://script_gdscript/tools/move/text_path_handles.gd")
 const LAYER_NAME := "AttachedTextEditorLayer"
 const WIDTH := 300.0
 
@@ -41,17 +42,40 @@ static func source_of(n: Node) -> Node2D:
 	var ic := t.root.get_node_or_null("InspectorCore") if t else null
 	return ic.path_text_source(n) as Node2D if ic else null
 
-## Objeto cuyo texto se edita al hacer doble clic en `hit` con `selected`
-## elegido: el propio `hit`, o el texto enlazado si se toca su trazado guía.
-static func target_for(hit: Node2D, selected: Array) -> Node2D:
+## Texto enlazado a la guía `n` (Bézier, pincel, polígono…), o null.
+static func linked_to(n) -> Line2D:
+	if not is_instance_valid(n) or not (n is Node2D) or n.get_parent() == null:
+		return null
+	for s in n.get_parent().get_children():
+		if s is Line2D and s != n and s.visible and s.has_meta("brush_ref") \
+				and s.get_parent().get_node_or_null(NodePath(String((s.get_meta("brush_ref") as Dictionary).get("path", "")))) == n \
+				and kind_of(s) != "":
+			return s
+	return null
+
+## Lo que se edita con `n` elegido: su propio texto o el que va sobre él.
+static func editable_of(n) -> Node2D:
+	return n as Node2D if kind_of(n) != "" else linked_to(n)
+
+## Objeto cuyo texto se edita al hacer doble clic en `hit` (punto `gm`): el
+## propio `hit`, o el texto que lleva encima si se toca junto a sus letras (con
+## un trazo grueso es fácil tocar el trazo). Lejos de ellas, sus nodos.
+static func target_for(hit: Node2D, selected: Array, gm: Vector2 = Vector2.INF) -> Node2D:
 	if kind_of(hit) != "":
 		return hit
-	if selected.size() == 1 and kind_of(selected[0]) == "linked":
-		var l: Node2D = selected[0]
-		var ref: Dictionary = l.get_meta("brush_ref", {})
-		if l.get_parent() != null and l.get_parent().get_node_or_null(NodePath(String(ref.get("path", "")))) == hit:
-			return l
-	return null
+	var l := linked_to(hit)
+	if l == null or (selected.size() == 1 and selected[0] == l) or not gm.is_finite():
+		return l
+	var lay: Dictionary = TPH.layout(l)
+	if lay.is_empty():
+		return l
+	var s: float = TPH.project(l, gm)
+	var ax: PackedVector2Array = TPH._axis(l)[0]
+	var on: Vector2 = l.to_global(TPH._at(ax, TPH._cum(ax), s)[0])
+	var k := l.get_global_transform().get_scale().x
+	var reach := (l.width + ((hit as Line2D).width * 0.5 if hit is Line2D else 4.0)) * k
+	var sp: Vector2 = lay["span"]
+	return l if s >= sp.x - l.width and s <= sp.y + l.width and on.distance_to(gm) <= reach else null
 
 static func current() -> Control:
 	var t := Engine.get_main_loop() as SceneTree
@@ -60,6 +84,12 @@ static func current() -> Control:
 
 static func open_for(n: Node2D) -> bool:
 	var k := kind_of(n)
+	if k == "path":   # sistema antiguo → texto enlazado: mismos tiradores para todos
+		var CMA = load("res://script_gdscript/ui/context_menu_actions.gd")
+		var nl: Node2D = CMA.text_on_single(n)
+		if nl != null:
+			n = nl
+			k = "linked"
 	if k == "" or not n.is_inside_tree():
 		return false
 	var old := current()

@@ -349,7 +349,13 @@ func _run() -> void:
 	await K.frames(4)
 	ContextMenuActions.execute("universal_text_on_path", root)
 	await K.frames(4)
-	_check(_TOP.is_path_text(path_curve), "Texto en trazado aplicado con un clic directo sobre una curva Bézier")
+	var ATE = load("res://script_gdscript/text/attached_text_editor.gd")
+	_check(ATE.linked_to(path_curve) != null and ATE.current() != null, "Texto en trazado aplicado con un clic directo sobre una curva Bézier y listo para escribir")
+	if ATE.current(): ATE.current().finish(true)
+	K.api.undo()
+	await K.frames(4)
+	# documentos anteriores: el texto propio de la figura sigue funcionando
+	_TOP.attach(path_curve, "Texto en trazado Vectopen", {"font_size": 20, "align": "center"})
 
 	# Aplicar también al Círculo
 	_TOP.attach(circle_path, "VECTOPEN DISEÑO VECTORIAL 2026 · ", {"font_size": 16, "start_offset": 0.08, "color": "#0f172a"})

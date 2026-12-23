@@ -11,6 +11,7 @@ extends RefCounted
 const _BlendRef = preload("res://script_gdscript/shapes/blend.gd")
 const _LayoutRef = preload("res://script_gdscript/shapes/auto_layout.gd")
 const _TextInShapeRef = preload("res://script_gdscript/text/text_in_shape.gd")
+const _AttachedTextRef = preload("res://script_gdscript/text/attached_text_editor.gd")
 const _TextOnPathRef = preload("res://script_gdscript/text/text_on_path.gd")
 const _EnvelopeRef = preload("res://script_gdscript/shapes/envelope_warp.gd")
 const _VectorMatRef = preload("res://script_gdscript/shapes/vector_material.gd")
@@ -278,6 +279,8 @@ static func _execute(id: String, host: Node) -> void:
 		"release_text_on_path":
 			var pm2 := host.get_node_or_null("/root/PluginManager")
 			for n in selection(host):
+				if n is Node2D and _AttachedTextRef.linked_to(n) != null:
+					n = _AttachedTextRef.linked_to(n)   # la guía: el texto que lleva
 				if pm2 and pm2.api and n is Line2D and n.has_meta("brush_ref"):
 					pm2.api.release_text_on_path(n)
 		"edit_shape":
@@ -406,7 +409,7 @@ static func _execute(id: String, host: Node) -> void:
 		"edit_attached_text":
 			var se := selection(host)
 			if se.size() == 1:
-				load("res://script_gdscript/text/attached_text_editor.gd").open_for(se[0])
+				_edit_placed(host, _AttachedTextRef.editable_of(se[0]))
 		"release_text_in_shape", "release_universal_text_on_path":
 			var rel: Array = []
 			for n in selection(host):
@@ -437,14 +440,10 @@ static func _execute(id: String, host: Node) -> void:
 			if not (solo is Node2D) or String(solo.get_meta("shape_type", "")).begins_with("text"):
 				_notify_info(host, "Selecciona un texto y un trazado (Bézier, pincel o forma).")
 				return
-			if solo.has_meta("brush_ref"):
-				return
-			var b_top := _HandleUndo.snapshot([solo], [_TextOnPathRef.META])
-			_TextOnPathRef.attach(solo, "Texto en trazado Vectopen", {"font_size": 20, "align": "center"})
-			_HandleUndo.commit("Texto en trazado", b_top, _HandleUndo.snapshot([solo], [_TextOnPathRef.META]), _resync_attached.bind([solo]))
-			if ic and ic.has_method("refresh"):
-				ic.refresh()
-			_notify_info(host, "Texto en trazado. Doble clic para editarlo.")
+			# Un trazado solo: se le pone un texto normal enlazado (los mismos
+			# tiradores y edición que con los dos seleccionados) y se escribe ya.
+			var have: Node2D = _AttachedTextRef.editable_of(solo)
+			_edit_placed(host, have if have != null else text_on_single(solo, "Texto en trazado", 22))
 		"envelope_flag", "envelope_arch", "envelope_perspective":
 			var preset := "flag" if id == "envelope_flag" else ("arch_upper" if id == "envelope_arch" else "perspective")
 			var _tfx_e = load("res://script_gdscript/text/text_shape_fx.gd")
@@ -910,6 +909,48 @@ static func layers_system(host: Node):
 	if ls == null and tree.current_scene:
 		ls = tree.current_scene.find_child("LayersSystem", true, false)
 	return ls
+
+static func _edit_placed(host: Node, n: Node2D) -> void:
+	if n == null:
+		return
+	var sm := host.get_node_or_null("/root/SelectionManager")
+	if sm:
+		sm.select(n)
+	_AttachedTextRef.open_for(n)
+
+## Pone sobre `path` un texto enlazado nuevo, en UN paso del historial. Si
+## llevaba un texto del sistema antiguo (sus otros tiradores), lo convierte.
+static func text_on_single(path: Node2D, text: String = "", font_size: int = 22) -> Line2D:
+	var tree := Engine.get_main_loop() as SceneTree
+	var pm := tree.root.get_node_or_null("PluginManager") if tree else null
+	if pm == null or pm.api == null or path.get_parent() == null:
+		return null
+	var api = pm.api
+	var col := Color.BLACK
+	var prm := {}
+	var old = null
+	if _TextOnPathRef.is_path_text(path):
+		old = path.get_meta(_TextOnPathRef.META)
+		var p := _TextOnPathRef.params(path)
+		text = String(p["text"])
+		font_size = int(p["font_size"])
+		col = Color.from_string(str(p["color"]), col) if not p["color"] is Color else p["color"]
+		prm = {"align": {"left": 0.0, "center": 0.5, "right": 1.0}.get(String(p["align"]), 0.0),
+			"offset": clampf(float(p["start_offset"]), 0.0, 1.0), "flip": bool(p["flip"])}
+	api.begin("Texto en trazado")
+	if old != null:
+		var off := func() -> void:
+			if is_instance_valid(path): _TextOnPathRef.detach(path)
+		var on := func() -> void:
+			if is_instance_valid(path):
+				path.set_meta(_TextOnPathRef.META, old)
+				_TextOnPathRef.sync(path)
+		off.call()
+		api._record("Texto en trazado", off, on, false)
+	var t: Node2D = api.add_text(path.position, text, font_size, col, path.get_parent())
+	var l: Line2D = api.text_on_path(t, path, prm) if t else null
+	api.end()
+	return l
 
 ## Rehace (o quita) el dibujo del texto colocado tras deshacer o rehacer.
 static func _resync_attached(nodes: Array) -> void:

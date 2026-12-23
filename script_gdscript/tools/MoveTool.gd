@@ -362,11 +362,16 @@ func edit_placed_text(gm: Vector2) -> bool:
 	if selected_shapes.size() != 1 or _AttachedText.kind_of(selected_shapes[0]) == "":
 		return false
 	var hit := _shape_at(gm)
-	if not is_instance_valid(hit) or _AttachedText.target_for(hit, selected_shapes) != selected_shapes[0]:
+	if not is_instance_valid(hit):   # hueco dentro de su recuadro
+		if not _global_rect(selected_shapes[0]).has_point(gm):
+			return false
+	elif _AttachedText.target_for(hit, selected_shapes, gm) != selected_shapes[0]:
 		return false
 	return _AttachedText.open_for(selected_shapes[0])
 
 func _on_double_click(gm: Vector2) -> bool:
+	if edit_placed_text(gm):
+		return true
 	var hit: Node2D = _shape_at(gm)
 	# Usamos is_instance_valid para mayor seguridad de memoria en Godot 4
 	if not is_instance_valid(hit): 
@@ -381,7 +386,7 @@ func _on_double_click(gm: Vector2) -> bool:
 
 	# TEXTO EN TRAZADO o dentro de una forma: doble clic = escribir en él
 	# (antes abría los nodos de la línea y el texto no se podía editar).
-	var placed: Node2D = _AttachedText.target_for(hit, selected_shapes)
+	var placed: Node2D = _AttachedText.target_for(hit, selected_shapes, gm)
 	if placed != null:
 		if not (selected_shapes.size() == 1 and selected_shapes[0] == placed):
 			_select_only([placed])

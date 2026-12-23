@@ -579,7 +579,7 @@ func add_line(a: Vector2, b: Vector2, width: float = 2.0, color: Color = Color.B
 	return n
 
 ## Texto; `pos` = esquina superior izquierda.
-func add_text(pos: Vector2, text: String, font_size: int = 24, color: Color = Color.BLACK) -> Node2D:
+func add_text(pos: Vector2, text: String, font_size: int = 24, color: Color = Color.BLACK, parent: Node = null) -> Node2D:
 	var t := Node2D.new()
 	t.name = "Texto"
 	t.set_meta("shape_type", "text_title")
@@ -612,7 +612,7 @@ func add_text(pos: Vector2, text: String, font_size: int = 24, color: Color = Co
 	t.set_meta("size", size)
 	t.set_meta("width", size.x)
 	t.set_meta("height", size.y)
-	var out := add(t)
+	var out := add(t, parent)
 	# El Inspector lee width/height: ajustarlos al texto como hace la
 	# herramienta (antes mostraba 350 × 65 fijos).
 	var ic: Node = (Engine.get_main_loop() as SceneTree).root.get_node_or_null("InspectorCore") if Engine.get_main_loop() is SceneTree else null
