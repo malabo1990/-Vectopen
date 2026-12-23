@@ -11,7 +11,7 @@ var K
 var tag := ""
 func _init() -> void:
 	_run.call_deferred()
-	create_timer(170.0).timeout.connect(func() -> void: print("RESULT: TIMEOUT"); quit(2))
+	create_timer(200.0).timeout.connect(func() -> void: print("RESULT: TIMEOUT"); quit(2))
 func ck(n: String, ok: bool, x = "") -> void: K.check(tag + n, ok, str(x))
 func send(e: InputEvent) -> void:
 	Input.parse_input_event(e); Input.flush_buffered_events()
@@ -60,7 +60,7 @@ func on_text(l: Line2D) -> Vector2:
 	var lay: Dictionary = TPH.layout(l)
 	return lay["mid"]["p"] - Vector2(lay["mid"]["n"]).normalized() * l.width * 0.3   # sobre las letras, no en el rombo
 func pair(ab, kind: String, i: int) -> void:
-	var o: Vector2 = ab.global_position + Vector2(120 + i * 320, 330)
+	var o: Vector2 = ab.global_position + Vector2(60 + i * 290, 330)
 	var ic = root.get_node("InspectorCore")
 	var p: Node2D
 	if kind == "Bézier":
@@ -115,6 +115,7 @@ func pair(ab, kind: String, i: int) -> void:
 	ck(kind + ": un Ctrl+Z devuelve el texto", ic._read(l, "path_text_content") == "Hola curva" and is_instance_valid(l) and l.is_inside_tree(), ic._read(l, "path_text_content"))
 	K.api.redo(); await K.frames(5)
 	ck(kind + ": rehacer", ic._read(l, "path_text_content") == "vgr b")
+	await easy(kind, l)
 	K.api.select([l]); await K.frames(3)
 	await key(KEY_ENTER)
 	ck(kind + ": Intro sobre el texto lo edita", ATE.current() != null)
@@ -131,6 +132,64 @@ func pair(ab, kind: String, i: int) -> void:
 		ck(kind + ": y abre el editor", ATE.current() != null)
 		await click(ab.global_position + Vector2(20, 20))
 		ck(kind + ": clic fuera termina", ATE.current() == null)
+func drag(a: Vector2, b: Vector2) -> void:
+	await create_timer(0.5).timeout
+	var tapa: Array = []
+	Input.warp_mouse(a)
+	for i in 14:
+		var m := InputEventMouseMotion.new()
+		var q := a if i < 3 else a.lerp(b, (i - 3) / 10.0)
+		m.position = q; m.global_position = q; m.button_mask = 0 if i < 3 else MOUSE_BUTTON_MASK_LEFT
+		send(m)
+		await K.frames(2)
+		if i == 2:
+			var hc = root.gui_get_hovered_control()
+			if hc != null and "CanvasLayer" in String(hc.get_path()):
+				for ly in root.find_children("*", "CanvasLayer", true, false):
+					if ly.visible and ly.is_ancestor_of(hc): ly.visible = false; tapa.append(ly)
+				await K.frames(2)
+			var e := InputEventMouseButton.new()
+			e.position = a; e.global_position = a; e.button_index = MOUSE_BUTTON_LEFT; e.pressed = true; e.button_mask = 1
+			send(e); await K.frames(1)
+	var u := InputEventMouseButton.new()
+	u.position = b; u.global_position = b; u.button_index = MOUSE_BUTTON_LEFT
+	send(u)
+	for ly in tapa: ly.visible = true
+	await K.frames(4)
+## Fácil de agarrar: tiradores separados, con margen, y el cuadro sin estorbos.
+func easy(kind: String, l: Line2D) -> void:
+	var ic = root.get_node("InspectorCore")
+	var src = ic.path_text_source(l)
+	K.api.select([]); await K.frames(2)
+	K.api.select([src]); await K.frames(4)
+	ck(kind + ": elegir el texto oculto elige el visible", K.sm.get_selected() == [l], K.sm.get_selected())
+	var z: float = K.canvas.get_viewport().get_canvas_transform().get_scale().x
+	var pos := func(k: String) -> Vector2: return scr(TPH._handle_pos(TPH.layout(l)[k], k, z))
+	var s: Vector2 = pos.call("start"); var m: Vector2 = pos.call("mid"); var e: Vector2 = pos.call("end")
+	ck(kind + ": tiradores separados entre sí", minf(s.distance_to(m), minf(s.distance_to(e), m.distance_to(e))) >= 22.0, [s, m, e])
+	var vis := 0
+	for n in ["x", "Y", "handle_MA", "MB", "handle_IM", "handle_DM"]:
+		for c in root.find_children(n, "Control", true, false):
+			if "PANEL_BOUNDINGBOX" in String(c.get_path()) and c.is_visible_in_tree(): vis += 1
+	ck(kind + ": el cuadro no estorba", vis == 0, vis)
+	await K.shot("facil_%s_%s" % [tag.strip_edges().trim_suffix(":"), kind])
+	var r0: Vector2 = ic._read(l, "path_text_range")
+	var lay: Dictionary = TPH.layout(l)
+	var n: Vector2 = lay["mid"]["n"]
+	await drag(m + n * 18.0, m + n * 18.0 + Vector2(lay["mid"]["t"]) * 60.0)
+	var r1: Vector2 = ic._read(l, "path_text_range")
+	ck(kind + ": el inicio aún no se mueve sin sitio", r1.y <= 1.0 and r1.x >= 0.0, [r0, r1])
+	# acortar por el final deja sitio para deslizar
+	await drag(pos.call("end") + n * 4.0, scr(l.get_global_transform() * Vector2(TPH._at(TPH._axis(l)[0], TPH._cum(TPH._axis(l)[0]), lay["total"] * 0.85)[0])))
+	var r2: Vector2 = ic._read(l, "path_text_range")
+	ck(kind + ": ◀ se agarra y acorta", absf(r2.y - 0.85) < 0.05 and is_equal_approx(r2.x, r1.x), r2)
+	lay = TPH.layout(l)
+	m = pos.call("mid"); n = lay["mid"]["n"]
+	await drag(m + n * 18.0, m + n * 18.0 + Vector2(lay["mid"]["t"]) * 60.0)
+	var r3: Vector2 = ic._read(l, "path_text_range")
+	ck(kind + ": ◆ se agarra a 18 px y desliza", r3.x > r2.x + 0.02 and is_equal_approx(r3.y - r3.x, r2.y - r2.x), [r2, r3])
+	await undo(); await undo()
+	ck(kind + ": Ctrl+Z de cada arrastre", (ic._read(l, "path_text_range") as Vector2).is_equal_approx(r1), ic._read(l, "path_text_range"))
 func area(ab) -> void:
 	var o: Vector2 = ab.global_position + Vector2(400, 560)
 	var p = K.api.add_ellipse(o, Vector2(240, 200), "Forma")

@@ -10,7 +10,7 @@ extends RefCounted
 
 const TOP = preload("res://script_gdscript/text/text_on_path.gd")
 
-const HIT_PX := 15.0
+const HIT_PX := 22.0
 const COL_IDLE := Color(0.14, 0.78, 0.88, 0.96)
 const COL_SHIFT := Color(0.96, 0.65, 0.14, 0.96)
 const COL_HOV := Color(0.98, 0.74, 0.22, 1.0)

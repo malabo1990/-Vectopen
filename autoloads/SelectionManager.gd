@@ -99,18 +99,30 @@ func is_empty() -> bool:
 
 ## Selecciona `node` según `mode`. `node` null + REPLACE = limpiar.
 func select(node: Node2D, mode: int = Mode.REPLACE) -> void:
-	_c().select(node, mode)
+	_c().select(_visible_twin(node), mode)
 	_flush()
+
+## El texto original de un «texto en trazado» está oculto: elegirlo (en Capas,
+## al deshacer…) elige el que SE VE, con sus tiradores.
+static func _visible_twin(n: Variant) -> Variant:
+	if not is_instance_valid(n) or not (n is Node2D) or (n as Node2D).visible \
+			or not String(n.get_meta("shape_type", "")).begins_with("text") or n.get_parent() == null:
+		return n
+	for s in n.get_parent().get_children():
+		if s is Line2D and s.has_meta("brush_ref") and s.visible \
+				and s.get_parent().get_node_or_null(NodePath(String((s.get_meta("brush_ref") as Dictionary).get("source", "")))) == n:
+			return s
+	return n
 
 ## Selecciona un conjunto. `mode` REPLACE reemplaza; ADD suma; TOGGLE alterna
 ## cada uno.
 func select_many(nodes: Array, mode: int = Mode.REPLACE) -> void:
-	_c().select_many(nodes, mode)
+	_c().select_many(nodes.map(_visible_twin), mode)
 	_flush()
 
 ## Reemplazo directo del conjunto (marquee, "seleccionar todo", duplicar…).
 func set_selection(nodes: Array) -> void:
-	_c().set_selection(nodes)
+	_c().set_selection(nodes.map(_visible_twin))
 	_flush()
 
 func deselect(node: Node2D) -> void:

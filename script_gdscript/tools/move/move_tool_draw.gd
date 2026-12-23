@@ -814,7 +814,7 @@ func _text_path_input(event: InputEvent, gm: Vector2) -> bool:
 		if event.pressed and not event.double_click:
 			var k := _tph.hit(gm, z)
 			if k != "":
-				_tph.begin(k, gm)
+				_tph.begin(k, gm, z)
 				canvas.queue_redraw()
 				return true
 		elif not event.pressed and _tph.drag != "":

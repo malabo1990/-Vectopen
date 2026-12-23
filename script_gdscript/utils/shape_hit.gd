@@ -71,7 +71,7 @@ static func line_hit(line: Line2D, gpos: Vector2, tol: float) -> bool:
 			# DENTRO DE LA CELDA de una letra (huecos de la «o», entre los
 			# trazos de la «H»…), como Inkscape / Affinity / Illustrator: antes
 			# solo contaba el píxel exacto del glifo y el clic se perdía.
-			var reach := maxf(line.width * 0.3, tl * 2.0)
+			var reach := maxf(line.width * 0.5, tl * 2.0)   # también entre dos letras
 			var r2 := reach * reach
 			for a in v:
 				if a.distance_squared_to(q) <= r2:

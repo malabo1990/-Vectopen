@@ -739,6 +739,7 @@ const _SHORT := {
 	"layout_padding": "Margen", "table_font_size": "Letra", "table_row_h": "Fila",
 	"extrude_depth": "Fondo", "camera_fov": "Visión", "drop_curvature": "Curva",
 	"corner_tl": "Esta", "corner_tr": "Esta", "corner_br": "Esta", "corner_bl": "Esta",
+	"path_text_align": "Lugar", "path_text_size": "Tamaño", "path_text_valign": "Posición",
 	"opacity": "Opacidad", "font_family": "Letra", "brush_nib_angle": "Plumilla",
 	"brush_style": "Estilo", "page_format": "Formato",
 }

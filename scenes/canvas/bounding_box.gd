@@ -320,8 +320,12 @@ func _draw() -> void:
 	draw_circle(rot_p, hs * 0.5, _HANDLE_FILL)
 	draw_arc(rot_p, hs * 0.5, 0.0, TAU, 20, _OUTLINE_COLOR, hb)
 
-	# 8 handles de redimensionado (esquinas + centros de lado)
+	# 8 handles de redimensionado (esquinas + centros de lado). En un texto en
+	# trazado solo las esquinas y sin flechas: lo demás tapaba sus tiradores.
+	var clear_box := _is_path_text()
 	for handle_name in _HANDLE_FRAC:
+		if clear_box and not _is_corner(handle_name):
+			continue
 		var frac: Vector2 = _HANDLE_FRAC[handle_name]
 		var c := Vector2(frac.x * size.x, frac.y * size.y)
 		var r := Rect2(c - Vector2(hs, hs) * 0.5, Vector2(hs, hs))
@@ -329,8 +333,9 @@ func _draw() -> void:
 		draw_rect(r, _OUTLINE_COLOR, false, hb)
 
 	# Axis gizmo arrows (drag = move on that axis only)
-	_draw_axis_arrow(Vector2(size.x, size.y * 0.5), Vector2.RIGHT, _AXIS_X_COLOR, inv)
-	_draw_axis_arrow(Vector2(size.x * 0.5, size.y), Vector2.DOWN, _AXIS_Y_COLOR, inv)
+	if not clear_box:
+		_draw_axis_arrow(Vector2(size.x, size.y * 0.5), Vector2.RIGHT, _AXIS_X_COLOR, inv)
+		_draw_axis_arrow(Vector2(size.x * 0.5, size.y), Vector2.DOWN, _AXIS_Y_COLOR, inv)
 
 	# Corner-radius handles
 	var radius_c := _radius_handle_centers(inv)
@@ -350,7 +355,17 @@ func _draw() -> void:
 	# Puerto de enlace interactivo para párrafos (Text Threading)
 	_draw_paragraph_threading_port(inv)
 
-	_draw_dimension_pill(inv)
+	if not clear_box:
+		_draw_dimension_pill(inv)
+
+## ¿Lo seleccionado es UN texto en trazado?
+func _is_path_text() -> bool:
+	var sel := _live_selection()
+	return sel.size() == 1 and sel[0] is Line2D and sel[0].has_meta("brush_ref")
+
+static func _is_corner(handle_name: String) -> bool:
+	var f: Vector2 = _HANDLE_FRAC[handle_name]
+	return f.x != 0.5 and f.y != 0.5
 
 ## Arrow = thin stem + solid head, all sized in screen pixels.
 func _draw_axis_arrow(edge: Vector2, dir: Vector2, col: Color, inv: float) -> void:
@@ -686,10 +701,16 @@ func _update_axis_lock_indicators() -> void:
 	var panel_interactivo := get_node_or_null("PANEL_BOUNDINGBOX")
 	if not is_instance_valid(panel_interactivo):
 		return
+	var clear_box := _is_path_text()
 	for n in ["x", "Y"]:
 		var p := panel_interactivo.find_child(n, true, false) as Control
-		if is_instance_valid(p) and not p.visible:
-			p.visible = true
+		if is_instance_valid(p) and p.visible == clear_box:
+			p.visible = not clear_box
+	for n in _HANDLE_FRAC:
+		if not _is_corner(n):
+			var h := panel_interactivo.find_child(n, true, false) as Control
+			if is_instance_valid(h) and h.visible == clear_box:
+				h.visible = not clear_box
 
 ## Conecta cada Panel de handle (resize + rotación) para que dispare la
 ## transformación real en MoveTool, en vez de depender de su hit-testing manual.
@@ -713,6 +734,10 @@ func _on_handle_gui_input(event: InputEvent, handle_code: String) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if not is_instance_valid(move_tool_reference):
+		return
+	# Los tiradores del texto en trazado mandan sobre las esquinas del cuadro.
+	if event is InputEventMouse and _is_path_text() and move_tool_reference._text_path_input(event, _world_from_event(event)):
+		accept_event()
 		return
 	# Un punto del degradado encima de este tirador (en el borde de la caja)
 	# manda: antes el arrastre cambiaba el tamaño y el punto no se movía.
