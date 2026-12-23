@@ -883,6 +883,7 @@ static func _merge_geoms(parts: Array) -> Dictionary:
 	var has_k := false
 	var uvs := PackedVector2Array()
 	var pencil_a := PackedFloat32Array()
+	var edge := PackedByteArray()   # letra o contorno: sin esto, al repetir o reflejar un texto en curva el contorno se pintaba como relleno
 	var folds := false
 	var cum_off := 0.0
 	for g in parts:
@@ -907,6 +908,8 @@ static func _merge_geoms(parts: Array) -> Dictionary:
 				var acc: PackedFloat32Array = floats.get(key, PackedFloat32Array())
 				acc.append_array(gm[key])
 				floats[key] = acc
+		if gm.has("edge"):
+			edge.append_array(gm["edge"])
 		if gm.has("colors"):
 			has_cols = true
 			cols.append_array(gm["colors"])
@@ -925,6 +928,8 @@ static func _merge_geoms(parts: Array) -> Dictionary:
 		m["colors"] = cols
 	if has_k:
 		m["k"] = kk
+	if edge.size() == pts.size():
+		m["edge"] = edge
 	var out := {"ax": [ax_pts, ax_half, ax_cum, ax_flow], "m": m, "uvs": uvs, "folds": folds}
 	if not pencil_a.is_empty():
 		out["pencil_a"] = pencil_a

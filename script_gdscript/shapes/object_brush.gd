@@ -292,8 +292,7 @@ static func vol_pieces(l: Line2D) -> Array:
 	var B = load("res://script_gdscript/shapes/blend.gd")
 	var bo: Dictionary = f.get_meta("brush_obj", {})
 	var tint: Dictionary = l.get_meta(TINT)
-	var ax: Array = load("res://script_gdscript/shapes/brush_stroke_render.gd").centerline(l)
-	var pcs := outlines(ax[0], ax[1], from_data(bo.get("src", [])), bo.get("params", {}))
+	var pcs := placed(l, from_data(bo.get("src", [])), bo.get("params", {}))
 	var out: Array = []
 	for s in tint["steps"]:
 		out.append({"xf": s[0], "op": s[2], "pcs": pcs.map(func(p) -> Dictionary:
@@ -306,9 +305,19 @@ static func is_linked(n) -> bool:
 
 ## Letras de un texto en trazado como polígonos simples, en local del trazo.
 static func letter_polys(line: Line2D) -> Array:
-	var ax: Array = load("res://script_gdscript/shapes/brush_stroke_render.gd").centerline(line)
 	var bo: Dictionary = line.get_meta("brush_obj", {})
-	return outlines(ax[0], ax[1], from_data(bo.get("src", [])), bo.get("params", {})).map(func(o) -> PackedVector2Array: return o["pts"])
+	return placed(line, from_data(bo.get("src", [])), bo.get("params", {})).map(func(o) -> PackedVector2Array: return o["pts"])
+
+## Contornos de las figuras de un trazo POR DONDE SE VEN: con sus efectos de forma
+## y los de su grupo (onda, espejo, repetir…: un eje por copia). Antes la sombra,
+## la selección y el SVG usaban el trazo sin deformar.
+static func placed(line: Line2D, src: Array, params: Dictionary) -> Array:
+	var R = load("res://script_gdscript/shapes/brush_stroke_render.gd")
+	var out: Array = []
+	for a in (R.fx_axes(line) if R.has_fx(line) else [line.points]):
+		var ax: Array = R.centerline(line, a)
+		out.append_array(outlines(ax[0], ax[1], src, params))
+	return out
 
 ## Colocación del trazado respecto al texto cuando ya NO están juntos (el texto
 ## entró en una máscara, un grupo o una fusión): conserva su curva.
@@ -339,7 +348,7 @@ static func line_of_source(src) -> Line2D:
 ## Capas metidas dentro de `n` (sin sus piezas internas de dibujo).
 static func inner_layers(n: Node) -> Array:
 	return n.get_children().filter(func(c) -> bool: return c is Node2D and not c.has_meta(&"_vectopen_internal") \
-		and not String(c.name).begins_with("_") and not (String(c.name) in [OWN, "StrokeRender", "TextFxBack", "TextFxFront", "VectorRichText"]) \
+		and not String(c.name).begins_with("_") and not (String(c.name) in [OWN, "StrokeRender", "TextFxBack", "TextFxFront", "TextFxTop", "VectorRichText"]) \
 		and (c is VectorShape or c is Line2D or c is Path2D or c is Polygon2D or c is Sprite2D or c.has_meta("shape_type")))
 
 ## Pasa las capas (y el recorte) del texto original al que se ve, o al revés.

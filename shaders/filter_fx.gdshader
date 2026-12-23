@@ -57,14 +57,14 @@ uniform float u_neon_radius = 10.0;
 uniform float u_neon_intensity = 1.2;
 uniform float u_neon_tint = 0.6;
 
-// ── PILA de filtros nuevos (filter_stack.gd): hasta 8, en el orden de la
+// ── PILA de filtros nuevos (filter_stack.gd): hasta 16, en el orden de la
 // lista. Tres pasadas: distorsión (mueve la coordenada) → detalle (lee
 // vecinos) → color / estilo (por píxel). Sin filtros, u_sn = 0: cero coste.
 uniform int u_sn = 0;
-uniform int u_op[8];
-uniform vec4 u_pa[8];
-uniform vec4 u_pb[8];
-uniform vec4 u_pc[8];
+uniform int u_op[16];
+uniform vec4 u_pa[16];
+uniform vec4 u_pb[16];
+uniform vec4 u_pc[16];
 uniform vec4 u_rect = vec4(-50.0, -50.0, 100.0, 100.0);   // x, y, ancho, alto (local)
 
 vec2 to_local(vec2 sp) { return u_s2l_x * sp.x + u_s2l_y * sp.y + u_s2l_o; }
@@ -110,6 +110,8 @@ float sobel(vec2 lp, vec2 px, float r) {
 	float gy = -tl - 2.0 * t - tr + bl + 2.0 * b + br;
 	return length(vec2(gx, gy));
 }
+
+#include "res://shaders/filter_fx_look.gdshaderinc"
 
 // Distorsión: mueve la coordenada local de lectura.
 vec2 stack_distort(int op, vec4 a, vec2 p) {
@@ -327,7 +329,7 @@ void fragment() {
 	}
 	// ── Pila: distorsiones (antes de leer) ──────────────────────────────────
 	if (u_sn > 0) {
-		for (int i = 0; i < 8; i++) {
+		for (int i = 0; i < 16; i++) {
 			if (i >= u_sn) break;
 			if (u_op[i] >= 27 && u_op[i] <= 29) slp = stack_distort(u_op[i], u_pa[i], slp);
 		}
@@ -383,17 +385,22 @@ void fragment() {
 
 	// ── Pila: detalle y luego color / estilo, en el orden de la lista ───────
 	if (u_sn > 0) {
-		for (int i = 0; i < 8; i++) {
+		for (int i = 0; i < 16; i++) {
 			if (i >= u_sn) break;
 			int op = u_op[i];
 			if ((op >= 18 && op <= 26)) c = stack_detail(op, u_pa[i], u_pb[i], u_pc[i], c, slp, px);
 		}
+		// efectos de apariencia del grupo / imagen (antes que los de color)
+		for (int i = 0; i < 16; i++) {
+			if (i >= u_sn) break;
+			if (u_op[i] >= 40) c = stack_look(u_op[i], u_pa[i], u_pb[i], c, slp, px);
+		}
 		if (c.a > 0.0001) {
 			vec3 rgb = c.rgb / c.a;
-			for (int i = 0; i < 8; i++) {
+			for (int i = 0; i < 16; i++) {
 				if (i >= u_sn) break;
 				int op = u_op[i];
-				if (op < 18 || op >= 30) rgb = stack_color(op, u_pa[i], u_pb[i], u_pc[i], rgb, slp, slp, px);
+				if (op < 18 || (op >= 30 && op < 40)) rgb = stack_color(op, u_pa[i], u_pb[i], u_pc[i], rgb, slp, slp, px);
 			}
 			c.rgb = clamp(rgb, 0.0, 1.0) * c.a;
 		}

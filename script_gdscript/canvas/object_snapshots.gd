@@ -86,6 +86,8 @@ static func _heavy(n: Node2D) -> bool:
 			if String(cs.get("code", "")).contains("TIME"):
 				return false
 		var fx = c.get("effects") if "effects" in c else c.get_meta("effects", [])
+		if fx is Array and fx.any(func(e) -> bool: return e is Dictionary and bool(e.get("scene_light", false))):
+			return false   # sigue a una luz de la página
 		if _on(fx) or c.has_meta("blend") or (c is CanvasItem and int((c as CanvasItem).clip_children) != 0):
 			heavy = true
 		if c is Node2D and (c as Node2D).material is ShaderMaterial and c.has_meta("material_anim"):

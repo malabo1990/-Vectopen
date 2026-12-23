@@ -129,6 +129,8 @@ static func mode_for(n: Node, fmt: String) -> String:
 	if glass:
 		return "flat"
 	var shadow := false
+	if load("res://script_gdscript/shapes/group_look.gd").effects(n).any(func(e) -> bool: return String(e.get("type", "")) == "Hatch"):
+		full = true   # tramado de un grupo con textos: solo existe en la imagen
 	for fx in VE.effects_of(n):
 		var t := String(fx.get("type", ""))
 		if t == "Drop Shadow":

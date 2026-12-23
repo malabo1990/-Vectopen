@@ -20,7 +20,7 @@ extends RefCounted
 
 const TextRuns = preload("res://script_gdscript/text/text_runs.gd")
 const K := 0.5522847498   # Bézier de un cuarto de círculo
-const SKIP := ["ArtboardTitle", "TitleEdit", "Contorno_Stroke", "Render_Visual", "DisplayLabel", "VectorRichText", "TextFxBack", "TextFxFront"]
+const SKIP := ["ArtboardTitle", "TitleEdit", "Contorno_Stroke", "Render_Visual", "DisplayLabel", "VectorRichText", "TextFxBack", "TextFxFront", "TextFxTop"]
 
 # ── recogida ─────────────────────────────────────────────────────────────────
 ## {size, bg (Color o null), items: [...], warnings: PackedStringArray}
@@ -382,7 +382,7 @@ static func _brush(l: Line2D, xf: Transform2D, op: float, out: Dictionary) -> vo
 		if src.is_empty():
 			src = OB.preset("star")
 		var tint: Color = l.default_color
-		for pc in OB.outlines(ax[0], ax[1], src, bo.get("params", {})):
+		for pc in OB.placed(l, src, bo.get("params", {})):
 			var col: Color = pc["col"] * tint
 			var oit := _item(_lines(xf, [pc["pts"]], true), col, null, 0.0, op, 0, false)
 			if l.has_meta("brush_ref"):

@@ -48,11 +48,18 @@ static func handles(s: Node) -> bool:
 		or (not s.has_meta("shape_type") and s.get_child_count() > 0 and not ("artboard_size" in s))
 
 ## Crea / actualiza / quita las sombras de `s` según su meta "effects".
+## El resto de efectos (superposiciones, relieve…) los dibuja el pase de filtros
+## (group_look.gd); entonces también la sombra y el contorno, sin repetirlos.
 static func sync(s: Node) -> void:
 	if not is_instance_valid(s) or not handles(s):
 		return
+	load("res://script_gdscript/shapes/filter_fx.gd").sync(s)   # llama a sync_own
+
+static func sync_own(s: Node) -> void:
+	if not is_instance_valid(s) or not handles(s):
+		return
 	var node = s.get_node_or_null(NAME)
-	if shadows_of(s).is_empty():
+	if shadows_of(s).is_empty() or not load("res://script_gdscript/shapes/group_look.gd").effects(s).is_empty():
 		if node:
 			node.teardown()
 			s.remove_child(node)
@@ -72,7 +79,8 @@ static func shadows_of(s: Node) -> Array:
 	if raw is Array:
 		for fx in FxLight.migrate_list(raw):
 			if fx is Dictionary and bool(fx.get("enabled", true)) \
-					and FxLight.canonical(String(fx.get("type", ""))) in ["drop_shadow", "outline"]:
+					and FxLight.canonical(String(fx.get("type", ""))) in ["drop_shadow", "outline"] \
+					and not (FxLight.canonical(String(fx["type"])) == "outline" and float(fx.get("width", 2.0)) < 0.01):
 				out.append(fx)
 	return out
 
@@ -108,7 +116,7 @@ func refresh(force: bool) -> void:
 	var sig := var_to_str(fx)
 	var z := shape.get_global_transform_with_canvas().get_scale().x
 	var parts: Array = []
-	_collect(shape, Transform2D.IDENTITY, parts, true)
+	_collect(shape, Transform2D.IDENTITY, parts, true, true)
 	var gsig := hash(parts.map(func(p: Array) -> String: return "%d|%s|%s" % [p[0], p[1], p[3]]))
 	var zoom_jump := _zoom > 0.0 and absf(z / _zoom - 1.0) > 0.2 and sig.contains("utline")
 	if not force and sig == _sig and gsig == _geom_sig and not zoom_jump:
@@ -117,6 +125,8 @@ func refresh(force: bool) -> void:
 			_update_radius(fx)
 		return
 	_zoom = z
+	parts = []
+	_collect(shape, Transform2D.IDENTITY, parts, true)
 	_rebuild(fx, parts)
 	_sig = sig
 	_geom_sig = gsig
@@ -124,7 +134,9 @@ func refresh(force: bool) -> void:
 # ── silueta ─────────────────────────────────────────────────────────────────
 ## Piezas de la silueta en espacio de `shape`: [tipo, transform, datos, firma].
 ## tipo 0 = polígonos, 1 = textura (por su alfa), 2 = polilínea.
-func _collect(n: Node, xf: Transform2D, out: Array, is_root: bool) -> void:
+## `sig_only`: para saber si algo cambió (cada fotograma) no hace falta calcular
+## las letras de los textos en curva ni las de los 60 pasos de un volumen.
+func _collect(n: Node, xf: Transform2D, out: Array, is_root: bool, sig_only := false) -> void:
 	if not is_root:
 		if not (n is CanvasItem) or not (n as CanvasItem).visible:
 			return
@@ -150,13 +162,25 @@ func _collect(n: Node, xf: Transform2D, out: Array, is_root: bool) -> void:
 				out.append([2, xf, [pl, maxf(float(n.get("stroke_width")), 1.0)], "pl%d" % (pl as PackedVector2Array).size()])
 	elif n is Line2D and n.has_meta(&"_vol_tint"):   # volumen 3D: letras de cada paso
 		var vsig := "v%d" % hash([n.get_meta(&"_vol_tint"), (n as Line2D).points, (n as Line2D).width])
+		if sig_only:
+			out.append([0, xf, [], "%s|%d" % [vsig, _BrushRL.shape_fx_key(n)], 0.0])
+			return
 		for st in load("res://script_gdscript/shapes/object_brush.gd").vol_pieces(n):
-			for pc in st["pcs"]:
-				out.append([0, xf * (st["xf"] as Transform2D), [pc["pts"]], vsig, 0.0])
+			for i in (st["pcs"] as Array).size():   # cada letra, su firma: la caché repetía la primera
+				out.append([0, xf * (st["xf"] as Transform2D), [st["pcs"][i]["pts"]], "%s.%d" % [vsig, i], 0.0])
 	elif n is Line2D and n.has_meta("brush_ref"):   # texto en trazado: sus letras
-		var lsig := str(hash([n.get_meta("brush_obj", {}), (n as Line2D).points, (n as Line2D).width]))
-		for lp in load("res://script_gdscript/shapes/object_brush.gd").letter_polys(n):
-			out.append([0, xf, [lp], lsig, 0.0])
+		var lsig := str(hash([_BrushRL._obj_hash(n.get_meta("brush_obj", {})), (n as Line2D).points, (n as Line2D).width, _BrushRL.shape_fx_key(n)]))
+		if sig_only:
+			out.append([0, xf, [], lsig, 0.0])
+			if int(n.clip_children) != CanvasItem.CLIP_CHILDREN_DISABLED:
+				return
+			for c in n.get_children():
+				if c is Node2D:
+					_collect(c, xf, out, false, true)
+			return
+		var lps: Array = load("res://script_gdscript/shapes/object_brush.gd").letter_polys(n)
+		for i in lps.size():
+			out.append([0, xf, [lps[i]], "%s.%d" % [lsig, i], 0.0])
 	elif n is Line2D and (n as Line2D).points.size() > 1:
 		var ln := n as Line2D
 		if _BrushRL.has_fx(ln):
@@ -190,9 +214,15 @@ func _collect(n: Node, xf: Transform2D, out: Array, is_root: bool) -> void:
 		return   # sus hijos son del propio texto, no capas
 	if n.get_script() == get_script():
 		return
+	# MÁSCARA: lo de dentro solo se ve dentro de su forma, que ya está puesta.
+	# Antes entraba entero: un rectángulo recortado por las letras de un texto
+	# salía completo en la sombra y el contorno del grupo, tapando lo de debajo.
+	if n is CanvasItem and int((n as CanvasItem).clip_children) != CanvasItem.CLIP_CHILDREN_DISABLED \
+			and (n is VectorShape or n is Line2D or n is Path2D or n is Sprite2D):
+		return
 	for c in n.get_children():
 		if c is Node2D and String(c.name) != NAME:
-			_collect(c, xf, out, false)
+			_collect(c, xf, out, false, sig_only)
 
 func _rebuild(fx: Array, parts: Array) -> void:
 	teardown()
@@ -300,11 +330,11 @@ func _draw_part(it: RID, p: Array, spread: float, ink := Color.WHITE) -> void:
 				var tri := Geometry2D.triangulate_polygon(pts)
 				if tri.is_empty():
 					continue
-				RenderingServer.canvas_item_add_triangle_array(it, tri, pts, PackedColorArray([Color.WHITE]))
+				RenderingServer.canvas_item_add_triangle_array(it, tri, pts, PackedColorArray([ink]))
 				if spread > 0.0:
 					var ring := pts.duplicate()
 					ring.append(pts[0])
-					RenderingServer.canvas_item_add_polyline(it, ring, PackedColorArray([Color.WHITE]), spread * 2.0, true)
+					RenderingServer.canvas_item_add_polyline(it, ring, PackedColorArray([ink]), spread * 2.0, true)
 		1:
 			var tex: Texture2D = p[2][0]
 			var r: Rect2 = p[2][1]
@@ -313,7 +343,7 @@ func _draw_part(it: RID, p: Array, spread: float, ink := Color.WHITE) -> void:
 			if spread > 0.0:
 				RenderingServer.canvas_item_add_rect(it, r.grow(spread), Color(1, 1, 1, 0))
 		2:
-			RenderingServer.canvas_item_add_polyline(it, p[2][0], PackedColorArray([Color.WHITE]), float(p[2][1]) + spread * 2.0, true)
+			RenderingServer.canvas_item_add_polyline(it, p[2][0], PackedColorArray([ink]), float(p[2][1]) + spread * 2.0, true)
 
 func _update_radius(fx: Array) -> void:
 	for i in mini(fx.size(), _mats.size()):

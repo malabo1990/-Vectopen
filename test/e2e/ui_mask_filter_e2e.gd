@@ -3,7 +3,7 @@
 ## rectángulo se recorta a las letras; también al mover, ampliar, poner patrón,
 ## deshacer y rehacer, exportar y con el filtro en el hijo. (2026-12-23)
 extends "res://test/e2e/ui_text_curve_layers_e2e.gd"
-const VISTA := "smart"
+var VISTA := "smart"
 var tree: Tree
 ## Como el de la otra prueba, con el movimiento RELATIVO: sin él, Godot no
 ## empieza a arrastrar una fila.

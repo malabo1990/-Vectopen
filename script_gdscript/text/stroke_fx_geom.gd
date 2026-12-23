@@ -79,8 +79,7 @@ func _update_letters() -> void:
 	if src.is_empty():
 		return
 	var pcs: Array = src[0]
-	var ax: Array = _BrushR.centerline(line)
-	var laid: Array = OB.outlines(ax[0], ax[1], src, bo.get("params", {}))
+	var laid: Array = OB.placed(line, src, bo.get("params", {}))
 	# medio grosor del contorno de cada letra, en unidades del texto
 	var fr := {}
 	var er := {}

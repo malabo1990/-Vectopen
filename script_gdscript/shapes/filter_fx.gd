@@ -95,8 +95,9 @@ static var _shader_cache: Dictionary = {}   # código -> Shader
 static func sync(s: Node) -> void:
 	if not (s is CanvasItem) or not is_instance_valid(s):
 		return
+	_LayerFx().sync_own(s)   # sombra y contorno: los suyos o los del pase
 	var node = s.get_node_or_null(NAME)
-	if enabled_filters(s).is_empty() and get_custom(s).is_empty():
+	if enabled_filters(s).is_empty() and get_custom(s).is_empty() and _Look.effects(s).is_empty():
 		if node:
 			node.uninstall()
 			# Fuera del árbol YA (ver TextFx.sync): un sync en el mismo frame no
@@ -110,6 +111,13 @@ static func sync(s: Node) -> void:
 		node.shape = s
 		s.add_child(node)
 	node.refresh(true)
+
+const _Look = preload("res://script_gdscript/shapes/group_look.gd")
+static func _LayerFx() -> GDScript:
+	return load("res://script_gdscript/shapes/layer_fx.gd")
+var _look := {}          # efectos de apariencia del grupo o la imagen
+var _look_ref = null
+var _look_live := false  # con «Luz de la escena»: sigue a la luz
 
 static func canonical(t: String) -> String:
 	var n := t.to_lower().strip_edges().replace(" ", "_")
@@ -383,7 +391,12 @@ func _drop_inner() -> void:
 func _visible_box() -> Rect2:
 	var out := Rect2()
 	if _clip_inside and not _is_clip(shape):
-		return _tree_box(shape)
+		var tb := _tree_box(shape)
+		var ow := 0.0   # el contorno del grupo se pinta en la misma imagen
+		if tb.has_area() and shape.has_node("LayerFx"):
+			for e in _LayerFx().shadows_of(shape):
+				ow = maxf(ow, float(e.get("width", 0.0)))
+		return tb.grow(ow) if ow > 0.0 else tb
 	var sr := shape.get_node_or_null("StrokeRender")
 	if sr:
 		out = sr.visual_bounds()
@@ -404,7 +417,7 @@ func _visible_box() -> Rect2:
 ## Caja de un grupo: la unión de lo que hay dentro. Rect2() = no se sabe (algo
 ## aún sin calcular): toda la pantalla. Antes un grupo reservaba siempre la
 ## pantalla entera: 16 clones con filtro ocupaban 3 GB de memoria gráfica.
-func _tree_box(g: Node2D) -> Rect2:
+func _tree_box(g: Node2D, room := true) -> Rect2:
 	var out := Rect2()
 	for c in g.get_children():
 		if not (c is Node2D) or not (c as Node2D).visible or String(c.name).begins_with("_MaskStroke") or String(c.name).begins_with("_TextFx"):
@@ -414,13 +427,15 @@ func _tree_box(g: Node2D) -> Rect2:
 		if sr:
 			b = sr.visual_bounds()
 		elif String(c.get_meta("shape_type", "")) == "group":
-			b = _tree_box(c)
+			b = _tree_box(c, room)
 		elif c.get_node_or_null("DisplayLabel") == null and c.has_method("get_rect"):
 			b = c.get_rect()
 		if not b.has_area():
 			return Rect2()
 		var w = c.get("stroke_width")
-		b = c.get_transform() * b.grow((float(w) if w is float or w is int else 0.0) + load("res://script_gdscript/system/export_raster.gd")._margin(c) + 2.0)
+		if room:
+			b = b.grow((float(w) if w is float or w is int else 0.0) + load("res://script_gdscript/system/export_raster.gd")._margin(c) + 2.0)
+		b = c.get_transform() * b
 		out = b if not out.has_area() else out.merge(b)
 	return out
 
@@ -460,11 +475,17 @@ func refresh(force: bool) -> void:
 	if suspended != _susp:
 		_susp = suspended
 		force = true
-	if force or not is_same(raw, _fx_ref) or not is_same(craw, _cs_ref):
+	var eraw = shape.get_meta("effects") if shape.has_meta("effects") else null
+	if _look_live and _tick % 8 == 0:
+		force = true
+	if force or not is_same(raw, _fx_ref) or not is_same(craw, _cs_ref) or not is_same(eraw, _look_ref):
+		_look_ref = eraw
 		_fx_ref = raw
 		_cs_ref = craw
 		var list := [] if _susp else enabled_filters(shape)
-		var sig := var_to_str(list) + "|" + var_to_str(get_custom(shape))
+		var looks := [] if _susp else _Look.effects(shape)
+		_look_live = looks.any(func(e) -> bool: return bool(e.get("scene_light", false)))
+		var sig := var_to_str(list) + "|" + var_to_str(get_custom(shape)) + "|" + var_to_str(looks)
 		if force or sig != _sig:
 			_sig = sig
 			_active.clear()
@@ -477,7 +498,8 @@ func refresh(force: bool) -> void:
 					stack_list.append(fs)
 				else:
 					_active[ct] = f
-			_stack = FilterStack.pack(stack_list) if not stack_list.is_empty() else {}
+			_look = _Look.pack(looks, shape) if not looks.is_empty() else {}
+			_stack = FilterStack.pack(stack_list, _look.get("ops", [])) if not (stack_list.is_empty() and looks.is_empty()) else {}
 			_rect_dirty = true
 			_install()
 			_layout()
@@ -702,6 +724,9 @@ func _apply_params() -> void:
 			_fp("u_pa", _stack["pa"])
 			_fp("u_pb", _stack["pb"])
 			_fp("u_pc", _stack["pc"])
+			if not _look.is_empty():
+				_fp("u_lt", _look["lights"])
+				_fp("u_fx_grad", _look["grad"])
 			_update_rect()
 		var on := func(t: String) -> bool: return _active.has(t)
 		_fp("u_gl_on", on.call("glitch"))
@@ -826,7 +851,15 @@ func _update_rect() -> void:
 				first = false
 			else:
 				r = r.expand(q)
-	if first or r.size.x < 1.0 or r.size.y < 1.0:
+	if first:
+		# grupos y textos en curva no tienen silueta propia: su caja. Sin ella, el
+		# caleidoscopio o el remolino de un grupo giraban en torno a otro sitio
+		# (el grupo desaparecía o no cambiaba)
+		var sr := shape.get_node_or_null("StrokeRender")
+		r = sr.visual_bounds() if sr else _tree_box(shape, false)
+		if not r.has_area():
+			r = load("res://script_gdscript/shapes/path_fx.gd").group_ref(shape)
+	if r.size.x < 1.0 or r.size.y < 1.0:
 		r = Rect2(-50, -50, 100, 100)
 	_fp("u_rect", Vector4(r.position.x, r.position.y, r.size.x, r.size.y))
 

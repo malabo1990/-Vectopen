@@ -933,7 +933,11 @@ static func group_fx(g: Node) -> Array:
 	if not is_group(g) or not g.has_meta("effects"):
 		return []
 	var raw = g.get_meta("effects")
-	return active(raw) if raw is Array else []
+	var out := active(raw) if raw is Array else []
+	# tramado de un grupo con textos: lo pinta el pase de filtros (group_look.gd)
+	if out.any(func(e) -> bool: return String(e["type"]) == "Hatch") and load("res://script_gdscript/shapes/group_look.gd").raster_hatch(g):
+		out = out.filter(func(e) -> bool: return String(e["type"]) != "Hatch")
+	return out
 
 ## Grupos con efectos de forma por encima de `node`, del más cercano al más
 ## lejano: [[grupo, efectos], …].

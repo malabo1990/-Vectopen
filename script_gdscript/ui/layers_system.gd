@@ -1337,7 +1337,7 @@ func _mostrar_mas(more: TreeItem) -> void:
 ## nodo interno de render de una herramienta?
 ## Nodos internos de render (sombra / 3D / contorno del texto…): ni ellos ni
 ## lo que cuelga de ellos son capas.
-const INTERNAL_NAMES := ["Contorno_Stroke", "Render_Visual", "TextFxBack", "TextFxFront", "_MasterLayer"]
+const INTERNAL_NAMES := ["Contorno_Stroke", "Render_Visual", "TextFxBack", "TextFxFront", "TextFxTop", "_MasterLayer"]
 
 func _es_interno(n: Node) -> bool:
 	var p := n

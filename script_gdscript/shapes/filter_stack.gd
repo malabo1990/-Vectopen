@@ -12,7 +12,7 @@
 # =============================================================================
 extends RefCounted
 
-const MAX_OPS := 8
+const MAX_OPS := 16
 
 const CATEGORIES := [["color", "Color"], ["style", "Estilo"], ["detail", "Detalle"], ["distort", "Distorsión"]]
 
@@ -184,9 +184,10 @@ static func _v4(f: Dictionary, d: Dictionary, spec) -> Vector4:
 			out[i] = float(f.get(String(spec[i]), d["def"].get(String(spec[i]), 0.0)))
 	return out
 
-## Pila del shader a partir de los filtros activos, en su orden (máx. 8).
+## Pila del shader a partir de los filtros activos, en su orden (máx. 16).
 ## Devuelve {n, op: PackedInt32Array, pa/pb/pc: PackedVector4Array, margin, mips}.
-static func pack(filters: Array) -> Dictionary:
+## `looks` = efectos de apariencia del grupo o la imagen (group_look.gd).
+static func pack(filters: Array, looks: Array = []) -> Dictionary:
 	var ops := PackedInt32Array()
 	var pa := PackedVector4Array()
 	var pb := PackedVector4Array()
@@ -211,6 +212,15 @@ static func pack(filters: Array) -> Dictionary:
 			margin += absf(float(f.get(String(mk[0]), d["def"].get(String(mk[0]), 0.0)))) * float(mk[1])
 		if bool(d.get("mips", false)):
 			mips = true
+	for lk in looks:
+		if ops.size() >= MAX_OPS:
+			break
+		ops.append(int(lk["op"]))
+		pa.append(lk["a"])
+		pb.append(lk.get("b", Vector4.ZERO))
+		pc.append(Vector4.ZERO)
+		margin += float(lk["margin"])
+		mips = true
 	var n := ops.size()
 	while ops.size() < MAX_OPS:
 		ops.append(0)
