@@ -279,6 +279,17 @@ func _ready() -> void:
 	# apaga los labels de este grupo cuando su huella en pantalla < min_screen_px
 	# (aleja el zoom con 10.000 textos y sigue a 60 FPS).
 	add_to_group("cull_subpixel")
+	# El nativo debe saber el zoom DESDE QUE NACE. Sin él (0) el borde suave del
+	# trazo medía lo que la letra en vez de 1 px: un texto nuevo salía con el
+	# trazo casi 3 veces más grueso y con picos (2026-12-23).
+	var p := get_parent()
+	if p:
+		p.child_entered_tree.connect(_on_sibling_entered)
+		_sync_vrt_oversampling()
+
+func _on_sibling_entered(n: Node) -> void:
+	if n.name == &"VectorRichText":
+		_sync_vrt_oversampling()
 
 ## letter_proportions / rich_runs are runtime-only vars, so Node.duplicate()
 ## (copy, paste, Ctrl+D, Alt+drag) dropped them and the copy looked different.

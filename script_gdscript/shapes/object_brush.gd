@@ -1325,17 +1325,20 @@ static func build_pattern(pts: PackedVector2Array, half: PackedFloat32Array, src
 	var idx: PackedInt32Array = m["indices"]
 	var cols: PackedColorArray = m["colors"]
 	var edge := PackedByteArray()   # 1 = vértice del contorno de la letra
-	for ti in int(ctx["count"]):
-		var tile: Dictionary = tiles[(ctx["order"] as PackedInt32Array)[ti]]
-		var asp := float(tile["aspect"])
-		for pc in tile["pieces"]:
-			var base := verts.size()
-			for q in pc["pts"]:
-				verts.append(_warp(ctx, ti, q, asp))
-				cols.append(pc["col"])
-				edge.append(pc["e"])
-			for t in pc["idx"]:
-				idx.append(base + t)
+	for e in [1, 0]:   # los trazos, detrás de todas las letras
+		for ti in int(ctx["count"]):
+			var tile: Dictionary = tiles[(ctx["order"] as PackedInt32Array)[ti]]
+			var asp := float(tile["aspect"])
+			for pc in tile["pieces"]:
+				if int(pc["e"]) != e:
+					continue
+				var base := verts.size()
+				for q in pc["pts"]:
+					verts.append(_warp(ctx, ti, q, asp))
+					cols.append(pc["col"])
+					edge.append(pc["e"])
+				for t in pc["idx"]:
+					idx.append(base + t)
 	m["points"] = verts
 	m["indices"] = idx
 	m["colors"] = cols
@@ -1387,16 +1390,28 @@ static func _build_rigid(pts0: PackedVector2Array, half0: PackedFloat32Array, sr
 	var cols: PackedColorArray = m["colors"]
 	var edge := PackedByteArray()   # 1 = vértice del contorno de la letra
 	var seq := PackedInt32Array()   # qué piezas y en qué orden
+	var put: Array = []   # letras colocadas: [figura, sitio, piezas]
 	for ti in int(ctx["count"]):
 		var tile: Dictionary = tiles[(ctx["order"] as PackedInt32Array)[ti]]
 		var asp := float(tile["aspect"])
 		for grp in _rigid_groups(ctx, tile["polys"], asp, pr):
 			var gx := _glyph_xf(ctx, ti, grp, asp)
-			for k in grp["polys"]:
+			put.append([(ctx["order"] as PackedInt32Array)[ti], gx, grp["polys"]])
+	# TODOS los trazos detrás de TODAS las letras: letra a letra, el trazo grueso
+	# de una tapaba a la de al lado (2026-12-23, usuario)
+	for e in [1, 0]:
+		for w in put:
+			var tile: Dictionary = tiles[w[0]]
+			var some := false
+			for k in w[2]:
+				if int(tile["polys"][k]["e"]) != e:
+					continue
+				some = true
 				seq.append(k)
 				for tp in tile["tris"][k]:
-					verts.append_array(gx * (tp["pts"] as PackedVector2Array))
-			seq.append(-1 - (ctx["order"] as PackedInt32Array)[ti])
+					verts.append_array(w[1] * (tp["pts"] as PackedVector2Array))
+			if some:
+				seq.append(-1 - int(w[0]))
 	# triángulos, colores y contorno: los mismos mientras sean las mismas letras
 	var first: Dictionary = tiles[0]
 	var done: Array = first.get("joined", []) if tiles.size() == 1 else []
@@ -1435,6 +1450,14 @@ static func _build_rigid(pts0: PackedVector2Array, half0: PackedFloat32Array, sr
 	m["edge"] = edge
 	m["stamps"] = int(ctx["count"])
 	return m
+
+## Piezas con los trazos de las letras delante en la lista (se pintan detrás).
+static func _edges_first(l: Array) -> Array:
+	var a := l.filter(func(q): return int(q["e"]) == 1)
+	if not a.is_empty():
+		a.append_array(l.filter(func(q): return int(q["e"]) != 1))
+		return a
+	return l
 
 ## Contornos de cada estampa (para «Convertir trazo en contorno»): Array de
 ## {pts (polígono cerrado, en el espacio del trazo), col}. En patrón, la
@@ -1476,7 +1499,7 @@ static func outlines(pts: PackedVector2Array, half: PackedFloat32Array, src: Arr
 				for q in _subdivide(pc["pts"], asp / float(STRIPS_PER_TILE) * 0.5):
 					ring.append(_warp(ctx, ti, q, asp))
 				out.append({"pts": ring, "col": pc["col"], "e": pc["e"]})
-		return out
+		return _edges_first(out)
 	for st in _stamp_layout(pts, half, src.size(), pr):
 		var xf: Transform2D = st["xf"]
 		for pc in src[int(st["oi"])]:
