@@ -110,6 +110,7 @@ static func layout(l: Line2D) -> Dictionary:
 	var e_t: Vector2 = xf.basis_xform(e_at[1]).normalized()
 	out["dist"] = {"p": xf * e_at[0], "t": e_t, "n": Vector2(-e_t.y, e_t.x) * flip,
 		"shift": float(pa.get("shift", 0.0)), "scale": sc, "h": l.width * sc * float(sp["fit"])}
+	out["dist"]["gap"] = _held_gap if _held == l.get_instance_id() else _free_gap(out["dist"], bx, z)
 	var tc: Vector2 = ((out["start"]["t"] as Vector2) + (out["end"]["t"] as Vector2)).normalized()
 	if tc == Vector2.ZERO:
 		tc = out["start"]["t"]
@@ -120,6 +121,26 @@ static func layout(l: Line2D) -> Dictionary:
 		if out_cap < INF:
 			out[k]["cap"] = out_cap * 0.18
 	return out
+
+## Separación del ◆ naranja: más lejos si caería sobre las flechas roja y verde
+## de mover (a distancia 0 las tapaba: se quería mover el texto y se cambiaba su
+## distancia). Mientras se arrastra no cambia, para que no salte.
+static var _held := 0
+static var _held_gap := 0.0
+const ARROW_PX := [12.0, 46.0, 40.0]   # principio y punta (bounding_box.gd) y sitio libre
+
+static func _free_gap(h: Dictionary, bx: Rect2, z: float) -> float:
+	var right := Vector2(bx.end.x, bx.get_center().y)
+	var down := Vector2(bx.get_center().x, bx.end.y)
+	var g := GAP_DIST_PX
+	while g < 150.0:
+		var p := _handle_pos(h.merged({"gap": g}, true), "dist", z)
+		var a := Geometry2D.get_closest_point_to_segment(p, right + Vector2(ARROW_PX[0] / z, 0), right + Vector2(ARROW_PX[1] / z, 0))
+		var b := Geometry2D.get_closest_point_to_segment(p, down + Vector2(0, ARROW_PX[0] / z), down + Vector2(0, ARROW_PX[1] / z))
+		if minf(p.distance_to(a), p.distance_to(b)) * z >= ARROW_PX[2]:
+			break
+		g += 6.0
+	return g
 
 static func _cum(pts: PackedVector2Array) -> PackedFloat32Array:
 	var c := PackedFloat32Array()
@@ -186,7 +207,7 @@ static func _handle_pos(h: Dictionary, k: String, zoom: float) -> Vector2:
 	var z := maxf(zoom, 0.0002)
 	var cap := float(h.get("cap", INF))
 	if k == "dist":
-		return h["p"] - h["n"] * (maxf(float(h["shift"]) * float(h["scale"]) + float(h["h"]), 0.0) + GAP_DIST_PX / z)
+		return h["p"] - h["n"] * (maxf(float(h["shift"]) * float(h["scale"]) + float(h["h"]), 0.0) + float(h.get("gap", GAP_DIST_PX)) / z)
 	if k == "mid":
 		return h["p"] + h["n"] * minf(GAP_MID_PX / z, cap)
 	var gap := minf(GAP_PX / z, cap)
@@ -259,6 +280,8 @@ func begin(k: String, gp: Vector2, zoom: float = 1.0) -> void:
 	if k == "dist" and not lay.is_empty():
 		_dist_n = -(lay["dist"]["n"] as Vector2)
 		_dist_k = float(lay["dist"]["scale"])
+		_held = line.get_instance_id()
+		_held_gap = float(lay["dist"]["gap"])
 	_grab = gp
 	_zoom = zoom
 	_last = INF
@@ -313,6 +336,7 @@ func layout_cached() -> Dictionary:
 
 ## Suelta: deja los parámetros y registra deshacer.
 func finish() -> void:
+	_held = 0
 	if drag == "" or line == null:
 		drag = ""
 		return
@@ -334,6 +358,7 @@ func finish() -> void:
 		ic.apply("path_text_range", v)
 
 func cancel() -> void:
+	_held = 0
 	if drag != "" and line != null:
 		_set_params(_before)
 	drag = ""
@@ -411,7 +436,9 @@ func draw(c: Node2D, zoom: float) -> void:
 		var txt := "%s %d px" % [TranslationServer.translate("Distancia"), int(roundf(float(d["shift"])))] if hot else "%d px" % int(roundf(float(d["shift"])))
 		var font := ThemeDB.fallback_font
 		var ts := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12)
-		c.draw_set_transform(dp + Vector2(sz * 1.4, -ts.y * 0.5 * k), 0.0, Vector2(k, k))
+		# al otro lado de las letras (a la izquierda las tapaba)
+		var lx := sz * 1.4 if (d["n"] as Vector2).x <= 0.35 else -sz * 1.4 - (ts.x + 12.0) * k
+		c.draw_set_transform(dp + Vector2(lx, -ts.y * 0.5 * k), 0.0, Vector2(k, k))
 		c.draw_style_box(_label_box(), Rect2(Vector2.ZERO, ts + Vector2(12, 4)))
 		c.draw_string(font, Vector2(6, 2 + font.get_ascent(12)), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.WHITE)
 		c.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

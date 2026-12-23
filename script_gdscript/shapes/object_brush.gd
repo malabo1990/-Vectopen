@@ -929,35 +929,45 @@ static func _even_gaps(ctx: Dictionary, groups: Array, aspect: float, trk: float
 	var v := PackedFloat32Array()
 	for f in GAP_AT:
 		v.append(lerpf(float(ctx["v_base"]), float(ctx["v_top"]), f))
-	var m := v.size()
 	var acc := 0.0   # corrección acumulada: la arrastran las siguientes
 	for i in range(1, groups.size()):
 		var a: Dictionary = groups[i - 1]
 		var b: Dictionary = groups[i]
 		var xa := _glyph_xf(ctx, 0, a, aspect)
 		b["du"] = trk * i + acc
-		for it in 3:
-			var xb := _glyph_xf(ctx, 0, b, aspect)
-			var t := (xa.x.normalized() + xb.x.normalized())
-			t = t.normalized() if t.length() > 0.2 else xb.x.normalized()
-			var hu := maxf(xb.x.length(), 0.000001)
-			var err := 0.0
-			var g_min := INF
-			var f_min := INF
-			for k in m:
-				var flat: float = b["l"][k] - a["r"][k] + trk
-				var cur := (xb * Vector2(b["l"][k], v[k]) - xa * Vector2(a["r"][k], v[k])).dot(t) / hu
-				err += (cur - flat) / m
-				g_min = minf(g_min, cur)
-				f_min = minf(f_min, flat)
-			var move := -err
+		# Separado de la curva, avanzar 1 por ella mueve la letra (R + d) / R:
+		# se mide esa ganancia. Sin ella el ajuste se pasaba más en cada vuelta
+		# y a 100 px de un círculo pequeño las letras acababan amontonadas.
+		var dc := (float(b["u0"]) + float(b["u1"]) - float(a["u0"]) - float(a["u1"])) * 0.5
+		for it in 8:
+			var du0 := float(b["du"])
+			var m0 := _gap_error(ctx, xa, a, b, v, trk, aspect)
+			b["du"] = du0 + 0.02
+			var m1 := _gap_error(ctx, xa, a, b, v, trk, aspect)
+			var gain := clampf((m1.x - m0.x) / 0.02, 0.3, 12.0)
+			var move := -m0.x / gain
 			# …pero sin que lleguen a tocarse por el pie (o por arriba en un rincón)
-			var floor_gap := f_min * 0.55 if f_min > 0.0 else f_min
-			move = maxf(move, floor_gap - g_min)
-			b["du"] = maxf(float(b["du"]) + move, float(a["du"]) + trk - (float(b["u1"]) - float(b["u0"])) * 0.6)
-			if absf(move) < 0.001:
+			var floor_gap := m0.z * 0.55 if m0.z > 0.0 else m0.z
+			move = clampf(maxf(move, (floor_gap - m0.y) / gain), -dc, dc * 2.0)
+			b["du"] = maxf(du0 + move, float(a["du"]) + trk - dc * (1.0 - 0.3 / maxf(gain, 1.0)))
+			if absf(float(b["du"]) - du0) < 0.001:
 				break
 		acc = float(b["du"]) - trk * i
+
+## (error medio del hueco, hueco mínimo, hueco mínimo del texto recto)
+static func _gap_error(ctx: Dictionary, xa: Transform2D, a: Dictionary, b: Dictionary, v: PackedFloat32Array, trk: float, aspect: float) -> Vector3:
+	var xb := _glyph_xf(ctx, 0, b, aspect)
+	var t := (xa.x.normalized() + xb.x.normalized())
+	t = t.normalized() if t.length() > 0.2 else xb.x.normalized()
+	var hu := maxf(xb.x.length(), 0.000001)
+	var out := Vector3(0.0, INF, INF)
+	for k in v.size():
+		var flat: float = b["l"][k] - a["r"][k] + trk
+		var cur := (xb * Vector2(b["l"][k], v[k]) - xa * Vector2(a["r"][k], v[k])).dot(t) / hu
+		out.x += (cur - flat) / v.size()
+		out.y = minf(out.y, cur)
+		out.z = minf(out.z, flat)
+	return out
 
 ## El texto NUNCA se sale de su trazado (antes seguía recto por la tangente y,
 ## en un círculo, se cruzaba con su principio). Si no cabe: letras más pequeñas
@@ -980,11 +990,6 @@ static func _keep_on_path(ctx: Dictionary, groups: Array, polys: Array, aspect: 
 	_profiles(groups, polys, float(ctx["v_base"]), float(ctx["v_top"]))
 	var k := 1.0
 	var n_all := groups.size()
-	# final del texto si fuera recto: no depende de la distancia al trazado, así
-	# el tirador de esa distancia no se corre por la curva mientras se arrastra
-	var last: Dictionary = groups[n_all - 1]
-	var flat := minf(_s_free(ctx, 0, float(last["u1"]) + trk * (n_all - 1), aspect) - _s_free(ctx, 0, float(groups[0]["u0"]), aspect), avail)
-	ctx["anchor"] = r.x + (avail - flat) * clampf(float(pr.get("align", 0.0)), 0.0, 1.0) + flat + float(pr.get("offset", 0.0)) * total
 	for it in 6:
 		_even_gaps(ctx, groups, aspect, trk)
 		var e := Vector2(INF, -INF)
@@ -1107,7 +1112,9 @@ static func text_span(pts0: PackedVector2Array, half0: PackedFloat32Array, src: 
 		b = maxf(b, _s_free(ctx, 0, float(grp["u1"]) + float(grp["du"]), asp))
 	var total := float(ctx["total"])
 	var tx := Vector2(total - b, total - a) if bool(pr0.get("reverse", false)) else Vector2(a, b)
-	var an := float(ctx.get("anchor", b))
+	# Punto del texto que NO se mueve al alejarlo del trazado (su principio si va
+	# al inicio, su final si va al final): ahí va el tirador de esa distancia.
+	var an := lerpf(a, b, clampf(float(pr.get("align", 0.0)), 0.0, 1.0))
 	return {"text": tx, "range": range_of(pr0, total), "total": total, "loop": ctx["loop"],
 		"anchor": total - an if bool(pr0.get("reverse", false)) else an,
 		"fit": float(ctx.get("fit", 1.0)), "hidden": int(ctx.get("hidden", 0))}
