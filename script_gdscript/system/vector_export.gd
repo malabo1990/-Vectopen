@@ -513,11 +513,23 @@ static func _child_layers(n: Node, n0: int, inv: Transform2D, op: float, out: Di
 	var pt_by: String = load("res://script_gdscript/shapes/mask_mode.gd").mode_of(n) if n.has_meta("brush_ref") else ""
 	var subs: Array = []
 	for i in range(n0, n1):
+		# texto con trazo: trazo y letras son el MISMO contorno; los dos juntos en
+		# «par-impar» se anulaban y el contenido desaparecía (2026-12-23)
+		if n.has_meta("shape_type") and items[i]["t"] == "path" and items[i]["fill"] == null:
+			continue
 		if items[i]["t"] == "path" and (pt_by in ["", "both"] or (int(items[i].get("edge", 0)) == 1) == (pt_by == "stroke")):
 			subs.append_array(items[i]["subs"])
 	if subs.is_empty():
 		return
 	var clip := {"subs": subs, "evenodd": range(n0, n1).any(func(i: int) -> bool: return items[i]["t"] == "path" and items[i]["evenodd"])}
+	# el TRAZO de una figura o de un texto normal también recorta (mask_mode.gd)
+	var by: String = String(n.get_meta("mask_by", ""))
+	var texto := n.has_meta("shape_type") and String(n.get_meta("shape_type")).begins_with("text")
+	if pt_by == "" and by in ["stroke", "both"] and (texto or n is VectorShape or n is Path2D):
+		var band := _mask_band(n, items, n0, n1, inv)
+		if not band.is_empty():
+			clip = {"subs": band if by == "stroke" else _same_way(subs, band) + band, "evenodd": false}
+			subs = clip["subs"]
 	# VAL-43: máscaras ANIDADAS → el recorte es la INTERSECCIÓN de la interior
 	# con esta (antes mandaba solo la interior). Una intersección por recorte
 	# interior distinto, para que los elementos sigan agrupados igual.
@@ -533,11 +545,16 @@ static func _child_layers(n: Node, n0: int, inv: Transform2D, op: float, out: Di
 			items[i]["clip"] = combined[key]
 	# «solo recorte»: la máscara no se dibuja… salvo un TEXTO, que en el lienzo
 	# sigue viéndose (recorta con sus letras y su texto queda dentro)
-	var is_text := n.has_meta("shape_type") and String(n.get_meta("shape_type")).begins_with("text")
+	var is_text := texto
+	if load("res://script_gdscript/shapes/mask_fill.gd").wants(n):
+		# «trazos» en un texto: sus letras, encima del contenido
+		for i in range(n0, n1):
+			if items[i]["t"] == "path" and items[i]["fill"] != null and int(items[i].get("edge", 0)) == 0:
+				items.append((items[i] as Dictionary).duplicate())
 	if mode == CanvasItem.CLIP_CHILDREN_ONLY and not is_text:
 		for i in range(n1 - 1, n0 - 1, -1):
 			items.remove_at(i)
-	elif not is_text and pt_by == "" and MaskStrokeX.wants(n):
+	elif not is_text and pt_by == "" and MaskStrokeX.wants(n) and not MaskStrokeX.fill_behind(n):
 		# el borde de la máscara va ENCIMA de lo recortado (mask_stroke.gd)
 		for i in range(n0, n1):
 			var it: Dictionary = items[i]
@@ -547,6 +564,58 @@ static func _child_layers(n: Node, n0: int, inv: Transform2D, op: float, out: Di
 			if not it.has("is_stroke"):
 				top.merge({"fill": null, "grad": null, "pattern": null, "shadow": null, "behind": false}, true)
 			items.append(top)
+
+## Zona que ocupa el trazo de una máscara (figura, trazado o texto), en la página.
+static func _mask_band(n: Node, items: Array, n0: int, n1: int, inv: Transform2D) -> Array:
+	var xf: Transform2D = inv * (n as Node2D).get_global_transform()
+	if n is VectorShape or n is Path2D:
+		if float(n.get("stroke_width")) <= 0.0:
+			return []
+		for i in range(n1 - 1, n0 - 1, -1):
+			var it: Dictionary = items[i]
+			if it["t"] != "path":
+				continue
+			if it.has("is_stroke") and it["fill"] != null:
+				return it["subs"]   # ya es el contorno del trazo (discontinuo, ancho variable…)
+			if it["stroke"] != null:
+				return _stroke_outline(n, it["subs"], xf, not (n is Path2D) or bool(n.get("closed")))
+		return []
+	var dl = n.get_node_or_null("DisplayLabel")
+	if dl == null or not dl.has_method("has_stroke") or not dl.has_stroke():
+		return []
+	var out: Array = []
+	var k := float(maxi(1, dl.get_theme_font_size("font_size"))) / float(maxi(1, int(dl._outline_fs)))
+	var m: Transform2D = xf * (dl as CanvasItem).get_transform() * Transform2D(0.0, Vector2(k, k), 0.0, Vector2.ZERO)
+	var w: float = dl.stroke_width() * float(dl._outline_fs) / float(maxi(1, int(dl.base_font_size)))
+	for st in dl._cached_strokes:
+		for c in st["contours"]:
+			var ring := PackedVector2Array(c)
+			if ring.size() < 3:
+				continue
+			if not ring[0].is_equal_approx(ring[-1]):
+				ring.append(ring[0])
+			var g := StrokeGeomX.build(ring, true, 0, w, 0, 0, PackedVector2Array(), 2.0, 2.0)
+			out.append_array(_lines(m, _mesh_outline(g["points"], g["indices"], w * 0.004), true))
+	return out
+
+## `subs` girados en el mismo sentido que `like`: juntos, sin huecos («nonzero»).
+static func _same_way(subs: Array, like: Array) -> Array:
+	var big := func(list: Array) -> float:
+		var best := 0.0
+		for s in list:
+			var p := _sub_poly(s)
+			var a := 0.0
+			for i in p.size():
+				a += p[i].cross(p[(i + 1) % p.size()])
+			if absf(a) > absf(best):
+				best = a
+		return best
+	if (big.call(subs) >= 0.0) == (big.call(like) >= 0.0):
+		return subs
+	return subs.map(func(s) -> Dictionary:
+		var p := _sub_poly(s)
+		p.reverse()
+		return _poly_sub(p))
 
 static func _note_raster_only(n: Node, out: Dictionary) -> void:
 	var w: PackedStringArray = out["warnings"]

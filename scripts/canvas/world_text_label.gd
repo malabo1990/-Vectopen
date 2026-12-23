@@ -878,7 +878,8 @@ func _draw_root_mask() -> void:
 	# tipo (mask_mode.gd): sin guardar = «relleno»
 	var by := String(p.get_meta("mask_by", ""))
 	_mask_by_ref = by
-	if by != "stroke":
+	# con «trazos» las letras van encima del contenido (mask_fill.gd)
+	if by != "stroke" or load("res://script_gdscript/shapes/mask_fill.gd").wants(p):
 		for poly in polys:
 			p.draw_colored_polygon(poly["poly"], col)
 	_mask_stroke_ref = _stroke_sig()

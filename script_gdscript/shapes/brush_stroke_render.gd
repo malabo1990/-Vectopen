@@ -562,11 +562,12 @@ func _draw_letters(ci: RID, out_ci: RID, masked: bool, idx: PackedInt32Array, ve
 	var by := ""
 	if masked:
 		# igual que un texto normal: recorta el relleno, el contorno o los dos
-		# (con «relleno», el contorno lo pinta detrás mask_stroke.gd)
+		# (con «relleno», el contorno lo pinta detrás mask_stroke.gd; con «trazos»,
+		# las letras van encima del contenido: mask_fill.gd)
 		by = load("res://script_gdscript/shapes/mask_mode.gd").mode_of(line)
 		if by == "fill":
 			edges = PackedInt32Array()
-		elif by == "stroke" and not edges.is_empty():
+		elif by == "stroke" and not edges.is_empty() and not load("res://script_gdscript/shapes/mask_fill.gd").wants(line):
 			fills = PackedInt32Array()
 	var src = _ref_nodes.get("source")
 	var ic := get_node_or_null("/root/InspectorCore")
@@ -596,6 +597,14 @@ func paint_letters(to: CanvasItem) -> void:
 	if _geom.is_empty():
 		return
 	paint_edges(to)
+	paint_fills(to)
+
+## Solo el relleno de las letras (máscara de «trazos»: encima del contenido).
+func paint_fills(to: CanvasItem) -> void:
+	if _geom.is_empty():
+		return
+	to.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+	to.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	var m: Dictionary = _geom["m"]
 	var f: PackedInt32Array = _parts()[0]
 	var ci := to.get_canvas_item()

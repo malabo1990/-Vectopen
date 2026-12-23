@@ -229,8 +229,7 @@ func update(gp: Vector2, zoom: float) -> void:
 		var k2 := BlendScript.keys(blend)
 		if k2.is_empty():
 			return
-		var ra2 := BlendScript.outline(k2[0])
-		var ca2 := BlendScript._centroid(ra2) if ra2.size() >= 2 else (k2[0] as Node2D).position
+		var ca2 := _center(k2[0])
 		var so: Vector2 = (inv * gp) - ca2
 		if Input.is_key_pressed(KEY_SHIFT):
 			var ang2 := snappedf(so.angle(), PI * 0.25)
@@ -241,8 +240,9 @@ func update(gp: Vector2, zoom: float) -> void:
 		var k := BlendScript.keys(blend)
 		if k.is_empty():
 			return
-		var ra := BlendScript.outline(k[0])
-		var ca_l := BlendScript._centroid(ra) if ra.size() >= 2 else (k[0] as Node2D).position
+		# el MISMO centro con el que se dibuja el tirador: en un texto en curva se usaba
+		# el de la curva y la fusión daba un salto al empezar a arrastrar (2026-12-23)
+		var ca_l := _center(k[0])
 		var off_l: Vector2 = (inv * gp) - ca_l
 		if Input.is_key_pressed(KEY_SHIFT):
 			var ang := snappedf(off_l.angle(), PI * 0.25)

@@ -201,7 +201,12 @@ func _run() -> void:
 		await K.frames(10)
 		im = await img()
 		var sh_st := red_share(im, letter_points(txt))
-		K.check("máscara de TRAZO del texto: el contenido solo en la línea", MM.mode_of(txt) == "stroke" and sh_st < sh_fill * 0.75 and sh_st > 0.02, "%.0f %% (relleno %.0f %%)" % [sh_st * 100.0, sh_fill * 100.0])
+		# las letras (con su patrón) van encima: el contenido solo en la línea (2026-12-23)
+		var rojos := 0
+		for y in range(0, im.get_height(), 2):
+			for x in range(0, im.get_width(), 2):
+				rojos += int(is_red(im.get_pixel(x, y)))
+		K.check("máscara de TRAZO del texto: el contenido solo en la línea", MM.mode_of(txt) == "stroke" and sh_st < 0.1 and rojos > 40, "%.0f %% (relleno %.0f %%), %d px en la línea" % [sh_st * 100.0, sh_fill * 100.0, rojos])
 		K.api.undo()
 		await K.frames(8)
 		K.check("deshacer vuelve a la máscara de relleno", MM.mode_of(txt) == "fill")

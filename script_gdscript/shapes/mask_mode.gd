@@ -2,11 +2,12 @@
 # RUTA: res://script_gdscript/shapes/mask_mode.gd
 # MODO DE LA MÁSCARA DE RECORTE (0.2.6). Un objeto con hijos los recorta con:
 #   · "fill"   → su RELLENO (el área; el trazo no recorta, se ve encima)
-#   · "stroke" → su TRAZO (la línea con su grosor; la máscara no se ve)
-#   · "both"   → relleno Y trazo (lo de siempre)
+#   · "stroke" → su TRAZO: el contenido solo tapa la línea; el relleno (color,
+#                patrón) y el resto de la línea se siguen viendo (2026-12-23)
+#   · "both"   → relleno Y trazo: el contenido tapa los dos
 #   · ""       → no es máscara
-# La meta "mask_by" guarda "fill" o "stroke"; sin meta = "both" (archivos
-# antiguos). Un trazo de PINCEL solo admite "stroke".
+# La meta "mask_by" guarda el tipo; sin meta (archivos antiguos) se ve como
+# "fill": el borde, encima del contenido. Un trazo de PINCEL solo admite "stroke".
 # =============================================================================
 extends RefCounted
 
@@ -31,7 +32,7 @@ static func mode_of(n: Node) -> String:
 	# trazo alrededor, detrás, como se ve el texto). «both» se guarda.
 	if is_text(n):
 		return m if m in MODES else "fill"
-	return m if m in ["fill", "stroke"] else "both"
+	return m if m in MODES else "fill"
 
 ## Texto (sus letras recortan; el trazo lo da su etiqueta).
 static func is_text(n: Node) -> bool:
@@ -58,13 +59,13 @@ static func allowed(n: Node) -> Array:
 	return MODES.duplicate() if has_stroke(n) else ["fill"]
 
 ## Tipo al activar con un clic: el último usado en este objeto, o
-## «relleno y trazo» (lo de siempre); el pincel, «trazo».
+## «relleno» (el borde se ve encima, lo de siempre); el pincel, «trazo».
 static func default_mode(n: Node) -> String:
 	var ok := allowed(n)
-	var last := String(n.get_meta("mask_last", "fill" if is_text(n) or is_path_text(n) else "both"))
+	var last := String(n.get_meta("mask_last", "fill"))
 	if last in ok:
 		return last
-	return "both" if "both" in ok else (ok[0] if not ok.is_empty() else "")
+	return ok[0] if not ok.is_empty() else ""
 
 ## Pone el modo (sin deshacer: quien llama lo registra).
 static func apply(n: Node, mode: String) -> void:
@@ -75,10 +76,8 @@ static func apply(n: Node, mode: String) -> void:
 	var clip := CanvasItem.CLIP_CHILDREN_DISABLED
 	if mode != "":
 		var fill_vis: bool = "fill_color" in n and (n.get("fill_color") as Color).a > 0.0
-		clip = CanvasItem.CLIP_CHILDREN_ONLY if not is_path_text(n) and (mode == "stroke" or not fill_vis or is_text(n)) else CanvasItem.CLIP_CHILDREN_AND_DRAW
-	if (is_text(n) or is_path_text(n)) and mode in MODES:
-		n.set_meta("mask_by", mode)
-	elif mode in ["fill", "stroke"] and not is_brush(n):
+		clip = CanvasItem.CLIP_CHILDREN_ONLY if not is_path_text(n) and (is_brush(n) or is_text(n) or (not fill_vis and mode != "stroke")) else CanvasItem.CLIP_CHILDREN_AND_DRAW
+	if mode in MODES and not is_brush(n):
 		n.set_meta("mask_by", mode)
 	elif n.has_meta("mask_by"):
 		n.remove_meta("mask_by")

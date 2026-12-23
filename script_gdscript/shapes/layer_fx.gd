@@ -19,11 +19,13 @@
 extends Node
 const _PathFxL = preload("res://script_gdscript/shapes/path_fx.gd")
 const _BrushRL = preload("res://script_gdscript/shapes/brush_stroke_render.gd")
+const _OBL = preload("res://script_gdscript/shapes/object_brush.gd")
 const _TextShapeL = preload("res://script_gdscript/text/text_shape_fx.gd")
 
 const NAME := "LayerFx"
 const BLUR_SHADER := "res://shaders/text_fx_blur.gdshader"
 const SILHOUETTE_SHADER := "res://shaders/layer_fx_silhouette.gdshader"
+const GROW_SHADER := "res://shaders/layer_fx_grow.gdshader"
 const FxLight = preload("res://script_gdscript/shapes/fx_light.gd")
 
 var shape: Node2D = null
@@ -31,6 +33,8 @@ var _roots: Array[RID] = []          # un canvas item (CanvasGroup) por sombra
 var _items: Array[RID] = []          # siluetas (hijos de los roots)
 var _mats: Array[ShaderMaterial] = []
 var _sil_mat: ShaderMaterial = null
+var _grow_mats: Array[ShaderMaterial] = []   # letras engordadas en la GPU, uno por efecto
+var _meshes: Array = []                      # las mallas que se están dibujando
 var _sig := ""
 static var _DIL_CACHE := {}   # silueta ampliada + triangulación por pieza y grosor
 var _geom_sig := 0
@@ -133,7 +137,10 @@ func refresh(force: bool) -> void:
 
 # ── silueta ─────────────────────────────────────────────────────────────────
 ## Piezas de la silueta en espacio de `shape`: [tipo, transform, datos, firma].
-## tipo 0 = polígonos, 1 = textura (por su alfa), 2 = polilínea.
+## tipo 0 = polígonos, 1 = textura (por su alfa), 2 = polilínea, 3 = texto (su
+## etiqueta), 4 = letras de un texto en curva o de su volumen 3D:
+## [letras, pasos (Transform2D)]. En 3 y 4 la firma es la de las LETRAS: los
+## pasos, su escala y su color no la cambian y la malla se aprovecha.
 ## `sig_only`: para saber si algo cambió (cada fotograma) no hace falta calcular
 ## las letras de los textos en curva ni las de los 60 pasos de un volumen.
 func _collect(n: Node, xf: Transform2D, out: Array, is_root: bool, sig_only := false) -> void:
@@ -165,11 +172,14 @@ func _collect(n: Node, xf: Transform2D, out: Array, is_root: bool, sig_only := f
 		if sig_only:
 			out.append([0, xf, [], "%s|%d" % [vsig, _BrushRL.shape_fx_key(n)], 0.0])
 			return
-		for st in load("res://script_gdscript/shapes/object_brush.gd").vol_pieces(n):
-			for i in (st["pcs"] as Array).size():   # cada letra, su firma: la caché repetía la primera
-				out.append([0, xf * (st["xf"] as Transform2D), [st["pcs"][i]["pts"]], "%s.%d" % [vsig, i], 0.0])
+		var fc: Line2D = _OBL.vol_face(n)
+		if fc:
+			var bo: Dictionary = fc.get_meta("brush_obj", {})
+			var ls := "l%d" % hash([_BrushRL._obj_hash(bo), (n as Line2D).points, (n as Line2D).width, _BrushRL.shape_fx_key(n)])
+			var lets: Array = [] if _MESH_CACHE.has(ls) else _OBL.placed(n, _OBL.from_data(bo.get("src", [])), bo.get("params", {})).map(func(o): return o["pts"])
+			out.append([4, xf, [lets, (n.get_meta(&"_vol_tint")["steps"] as Array).map(func(st): return st[0])], ls, 0.0])
 	elif n is Line2D and n.has_meta("brush_ref"):   # texto en trazado: sus letras
-		var lsig := str(hash([_BrushRL._obj_hash(n.get_meta("brush_obj", {})), (n as Line2D).points, (n as Line2D).width, _BrushRL.shape_fx_key(n)]))
+		var lsig := "l%d" % hash([_BrushRL._obj_hash(n.get_meta("brush_obj", {})), (n as Line2D).points, (n as Line2D).width, _BrushRL.shape_fx_key(n)])
 		if sig_only:
 			out.append([0, xf, [], lsig, 0.0])
 			if int(n.clip_children) != CanvasItem.CLIP_CHILDREN_DISABLED:
@@ -178,9 +188,7 @@ func _collect(n: Node, xf: Transform2D, out: Array, is_root: bool, sig_only := f
 				if c is Node2D:
 					_collect(c, xf, out, false, true)
 			return
-		var lps: Array = load("res://script_gdscript/shapes/object_brush.gd").letter_polys(n)
-		for i in lps.size():
-			out.append([0, xf, [lps[i]], "%s.%d" % [lsig, i], 0.0])
+		out.append([4, xf, [[] if _MESH_CACHE.has(lsig) else _OBL.letter_polys(n), [Transform2D.IDENTITY]], lsig, 0.0])
 	elif n is Line2D and (n as Line2D).points.size() > 1:
 		var ln := n as Line2D
 		if _BrushRL.has_fx(ln):
@@ -230,6 +238,10 @@ func _rebuild(fx: Array, parts: Array) -> void:
 		_sil_mat = ShaderMaterial.new()
 		_sil_mat.shader = load(SILHOUETTE_SHADER)
 	var parent_ci := shape.get_canvas_item()
+	_meshes = []
+	for p in parts:   # mallas de las letras antes de medir la caja
+		if int(p[0]) >= 3:
+			_meshes.append(_band_mesh(p))
 	var box := _bounds(parts)
 	for i in fx.size():
 		var e: Dictionary = fx[i]
@@ -270,12 +282,21 @@ func _rebuild(fx: Array, parts: Array) -> void:
 			mat.set_shader_parameter("u_tint", _col(e.get("color"), Color(0, 0, 0, 0.4)))
 			RenderingServer.canvas_item_set_material(root, mat.get_rid())
 		_roots.append(root)
+		if i >= _grow_mats.size():
+			var gm := ShaderMaterial.new()
+			gm.shader = load(GROW_SHADER)
+			_grow_mats.append(gm)
+		_grow_mats[i].set_shader_parameter("u_ink", ink)
 		# extensión (spread): silueta engordada con un trazo del grosor pedido
 		for p in parts:
 			var it := RenderingServer.canvas_item_create()
 			RenderingServer.canvas_item_set_parent(it, root)
 			RenderingServer.canvas_item_set_transform(it, p[1])
-			_draw_part(it, p, spread, ink)
+			if int(p[0]) >= 3:
+				RenderingServer.canvas_item_set_material(it, _grow_mats[i].get_rid())
+				_draw_letters(it, p, spread)
+			else:
+				_draw_part(it, p, spread, ink)
 			_items.append(it)
 		if box.has_area() and not is_ol:
 			# área mínima del grupo: que el desenfoque no se recorte en el borde
@@ -285,11 +306,130 @@ func _rebuild(fx: Array, parts: Array) -> void:
 			_items.append(pad)
 	_update_radius(fx)
 
+# ── letras engordadas en la GPU ─────────────────────────────────────────────
+## Malla del contorno de unas letras, una por forma. Cada borde lleva una banda
+## (y un abanico en cada esquina: redonda) que el sombreador ensancha lo que haga
+## falta. Antes se recalculaban TODAS las letras en cada paso de la fusión 3D y en
+## cada cambio (24 pasos × 36 contornos): 320 ms por movimiento del ratón.
+static var _MESH_CACHE := {}   # firma → [malla, caja]
+
+static func _band_mesh(p: Array) -> Array:
+	var key := String(p[3])
+	if _MESH_CACHE.has(key):
+		return _MESH_CACHE[key]
+	var groups: Array = (p[2] as Node).glyph_shapes() if int(p[0]) == 3 else (p[2][0] as Array).map(func(q): return [q])
+	var v := PackedVector2Array()
+	var uv := PackedVector2Array()
+	var c := PackedColorArray()
+	var ix := PackedInt32Array()
+	var core := Color(0, 0, 0, 1)      # la letra
+	var rim := Color(1, 0, 0, 1)       # crece
+	var soft := Color(1, 1, 0, 0)      # crece y se desvanece
+	var trio := PackedColorArray([core, rim, soft])
+	var six := trio + trio
+	for g in groups:
+		for poly_v in (_dilate(g, 0.0) if (g as Array).size() > 1 else g):
+			var poly: PackedVector2Array = poly_v
+			if poly.size() < 3:
+				continue
+			var tri := Geometry2D.triangulate_polygon(poly)
+			if tri.is_empty():
+				var fixp := Geometry2D.offset_polygon(poly, 0.01)
+				if not fixp.is_empty():
+					poly = fixp[0]
+					tri = Geometry2D.triangulate_polygon(poly)
+			var b0 := v.size()
+			for t in tri:
+				ix.append(b0 + t)
+			v.append_array(poly)
+			var z := PackedVector2Array()
+			z.resize(poly.size())
+			uv.append_array(z)
+			var cc := PackedColorArray()
+			cc.resize(poly.size())
+			cc.fill(core)
+			c.append_array(cc)
+		# un solo contorno: basta hacia fuera; con huecos, a los dos lados (lo de
+		# dentro ya está lleno y el hueco se cierra como debe)
+		for ring_v in g:
+			var ring := PackedVector2Array()
+			for q in ring_v:
+				if ring.is_empty() or q.distance_squared_to(ring[-1]) > 1e-8:
+					ring.append(q)
+			while ring.size() > 1 and ring[0].distance_squared_to(ring[-1]) <= 1e-8:
+				ring.remove_at(ring.size() - 1)
+			var n := ring.size()
+			if n < 3:
+				continue
+			var sides: Array = [-1.0, 1.0] if (g as Array).size() > 1 else [1.0 if _area(ring) > 0.0 else -1.0]
+			for sd: float in sides:
+				var prev: Vector2 = (ring[0] - ring[n - 1]).normalized()
+				for i in n:
+					var a := ring[i]
+					var b := ring[(i + 1) % n]
+					var d := (b - a).normalized()
+					var nr := Vector2(d.y, -d.x) * sd
+					var o := v.size()
+					v.append_array([a, a, a, b, b, b])
+					uv.append_array([Vector2.ZERO, nr, nr, Vector2.ZERO, nr, nr])
+					c.append_array(six)
+					ix.append_array([o, o + 1, o + 4, o, o + 4, o + 3, o + 1, o + 2, o + 5, o + 1, o + 5, o + 4])
+					var turn := prev.angle_to(d)
+					if turn * sd > 0.001:   # esquina hacia fuera: redonda
+						var k := ceili(absf(turn) / 0.35)
+						var n0 := Vector2(prev.y, -prev.x) * sd
+						var f := v.size()
+						for j in k + 1:
+							var nj := n0.rotated(turn * float(j) / float(k))
+							v.append_array([a, a, a])
+							uv.append_array([Vector2.ZERO, nj, nj])
+							c.append_array(trio)
+							if j < k:
+								var h := f + j * 3
+								ix.append_array([h, h + 1, h + 4, h + 1, h + 2, h + 5, h + 1, h + 5, h + 4])
+					prev = d
+	var am: ArrayMesh = null
+	var box := Rect2()
+	if not v.is_empty():
+		var arr := []
+		arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = v
+		arr[Mesh.ARRAY_TEX_UV] = uv
+		arr[Mesh.ARRAY_COLOR] = c
+		arr[Mesh.ARRAY_INDEX] = ix
+		am = ArrayMesh.new()
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		box = Rect2(v[0], Vector2.ZERO)
+		for q in v:
+			box = box.expand(q)
+	if _MESH_CACHE.size() > 64:
+		_MESH_CACHE.clear()   # las que se ven siguen vivas en _meshes
+	_MESH_CACHE[key] = [am, box]
+	return _MESH_CACHE[key]
+
+func _draw_letters(it: RID, p: Array, spread: float) -> void:
+	var e := _band_mesh(p)
+	if e[0] == null:
+		return
+	var steps: Array = p[2][1] if int(p[0]) == 4 else [Transform2D.IDENTITY]
+	var all := Rect2()
+	var base := maxf((p[1] as Transform2D).get_scale().x, 0.0001)
+	for i in steps.size():
+		var sx: Transform2D = steps[i]
+		var psc := base * maxf(sx.get_scale().x, 0.0001)
+		var grow := spread / psc + float(p[4])
+		var aa := 1.0 / (psc * maxf(_zoom, 0.0001))
+		RenderingServer.canvas_item_add_mesh(it, (e[0] as ArrayMesh).get_rid(), sx, Color(grow, aa, 1, 1))
+		var bx: Rect2 = sx * (e[1] as Rect2).grow(grow + aa)
+		all = bx if i == 0 else all.merge(bx)
+	# lo que crece en la GPU no está en la caja de la malla: sin esto se recorta
+	RenderingServer.canvas_item_set_custom_rect(it, true, all)
+
 func _draw_part(it: RID, p: Array, spread: float, ink := Color.WHITE) -> void:
 	# la extensión va en unidades de la pieza (sus pasos pueden estar escalados)
 	var psc := maxf((p[1] as Transform2D).get_scale().x, 0.0001)
 	var grow := spread / psc + (float(p[4]) if p.size() > 4 else 0.0)
-	if int(p[0]) == 3 or (int(p[0]) == 0 and grow > 0.001):
+	if int(p[0]) == 0 and grow > 0.001:
 		# silueta ampliada de verdad (esquinas redondas, agujeros encogidos):
 		# antes, líneas gruesas por triángulo = picos y manchas. Cacheada:
 		# los 24 pasos de una Fusión 3D tienen las MISMAS letras (calcularla
@@ -299,7 +439,7 @@ func _draw_part(it: RID, p: Array, spread: float, ink := Color.WHITE) -> void:
 		var key := "%d|%s|%.4f" % [int(p[0]), p[3], grow]
 		var mesh: Array = _DIL_CACHE.get(key, [])
 		if not _DIL_CACHE.has(key):
-			var glyphs: Array = (p[2] as Node).glyph_shapes() if int(p[0]) == 3 else [p[2]]
+			var glyphs: Array = [p[2]]
 			for gl in glyphs:
 				for poly_v in _dilate(gl, grow):
 					var poly: PackedVector2Array = poly_v
@@ -367,6 +507,11 @@ func _bounds(parts: Array) -> Rect2:
 			2:
 				for q in p[2][0]:
 					pts.append(xf * q)
+			4:
+				var lb: Rect2 = _band_mesh(p)[1]
+				for st: Transform2D in p[2][1]:
+					var wb: Rect2 = xf * (st * lb)
+					pts.append_array([wb.position, wb.end])
 			3:
 				var lr := Rect2(Vector2.ZERO, (p[2] as Control).size)
 				for q in [lr.position, lr.end, Vector2(lr.end.x, lr.position.y), Vector2(lr.position.x, lr.end.y)]:

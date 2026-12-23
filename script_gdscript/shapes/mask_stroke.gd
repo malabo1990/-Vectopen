@@ -7,6 +7,9 @@
 # vuelve a dibujar ese borde por encima del contenido recortado.
 #   · Sigue a la máscara en tiempo real (mover, girar, cambiar el borde).
 #   · No se guarda (nodo interno) ni sale en Capas; sí al exportar a imagen.
+#   · Máscara de TRAZO (2026-12-23): lo que falta es el RELLENO; este nodo lo
+#     pinta DETRÁS (color, degradado, patrón) y el contenido solo tapa la línea.
+#   · «Relleno y trazo»: el contenido tapa también el borde; no hace falta nada.
 # Lo llama nested_masks.refresh_under (tras cada paso del historial, al abrir
 # y en las copias de exportación).
 # =============================================================================
@@ -14,6 +17,8 @@ extends Node2D
 
 const _OB = preload("res://script_gdscript/shapes/object_brush.gd")
 const _MM = preload("res://script_gdscript/shapes/mask_mode.gd")
+const _Pat = preload("res://script_gdscript/shapes/patterns.gd")
+const _SG = preload("res://script_gdscript/shapes/stroke_geom.gd")
 const PREFIX := "_MaskStroke_"
 
 var mask: Node2D = null
@@ -26,8 +31,11 @@ static func wants(m: Node) -> bool:
 		return false
 	if String(m.name).begins_with("_"):
 		return false
-	# máscara de TRAZO: su línea ES el recorte; no se pinta encima
-	if String(m.get_meta("mask_by", "")) == "stroke":
+	if fill_behind(m):
+		return true
+	# máscara de TRAZO (o los dos): su línea también recorta; no se pinta encima
+	var by := String(m.get_meta("mask_by", ""))
+	if by == "stroke" or (by == "both" and (m is VectorShape or m is Path2D)):
 		return false
 	if _OB.is_linked(m):   # texto en trazado con «relleno»: su contorno, detrás
 		return _OB.has_edge(m) and _MM.mode_of(m) == "fill"
@@ -43,10 +51,19 @@ static func wants(m: Node) -> bool:
 	var c = m.get("stroke_color")
 	return c is Color and (c as Color).a > 0.0
 
+## Figura o trazado con máscara de TRAZO: ¿tiene relleno que enseñar detrás?
+static func fill_behind(m: Node) -> bool:
+	if not (m is VectorShape or m is Path2D) or String(m.get_meta("mask_by", "")) != "stroke" or int(m.clip_children) != CanvasItem.CLIP_CHILDREN_AND_DRAW:
+		return false
+	if m is Path2D and not bool(m.get("closed")):
+		return false
+	return _Pat.has_fill(m) or m.has_meta(&"fill_mesh") or (m.has_method("has_gradient_fill") and m.has_gradient_fill()) \
+		or ("fill_color" in m and (m.get("fill_color") as Color).a > 0.0)
+
 ## Sitio del borde: justo DESPUÉS de la máscara (encima del contenido); el
 ## de un texto, justo ANTES (detrás de las letras, como su trazo normal).
 static func _slot(m: Node, o: Node) -> int:
-	if _text_label(m) or _OB.is_linked(m):
+	if _text_label(m) or _OB.is_linked(m) or fill_behind(m):
 		var i := m.get_index()
 		return i - 1 if o.get_parent() == m.get_parent() and o.get_index() < i else i
 	return mini(m.get_index() + 1, m.get_parent().get_child_count() - 1)
@@ -72,7 +89,12 @@ static func refresh_under(root: Node) -> void:
 	refresh_nodes(root.find_children("*", "CanvasItem", true, false))
 
 static func refresh_nodes(nodes: Array) -> void:
+	var MF = load("res://script_gdscript/shapes/mask_fill.gd")
 	for m in nodes:
+		if not is_instance_valid(m) or String(m.name) == MF.NAME:
+			continue
+		if MF.wants(m) or m.has_node(MF.NAME):
+			MF.sync_for(m)
 		if String(m.name).begins_with(PREFIX):
 			var ms = m.get("mask")
 			if not is_instance_valid(ms) or not wants(ms) or ms.get_parent() != m.get_parent():
@@ -128,8 +150,10 @@ func sync() -> void:
 			modulate = mask.modulate
 			queue_redraw()
 		return
-	var pts := outline(mask)
-	var s := hash([pts, mask.get("stroke_width"), mask.get("stroke_color"), mask.modulate])
+	var g = mask.get("fill_gradient")
+	var sg = mask.get("stroke_gradient")
+	var s := hash([fill_behind(mask), outline(mask), _STYLE.map(func(k): return mask.get(k)), mask.modulate, mask.get_meta(_Pat.META_FILL, {}), mask.get_meta(_Pat.meta_for("stroke"), {}),
+		mask.get_meta(&"fill_mesh", 0), mask.get_meta(&"effects", []), [g.offsets, g.colors] if g is Gradient else 0, [sg.offsets, sg.colors] if sg is Gradient else 0, _Pat.view_scale(self)])
 	if s != _sig:
 		_sig = s
 		modulate = mask.modulate
@@ -147,15 +171,87 @@ func _draw() -> void:
 	if tdl:
 		tdl.draw_mask_stroke_on(self)
 		return
-	var pts := outline(mask)
-	if pts.size() < 2:
+	if fill_behind(mask):
+		_paint_fill()
+	else:
+		_paint_stroke()
+
+const _STYLE := ["stroke_width", "stroke_color", "stroke_align", "stroke_style", "stroke_join", "stroke_miter_limit", "stroke_dash_len", "stroke_dash_gap",
+	"stroke_dash_offset", "stroke_dash_pattern", "stroke_profile", "stroke_bias", "stroke_cap_start", "stroke_cap_end", "fill_color",
+	"fill_gradient_type", "fill_gradient_angle", "fill_gradient_p0", "fill_gradient_p1", "stroke_gradient_type", "stroke_gradient_angle"]
+
+## Contornos de la figura tal como se ve (con efectos de forma y agujeros).
+func _rings() -> Array:
+	if mask.has_method("has_shape_fx") and mask.has_shape_fx():
+		return load("res://script_gdscript/shapes/path_fx.gd").effective_geometry(mask)
+	var out: Array = [outline(mask)]
+	if mask is VectorPath:
+		for c in mask.subpaths:
+			if c and c.point_count >= 2:
+				out.append(VectorPath.closed_points(c))
+	return out.filter(func(r) -> bool: return (r as PackedVector2Array).size() >= 2)
+
+## Las funciones de patrones y malla leen los datos del propio nodo.
+func _borrow(keys: Array) -> void:
+	for k in keys:
+		if mask.has_meta(k):
+			set_meta(k, mask.get_meta(k))
+		elif has_meta(k):
+			remove_meta(k)
+
+## Relleno de la máscara (de trazo): color, degradado, malla o patrón.
+func _paint_fill() -> void:
+	_borrow([_Pat.META_FILL, &"fill_mesh"])
+	var rings := _rings()
+	if rings.is_empty():
 		return
+	if has_meta(&"fill_mesh") and load("res://script_gdscript/shapes/mesh_fill.gd").draw(self, rings):
+		return
+	var polys: Array = []
+	if rings.size() > 1:
+		polys = load("res://script_gdscript/shapes/layer_fx.gd")._dilate(rings, 0.0)
+	else:
+		polys = load("res://script_gdscript/shapes/flat_fill.gd").triangulable_polys(rings[0])
+	if _Pat.has_fill(self) and _Pat.draw_fill(self, polys):
+		return
+	for p in polys:
+		if mask.has_method("has_gradient_fill") and mask.has_gradient_fill():
+			draw_colored_polygon(p, Color.WHITE, mask._gradient_uvs(p), mask._ensure_grad_tex())
+		else:
+			draw_colored_polygon(p, mask.get("fill_color"))
+
+## Borde de la máscara (de relleno) con su estilo entero: alineación, uniones,
+## discontinuo, ancho variable, degradado y patrón. Antes era una línea lisa y
+## en las esquinas de un rectángulo asomaba el contenido (2026-12-23).
+func _paint_stroke() -> void:
+	_borrow([_Pat.meta_for("stroke")])
 	var w := float(mask.get("stroke_width"))
-	var col: Color = mask.get("stroke_color")
-	var n := pts.size()
-	for i in n:
-		var a := pts[i]
-		var b := pts[(i + 1) % n]
-		draw_line(a, b, col, w, true)
-		if w > 1.5:
-			draw_circle(a, w * 0.5, col)   # uniones redondas (sin huecos en las esquinas)
+	var closed: bool = not (mask is Path2D) or bool(mask.get("closed"))
+	var wc: Array = _SG.render_width(self, w, mask.get("stroke_color"))
+	var align := int(mask.get("stroke_align")) if "stroke_align" in mask else 0
+	var style := int(mask.get("stroke_style"))
+	var prof: PackedVector2Array = mask.get("stroke_profile")
+	if mask.has_method("_style_and_profile"):
+		var sp: Array = mask._style_and_profile()
+		style = int(sp[0])
+		prof = sp[1]
+	for r in _rings():
+		var ring: PackedVector2Array = r
+		if closed and align in [1, 2]:
+			var off := Geometry2D.offset_polygon(ring, w * (-0.5 if align == 1 else 0.5), Geometry2D.JOIN_MITER)
+			if off.is_empty():
+				continue
+			ring = off[0]
+		if closed and not ring[0].is_equal_approx(ring[-1]):
+			ring = ring.duplicate()
+			ring.append(ring[0])
+		var m := _SG.build(ring, closed, style, float(wc[0]), int(mask.get("stroke_cap_start")) if "stroke_cap_start" in mask else 0,
+			int(mask.get("stroke_cap_end")) if "stroke_cap_end" in mask else 0, prof, maxf(mask.stroke_dash_len, 2.0), maxf(mask.stroke_dash_gap, 2.0),
+			mask.stroke_join, mask.stroke_miter_limit, mask.stroke_dash_offset, mask.stroke_dash_pattern, mask.stroke_bias)
+		if (m["indices"] as PackedInt32Array).is_empty() or _Pat.draw_stroke_mesh(self, m["indices"], m["points"]):
+			continue
+		var cols := PackedColorArray([wc[1]])
+		if mask.has_method("has_gradient_stroke") and mask.has_gradient_stroke():
+			load("res://script_gdscript/shapes/stroke_paint.gd").refine(m, mask.stroke_gradient, mask.stroke_gradient_type, mask.stroke_gradient_angle)
+			cols = mask.stroke_colors_for(m["points"])
+		RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), m["indices"], m["points"], cols)

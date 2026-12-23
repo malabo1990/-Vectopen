@@ -106,7 +106,7 @@ func _run() -> void:
 	var bp := clip_btn_pos(frame)
 	K.check("se encuentra el botón de máscara de la fila", bp.x >= 0, str(bp))
 	await click_at(bp, MOUSE_BUTTON_LEFT)
-	K.check("clic izquierdo activa la máscara (relleno y trazo)", MM.mode_of(frame) == "both", MM.mode_of(frame))
+	K.check("clic izquierdo activa la máscara (relleno, con su borde encima)", MM.mode_of(frame) == "fill", MM.mode_of(frame))
 	K.check("clic izquierdo no abre el selector", root.get_node_or_null("MaskPicker") == null)
 	await click_at(clip_btn_pos(frame), MOUSE_BUTTON_LEFT)
 	K.check("otro clic izquierdo la desactiva", MM.mode_of(frame) == "")

@@ -1880,7 +1880,7 @@ func _notice(level: String, msg: String) -> void:
 ## posición en pantalla) y activa el recorte. Con relleno la máscara se ve;
 ## sin relleno solo recorta (como Illustrator). Un paso de deshacer.
 ## Modo de una máscara: "fill" (su relleno), "stroke" (su trazo con su
-## grosor) o "both" (relleno y trazo, lo normal). "" la quita. Un deshacer.
+## grosor) o "both" (relleno y trazo). "" la quita. Un deshacer.
 func set_mask_by(mask_shape: Node2D, by: String = "stroke") -> bool:
 	var MM = load("res://script_gdscript/shapes/mask_mode.gd")
 	if not is_instance_valid(mask_shape) or not ("clip_children" in mask_shape):
@@ -1914,7 +1914,7 @@ func make_mask(mask_shape: Node2D, nodes: Variant, by: String = "fill") -> bool:
 	var recs := []
 	for n in list:
 		recs.append({"n": n, "parent": n.get_parent(), "idx": n.get_index(), "xf": (n as Node2D).global_transform})
-	var mode: int = CanvasItem.CLIP_CHILDREN_ONLY if (is_text or (by == "stroke" and not ObjectBrushA.is_linked(mask_shape)) or ("fill_color" in mask_shape and (mask_shape.fill_color as Color).a <= 0.0)) else CanvasItem.CLIP_CHILDREN_AND_DRAW
+	var mode: int = CanvasItem.CLIP_CHILDREN_ONLY if (is_text or (by == "stroke" and mask_shape is Line2D and not ObjectBrushA.is_linked(mask_shape)) or (by != "stroke" and "fill_color" in mask_shape and (mask_shape.fill_color as Color).a <= 0.0)) else CanvasItem.CLIP_CHILDREN_AND_DRAW
 	var before_clip: int = int(holder.clip_children)
 	var had_meta: bool = mask_shape.has_meta("clip_mask")
 	var do_fn := func() -> void:
