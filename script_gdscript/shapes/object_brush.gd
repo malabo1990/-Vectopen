@@ -234,7 +234,8 @@ static func _stroke_rings(pts: PackedVector2Array, h: float, closed: bool) -> Ar
 
 # ── Texto en trazado / referencias (VGSE fase 3) ─────────────────────────────
 ## Trazado → puntos del eje en el espacio de `into` (padre del trazo).
-static func path_points(path: Node, into: Node2D, rel: Variant = null) -> PackedVector2Array:
+## `whole`: el contorno entero (dibujos repetidos); si no, la guía de un texto.
+static func path_points(path: Node, into: Node2D, rel: Variant = null, whole: bool = false) -> PackedVector2Array:
 	var out := PackedVector2Array()
 	if not is_instance_valid(path) or not (path is CanvasItem):
 		return out
@@ -245,15 +246,72 @@ static func path_points(path: Node, into: Node2D, rel: Variant = null) -> Packed
 	elif path is Line2D:   # trazo de pincel: su recorrido, no su contorno
 		pts = (path as Line2D).points.duplicate()
 	else:
-		var g: Array = GeomCore.get_evaluated_geometry(path)
-		if not g.is_empty():
-			pts = g[0]
+		var cg := circle_guide(path, whole)
+		if not cg.is_empty():
+			pts = cg[0]
+			closed = cg[1]
+		else:
+			var g: Array = GeomCore.get_evaluated_geometry(path)
+			if not g.is_empty():
+				pts = g[0]
 	if pts.size() < 2:
 		return out
 	if closed and pts[0].distance_to(pts[pts.size() - 1]) > 0.001:
 		pts.append(pts[0])
 	var xf: Transform2D = rel if rel is Transform2D else into.get_global_transform().affine_inverse() * (path as CanvasItem).get_global_transform()
 	return xf * pts
+
+## Guía de un anillo, sector, arco o cuerda: [puntos, cerrada], o [] si vale su
+## contorno. Antes un texto recorría el borde de fuera, saltaba al de dentro y
+## volvía (al girarlo iba a otra velocidad y el final iba al revés), en un sector
+## empezaba en el centro y en un arco se cerraba por la cuerda (2026-12-23).
+static func circle_guide(path: Node, whole: bool = false) -> Array:
+	if not (path is VectorCircle):
+		return []
+	var ci := path as VectorCircle
+	if ci.shape_mode == "whole" or load("res://script_gdscript/shapes/path_fx.gd").node_has(ci):
+		return []
+	var half := ci.size * 0.5
+	if ci.is_full_ring():
+		return [ci._instance_ring_contours(half)[0], true]
+	if whole and ci.shape_mode != "arc":
+		return []
+	var span := VectorCircle.arc_span(ci.start_angle_deg, ci.end_angle_deg)
+	var a0 := deg_to_rad(ci.start_angle_deg)
+	var n := maxi(12, int(roundf(span / TAU * VectorCircle.CIRCLE_QUALITY)))
+	var pts := PackedVector2Array()
+	for i in n + 1:
+		pts.append(ci.eval_point(a0 + span * i / n, half))
+	return [pts, is_equal_approx(span, TAU)]
+
+## Texto hecho cuando la guía era el contorno entero: inicio y final pasan al
+## mismo sitio de la guía de ahora, para que no se mueva al abrir el documento.
+static func _to_guide(line: Line2D, ref: Dictionary, path: Node, pts: PackedVector2Array) -> void:
+	if not (path is VectorCircle) or ref.has("arc"):
+		return
+	ref["arc"] = 1
+	line.set_meta("brush_ref", ref)
+	if circle_guide(path).is_empty() or line.points.size() < 2 or line.points == pts:
+		return
+	var bo: Dictionary = (line.get_meta("brush_obj", {}) as Dictionary).duplicate()
+	var pr: Dictionary = (bo.get("params", {}) as Dictionary).duplicate()
+	var old := line.points
+	var oc := _cum(old)
+	var nc := _cum(pts)
+	var nt := maxf(nc[nc.size() - 1], 0.0001)
+	for k in [["start_at", 0.0], ["end_at", 1.0]]:
+		var v := float(pr.get(k[0], k[1]))
+		if v <= 0.001 or v >= 0.999:
+			continue
+		var q := _point_at(old, oc, v * oc[oc.size() - 1])
+		var best := INF
+		for i in pts.size() - 1:
+			var w := Geometry2D.get_closest_point_to_segment(q, pts[i], pts[i + 1])
+			if w.distance_squared_to(q) < best:
+				best = w.distance_squared_to(q)
+				pr[k[0]] = clampf((nc[i] + w.distance_to(pts[i])) / nt, 0.0, 1.0)
+	bo["params"] = pr
+	line.set_meta("brush_obj", bo)
 
 ## Fuente (normalizada) y alto real en el lienzo de un objeto, aunque esté
 ## oculto (el texto de un texto en trazado se oculta).
@@ -524,9 +582,12 @@ static func refresh_ref(line: Line2D, with_source: bool = true) -> bool:
 	# En el espacio del PROPIO trazo: si se mueve (y lleva consigo su
 	# trazado), las letras no se desplazan dos veces.
 	# (sin su trazado —borrado— conserva la curva y se puede seguir editando)
-	var pts := path_points(path_node, line, ref_rel(line)) if path_node != null else line.points
+	var rep := bool(((line.get_meta("brush_obj", {}) as Dictionary).get("params", {}) as Dictionary).get("repeat", true))
+	var pts := path_points(path_node, line, ref_rel(line), rep) if path_node != null else line.points
 	if pts.size() < 2:
 		return false
+	if not rep:
+		_to_guide(line, ref, path_node, pts)
 	# solo redondeo (la misma curva vista desde el sitio de un clon): no es un
 	# cambio, y así todos los clones comparten la misma forma
 	if _same_curve(line.points, pts):
@@ -932,10 +993,13 @@ static func _point_at(pts: PackedVector2Array, cum: PackedFloat32Array, s: float
 	return pts[lo].lerp(pts[hi], (s - cum[lo]) / seg if seg > 0.0 else 0.0)
 
 ## Tramo [inicio, final] del trazado (en distancia) que ocupa una copia.
-static func range_of(pr: Dictionary, total: float) -> Vector2:
+## En un trazado cerrado (`loop`) un final menor que el inicio cruza la unión.
+static func range_of(pr: Dictionary, total: float, loop: bool = false) -> Vector2:
 	var a := clampf(float(pr.get("start_at", 0.0)), 0.0, 1.0)
 	var b := clampf(float(pr.get("end_at", 1.0)), 0.0, 1.0)
-	if b < a:
+	if b < a and loop:
+		b += 1.0
+	elif b < a:
 		var t := a
 		a = b
 		b = t
@@ -959,7 +1023,7 @@ static func _is_lap(pr: Dictionary, pts: PackedVector2Array) -> bool:
 	return float(pr.get("start_at", 0.0)) <= 0.001 if bool(pr.get("reverse", false)) else float(pr.get("end_at", 1.0)) >= 0.999
 
 static func _span_of(pr: Dictionary, pts: PackedVector2Array, total: float) -> Vector2:
-	var r := range_of(pr, total)
+	var r := range_of(pr, total, _is_loop(pts) and not bool(pr.get("repeat", true)))
 	if not _is_lap(pr, pts):
 		return r
 	return Vector2(r.y - total, r.y) if bool(pr.get("reverse", false)) else Vector2(r.x, r.x + total)
@@ -1202,7 +1266,11 @@ static func text_span(pts0: PackedVector2Array, half0: PackedFloat32Array, src: 
 	# Punto del texto que NO se mueve al alejarlo del trazado (su principio si va
 	# al inicio, su final si va al final): ahí va el tirador de esa distancia.
 	var an := lerpf(a, b, clampf(float(pr.get("align", 0.0)), 0.0, 1.0))
-	return {"text": tx, "range": range_of(pr0, total), "total": total, "loop": ctx["loop"],
+	var rg := range_of(pr0, total, bool(ctx["loop"]))
+	var lap := _is_lap(pr, pts)
+	if lap:   # vuelta entera: el final está donde el inicio
+		rg.y = rg.x + total
+	return {"text": tx, "range": rg, "lap": lap, "total": total, "loop": ctx["loop"],
 		"anchor": total - an if bool(pr0.get("reverse", false)) else an,
 		"fit": float(ctx.get("fit", 1.0)), "hidden": int(ctx.get("hidden", 0))}
 

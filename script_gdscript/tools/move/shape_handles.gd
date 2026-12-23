@@ -4,7 +4,7 @@
 #   · VectorPolygon (regular): ● radio de esquina · ◆ lados
 #   · VectorPolygon (gota):    ◆ curvatura de la gota
 #   · VectorStar:              ◆ radio interior · ◆ puntas · ● redondeo exterior · ● redondeo interior (valles)
-#   · VectorCircle:            ● hueco de anillo (Donut) · ◆ inicio / fin de arco
+#   · VectorCircle:            ● hueco de anillo (Donut) · inicio (verde) / fin (rojo) / girar (azul)
 #   (VectorRectangle queda fuera: ya tiene sus propios tiradores de esquina.)
 # Rendimiento ultra alto:
 #   · Cero asignaciones de StyleBox por frame (caché reutilizable).
@@ -13,6 +13,8 @@
 #   · Caja calculada en O(1) sin pedir get_effect_points().
 # =============================================================================
 extends RefCounted
+
+const Badge = preload("res://script_gdscript/tools/move/guide_badge.gd")
 
 const GRAB_PX := 9.0
 const COLOR_HANDLE := Color(0.95, 0.38, 0.14, 1.0)
@@ -127,29 +129,120 @@ func points() -> Dictionary:
 		# Tirador Superelipse (Lamé) en la diagonal superior derecha (-45°), pegado a la curva real
 		out["lame"] = _to_global(ci.eval_point(-PI * 0.25, half))
 		if ci.shape_mode == "whole":
-			out["arc_end"] = _to_global(Vector2(half.x * 0.82, 0.0))
 			out["ring_hole"] = _to_global(Vector2(0.0, -minf(half.y * 0.25, 18.0)))
 		elif ci.shape_mode == "donut":
 			out["ring_hole"] = _to_global(Vector2(0.0, -half.y * ci.inner_radius_ratio))
-			var a0 := deg_to_rad(ci.start_angle_deg)
-			var a1 := deg_to_rad(ci.end_angle_deg)
-			if not ci.is_full_ring():
-				out["arc_start"] = _to_global(Vector2(cos(a0) * half.x * 0.85, sin(a0) * half.y * 0.85))
-			out["arc_end"] = _to_global(Vector2(cos(a1) * half.x * 0.85, sin(a1) * half.y * 0.85))
-		else:
-			var a0 := deg_to_rad(ci.start_angle_deg)
-			var a1 := deg_to_rad(ci.end_angle_deg)
-			out["arc_start"] = _to_global(Vector2(cos(a0) * half.x * 0.82, sin(a0) * half.y * 0.82))
-			out["arc_end"] = _to_global(Vector2(cos(a1) * half.x * 0.82, sin(a1) * half.y * 0.82))
+		out.merge(_arc_points(ci, half))
 	return out
+
+const ARC_AT := 0.84   # a qué parte del radio van los tiradores de ángulo
+const ARC_R := 8.0
+
+func _is_full(ci: VectorCircle) -> bool:
+	return ci.shape_mode == "whole" or is_equal_approx(VectorCircle.arc_span(ci.start_angle_deg, ci.end_angle_deg), TAU)
+
+func _zoom_px() -> float:
+	var vp := shape.get_viewport()
+	return maxf(vp.get_canvas_transform().get_scale().x, 0.0002) if vp else 1.0
+
+## Inicio, final y (entre los dos) girar. Cerca uno de otro se apartan un poco.
+func _arc_points(ci: VectorCircle, half: Vector2) -> Dictionary:
+	var a0 := deg_to_rad(ci.start_angle_deg)
+	if _is_full(ci):
+		return {"arc_end": _to_global(ci.eval_point(a0 if ci.shape_mode != "whole" else 0.0, half) * ARC_AT)}
+	var span := VectorCircle.arc_span(ci.start_angle_deg, ci.end_angle_deg)
+	var p0 := _to_global(ci.eval_point(a0, half) * ARC_AT)
+	var p1 := _to_global(ci.eval_point(a0 + span, half) * ARC_AT)
+	var z := _zoom_px()
+	var off := Badge.spread(p0.distance_to(p1) * z, ARC_R) / z
+	if off > 0.0:
+		var sg := 1.0 if span > PI else -1.0
+		p0 += _arc_dir(a0, half) * off * sg
+		p1 -= _arc_dir(a0 + span, half) * off * sg
+	var out := {"arc_start": p0, "arc_end": p1}
+	if span > deg_to_rad(24.0):
+		out["arc_spin"] = _to_global(ci.eval_point(a0 + span * 0.5, half) * ARC_AT)
+	return out
+
+## Hacia dónde crece el ángulo en `a` (global).
+func _arc_dir(a: float, half: Vector2) -> Vector2:
+	return shape.get_global_transform().basis_xform(Vector2(-sin(a) * half.x, cos(a) * half.y)).normalized()
+
+## Ángulo de la figura (grados) bajo un punto suyo. En una elipse NO es el del
+## ratón al centro: el tirador se separaba de él hasta 19°.
+func _arc_angle(ci: VectorCircle, loc: Vector2) -> float:
+	var half := ci.size * 0.5
+	if not ci.has_parametric_deform():
+		return rad_to_deg(atan2(loc.y / maxf(half.y, 0.001), loc.x / maxf(half.x, 0.001)))
+	var best := INF
+	var out := 0.0
+	for i in 720:
+		var d := absf(angle_difference(ci.eval_point(deg_to_rad(i * 0.5), half).angle(), loc.angle()))
+		if d < best:
+			best = d
+			out = i * 0.5
+	return out
+
+var _arc_last := 0.0    # ángulo del ratón, seguido sin saltar de 360 a 0
+var _arc_move := 0.0    # lo girado desde que se agarró
+var _arc_way := 0       # desde la vuelta entera: 1 abre hacia delante, -1 hacia atrás
+
+func _drag_arc(ci: VectorCircle, loc: Vector2) -> bool:
+	var now := _arc_angle(ci, loc)
+	_arc_move += wrapf(now - _arc_last, -180.0, 180.0)
+	_arc_last = now
+	var a := float(_before["start_angle_deg"])
+	var full: bool = _before["shape_mode"] == "whole" or is_equal_approx(VectorCircle.arc_span(a, float(_before["end_angle_deg"])), TAU)
+	if _before["shape_mode"] == "whole":
+		a = 0.0
+	var span := 360.0 if full else rad_to_deg(VectorCircle.arc_span(a, float(_before["end_angle_deg"])))
+	var snap := func(v: float) -> float: return roundf(v / 15.0) * 15.0 if Input.is_key_pressed(KEY_SHIFT) else roundf(v)
+	# Inicio y final no se cruzan: antes, al pasar uno sobre el otro, el sector
+	# saltaba de casi nada a la vuelta entera.
+	if drag == "arc_spin":
+		a = snap.call(a + _arc_move)
+	elif drag == "arc_start":
+		var e := a + span
+		a = clampf(snap.call(a + _arc_move), e - 360.0, e - 1.0)
+		span = e - a
+	else:
+		if full:
+			if _arc_way == 0 and absf(_arc_move) >= 2.0:
+				_arc_way = 1 if _arc_move > 0.0 else -1
+			if _arc_way == 0:
+				return false
+			span = 0.0 if _arc_way > 0 else 360.0
+		span = clampf(snap.call(a + span + _arc_move) - a, 1.0, 360.0)
+	var mode := ci.shape_mode
+	if _before["shape_mode"] == "whole":
+		mode = "whole" if span >= 359.99 else "pie"
+	var na := fposmod(a, 360.0)
+	var nb := fposmod(a + span, 360.0)
+	if span >= 359.99:
+		na = 0.0
+		nb = 360.0
+	elif nb < 0.01:
+		nb = 360.0
+	if mode == ci.shape_mode and is_equal_approx(na, ci.start_angle_deg) and is_equal_approx(nb, ci.end_angle_deg):
+		return false
+	ci.shape_mode = mode
+	ci.start_angle_deg = na
+	ci.end_angle_deg = nb
+	_hud_text = _label_for(drag)
+	return true
 
 func hit(gm: Vector2, zoom: float) -> String:
 	var tol_sq := pow(GRAB_PX / maxf(zoom, 0.0001), 2.0)
+	var arc_sq := pow((ARC_R + 4.0) / maxf(zoom, 0.0001), 2.0)
+	var best := ""
+	var best_d := INF
 	var pts := points()
 	for key in pts:
-		if gm.distance_squared_to(pts[key]) <= tol_sq:
-			return key
-	return ""
+		var d := gm.distance_squared_to(pts[key])
+		if d <= (arc_sq if String(key).begins_with("arc_") else tol_sq) and d < best_d:   # el más cercano
+			best_d = d
+			best = key
+	return best
 
 func hit_chip(screen_pt: Vector2) -> String:
 	for entry in _chip_rects:
@@ -181,7 +274,9 @@ func _label_for(key: String) -> String:
 			return tr("Hueco anillo: %d%%") % int(roundf(ci.inner_radius_ratio * 100.0)) if ci.shape_mode == "donut" else tr("Arrastra para abrir hueco de anillo")
 		if ci.shape_mode == "whole": return tr("Arrastra para crear sector/arco")
 		if key == "arc_start": return tr("Inicio: %d°") % int(roundf(ci.start_angle_deg))
-		if key == "arc_end": return tr("Fin: %d°") % int(roundf(ci.end_angle_deg))
+		var span_txt := " · %d°" % int(roundf(rad_to_deg(VectorCircle.arc_span(ci.start_angle_deg, ci.end_angle_deg))))
+		if key == "arc_end": return tr("Fin: %d°") % int(roundf(ci.end_angle_deg)) + span_txt
+		if key == "arc_spin": return tr("Girar: %d°") % int(roundf(ci.start_angle_deg)) + span_txt
 	return ""
 
 func begin(key: String, gm: Vector2) -> void:
@@ -221,6 +316,9 @@ func begin(key: String, gm: Vector2) -> void:
 			"end_angle_deg": ci.end_angle_deg,
 			"lame_exp": ci.lame_exp,
 		}
+		_arc_last = _arc_angle(ci, _to_local(gm))
+		_arc_move = 0.0
+		_arc_way = 0
 		if key == "ring_hole": _drag_start_val = ci.inner_radius_ratio
 		elif key == "lame": _drag_start_val = ci.lame_exp
 		elif key == "arc_start": _drag_start_val = ci.start_angle_deg
@@ -343,20 +441,7 @@ func update(gm: Vector2) -> bool:
 				_hud_text = "Hueco anillo: %d%%" % int(roundf(norm_r * 100.0))
 				changed = true
 		else:
-			var deg := fposmod(rad_to_deg(loc.angle()), 360.0)
-			deg = roundf(deg / 15.0) * 15.0 if Input.is_key_pressed(KEY_SHIFT) else roundf(deg)
-			if ci.shape_mode == "whole" and absf(deg) > 4.0 and absf(deg - 360.0) > 4.0:
-				ci.shape_mode = "pie"
-				ci.start_angle_deg = 0.0
-				changed = true
-			if drag == "arc_start" and absf(deg - ci.start_angle_deg) >= 0.5:
-				ci.start_angle_deg = deg
-				_hud_text = "Inicio: %d°" % int(deg)
-				changed = true
-			elif drag == "arc_end" and absf(deg - ci.end_angle_deg) >= 0.5:
-				ci.end_angle_deg = deg
-				_hud_text = "Fin: %d°" % int(deg)
-				changed = true
+			changed = _drag_arc(ci, loc)
 	return changed
 
 func finish() -> void:
@@ -608,10 +693,21 @@ func draw(c: Node2D, zoom: float) -> void:
 			col = COLOR_BULGE
 		elif key == "lame":
 			col = COLOR_LAME
+		if String(key).begins_with("arc_"):
+			var kind: String = {"arc_start": "start", "arc_end": "end"}.get(key, "spin")
+			_dashed(c, center_c, p, Color(Badge.color_of(kind), 0.9 if on else 0.5), k)
+			var ci := shape as VectorCircle
+			var th := deg_to_rad(ci.start_angle_deg)
+			if key == "arc_end":
+				th = 0.0 if ci.shape_mode == "whole" else deg_to_rad(ci.end_angle_deg)
+			elif key == "arc_spin":
+				th += VectorCircle.arc_span(ci.start_angle_deg, ci.end_angle_deg) * 0.5
+			Badge.draw(c, kind, p, _arc_dir(th, ci.size * 0.5), k, on, null, ARC_R)
+			continue
 		if on:
 			_dashed(c, center_c, p, Color(col, 0.55), k)
 		var r := (6.4 if on else 4.8) * k
-		if key in ["sides", "points", "inner", "arc_start", "arc_end", "drop_curve", "bulge"]:
+		if key in ["sides", "points", "inner", "drop_curve", "bulge"]:
 			var diam := PackedVector2Array([p + Vector2(0, -r), p + Vector2(r, 0), p + Vector2(0, r), p + Vector2(-r, 0)])
 			c.draw_colored_polygon(diam, col if on else Color.WHITE)
 			c.draw_polyline(diam + PackedVector2Array([diam[0]]), col, (2.0 if on else 1.5) * k, true)

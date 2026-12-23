@@ -1,11 +1,12 @@
 extends RefCounted
 ## Tiradores del TEXTO EN TRAZADO en el lienzo (como Illustrator / Affinity):
-## ▶ inicio y ◀ final del tramo que ocupa el texto, y ◆ en el centro del
-## texto para deslizarlo por el trazado. Se arrastran a lo largo de la curva.
+## inicio (verde ▶) y final (rojo ■) del tramo que ocupa el texto, y otro (azul)
+## en el centro del texto para deslizarlo por el trazado. Se arrastran a lo largo de la curva.
 ## Al soltar se guarda con deshacer (vía InspectorCore).
 
 const R = preload("res://script_gdscript/shapes/brush_stroke_render.gd")
 const OB = preload("res://script_gdscript/shapes/object_brush.gd")
+const Badge = preload("res://script_gdscript/tools/move/guide_badge.gd")
 
 const HIT_PX := 24.0           # margen de clic (px de pantalla): fácil de acertar
 const SIZE_PX := 15.0
@@ -13,9 +14,7 @@ const GAP_PX := 30.0           # ▶ ◀: separación de la curva
 const GAP_MID_PX := 60.0       # ◆: más lejos, para no pisarse con ellos
 const MID_AT := 0.3            # …y no en el centro: ahí están el lado y la flecha del cuadro
 const GAP_DIST_PX := 26.0      # ◆ naranja: por fuera de las letras
-const COL_DIST := Color(0.93, 0.55, 0.05)
-const COL := Color(0.16, 0.47, 0.95)
-const COL_EDGE := Color(1, 1, 1)
+const COL_DIST := Badge.DIST
 
 var line: Line2D = null
 var drag := ""                 # "start" | "end" | "mid" | ""
@@ -69,7 +68,7 @@ static func layout(l: Line2D) -> Dictionary:
 	var tot := float(sp["total"])
 	var loop: bool = sp["loop"]
 	var on := func(s: float) -> float: return fposmod(s, tot) if loop and (s < 0.0 or s > tot) else clampf(s, 0.0, tot)
-	var out := {"span": tx, "range": rg, "total": tot, "loop": loop, "fit": sp["fit"], "hidden": sp["hidden"]}
+	var out := {"span": tx, "range": rg, "total": tot, "loop": loop, "lap": sp["lap"], "fit": sp["fit"], "hidden": sp["hidden"]}
 	var out_cap := INF   # forma pequeña: los tiradores no pasan de su centro
 	if loop:
 		var bb := Rect2(xf * pts[0], Vector2.ZERO)
@@ -86,7 +85,7 @@ static func layout(l: Line2D) -> Dictionary:
 	var z := maxf(vp.get_canvas_transform().get_scale().x, 0.0002) if vp else 1.0
 	var bx: Rect2 = OB.letters_rect(l)
 	var best := -1.0
-	for f in [MID_AT, 0.4, 0.2, 0.55, 0.7]:
+	for f in ([_mid_f] if _held_mid == l.get_instance_id() else [MID_AT, 0.4, 0.2, 0.55, 0.7]):
 		var at := _at(pts, cum, on.call(lerpf(tx.x, tx.y, f)))
 		var t: Vector2 = xf.basis_xform(at[1]).normalized()
 		var h := {"p": xf * at[0], "t": t, "n": Vector2(-t.y, t.x) * flip}
@@ -101,6 +100,7 @@ static func layout(l: Line2D) -> Dictionary:
 		if free > best:
 			best = free
 			out["mid"] = h
+			out["mid_f"] = f
 		if free >= 16.0:
 			break
 	# dirección común de los dos extremos (en una esquina, la media)
@@ -115,6 +115,7 @@ static func layout(l: Line2D) -> Dictionary:
 	if tc == Vector2.ZERO:
 		tc = out["start"]["t"]
 	for k in ["start", "end"]:
+		out[k]["sg"] = (1.0 if k == "start" else -1.0) * (1.0 if rg.y - rg.x > tot * 0.5 else -1.0)
 		out[k]["other"] = out["end" if k == "start" else "start"]["p"]
 		out[k]["tc"] = tc
 		out[k]["nc"] = Vector2(-tc.y, tc.x) * flip
@@ -125,6 +126,8 @@ static func layout(l: Line2D) -> Dictionary:
 ## Separación del ◆ naranja: más lejos si caería sobre las flechas roja y verde
 ## de mover (a distancia 0 las tapaba: se quería mover el texto y se cambiaba su
 ## distancia). Mientras se arrastra no cambia, para que no salte.
+static var _held_mid := 0   # al deslizar, el tirador azul no cambia de letra
+static var _mid_f := MID_AT
 static var _held := 0
 static var _held_gap := 0.0
 const ARROW_PX := [12.0, 46.0, 40.0]   # principio y punta (bounding_box.gd) y sitio libre
@@ -213,8 +216,16 @@ static func _handle_pos(h: Dictionary, k: String, zoom: float) -> Vector2:
 	var gap := minf(GAP_PX / z, cap)
 	var at: Vector2 = h["p"] + h["n"] * gap
 	# Círculo, polígono…: inicio y final son el MISMO punto → uno a cada lado
-	if h.has("other") and (h["other"] as Vector2).distance_to(h["p"]) * z < SIZE_PX * 2.6:
-		at = h["p"] + h["nc"] * gap + h["tc"] * ((SIZE_PX * 1.3 if k == "start" else -SIZE_PX * 1.3) / z)
+	# (poco a poco: con un salto, el tirador se escapaba del ratón)
+	if h.has("other"):
+		# (en una esquina, por la dirección común: por la de cada lado se juntaban)
+		var d := (h["other"] as Vector2).distance_to(h["p"]) * z
+		var off := Badge.spread(d)
+		if off > 0.0:
+			var w := clampf(off / Badge.spread(0.0) * 1.5, 0.0, 1.0)
+			var nn: Vector2 = (h["n"] as Vector2).lerp(h["nc"], w)
+			var tt: Vector2 = (h["t"] as Vector2).lerp(h["tc"], w)
+			at = h["p"] + nn.normalized() * gap + tt.normalized() * float(h["sg"]) * off / z
 	return at
 
 ## Tirador bajo el ratón ("start" | "end" | "mid" | "").
@@ -248,6 +259,8 @@ func _edge(v0: float, s: float, total: float, gp: Vector2, closed: bool) -> floa
 	var ref := v0 if _last == INF else _last
 	if closed:
 		v += roundf(ref - v)
+	elif _last != INF and absf(v - ref) > 0.5 and (ref < 0.03 or ref > 0.97):
+		v = roundf(ref)   # por el hueco de un arco: se queda en su punta, no brinca a la otra
 	if _last == INF:
 		_corr = v0 - project(line, _grab) / total
 		if closed:
@@ -255,7 +268,21 @@ func _edge(v0: float, s: float, total: float, gp: Vector2, closed: bool) -> floa
 	_last = v
 	return v + _corr * maxf(0.0, 1.0 - gp.distance_to(_grab) * _zoom / 80.0)
 
-var _off := Vector2.ZERO   # del punto de la curva al tirador (se dibuja apartado)
+var _off := 0.0   # del punto de la curva al tirador, por la normal (se dibuja apartado)
+
+## Distancia en la curva que corresponde a `gp`, contando lo que el tirador está
+## apartado AHÍ (la normal gira con la curva: restar siempre lo mismo lo dejaba atrás).
+func _along(gp: Vector2, s0: float) -> float:
+	if is_zero_approx(_off):
+		return project(line, gp)
+	var pts: PackedVector2Array = _axis(line)[0]
+	var cum := _cum(pts)
+	var xf := line.get_global_transform()
+	var s := s0
+	for i in 6:
+		var t: Vector2 = xf.basis_xform(_at(pts, cum, s)[1]).normalized()
+		s = project(line, gp - Vector2(-t.y, t.x) * _off)
+	return s
 
 ## Píxeles de pantalla del ratón al tirador `k`.
 func distance_px(k: String, gp: Vector2, zoom: float) -> float:
@@ -272,16 +299,22 @@ func begin(k: String, gp: Vector2, zoom: float = 1.0) -> void:
 			ic.apply("path_text_overflow", "fit" if String(_params(line).get("overflow", "fit")) == "hide" else "hide")
 		return
 	var lay := layout(line)
-	_off = _handle_pos(lay[k], k, zoom) - (lay[k]["p"] as Vector2) if k == "mid" and not lay.is_empty() and not lay["loop"] else Vector2.ZERO
+	_off = 0.0
+	if k == "mid" and not lay.is_empty() and not lay["loop"]:
+		var t: Vector2 = lay[k]["t"]
+		_off = (_handle_pos(lay[k], k, zoom) - (lay[k]["p"] as Vector2)).dot(Vector2(-t.y, t.x))
 	drag = k
 	_before = _params(line).duplicate(true)
-	_drag_s0 = project(line, gp - _off)
+	_drag_s0 = _along(gp, project(line, lay[k]["p"]) if not lay.is_empty() else 0.0)
 	_drag_acc = 0.0
 	if k == "dist" and not lay.is_empty():
 		_dist_n = -(lay["dist"]["n"] as Vector2)
 		_dist_k = float(lay["dist"]["scale"])
 		_held = line.get_instance_id()
 		_held_gap = float(lay["dist"]["gap"])
+	if k == "mid" and not lay.is_empty():
+		_mid_f = float(lay["mid_f"])
+		_held_mid = line.get_instance_id()
 	_grab = gp
 	_zoom = zoom
 	_last = INF
@@ -300,9 +333,9 @@ func update(gp: Vector2) -> void:
 	var total: float = maxf(float(lay.get("total", 0.0)), 0.0001)
 	# Recorrido RELATIVO al punto donde se agarró: el tirador no salta. En un
 	# trazado cerrado se puede cruzar la unión entre el final y el inicio.
-	var s := project(line, gp - _off)
+	var s := _along(gp, _drag_s0)
 	var step := s - _drag_s0
-	var closed := line.points.size() > 2 and line.points[0].distance_to(line.points[-1]) < 0.01
+	var closed: bool = lay.get("loop", false)
 	if closed:
 		step = wrapf(step, -total * 0.5, total * 0.5)
 	_drag_s0 = s
@@ -311,9 +344,32 @@ func update(gp: Vector2) -> void:
 	var prm := _before.duplicate(true)
 	var a := float(prm.get("start_at", 0.0))
 	var b := float(prm.get("end_at", 1.0))
-	# Trazado cerrado sin final puesto: el inicio y el rombo giran sin tope
-	if closed and b >= 0.999 and drag in ["start", "mid"]:
-		prm["start_at"] = fposmod(_edge(a, s, total, gp, closed) if drag == "start" else a + d, 1.0)
+	if closed:
+		# Los tres giran sin tope y cruzan la unión. Sin final puesto (vuelta
+		# entera) el inicio gira todo; el final, al pasarse, empuja al inicio.
+		var lap: bool = lay.get("lap", false)
+		if lap:
+			b = a + 1.0
+		elif b < a:
+			b += 1.0
+		match drag:
+			"start":
+				a = _edge(a, s, total, gp, true)
+				if lap:
+					b = a + 1.0
+				a = minf(a, b - 0.02)
+				b = minf(b, a + 1.0)
+			"end":
+				b = maxf(_edge(b, s, total, gp, true), a + 0.02)
+				a = maxf(a, b - 1.0)
+			"mid":
+				a += d
+				b += d
+		prm["start_at"] = fposmod(a, 1.0)
+		if b - a >= 0.999:
+			prm["end_at"] = 1.0   # sin final
+		else:   # justo en la unión no: ahí 1 significa «sin final»
+			prm["end_at"] = clampf(fposmod(b, 1.0), 0.0015, 0.9985)
 		_set_params(prm)
 		return
 	match drag:
@@ -322,10 +378,22 @@ func update(gp: Vector2) -> void:
 		"end":
 			prm["end_at"] = clampf(_edge(b, s, total, gp, closed), minf(a + 0.01, 1.0), 1.0)
 		"mid":
-			# desliza el tramo entero (conserva su largo)
-			d = clampf(d, -a, 1.0 - b)
-			prm["start_at"] = a + d
-			prm["end_at"] = b + d
+			var room := 1.0 - minf(((lay["span"] as Vector2).y - (lay["span"] as Vector2).x) / total, 1.0)
+			if b - a >= 0.999 and room > 0.001:
+				# sin tramo puesto: se mueve el texto por el sitio que queda libre
+				var al := clampf(float(prm.get("align", 0.0)), 0.0, 1.0)
+				var at := clampf(room * al + d, 0.0, room)
+				if at >= room * al:
+					prm["start_at"] = clampf((at - room * al) / maxf(1.0 - al, 0.001), 0.0, room)
+				else:
+					prm["end_at"] = clampf(1.0 - (room * al - at) / maxf(al, 0.001), 1.0 - room, 1.0)
+			elif b >= 0.999 and is_zero_approx(float(prm.get("align", 0.0))):
+				prm["start_at"] = clampf(a + d, 0.0, maxf(a, room))
+			else:
+				# desliza el tramo entero (conserva su largo)
+				d = clampf(d, -a, 1.0 - b)
+				prm["start_at"] = a + d
+				prm["end_at"] = b + d
 	_set_params(prm)
 
 var _lay_cache := {}
@@ -337,6 +405,7 @@ func layout_cached() -> Dictionary:
 ## Suelta: deja los parámetros y registra deshacer.
 func finish() -> void:
 	_held = 0
+	_held_mid = 0
 	if drag == "" or line == null:
 		drag = ""
 		return
@@ -359,6 +428,7 @@ func finish() -> void:
 
 func cancel() -> void:
 	_held = 0
+	_held_mid = 0
 	if drag != "" and line != null:
 		_set_params(_before)
 	drag = ""
@@ -382,21 +452,10 @@ func draw(c: Node2D, zoom: float) -> void:
 		return
 	var k := 1.0 / maxf(zoom, 0.0002)
 	var sz := SIZE_PX * k
-	var big := func(key: String) -> float: return sz * (1.2 if hover == key or drag == key else 1.0)
-	# tramo permitido: marcas finas en la curva
-	for key in ["start", "end"]:
+	_draw_range(c, lay, k)
+	for key in ["end", "start"]:
 		var h: Dictionary = lay[key]
-		var at := c.to_local(_handle_pos(h, key, zoom))
-		var t: Vector2 = h["t"] * (1.0 if key == "start" else -1.0)
-		var nn: Vector2 = h["n"]
-		# raya que une el triángulo con la curva
-		c.draw_line(c.to_local(h["p"]), at, COL, 1.25 * k, true)
-		var bs: float = big.call(key)
-		var tri := PackedVector2Array([at + t * bs, at - t * bs * 0.6 + nn * bs * 0.8, at - t * bs * 0.6 - nn * bs * 0.8])
-		var col := COL.lightened(0.25) if hover == key or drag == key else COL
-		c.draw_colored_polygon(tri, col)
-		tri.append(tri[0])
-		c.draw_polyline(tri, COL_EDGE, 1.0 * k, true)
+		Badge.draw(c, key, c.to_local(_handle_pos(h, key, zoom)), h["t"], k, hover == key or drag == key, c.to_local(h["p"]))
 	var nt := note(line, lay, zoom)
 	if not nt.is_empty():
 		var r0: Rect2 = nt["rect"]
@@ -410,14 +469,7 @@ func draw(c: Node2D, zoom: float) -> void:
 		c.draw_string(nf, Vector2(10, 6 + nf.get_ascent(12)), nt["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.WHITE)
 		c.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	var m: Dictionary = lay["mid"]
-	c.draw_line(c.to_local(m["p"]), c.to_local(_handle_pos(m, "mid", zoom)), COL, 1.25 * k, true)
-	var mp := c.to_local(_handle_pos(m, "mid", zoom))
-	var t2: Vector2 = m["t"] * float(big.call("mid")) * 0.85
-	var n2: Vector2 = m["n"] * float(big.call("mid")) * 0.85
-	var dia := PackedVector2Array([mp + t2, mp + n2, mp - t2, mp - n2])
-	c.draw_colored_polygon(dia, COL.lightened(0.25) if hover == "mid" or drag == "mid" else COL)
-	dia.append(dia[0])
-	c.draw_polyline(dia, COL_EDGE, 1.0 * k, true)
+	Badge.draw(c, "mid", c.to_local(_handle_pos(m, "mid", zoom)), m["t"], k, hover == "mid" or drag == "mid", c.to_local(m["p"]))
 	# ◆ naranja: distancia entre el texto y el trazado, con su medida
 	var d: Dictionary = lay["dist"]
 	var hot: bool = hover == "dist" or drag == "dist"
@@ -427,11 +479,7 @@ func draw(c: Node2D, zoom: float) -> void:
 	for q in [d["p"], base]:   # topes: el trazo y el pie de las letras
 		var w: Vector2 = d["t"] * 5.0 * k
 		c.draw_line(c.to_local(q - w), c.to_local(q + w), COL_DIST, 1.75 * k, true)
-	var r := sz * (0.95 if hot else 0.8)
-	var d2 := PackedVector2Array([dp + d["t"] * r, dp + d["n"] * r, dp - d["t"] * r, dp - d["n"] * r])
-	c.draw_colored_polygon(d2, COL_DIST.lightened(0.15) if hot else COL_DIST)
-	d2.append(d2[0])
-	c.draw_polyline(d2, COL_EDGE, 1.0 * k, true)
+	Badge.draw(c, "dist", dp, d["n"], k, hot)
 	if hot or absf(float(d["shift"])) > 0.01:
 		var txt := "%s %d px" % [TranslationServer.translate("Distancia"), int(roundf(float(d["shift"])))] if hot else "%d px" % int(roundf(float(d["shift"])))
 		var font := ThemeDB.fallback_font
@@ -442,6 +490,23 @@ func draw(c: Node2D, zoom: float) -> void:
 		c.draw_style_box(_label_box(), Rect2(Vector2.ZERO, ts + Vector2(12, 4)))
 		c.draw_string(font, Vector2(6, 2 + font.get_ascent(12)), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.WHITE)
 		c.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+## El tramo del texto sobre la curva: una línea fina de verde (inicio) a rojo (final).
+func _draw_range(c: Node2D, lay: Dictionary, k: float) -> void:
+	var pts: PackedVector2Array = _axis(line)[0]
+	var cum := _cum(pts)
+	var tot := float(lay["total"])
+	var rg: Vector2 = lay["range"]
+	var xf := c.get_global_transform().affine_inverse() * line.get_global_transform()
+	var out := PackedVector2Array()
+	var cols := PackedColorArray()
+	var n := clampi(pts.size(), 24, 160)
+	for i in n + 1:
+		var f := float(i) / n
+		var s := lerpf(rg.x, rg.y, f)
+		out.append(xf * (_at(pts, cum, fposmod(s, tot) if lay["loop"] and (s < 0.0 or s > tot) else s)[0] as Vector2))
+		cols.append(Color(Badge.START.lerp(Badge.END, f), 0.75))
+	c.draw_polyline_colors(out, cols, 1.75 * k, true)
 
 static var _lb: StyleBoxFlat
 static func _label_box() -> StyleBoxFlat:

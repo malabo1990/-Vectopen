@@ -203,7 +203,7 @@ func easy(kind: String, l: Line2D) -> void:
 	m = pos.call("mid"); n = lay["mid"]["n"]
 	await drag(m + n * 18.0, m + n * 18.0 + Vector2(lay["mid"]["t"]) * 60.0)
 	var r3: Vector2 = ic._read(l, "path_text_range")
-	ck(kind + ": ◆ se agarra a 18 px y desliza", r3.x > r2.x + 0.02 and is_equal_approx(r3.y - r3.x, r2.y - r2.x), [r2, r3])
+	ck(kind + ": ◆ se agarra a 18 px y desliza", r3.x > r2.x + 0.02 and absf(fposmod(r3.y - r3.x, 1.0) - fposmod(r2.y - r2.x, 1.0)) < 0.003, [r2, r3])
 	await undo(); await undo()
 	ck(kind + ": Ctrl+Z de cada arrastre", (ic._read(l, "path_text_range") as Vector2).is_equal_approx(r1), ic._read(l, "path_text_range"))
 func area(ab) -> void:

@@ -1107,7 +1107,7 @@ func text_on_path(text: Node2D, path: Node2D, params: Dictionary = {}) -> Line2D
 		return null
 	var OB := load("res://script_gdscript/shapes/object_brush.gd")
 	var parent := text.get_parent() as Node2D
-	var pts: PackedVector2Array = OB.path_points(path, parent)
+	var pts: PackedVector2Array = OB.path_points(path, parent, null, bool(params.get("repeat", false)))
 	var so: Dictionary = OB.source_of(text, parent)
 	if pts.size() < 2 or so.is_empty():
 		error("text_on_path: hace falta un texto con letras y un trazado")
@@ -1121,7 +1121,7 @@ func text_on_path(text: Node2D, path: Node2D, params: Dictionary = {}) -> Line2D
 	var prm := {"mode": "pattern", "repeat": false, "align": 0.0, "offset": 0.0, "flip": false, "rotate": true, "baseline": true}
 	prm.merge(params, true)
 	l.set_meta("brush_obj", {"src": OB.to_data(so["src"]), "params": prm})
-	l.set_meta("brush_ref", {"source": String(parent.get_path_to(text)), "path": String(parent.get_path_to(path))})
+	l.set_meta("brush_ref", {"source": String(parent.get_path_to(text)), "path": String(parent.get_path_to(path)), "arc": 1})
 	# ENCIMA del texto y de su guía (como Inkscape / Affinity / Illustrator):
 	# antes quedaba debajo de la guía y un clic cogía la guía, no el texto.
 	var idx := text.get_index() + 1
