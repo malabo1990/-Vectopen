@@ -327,7 +327,7 @@ impl VectorRichText {
                 self.notify_selection_changed();
             }
             Key::TAB => {
-                self.insert_typed_text("    ");
+                self.insert_typed_text("\t");
                 modified_text = true;
             }
             Key::BACKSPACE => {
@@ -482,6 +482,10 @@ impl VectorRichText {
             return total;
         }
         let l = &self.layout.lines[target as usize];
+        if self.layout.cap.is_some() {
+            // (por x,y el punto podría caer en la capital y no avanzar)
+            return self.layout.hit_in_line(l, x);
+        }
         let y = l.rect.position.y + l.rect.size.y * 0.5;
         self.layout.hit_test(Vector2::new(x, y))
     }
@@ -498,6 +502,10 @@ impl VectorRichText {
     }
 
     pub fn line_start_for_caret(&self) -> usize {
+        // la capital y la primera línea son una sola para Inicio / Fin
+        if self.layout.cap.is_some() && self.layout.lines.first().is_some_and(|l| self.editor.caret_index <= l.char_end) {
+            return 0;
+        }
         for l in &self.layout.lines {
             if self.editor.caret_index >= l.char_start && self.editor.caret_index <= l.char_end {
                 return l.char_start;
@@ -507,6 +515,9 @@ impl VectorRichText {
     }
 
     pub fn line_end_for_caret(&self) -> usize {
+        if let Some(l) = self.layout.lines.first().filter(|l| self.layout.cap.is_some() && self.editor.caret_index <= l.char_end) {
+            return l.char_end;
+        }
         for l in &self.layout.lines {
             if self.editor.caret_index >= l.char_start && self.editor.caret_index <= l.char_end {
                 return l.char_end;
@@ -1186,6 +1197,134 @@ impl VectorRichText {
         self.doc.para_style.indent_left = left.clamp(0.0, 500.0);
         self.doc.para_style.indent_right = right.clamp(0.0, 500.0);
         self.doc.para_style.indent_first = first.clamp(-500.0, 500.0);
+        self.recalculate();
+        self.base_mut().queue_redraw();
+    }
+
+    /// Espacio antes y después de cada párrafo (el primero no deja espacio
+    /// arriba, ni tampoco el primero de cada columna).
+    #[func]
+    pub fn set_paragraph_spacing(&mut self, before: f32, after: f32) {
+        self.doc.para_style.space_before = before.clamp(0.0, 1000.0);
+        self.doc.para_style.space_after = after.clamp(0.0, 1000.0);
+        self.recalculate();
+        self.base_mut().queue_redraw();
+    }
+
+    /// Lista: tipo de marca ("" o "none" = sin lista), primer número, hueco de
+    /// la marca (0 = automático) y si el primer párrafo es la continuación de
+    /// otro marco enlazado (sin marca).
+    #[func]
+    pub fn set_list(&mut self, kind: GString, start: i64, indent: f32, continues: bool) {
+        let ps = &mut self.doc.para_style;
+        let kind = kind.to_string();
+        let indent = indent.clamp(0.0, 1000.0);
+        if ps.list_kind == kind && ps.list_start == start && ps.list_indent == indent && ps.list_continues == continues {
+            return;
+        }
+        ps.list_kind = kind;
+        ps.list_start = start;
+        ps.list_indent = indent;
+        ps.list_continues = continues;
+        self.recalculate();
+        self.base_mut().queue_redraw();
+    }
+
+    /// Hueco de las marcas de lista: a la izquierda (x) o a la derecha (y).
+    #[func]
+    pub fn get_list_margins(&self) -> Vector2 {
+        let w = self.layout.list_width;
+        if self.layout.list_rtl { Vector2::new(0.0, w) } else { Vector2::new(w, 0.0) }
+    }
+
+    /// Marcos enlazados: cuántos caracteres de `text` (con sus tramos `runs`)
+    /// caben en ESTE marco, con su tamaño, columnas, sangrías y lista. No
+    /// cambia lo que se ve.
+    #[func]
+    pub fn fit_count(&mut self, text: GString, runs: Array<VarDictionary>) -> i64 {
+        let saved = self.doc.clone();
+        self.doc.set_text(&text.to_string());
+        if !runs.is_empty() {
+            self.doc.from_meta_runs(&runs);
+        }
+        self.layout.reflow(&self.doc, self.default_font.clone(), &self.style_fonts);
+        let n = self.layout.first_overflow().unwrap_or_else(|| self.doc.char_count());
+        self.doc = saved;
+        self.layout.reflow(&self.doc, self.default_font.clone(), &self.style_fonts);
+        n as i64
+    }
+
+    /// Líneas tal como se ven, para exportar: {start, end, x, y (línea base),
+    /// w, ascent, descent} y, en las marcas de lista, además {marker: texto}.
+    #[func]
+    pub fn get_line_data(&self) -> VarArray {
+        let mut arr = VarArray::new();
+        let marks = self.layout.markers.iter().zip(self.layout.marker_texts.iter().map(Some));
+        for (l, m) in self.layout.lines.iter().map(|l| (l, None)).chain(marks) {
+            let mut d = VarDictionary::new();
+            d.set("start", l.char_start as i64);
+            d.set("end", l.char_end as i64);
+            d.set("x", l.rect.position.x);
+            d.set("y", l.rect.position.y + l.ascent);
+            d.set("w", l.rect.size.x);
+            d.set("ascent", l.ascent);
+            d.set("descent", l.descent);
+            if let Some(m) = m {
+                d.set("marker", m.as_str());
+                if l.char_end > l.char_start {
+                    d.set("leader", true);
+                }
+            } else {
+                // con tabuladores: cada trozo con su sitio [inicio, fin, x, ancho]
+                let parts = self.layout.tab_parts(l);
+                if !parts.is_empty() {
+                    let mut segs = VarArray::new();
+                    for (a, b, x, w) in parts {
+                        segs.push(&varray![a as i64, b as i64, x, w].to_variant());
+                    }
+                    d.set("segs", &segs);
+                }
+            }
+            arr.push(&d.to_variant());
+        }
+        if let Some(c) = &self.layout.cap {
+            // la primera, y con su tamaño de letra en «cap»
+            let mut d = VarDictionary::new();
+            d.set("start", 0i64);
+            d.set("end", c.char_end as i64);
+            d.set("x", c.rect.position.x);
+            d.set("y", c.rect.position.y + c.ascent);
+            d.set("w", c.rect.size.x);
+            d.set("ascent", c.ascent);
+            d.set("descent", c.descent);
+            d.set("cap", self.layout.cap_size);
+            arr.insert(0, &d.to_variant());
+        }
+        arr
+    }
+
+    /// Letra capital: líneas que ocupa (menos de 2 = quitarla), número de
+    /// letras y separación con el texto (0 = automática).
+    #[func]
+    pub fn set_drop_cap(&mut self, lines: i64, letters: i64, gap: f32) {
+        let ps = &mut self.doc.para_style;
+        let v = (lines.clamp(0, 20) as usize, letters.clamp(1, 50) as usize, gap.clamp(0.0, 500.0));
+        if (ps.drop_cap, ps.drop_cap_chars, ps.drop_cap_gap) == v {
+            return;
+        }
+        (ps.drop_cap, ps.drop_cap_chars, ps.drop_cap_gap) = v;
+        self.recalculate();
+        self.base_mut().queue_redraw();
+    }
+
+    /// Tabuladores: «posición:tipo:relleno;…» (ver TabStop::parse_list).
+    #[func]
+    pub fn set_tab_stops(&mut self, stops: GString) {
+        let tabs = crate::model::TabStop::parse_list(&stops.to_string());
+        if self.doc.para_style.tabs == tabs {
+            return;
+        }
+        self.doc.para_style.tabs = tabs;
         self.recalculate();
         self.base_mut().queue_redraw();
     }

@@ -75,6 +75,44 @@ pub enum TextDirection {
     RightToLeft,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TabKind {
+    Left,
+    Center,
+    Right,
+    Decimal,
+}
+
+/// Parada de tabulador: distancia al borde de la columna (px), cómo se apoya
+/// el texto en ella y con qué se rellena el hueco (puntos, guiones…).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TabStop {
+    pub pos: f32,
+    pub kind: TabKind,
+    pub leader: Option<char>,
+}
+
+impl TabStop {
+    /// «120:left;300:right:.» → paradas ordenadas. Lo que no se entiende se
+    /// salta.
+    pub fn parse_list(s: &str) -> Vec<TabStop> {
+        let mut out: Vec<TabStop> = s.split(';').filter_map(|p| {
+            let mut it = p.splitn(3, ':');
+            let pos = it.next()?.trim().parse::<f32>().ok().filter(|v| v.is_finite() && *v > 0.0)?;
+            let kind = match it.next().unwrap_or("left").trim() {
+                "center" => TabKind::Center,
+                "right" => TabKind::Right,
+                "decimal" => TabKind::Decimal,
+                _ => TabKind::Left,
+            };
+            let leader = it.next().and_then(|l| l.chars().next()).filter(|c| !c.is_whitespace());
+            Some(TabStop { pos, kind, leader })
+        }).take(64).collect();
+        out.sort_by(|a, b| a.pos.total_cmp(&b.pos));
+        out
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct ParagraphStyle {
     pub align: HAlign,
@@ -84,7 +122,72 @@ pub struct ParagraphStyle {
     pub indent_first: f32,
     pub space_before: f32,
     pub space_after: f32,
+    /// Lista: tipo de marca ("" = sin lista), primer número, ancho reservado a
+    /// la marca (0 = automático) y si el primer párrafo viene de otro marco.
+    pub list_kind: String,
+    pub list_start: i64,
+    pub list_indent: f32,
+    pub list_continues: bool,
+    /// Letra capital: líneas que ocupa (menos de 2 = no hay), cuántas letras y
+    /// separación con el texto (0 = automática).
+    pub drop_cap: usize,
+    pub drop_cap_chars: usize,
+    pub drop_cap_gap: f32,
+    /// Tabuladores; pasada la última parada, una cada 3 cuerpos de letra.
+    pub tabs: Vec<TabStop>,
     pub direction: TextDirection,
+}
+
+impl ParagraphStyle {
+    /// Marca del elemento número `n` de la lista («•», «3.», «c.», «iv.»…).
+    pub fn list_marker(&self, n: i64) -> String {
+        match self.list_kind.as_str() {
+            "bullet" => "•".into(),
+            "dash" => "–".into(),
+            "circle" => "◦".into(),
+            "square" => "▪".into(),
+            "check" => "✓".into(),
+            "decimal" => format!("{n}."),
+            "decimal_paren" => format!("{n})"),
+            "lower_alpha" => format!("{}.", alpha(n)),
+            "upper_alpha" => format!("{}.", alpha(n).to_uppercase()),
+            "lower_roman" => format!("{}.", roman(n)),
+            "upper_roman" => format!("{}.", roman(n).to_uppercase()),
+            _ => String::new(),
+        }
+    }
+}
+
+/// 1 → a, 26 → z, 27 → aa… (0 o menos: el número tal cual)
+fn alpha(n: i64) -> String {
+    if n < 1 {
+        return n.to_string();
+    }
+    let mut n = n;
+    let mut out = Vec::new();
+    while n > 0 {
+        n -= 1;
+        out.push((b'a' + (n % 26) as u8) as char);
+        n /= 26;
+    }
+    out.iter().rev().collect()
+}
+
+/// Números romanos en minúscula (fuera de 1…3999: el número tal cual)
+fn roman(n: i64) -> String {
+    if !(1..4000).contains(&n) {
+        return n.to_string();
+    }
+    let mut n = n;
+    let mut out = String::new();
+    for (v, s) in [(1000, "m"), (900, "cm"), (500, "d"), (400, "cd"), (100, "c"), (90, "xc"), (50, "l"),
+        (40, "xl"), (10, "x"), (9, "ix"), (5, "v"), (4, "iv"), (1, "i")] {
+        while n >= v {
+            out.push_str(s);
+            n -= v;
+        }
+    }
+    out
 }
 
 impl Default for ParagraphStyle {
@@ -97,6 +200,14 @@ impl Default for ParagraphStyle {
             indent_first: 0.0,
             space_before: 0.0,
             space_after: 0.0,
+            list_kind: String::new(),
+            list_start: 1,
+            list_indent: 0.0,
+            list_continues: false,
+            drop_cap: 0,
+            drop_cap_chars: 1,
+            drop_cap_gap: 0.0,
+            tabs: Vec::new(),
             direction: TextDirection::LeftToRight,
         }
     }
@@ -336,6 +447,9 @@ impl TextDocument {
         } else {
             self.empty_style.clone().unwrap_or_default()
         };
+        if new_len == 0 {
+            self.empty_style = Some(base_style.clone());
+        }
         self.text = new_text.to_string();
         self.runs = if new_len > 0 {
             vec![TextRun {
@@ -477,6 +591,12 @@ impl TextDocument {
         let total_chars = self.char_count();
         let s = start.min(end).min(total_chars);
         let e = start.max(end).min(total_chars);
+        if total_chars == 0 {
+            // Texto vacío: el estilo se guarda para lo primero que se escriba
+            // (o que llegue de un marco enlazado); antes se perdía y salía a 24.
+            f(self.empty_style.get_or_insert_with(TextStyle::default));
+            return;
+        }
         if s >= e || self.runs.is_empty() {
             return;
         }

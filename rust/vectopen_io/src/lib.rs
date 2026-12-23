@@ -337,6 +337,23 @@ impl VectopenIO {
         }
     }
 
+    /// Devuelve al sistema la memoria ya liberada que glibc se queda (tras
+    /// arrancar o cerrar un documento grande). true si devolvió algo. Solo
+    /// Linux; en los demás sistemas no hace nada.
+    #[func]
+    fn trim_memory(&self) -> bool {
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        {
+            extern "C" {
+                fn malloc_trim(pad: usize) -> std::ffi::c_int;
+            }
+            // SAFETY: glibc la declara segura entre hilos; no toca memoria en uso.
+            return unsafe { malloc_trim(0) } != 0;
+        }
+        #[allow(unreachable_code)]
+        false
+    }
+
     /// Cualquier imagen (también JPEG CMYK) → PNG. Vacío si no se pudo leer.
     #[func]
     fn image_to_png(&self, bytes: PackedByteArray) -> PackedByteArray {

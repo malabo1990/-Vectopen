@@ -5,7 +5,7 @@ use godot::prelude::*;
 
 use crate::vector_glyph::draw_glyph;
 use crate::model::{
-    ContentBounds, FrameBounds, HAlign, TextDocument, TextFrame, TextStyle, VerticalAlignment,
+    ContentBounds, FrameBounds, HAlign, TabKind, TextDocument, TextFrame, TextStyle, VerticalAlignment,
 };
 
 /// Fuentes reales por estilo para los runs (las da FontCore vía
@@ -47,6 +47,40 @@ pub struct LineInfo {
     pub ascent: f32,
     pub descent: f32,
     pub line_rid: Rid,
+    /// Primer carácter del bloque formado (los índices dentro de `line_rid`
+    /// empiezan ahí). 0 cuando todo el texto es un solo bloque.
+    pub base: usize,
+    /// Marca de lista: toda ella lleva el estilo del carácter `base`.
+    pub marker: bool,
+}
+
+/// Línea ya formada, antes de colocarla.
+struct RawLine {
+    rid: Rid,
+    size: Vector2,
+    ascent: f32,
+    descent: f32,
+    start: usize,
+    end: usize,
+    base: usize,
+    /// Desplazamiento de la primera línea del párrafo (sangría / francesa).
+    shift: f32,
+    /// Espacio extra encima (entre párrafos).
+    gap: f32,
+    /// Marca de lista a su izquierda (índice en las marcas formadas).
+    marker: Option<usize>,
+}
+
+/// Letra capital ya formada.
+struct DropCap {
+    tp: Gd<TextParagraph>,
+    lines: usize,
+    width: f32,
+    gap: f32,
+    /// Primer carácter del texto que sigue a la capital.
+    body: usize,
+    size: f32,
+    pitch: f32,
 }
 
 pub struct LayoutEngine {
@@ -56,8 +90,26 @@ pub struct LayoutEngine {
     pub content_size: Vector2,
     pub vert_offset: f32,
     pub lines: Vec<LineInfo>,
+    /// Marcas de lista (viñetas, números): se dibujan pero NO son texto (ni
+    /// cursor, ni selección, ni clic).
+    pub markers: Vec<LineInfo>,
+    pub marker_texts: Vec<String>,
+    /// Ancho reservado a la marca (0 sin lista) y si va a la derecha.
+    pub list_width: f32,
+    pub list_rtl: bool,
+    /// Letra capital: es texto (cursor, selección), pero va aparte de `lines`
+    /// porque ocupa el alto de varias. Con su tamaño de letra.
+    pub cap: Option<LineInfo>,
+    pub cap_size: f32,
+    /// Relleno de cada tabulador que lo lleva (carácter → relleno) y sangría
+    /// desde la que se miden las paradas.
+    tab_leaders: std::collections::HashMap<usize, char>,
+    tab_edge: f32,
     pub paragraphs: Vec<Gd<TextParagraph>>,
     pub is_overset: bool,
+    /// Párrafos formados por separado (sangría de 1.ª línea o espacio entre
+    /// párrafos); si no, un único bloque como siempre.
+    pub by_paragraph: bool,
     /// Dirección del texto: 0 automática (según la escritura), 1 izquierda →
     /// derecha, 2 derecha → izquierda (árabe, hebreo).
     pub direction: i32,
@@ -99,8 +151,17 @@ impl Default for LayoutEngine {
             content_size: Vector2::ZERO,
             vert_offset: 0.0,
             lines: Vec::new(),
+            markers: Vec::new(),
+            marker_texts: Vec::new(),
+            list_width: 0.0,
+            list_rtl: false,
+            cap: None,
+            cap_size: 0.0,
+            tab_leaders: Default::default(),
+            tab_edge: 0.0,
             paragraphs: Vec::new(),
             is_overset: false,
+            by_paragraph: false,
             direction: 0,
             language: String::new(),
             features: Vec::new(),
@@ -136,12 +197,18 @@ impl LayoutEngine {
     /// Re-calcula la disposición tipográfica completa del documento
     pub fn reflow(&mut self, doc: &TextDocument, default_font: Option<Gd<Font>>, style_fonts: &StyleFonts) {
         self.lines.clear();
+        self.markers.clear();
+        self.marker_texts.clear();
+        self.list_width = 0.0;
+        self.cap = None;
+        self.tab_leaders.clear();
         self.paragraphs.clear();
         self.vert_offset = 0.0;
         self.vglyph_pos.clear();
         self.vline_start.clear();
         self.vcells.clear();
         self.vcols.clear();
+        self.by_paragraph = false;
 
         let font = match default_font {
             Some(f) => f,
@@ -160,91 +227,86 @@ impl LayoutEngine {
             return;
         }
 
-        let mut tp = TextParagraph::new_gd();
-
         // Configurar ancho de envoltura para párrafos considerando columnas y paddings
         // Vertical: sin ajuste horizontal (las columnas se cortan por alto).
+        let mut ind_l = doc.para_style.indent_left.max(0.0);
+        let mut ind_r = doc.para_style.indent_right.max(0.0);
+        // Sangría de primera línea: negativa = francesa, sin salir del marco.
+        let first = doc.para_style.indent_first.max(-ind_l);
+        let doc_chars: Vec<char> = doc.text.chars().collect();
+        // Lista: las marcas se forman antes, porque su ancho estrecha el texto.
+        let marks = if self.vertical { Vec::new() } else { self.shape_markers(doc, &doc_chars, &font, style_fonts) };
+        let has_list = self.list_width > 0.0;
+        if self.list_rtl {
+            ind_r += self.list_width;
+        } else {
+            ind_l += self.list_width;
+        }
         let wrap_w = if self.vertical {
             -1.0
         } else if self.is_paragraph && self.frame.width > 20.0 {
-            let col_w = self.frame.column_width();
-            let left_ind = doc.para_style.indent_left.max(0.0);
-            let right_ind = doc.para_style.indent_right.max(0.0);
-            (col_w - left_ind - right_ind).max(20.0)
+            (self.frame.column_width() - ind_l - ind_r).max(20.0)
         } else {
             -1.0
         };
-        tp.set_width(wrap_w);
-
-        // Alineación
-        let halign = match doc.para_style.align {
-            HAlign::Left => HorizontalAlignment::LEFT,
-            HAlign::Center => HorizontalAlignment::CENTER,
-            HAlign::Right => HorizontalAlignment::RIGHT,
-            HAlign::Justify => HorizontalAlignment::FILL,
-        };
-        tp.set_alignment(halign);
-        // Dirección (derecha a izquierda para árabe / hebreo)
-        tp.set_direction(match self.direction {
-            1 => godot::classes::text_server::Direction::LTR,
-            2 => godot::classes::text_server::Direction::RTL,
-            _ => godot::classes::text_server::Direction::AUTO,
-        });
-
-        // Interlineado
         let line_spacing = doc.para_style.line_spacing;
 
-        // Agregar cada run de texto formateado al TextParagraph
-        let mut char_offset = 0;
-        let doc_chars: Vec<char> = doc.text.chars().collect();
+        let para_gap = doc.para_style.space_before.max(0.0) + doc.para_style.space_after.max(0.0);
+        self.by_paragraph = !self.vertical && (first.abs() > 0.001 || para_gap > 0.001 || has_list);
+        // Letra capital (en una lista no: el sitio es de la marca)
+        let cap = if has_list { None } else { self.shape_drop_cap(doc, &doc_chars, &font, style_fonts, wrap_w) };
+        let cap_rtl = cap.is_some() && self.starts_rtl(&doc_chars);
+        let has_tabs = !self.vertical && doc_chars.contains(&'\t');
+        self.by_paragraph |= cap.is_some() || has_tabs;
+        self.tab_edge = if self.starts_rtl(&doc_chars) { ind_r } else { ind_l };
 
-        for r in &doc.runs {
-            if char_offset >= doc_chars.len() {
-                break;
-            }
-            let take = r.length.min(doc_chars.len() - char_offset);
-            if take == 0 {
-                continue;
-            }
-            let slice: String = doc_chars[char_offset..char_offset + take].iter().collect();
-            let mut run_font = Self::resolve_font_variation(&font, style_fonts, &r.style);
-            if !self.features.is_empty() || self.vertical {
-                // funciones OpenType sobre la fuente del run
-                let mut fv = FontVariation::new_gd();
-                fv.set_base_font(&run_font);
-                let mut d = Dictionary::<Variant, Variant>::new();
-                for (tag, val) in &self.features {
-                    d.set(&GString::from(tag.as_str()).to_variant(), &val.to_variant());
+        let mut raw: Vec<RawLine> = Vec::new();
+        if self.by_paragraph {
+            let mut start = 0usize;
+            let mut next_mark = 0usize;
+            loop {
+                let end = doc_chars[start..].iter().position(|&c| c == '\n').map_or(doc_chars.len(), |p| start + p);
+                let gap = if start == 0 { 0.0 } else { para_gap };
+                let at = raw.len();
+                // Con capital, el primer párrafo empieza tras ella y sin sangría;
+                // si es corto, los siguientes también la rodean.
+                let mut lead = (0, 0.0);
+                let (mut from, mut own) = (start, first);
+                if let Some(c) = &cap {
+                    lead = (c.lines.saturating_sub(raw.len()), c.width + c.gap);
+                    if start == 0 {
+                        from = c.body;
+                        own = 0.0;
+                    }
                 }
-                if self.vertical {
-                    // formas verticales de 、。「」ー…（fuentes CJK que las traen）
-                    d.set(&GString::from("vert").to_variant(), &1i64.to_variant());
-                    d.set(&GString::from("vrt2").to_variant(), &1i64.to_variant());
+                self.shape_paragraph(doc, &doc_chars, &font, style_fonts, from, end, wrap_w, own, lead, gap, &mut raw);
+                if marks.get(next_mark).is_some_and(|m| m.0 == start) {
+                    raw[at].marker = Some(next_mark);
+                    next_mark += 1;
                 }
-                fv.set_opentype_features(&d);
-                run_font = fv.upcast();
+                if end >= doc_chars.len() {
+                    break;
+                }
+                start = end + 1;
             }
-            let fs = r.style.font_size.round().max(4.0) as i32;
-
-            let gslice = GString::from(slice.as_str());
-            tp.add_string_ex(
-                &gslice,
-                &run_font,
-                fs,
-            ).language(self.language.as_str()).done();
-
-            char_offset += take;
+        } else {
+            let tp = self.shape_range(doc, &doc_chars, &font, style_fonts, 0, doc_chars.len(), wrap_w, None);
+            for l in 0..tp.get_line_count() {
+                raw.push(Self::raw_line(&tp, l, 0));
+            }
+            self.paragraphs.push(tp);
         }
-
-        let total_lines = tp.get_line_count();
 
         // 1. Calcular altura acumulada y ancho máximo de las líneas
         let mut unaligned_total_h = 0.0;
         let mut max_line_w: f32 = 0.0;
-        for l in 0..total_lines {
-            let l_size = tp.get_line_size(l);
-            max_line_w = max_line_w.max(l_size.x);
-            unaligned_total_h += l_size.y + line_spacing;
+        for l in &raw {
+            max_line_w = max_line_w.max(l.size.x + l.shift.max(0.0) + self.list_width);
+            unaligned_total_h += l.size.y + line_spacing + l.gap;
+        }
+
+        if let Some(c) = &cap {
+            unaligned_total_h = f32::max(unaligned_total_h, c.lines as f32 * c.pitch);
         }
 
         // 2. Alineación vertical dentro del marco
@@ -271,48 +333,92 @@ impl LayoutEngine {
         let mut cur_y = base_y;
         let mut has_column_overflow = false;
 
-        for l in 0..total_lines {
-            let l_size = tp.get_line_size(l);
-            let ascent = tp.get_line_ascent(l);
-            let descent = tp.get_line_descent(l);
-            let h = l_size.y + line_spacing;
+        for l in &raw {
+            let h = l.size.y + line_spacing;
+            // Al principio de una columna no se deja el espacio entre párrafos.
+            let mut gap = if cur_y > base_y { l.gap } else { 0.0 };
 
             // En modo párrafo multi-columna, avanzar de columna cuando se supera la altura disponible
             if self.is_paragraph && num_cols > 1 && col_avail_h > 20.0 {
-                if (cur_y + h - base_y) > col_avail_h {
+                if (cur_y + gap + h - base_y) > col_avail_h {
                     if col_idx + 1 < num_cols {
                         col_idx += 1;
                         cur_y = base_y;
+                        gap = 0.0;
                     } else {
                         has_column_overflow = true;
                     }
                 }
             }
+            cur_y += gap;
 
             let col_x = base_x + (col_idx as f32) * (col_w + col_gap);
-
-            let line_range = tp.get_line_range(l);
-            let l_start = line_range.x as usize;
-            let l_end = line_range.y as usize;
-
+            // Hueco de la línea: columna menos sangrías y, en la primera línea
+            // del párrafo, menos su sangría (a la derecha si el texto va de
+            // derecha a izquierda).
+            let rtl = self.direction == 2 || cap_rtl;
+            let left = ind_l + if rtl { 0.0 } else { l.shift };
+            let room = (col_w - ind_l - ind_r - l.shift - l.size.x).max(0.0);
             let align_x = match doc.para_style.align {
-                HAlign::Center => ((col_w.max(l_size.x) - l_size.x) * 0.5).max(0.0),
-                HAlign::Right => (col_w.max(l_size.x) - l_size.x).max(0.0),
-                _ => doc.para_style.indent_left.max(0.0),
+                HAlign::Center => left + room * 0.5,
+                HAlign::Right => left + room,
+                _ => left,
             };
-            let line_x = col_x + align_x;
 
-            let line_rid = tp.get_line_rid(l);
             self.lines.push(LineInfo {
-                char_start: l_start,
-                char_end: l_end,
-                rect: Rect2::new(Vector2::new(line_x, cur_y), Vector2::new(l_size.x, h)),
-                ascent,
-                descent,
-                line_rid,
+                char_start: l.start,
+                char_end: l.end,
+                rect: Rect2::new(Vector2::new(col_x + align_x, cur_y), Vector2::new(l.size.x, h)),
+                ascent: l.ascent,
+                descent: l.descent,
+                line_rid: l.rid,
+                base: l.base,
+                marker: false,
             });
+            if let Some((at, text, tp)) = l.marker.and_then(|m| marks.get(m)) {
+                let size = tp.get_line_size(0);
+                let ascent = tp.get_line_ascent(0);
+                let mx = if self.list_rtl {
+                    col_x + align_x + l.size.x + self.list_width - size.x
+                } else {
+                    col_x + align_x - self.list_width
+                };
+                self.markers.push(LineInfo {
+                    char_start: *at,
+                    char_end: *at,
+                    rect: Rect2::new(Vector2::new(mx, cur_y + l.ascent - ascent), size),
+                    ascent,
+                    descent: tp.get_line_descent(0),
+                    line_rid: tp.get_line_rid(0),
+                    base: *at,
+                    marker: true,
+                });
+                self.marker_texts.push(text.clone());
+            }
 
             cur_y += h;
+        }
+        self.paragraphs.extend(marks.into_iter().map(|m| m.2));
+        self.shape_leaders(doc, &font, style_fonts);
+        if let (Some(c), Some(top)) = (cap, self.lines.first().map(|l| l.rect.position.y)) {
+            // Apoyada en la línea base de la última línea que ocupa (si el
+            // texto no llega, donde estaría).
+            let reach = self.lines.get(c.lines - 1).filter(|l| l.rect.position.y > top);
+            let base = reach.map_or(top + self.lines[0].ascent + (c.lines - 1) as f32 * c.pitch, |l| l.rect.position.y + l.ascent);
+            let h = reach.map_or(c.lines as f32 * c.pitch, |l| l.rect.position.y + l.rect.size.y - top);
+            let x = if cap_rtl { base_x + col_w - ind_r - c.width } else { base_x + ind_l };
+            self.cap = Some(LineInfo {
+                char_start: 0,
+                char_end: c.body,
+                rect: Rect2::new(Vector2::new(x, top), Vector2::new(c.width, h)),
+                ascent: base - top,
+                descent: (top + h - base).max(0.0),
+                line_rid: c.tp.get_line_rid(0),
+                base: 0,
+                marker: false,
+            });
+            self.cap_size = c.size;
+            self.paragraphs.push(c.tp);
         }
 
         let total_w = if self.is_paragraph {
@@ -338,9 +444,473 @@ impl LayoutEngine {
         };
 
         if self.vertical {
-            self.layout_vertical(&tp, line_spacing, doc);
+            if let Some(tp) = self.paragraphs.first().cloned() {
+                self.layout_vertical(&tp, line_spacing, doc);
+            }
         }
-        self.paragraphs.push(tp);
+    }
+
+    /// Marcas de lista: (primer carácter del párrafo, texto, marca formada).
+    /// Los párrafos en blanco no llevan marca ni gastan número. Deja en
+    /// `list_width` el hueco que necesitan y en `list_rtl` el lado.
+    fn shape_markers(&mut self, doc: &TextDocument, chars: &[char], font: &Gd<Font>, sf: &StyleFonts)
+        -> Vec<(usize, String, Gd<TextParagraph>)> {
+        let ps = &doc.para_style;
+        let mut out = Vec::new();
+        if ps.list_marker(1).is_empty() {
+            return out;
+        }
+        self.list_rtl = self.starts_rtl(chars);
+        let mut n = ps.list_start;
+        let mut widest = 0.0f32;
+        let mut em = 0.0f32;
+        let mut start = 0usize;
+        for par in chars.split(|&c| c == '\n') {
+            if par.iter().any(|c| !c.is_whitespace()) && !(start == 0 && ps.list_continues) {
+                let text = ps.list_marker(n);
+                n += 1;
+                let st = doc.get_style_at(start);
+                let f = self.run_font(font, sf, &st);
+                let mut tp = self.new_block(doc, -1.0);
+                if self.list_rtl {
+                    // «1.» solo no dice su dirección: el punto va a la izquierda
+                    tp.set_direction(godot::classes::text_server::Direction::RTL);
+                }
+                tp.add_string_ex(&GString::from(text.as_str()), &f, st.font_size.round().max(4.0) as i32)
+                    .language(self.language.as_str()).done();
+                widest = widest.max(tp.get_line_size(0).x);
+                em = em.max(st.font_size);
+                out.push((start, text, tp));
+            }
+            start += par.len() + 1;
+        }
+        if em <= 0.0 {
+            em = doc.get_style_at(0).font_size;
+        }
+        // La marca nunca pisa el texto, aunque se pida un hueco más estrecho.
+        self.list_width = if ps.list_indent > 0.0 {
+            ps.list_indent.max(widest + em * 0.15)
+        } else {
+            (widest + em * 0.45).max(em * 1.1).ceil()
+        };
+        out
+    }
+
+    /// Primer carácter que ya NO cabe en el marco (None = cabe todo). Misma
+    /// cuenta que `is_overset`; la primera línea se queda siempre.
+    pub fn first_overflow(&self) -> Option<usize> {
+        if self.vertical {
+            let avail = self.frame.width - self.frame.padding_left - self.frame.padding_right;
+            let mut used = 0.0;
+            for (i, (start, r)) in self.vcols.iter().enumerate() {
+                used += r.size.x;
+                if i > 0 && used > avail + 1.0 {
+                    return Some(*start);
+                }
+            }
+            return None;
+        }
+        let bottom = self.frame.padding_top + self.vert_offset + self.frame.content_height() + 1.0;
+        self.lines.iter().skip(1).find(|l| l.rect.position.y + l.rect.size.y > bottom).map(|l| l.char_start)
+    }
+
+    fn raw_line(tp: &Gd<TextParagraph>, l: i32, base: usize) -> RawLine {
+        let range = tp.get_line_range(l);
+        RawLine {
+            rid: tp.get_line_rid(l),
+            size: tp.get_line_size(l),
+            ascent: tp.get_line_ascent(l),
+            descent: tp.get_line_descent(l),
+            start: base + range.x.max(0) as usize,
+            end: base + range.y.max(0) as usize,
+            base,
+            shift: 0.0,
+            gap: 0.0,
+            marker: None,
+        }
+    }
+
+    /// Un párrafo (sin su salto de línea). TextParagraph usa un solo ancho
+    /// para todas las líneas: cuando las primeras van más estrechas (sangría
+    /// de primera línea, letra capital) se forman por tramos, cada uno con su
+    /// ancho y desde donde se cortó el anterior. `lead` = (líneas junto a la
+    /// capital, lo que se apartan).
+    #[allow(clippy::too_many_arguments)]
+    fn shape_paragraph(&mut self, doc: &TextDocument, chars: &[char], font: &Gd<Font>, sf: &StyleFonts,
+        start: usize, end: usize, wrap_w: f32, first: f32, lead: (usize, f32), gap: f32, raw: &mut Vec<RawLine>) {
+        let from = raw.len();
+        if start == end {
+            // Línea en blanco: mide como una letra, sin caracteres.
+            let tp = self.shape_blank(doc, font, sf, start);
+            let mut l = Self::raw_line(&tp, 0, start);
+            l.size.x = 0.0;
+            l.end = start;
+            l.shift = first + if lead.0 > 0 { lead.1 } else { 0.0 };
+            raw.push(l);
+            self.paragraphs.push(tp);
+        } else {
+            let mut at = start;
+            loop {
+                let n = raw.len() - from;
+                let own = if n == 0 { first } else { 0.0 };
+                let shift = own + if n < lead.0 { lead.1 } else { 0.0 };
+                // cuántas líneas seguidas comparten ese ancho
+                let tabbed = !self.vertical && chars[at..end].contains(&'\t');
+                let same = if tabbed || own.abs() > 0.001 {
+                    1
+                } else if n < lead.0 {
+                    lead.0 - n
+                } else {
+                    usize::MAX
+                };
+                let w = if wrap_w > 0.0 { (wrap_w - shift).max(20.0) } else { wrap_w };
+                let mut tp = self.shape_range(doc, chars, font, sf, at, end, w, None);
+                if tabbed {
+                    self.place_tabs(doc, chars, &mut tp, at, self.tab_edge + shift, w);
+                }
+                let count = tp.get_line_count().max(0) as usize;
+                for l in 0..count.min(same) {
+                    let mut line = Self::raw_line(&tp, l as i32, at);
+                    line.shift = shift;
+                    raw.push(line);
+                }
+                self.paragraphs.push(tp);
+                if count <= same {
+                    break;
+                }
+                let Some(last) = raw.last_mut() else { break };
+                let mut rest = last.end;
+                while rest < end && chars[rest] == ' ' {
+                    rest += 1;
+                }
+                last.end = rest;
+                if rest >= end || rest <= at {
+                    break;
+                }
+                at = rest;
+            }
+        }
+        if let Some(l) = raw.get_mut(from) {
+            l.gap = gap;
+        }
+    }
+
+    /// Tabuladores de la línea que empieza en `at` (a `x0` del borde de la
+    /// columna y con `room` de ancho; < 0 = sin límite). TextParagraph solo
+    /// sabe saltar a distancias fijas desde el tabulador anterior: se le da la
+    /// que corresponde a cada uno según su parada y el texto que lleva detrás.
+    fn place_tabs(&mut self, doc: &TextDocument, chars: &[char], tp: &mut Gd<TextParagraph>, at: usize, x0: f32, room: f32) {
+        let Some(ts) = TextServerManager::singleton().get_primary_interface() else { return };
+        let rid = tp.get_rid();
+        let mut glyphs: Vec<(usize, f32)> = ts.shaped_text_get_glyphs(rid).iter_shared().map(|g| {
+            let start = g.get("start").and_then(|v| v.try_to::<i64>().ok()).unwrap_or(0).max(0) as usize;
+            let adv = g.get("advance").and_then(|v| v.try_to::<f32>().ok()).unwrap_or(0.0);
+            let rep = g.get("repeat").and_then(|v| v.try_to::<i64>().ok()).unwrap_or(1).max(1);
+            (at + start, adv * rep as f32)
+        }).collect();
+        if ts.shaped_text_get_inferred_direction(rid) == godot::classes::text_server::Direction::RTL {
+            glyphs.reverse();
+        }
+        let is_tab = |c: usize| chars.get(c) == Some(&'\t');
+        let limit = if room > 0.0 { x0 + room } else { f32::MAX };
+        let every = (doc.get_style_at(0).font_size * 3.0).max(12.0);
+        let mut out = PackedFloat32Array::new();
+        let mut x = x0;
+        let mut before = 0.0f32;
+        for (i, &(c, adv)) in glyphs.iter().enumerate() {
+            if !is_tab(c) {
+                x += adv;
+                before += adv;
+                continue;
+            }
+            let after: Vec<(usize, f32)> = glyphs[i + 1..].iter().copied().take_while(|g| !is_tab(g.0)).collect();
+            let width = |f: &dyn Fn(usize) -> bool| after.iter().filter(|g| f(g.0)).map(|g| g.1).sum::<f32>();
+            let stop = doc.para_style.tabs.iter().find(|s| s.pos.min(limit) > x + 0.5);
+            let target = match stop {
+                Some(s) => s.pos.min(limit) - match s.kind {
+                    TabKind::Left => 0.0,
+                    TabKind::Center => width(&|_| true) * 0.5,
+                    TabKind::Right => width(&|_| true),
+                    TabKind::Decimal => {
+                        let from = c + 1;
+                        let to = chars[from..].iter().position(|&k| k == '\t' || k == '\n').map_or(chars.len(), |p| from + p);
+                        let d = from + decimal_at(&chars[from..to], &self.language);
+                        width(&|k| k < d)
+                    }
+                },
+                None => ((x + 0.5) / every).floor() * every + every,
+            };
+            // si el texto no cabe antes de la parada, al menos un espacio fino
+            let jump = (target - x).max(doc.get_style_at(c).font_size * 0.2);
+            match stop.and_then(|s| s.leader) {
+                Some(l) => self.tab_leaders.insert(c, l),
+                None => self.tab_leaders.remove(&c),
+            };
+            out.push(before + jump);
+            x += jump;
+            before = 0.0;
+        }
+        if !out.is_empty() {
+            use godot::classes::text_server::JustificationFlag;
+            tp.tab_align(&out);
+            // justificado: solo se estira lo que va tras el último tabulador
+            let flags = tp.get_justification_flags() | JustificationFlag::AFTER_LAST_TAB;
+            tp.set_justification_flags(flags);
+        }
+    }
+
+    /// Trozos de una línea entre tabuladores, de izquierda a derecha:
+    /// (inicio, fin, x, ancho). Vacío si no lleva ninguno.
+    pub fn tab_parts(&self, line: &LineInfo) -> Vec<(usize, usize, f32, f32)> {
+        let mut parts = Vec::new();
+        let gaps = self.tab_gaps(line);
+        if gaps.is_empty() {
+            return parts;
+        }
+        let Some(ts) = TextServerManager::singleton().get_primary_interface() else { return parts };
+        let mut x = line.rect.position.x;
+        let mut cur: Option<(usize, usize, f32, f32)> = None;
+        for g in ts.shaped_text_get_glyphs(line.line_rid).iter_shared() {
+            let get = |k: &str| g.get(k).and_then(|v| v.try_to::<i64>().ok()).unwrap_or(0).max(0) as usize;
+            let (a, b) = (line.base + get("start"), line.base + get("end"));
+            let adv = g.get("advance").and_then(|v| v.try_to::<f32>().ok()).unwrap_or(0.0) * get("repeat").max(1) as f32;
+            if gaps.iter().any(|t| t.0 == a) {
+                parts.extend(cur.take());
+            } else {
+                let p = cur.get_or_insert((a, b, x, 0.0));
+                p.0 = p.0.min(a);
+                p.1 = p.1.max(b);
+                p.3 += adv;
+            }
+            x += adv;
+        }
+        parts.extend(cur);
+        parts
+    }
+
+    /// Huecos de los tabuladores de una línea: (carácter, x, ancho).
+    fn tab_gaps(&self, line: &LineInfo) -> Vec<(usize, f32, f32)> {
+        const TAB: i64 = 1 << 6;   // TextServer.GRAPHEME_IS_TAB
+        let mut out = Vec::new();
+        if !self.by_paragraph {
+            return out;
+        }
+        let Some(ts) = TextServerManager::singleton().get_primary_interface() else { return out };
+        let mut x = line.rect.position.x;
+        for g in ts.shaped_text_get_glyphs(line.line_rid).iter_shared() {
+            let get = |k: &str| g.get(k).and_then(|v| v.try_to::<i64>().ok()).unwrap_or(0);
+            let adv = g.get("advance").and_then(|v| v.try_to::<f32>().ok()).unwrap_or(0.0) * get("repeat").max(1) as f32;
+            if get("flags") & TAB != 0 {
+                out.push((line.base + get("start").max(0) as usize, x, adv));
+            }
+            x += adv;
+        }
+        out
+    }
+
+    /// Relleno de los tabuladores (puntos de un índice…): se dibuja y se
+    /// exporta como las marcas de lista, sin ser texto. Los puntos de todas
+    /// las líneas caen en la misma rejilla.
+    fn shape_leaders(&mut self, doc: &TextDocument, font: &Gd<Font>, sf: &StyleFonts) {
+        if self.tab_leaders.is_empty() {
+            return;
+        }
+        let mut new = Vec::new();
+        for line in &self.lines {
+            for (c, x, w) in self.tab_gaps(line) {
+                let Some(&l) = self.tab_leaders.get(&c) else { continue };
+                let st = doc.get_style_at(c);
+                let f = self.run_font(font, sf, &st);
+                let form = |n: usize| {
+                    let mut tp = TextParagraph::new_gd();
+                    tp.add_string(&GString::from(l.to_string().repeat(n).as_str()), &f, st.font_size.round().max(4.0) as i32);
+                    tp
+                };
+                let step = form(20).get_line_size(0).x / 20.0;
+                if step < 0.05 {
+                    continue;
+                }
+                let pad = st.font_size * 0.15;
+                let from = ((x + pad) / step).ceil();
+                let n = (((x + w - pad) / step).floor() - from).clamp(0.0, 4000.0) as usize;
+                if n == 0 {
+                    continue;
+                }
+                let tp = form(n);
+                let ascent = tp.get_line_ascent(0);
+                new.push((LineInfo {
+                    char_start: c,
+                    char_end: c + 1,
+                    rect: Rect2::new(Vector2::new(from * step, line.rect.position.y + line.ascent - ascent), tp.get_line_size(0)),
+                    ascent,
+                    descent: tp.get_line_descent(0),
+                    line_rid: tp.get_line_rid(0),
+                    base: c,
+                    marker: true,
+                }, l.to_string().repeat(n), tp));
+            }
+        }
+        for (m, text, tp) in new {
+            self.markers.push(m);
+            self.marker_texts.push(text);
+            self.paragraphs.push(tp);
+        }
+    }
+
+    /// Letra capital del primer párrafo: forma sus letras al tamaño que hace
+    /// que vayan de la altura de la 1.ª línea a la línea base de la última que
+    /// ocupa. None si no hay (o no cabe con sentido).
+    fn shape_drop_cap(&mut self, doc: &TextDocument, chars: &[char], font: &Gd<Font>, sf: &StyleFonts, wrap_w: f32)
+        -> Option<DropCap> {
+        let ps = &doc.para_style;
+        let end = chars.iter().position(|&c| c == '\n').unwrap_or(chars.len());
+        if ps.drop_cap < 2 || ps.list_continues || !self.is_paragraph || self.vertical || wrap_w <= 0.0
+            || chars[..end].iter().all(|c| c.is_whitespace()) {
+            return None;
+        }
+        let ts = TextServerManager::singleton().get_primary_interface()?;
+        // Letras completas (con sus acentos o vocales); los signos de apertura
+        // van con la letra y no cuentan. El árabe no se parte: palabra entera.
+        let text: String = chars[..end].iter().collect();
+        let breaks = ts.string_get_character_breaks(&GString::from(text.as_str()));
+        let mut k = 0usize;
+        let mut left = ps.drop_cap_chars.max(1);
+        for b in breaks.as_slice() {
+            let next = (*b).max(0) as usize;
+            if next <= k || next > end {
+                continue;
+            }
+            let opening = chars[k..next].iter().all(|c| c.is_whitespace() || "¿¡«»„“”‘’\"'([{—–-".contains(*c));
+            k = next;
+            if !opening {
+                left -= 1;
+                if left == 0 {
+                    break;
+                }
+            }
+        }
+        if chars[..k].iter().any(|&c| matches!(c as u32, 0x0600..=0x08FF)) {
+            while k < end && !chars[k].is_whitespace() {
+                k += 1;
+            }
+        }
+        let k = k.min(end);
+        if k == 0 {
+            return None;
+        }
+        let st = doc.get_style_at(0);
+        let blank = self.shape_blank(doc, font, sf, 0);
+        let pitch = blank.get_line_size(0).y + ps.line_spacing;
+        // altura de las mayúsculas de ESTA fuente (en proporción al tamaño)
+        let mut cap_h = 0.0f32;
+        if let Some(rid) = ts.shaped_text_get_glyphs(blank.get_line_rid(0)).iter_shared()
+            .find_map(|g| g.get("font_rid").and_then(|v| v.try_to::<Rid>().ok())).filter(|r| r.is_valid()) {
+            let glyph = ts.font_get_glyph_index(rid, 64, 'H' as i64, 0);
+            if glyph != 0 {
+                let pts: Option<PackedVector3Array> = ts.font_get_glyph_contours(rid, 2048, glyph).get("points").and_then(|v| v.try_to().ok());
+                cap_h = pts.map_or(0.0, |p| p.as_slice().iter().map(|v| v.y.abs()).fold(0.0, f32::max)) / 2048.0;
+            }
+        }
+        if !(0.3..=1.2).contains(&cap_h) {
+            cap_h = 0.75;
+        }
+        let mut size = (((ps.drop_cap - 1) as f32) * pitch + cap_h * st.font_size) / cap_h;
+        let mut tp = self.shape_range(doc, chars, font, sf, 0, k, -1.0, Some(size));
+        let mut w = tp.get_line_size(0).x;
+        // marco estrecho: la capital no pasa de la mitad del ancho
+        if w > wrap_w * 0.5 {
+            size = (size * wrap_w * 0.5 / w).max(st.font_size);
+            tp = self.shape_range(doc, chars, font, sf, 0, k, -1.0, Some(size));
+            w = tp.get_line_size(0).x;
+        }
+        let gap = if ps.drop_cap_gap > 0.0 { ps.drop_cap_gap } else { st.font_size * 0.3 };
+        let mut body = k;
+        while body < end && chars[body] == ' ' {
+            body += 1;
+        }
+        Some(DropCap { tp, lines: ps.drop_cap, width: w, gap, body, size, pitch })
+    }
+
+    /// ¿El texto empieza de derecha a izquierda? (dirección pedida o, en
+    /// automático, la de su primera letra)
+    fn starts_rtl(&self, chars: &[char]) -> bool {
+        match self.direction {
+            1 => false,
+            2 => true,
+            _ => chars.iter().find(|c| c.is_alphabetic()).is_some_and(|&c|
+                matches!(c as u32, 0x0590..=0x08FF | 0xFB1D..=0xFDFF | 0xFE70..=0xFEFF)),
+        }
+    }
+
+    fn new_block(&self, doc: &TextDocument, width: f32) -> Gd<TextParagraph> {
+        let mut tp = TextParagraph::new_gd();
+        tp.set_width(width);
+        tp.set_alignment(match doc.para_style.align {
+            HAlign::Left => HorizontalAlignment::LEFT,
+            HAlign::Center => HorizontalAlignment::CENTER,
+            HAlign::Right => HorizontalAlignment::RIGHT,
+            HAlign::Justify => HorizontalAlignment::FILL,
+        });
+        // Dirección (derecha a izquierda para árabe / hebreo)
+        tp.set_direction(match self.direction {
+            1 => godot::classes::text_server::Direction::LTR,
+            2 => godot::classes::text_server::Direction::RTL,
+            _ => godot::classes::text_server::Direction::AUTO,
+        });
+        tp
+    }
+
+    fn shape_blank(&self, doc: &TextDocument, font: &Gd<Font>, sf: &StyleFonts, at: usize) -> Gd<TextParagraph> {
+        let st = doc.get_style_at(at);
+        let f = self.run_font(font, sf, &st);
+        let mut tp = self.new_block(doc, -1.0);
+        tp.add_string_ex(" ", &f, st.font_size.round().max(4.0) as i32).language(self.language.as_str()).done();
+        tp
+    }
+
+    /// Forma los caracteres [from, to) con el estilo de cada tramo (`size`:
+    /// tamaño impuesto a todos, para la letra capital).
+    #[allow(clippy::too_many_arguments)]
+    fn shape_range(&self, doc: &TextDocument, chars: &[char], font: &Gd<Font>, sf: &StyleFonts,
+        from: usize, to: usize, width: f32, size: Option<f32>) -> Gd<TextParagraph> {
+        let mut tp = self.new_block(doc, width);
+        let mut run_start = 0usize;
+        for r in &doc.runs {
+            let a = run_start.max(from);
+            let b = (run_start + r.length).min(to);
+            run_start += r.length;
+            if a < b {
+                let slice: String = chars[a..b].iter().collect();
+                let f = self.run_font(font, sf, &r.style);
+                let fs = size.unwrap_or(r.style.font_size).round().max(4.0) as i32;
+                tp.add_string_ex(&GString::from(slice.as_str()), &f, fs).language(self.language.as_str()).done();
+            }
+            if run_start >= to {
+                break;
+            }
+        }
+        tp
+    }
+
+    /// Fuente de un tramo, con las funciones OpenType del texto.
+    fn run_font(&self, font: &Gd<Font>, sf: &StyleFonts, style: &TextStyle) -> Gd<Font> {
+        let run_font = Self::resolve_font_variation(font, sf, style);
+        if self.features.is_empty() && !self.vertical {
+            return run_font;
+        }
+        let mut fv = FontVariation::new_gd();
+        fv.set_base_font(&run_font);
+        let mut d = Dictionary::<Variant, Variant>::new();
+        for (tag, val) in &self.features {
+            d.set(&GString::from(tag.as_str()).to_variant(), &val.to_variant());
+        }
+        if self.vertical {
+            // formas verticales de 、。「」ー…（fuentes CJK que las traen）
+            d.set(&GString::from("vert").to_variant(), &1i64.to_variant());
+            d.set(&GString::from("vrt2").to_variant(), &1i64.to_variant());
+        }
+        fv.set_opentype_features(&d);
+        fv.upcast()
     }
 
     /// Coloca los glifos ya formados (horizontalmente) en columnas
@@ -551,12 +1121,17 @@ impl LayoutEngine {
         let base_x = if self.is_paragraph { self.frame.padding_left } else { 0.0 };
         let base_y = if self.is_paragraph { self.frame.padding_top + self.vert_offset } else { 0.0 };
 
-        if let Some(tp) = self.paragraphs.first() {
+        if let Some(tp) = self.paragraphs.first().filter(|_| !self.by_paragraph) {
             let tp_coords = point - Vector2::new(base_x, base_y);
             let hit = tp.hit_test(tp_coords);
             if hit >= 0 {
                 return hit as usize;
             }
+        }
+
+        if let Some(c) = self.cap.as_ref().filter(|c| c.rect.contains_point(point)) {
+            // mitad izquierda = antes de la capital; derecha = después
+            return self.hit_in_line(c, point.x);
         }
 
         let tsm = TextServerManager::singleton();
@@ -595,6 +1170,10 @@ impl LayoutEngine {
         let line = &self.lines[best_line];
         if let Some(ref ts) = ts {
             let local_x = point.x - line.rect.position.x;
+            if self.by_paragraph {
+                let hit = ts.shaped_text_hit_test_position(line.line_rid, local_x as f64).max(0) as usize;
+                return (line.base + hit).clamp(line.char_start, line.char_end);
+            }
             let hit_grapheme = ts.shaped_text_hit_test_grapheme(line.line_rid, local_x as f64);
             if hit_grapheme >= 0 {
                 return (hit_grapheme as usize).clamp(line.char_start, line.char_end);
@@ -613,6 +1192,13 @@ impl LayoutEngine {
         line.char_start + offset
     }
 
+    /// Carácter de ESA línea más cercano a `x`.
+    pub fn hit_in_line(&self, line: &LineInfo, x: f32) -> usize {
+        let Some(ts) = TextServerManager::singleton().get_primary_interface() else { return line.char_start };
+        let hit = ts.shaped_text_hit_test_position(line.line_rid, (x - line.rect.position.x) as f64).max(0) as usize;
+        (line.base + hit).clamp(line.char_start, line.char_end)
+    }
+
     /// Retorna el rectángulo visual del cursor (caret) para una posición de carácter
     pub fn caret_rect(&self, char_idx: usize) -> Rect2 {
         if self.vertical {
@@ -627,7 +1213,9 @@ impl LayoutEngine {
         let tsm = TextServerManager::singleton();
         let ts = tsm.get_primary_interface();
 
-        for line in &self.lines {
+        // Justo tras la capital el cursor va en la línea de texto, no en ella.
+        let cap = self.cap.iter().filter(|c| char_idx < c.char_end);
+        for line in cap.chain(self.lines.iter()) {
             if char_idx >= line.char_start && char_idx <= line.char_end {
                 let h = (line.ascent + line.descent).max(line.rect.size.y).max(16.0);
                 let y = line.rect.position.y;
@@ -639,8 +1227,8 @@ impl LayoutEngine {
                 if let Some(ref ts) = ts {
                     let sel = ts.shaped_text_get_selection(
                         line.line_rid,
-                        line.char_start as i64,
-                        char_idx as i64,
+                        (line.char_start - line.base) as i64,
+                        (char_idx - line.base) as i64,
                     );
                     if !sel.is_empty() {
                         if let Some(last_span) = sel.as_slice().last() {
@@ -690,7 +1278,7 @@ impl LayoutEngine {
         let tsm = TextServerManager::singleton();
         let ts = tsm.get_primary_interface();
 
-        for line in &self.lines {
+        for line in self.cap.iter().chain(self.lines.iter()) {
             if line.char_end <= s || line.char_start >= e {
                 continue;
             }
@@ -702,8 +1290,8 @@ impl LayoutEngine {
             if let Some(ref ts) = ts {
                 let sel = ts.shaped_text_get_selection(
                     line.line_rid,
-                    overlap_start as i64,
-                    overlap_end as i64,
+                    (overlap_start - line.base) as i64,
+                    (overlap_end - line.base) as i64,
                 );
                 if !sel.is_empty() {
                     for span in sel.as_slice() {
@@ -832,15 +1420,9 @@ impl LayoutEngine {
         //    descarta un glifo entero si su borde pasa el límite por
         //    redondeo → la última letra de una selección coloreada quedaba
         //    con el color de al lado.
-        for tp in &self.paragraphs {
-            let line_count = tp.get_line_count();
-            for l in 0..line_count {
-                let l_idx = l as usize;
-                if l_idx >= self.lines.len() {
-                    break;
-                }
-                let line = &self.lines[l_idx];
-                let line_rid = tp.get_line_rid(l);
+        {
+            for (l_idx, line) in self.lines.iter().chain(self.markers.iter()).chain(self.cap.iter()).enumerate() {
+                let line_rid = line.line_rid;
                 let baseline = pos + line.rect.position + Vector2::new(0.0, line.ascent);
                 let glyphs = ts.shaped_text_get_glyphs(line_rid);
 
@@ -856,6 +1438,7 @@ impl LayoutEngine {
                         let font_rid = g.get("font_rid").and_then(|v| v.try_to::<Rid>().ok());
                         let font_size = g.get("font_size").and_then(|v| v.try_to::<i64>().ok()).unwrap_or(16);
                         let offset = g.get("offset").and_then(|v| v.try_to::<Vector2>().ok()).unwrap_or(Vector2::ZERO);
+                        let start = if line.marker { line.base } else { start + line.base };
                         let st = style_at(start);
                         for _ in 0..repeat {
                             if let Some(fr) = font_rid {
@@ -933,6 +1516,67 @@ impl LayoutEngine {
             }
         }
         used_vector
+    }
+}
+
+/// Dónde se apoya un tabulador decimal: el separador del primer número, o su
+/// final si es entero (o el del texto si no hay número). Coma o punto según el
+/// idioma; sin idioma, el último, salvo que solo separe millares («1.234»).
+fn decimal_at(t: &[char], lang: &str) -> usize {
+    let Some(a) = t.iter().position(|c| c.is_numeric()) else { return t.len() };
+    let is_sep = |c: char| matches!(c, '.' | ',' | '٫' | '\'');
+    let mut b = a;
+    while b < t.len() && (t[b].is_numeric() || (is_sep(t[b]) && t.get(b + 1).is_some_and(|c| c.is_numeric()))) {
+        b += 1;
+    }
+    let num = &t[a..b];
+    let lang = lang.split(['-', '_']).next().unwrap_or("");
+    let own = match lang {
+        "" => None,
+        "en" | "zh" | "ja" | "ko" | "hi" | "he" | "th" => Some('.'),
+        "ar" => Some('٫'),
+        _ => Some(','),
+    };
+    if let Some(p) = own.and_then(|o| num.iter().rposition(|&c| c == o)) {
+        return a + p;
+    }
+    match num.iter().rposition(|&c| is_sep(c)) {
+        Some(p) if own.is_none() || lang == "ar" => {
+            let sep = num[p];
+            let digits = num.len() - p - 1;
+            let others = num.iter().any(|&c| is_sep(c) && c != sep);
+            if digits == 3 && !others && num[..p].iter().any(|&c| c != '0') { b } else { a + p }
+        }
+        _ => b,
+    }
+}
+
+#[cfg(test)]
+mod tab_tests {
+    use super::decimal_at;
+    use crate::model::{TabKind, TabStop};
+    fn at(s: &str, l: &str) -> usize {
+        decimal_at(&s.chars().collect::<Vec<_>>(), l)
+    }
+    #[test]
+    fn decimal() {
+        assert_eq!(at("12,50 €", ""), 2);
+        assert_eq!(at("1.234,50", ""), 5);
+        assert_eq!(at("1,234.50", ""), 5);
+        assert_eq!(at("1.234", ""), 5);
+        assert_eq!(at("0.125", ""), 1);
+        assert_eq!(at("1.234", "en"), 1);
+        assert_eq!(at("1.234", "es"), 5);
+        assert_eq!(at("€ 7", "es"), 3);
+        assert_eq!(at("nada", ""), 4);
+        assert_eq!(at("3.", ""), 1);
+    }
+    #[test]
+    fn stops() {
+        let t = TabStop::parse_list("300:right:.;x;120;-5:left; 200:decimal: ");
+        assert_eq!(t.iter().map(|s| s.pos).collect::<Vec<_>>(), [120.0, 200.0, 300.0]);
+        assert_eq!((t[2].kind, t[2].leader), (TabKind::Right, Some('.')));
+        assert_eq!((t[1].kind, t[1].leader), (TabKind::Decimal, None));
     }
 }
 
@@ -1050,17 +1694,12 @@ impl LayoutEngine {
             let i = run_ends.partition_point(|&end| end <= char_idx).min(doc.runs.len() - 1);
             &doc.runs[i].style
         };
-        for tp in &self.paragraphs {
-            for l in 0..tp.get_line_count() {
-                let l_idx = l as usize;
-                if l_idx >= self.lines.len() {
-                    break;
-                }
-                let line = &self.lines[l_idx];
+        {
+            for (l_idx, line) in self.lines.iter().chain(self.markers.iter()).chain(self.cap.iter()).enumerate() {
                 let baseline = line.rect.position + Vector2::new(0.0, line.ascent);
                 let mut x = 0.0f32;
                 let mut vk = self.vline_start.get(l_idx).copied().unwrap_or(0);
-                for g in ts.shaped_text_get_glyphs(tp.get_line_rid(l)).iter_shared() {
+                for g in ts.shaped_text_get_glyphs(line.line_rid).iter_shared() {
                     let advance = g.get("advance").and_then(|v| v.try_to::<f32>().ok()).unwrap_or(0.0);
                     let repeat = g.get("repeat").and_then(|v| v.try_to::<i64>().ok()).unwrap_or(1).max(1);
                     let start = g.get("start").and_then(|v| v.try_to::<i64>().ok()).unwrap_or(0).max(0) as usize;
@@ -1068,7 +1707,8 @@ impl LayoutEngine {
                     let font_rid = g.get("font_rid").and_then(|v| v.try_to::<Rid>().ok());
                     let font_size = g.get("font_size").and_then(|v| v.try_to::<i64>().ok()).unwrap_or(16);
                     let offset = g.get("offset").and_then(|v| v.try_to::<Vector2>().ok()).unwrap_or(Vector2::ZERO);
-                    let st = style_at(start);
+                    let start = if line.marker { line.base } else { start + line.base };
+                        let st = style_at(start);
                     for _ in 0..repeat {
                         if let Some(fr) = font_rid {
                             if index != 0 && fr.is_valid() {
@@ -1099,18 +1739,7 @@ impl LayoutEngine {
                 }
             }
         }
-        // En párrafos el dibujo se desplaza por el relleno del marco
-        // (en vertical el relleno ya va en vglyph_pos).
-        if self.is_paragraph && !self.vertical {
-            let d = Vector2::new(self.frame.padding_left, self.frame.padding_top + self.vert_offset);
-            for g in &mut out {
-                for (a, _, _) in &mut g.subs {
-                    for p in a.iter_mut() {
-                        *p += d;
-                    }
-                }
-            }
-        }
+        // Las líneas ya llevan el relleno del marco y la alineación vertical.
         out
     }
 }
