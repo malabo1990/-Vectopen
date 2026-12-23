@@ -74,8 +74,11 @@ func test_shader_y_filtros_juntos_no_rompen() -> void:
 	FilterFx.sync(r)
 	await get_tree().process_frame
 	var fx = r.get_node("FilterFx")
-	assert_bool(fx._cgroup.is_valid()).is_true()
+	# un solo grupo para los dos: uno dentro de otro salía como un rectángulo
+	assert_bool(fx._cgroup.is_valid()).is_false()
 	assert_bool(fx._group.is_valid()).is_true()
+	assert_bool(fx._merged).is_true()
+	assert_str(fx._cmat.shader.code).contains("vfx_read")
 	# quitar el shader deja los filtros
 	r.remove_meta("custom_shader")
 	FilterFx.sync(r)

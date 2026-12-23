@@ -386,7 +386,15 @@ func _choose(id: String) -> void:
 ## Pone el patrón en `nodes` (un paso de deshacer).
 static func apply_with_undo(nodes: Array, id: String, params: Dictionary, slot: String = "fill") -> void:
 	var before := nodes.map(func(n): return P.fill_of(n, slot).duplicate(true))
+	# TEXTO sin trazo: un patrón de trazo necesita uno para verse
+	var ic: Node = (Engine.get_main_loop() as SceneTree).root.get_node_or_null("InspectorCore")
+	var bare: Array = []
+	if slot == "stroke" and ic:
+		bare = nodes.filter(func(n) -> bool: return (_is_text(n) or ic.path_text_source(n) != null) and float(_num(ic._read(n, "stroke_width"))) <= 0.0)
 	var doit := func() -> void:
+		for n in bare:
+			if is_instance_valid(n):
+				ic._write(n, "stroke_width", maxf(2.0, roundf(_num(ic._read(n, "font_size")) * 0.08)))
 		for n in nodes:
 			if is_instance_valid(n):
 				P.apply(n, id, params, slot)
@@ -399,7 +407,13 @@ static func apply_with_undo(nodes: Array, id: String, params: Dictionary, slot: 
 				P.clear(nodes[i], slot)
 			else:
 				P.apply(nodes[i], String(b["id"]), b, slot)
+		for n in bare:
+			if is_instance_valid(n):
+				ic._write(n, "stroke_width", 0.0)
 	_commit("Patrón", doit, undo)
+
+static func _num(v) -> float:
+	return float(v) if v is float or v is int else 0.0
 
 static func _commit(action: String, doit: Callable, undo: Callable) -> void:
 	var t := Engine.get_main_loop() as SceneTree

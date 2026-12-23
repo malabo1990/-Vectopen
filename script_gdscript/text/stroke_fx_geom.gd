@@ -39,7 +39,88 @@ func _get_stroke_polys() -> Array:
 	return _strokes
 
 func _effective_runs() -> Array:
-	return []
+	_update()
+	return _runs
+
+# TEXTO EN TRAZADO: relleno y contorno por separado, con los colores de cada
+# letra, igual que un texto normal. Antes iban juntos en una sola silueta y los
+# efectos tapaban el contorno de unas letras sí y de otras no.
+var _runs: Array = []     # [{color, stroke_width, stroke_color}]
+var base_font_size := 1
+
+func has_stroke() -> bool:
+	_update()
+	return _runs.any(func(r) -> bool: return float(r["stroke_width"]) > 0.0)
+
+func stroke_width() -> float:
+	_update()
+	var w := 0.0
+	for r in _runs:
+		w = maxf(w, float(r["stroke_width"]))
+	return w
+
+func stroke_color() -> Color:
+	_update()
+	for r in _runs:
+		if float(r["stroke_width"]) > 0.0:
+			return r["stroke_color"]
+	return Color(0, 0, 0, 0)
+
+static func _reach(p: PackedVector2Array) -> float:
+	var m := 0.0
+	for q in p:
+		m = maxf(m, q.distance_squared_to(p[0]))
+	return sqrt(m)
+
+func _update_letters() -> void:
+	var OB = load("res://script_gdscript/shapes/object_brush.gd")
+	var bo: Dictionary = line.get_meta("brush_obj", {})
+	var src: Array = OB.from_data(bo.get("src", []))
+	if src.is_empty():
+		return
+	var pcs: Array = src[0]
+	var ax: Array = _BrushR.centerline(line)
+	var laid: Array = OB.outlines(ax[0], ax[1], src, bo.get("params", {}))
+	# medio grosor del contorno de cada letra, en unidades del texto
+	var fr := {}
+	var er := {}
+	for pc in pcs:
+		var d: Dictionary = er if int(pc.get("e", 0)) == 1 else fr
+		var r: Rect2 = OB._obj_rect([pc])
+		var g := int(pc.get("g", -1))
+		d[g] = (d[g] as Rect2).merge(r) if d.has(g) else r
+	var ec := {}
+	for pc in pcs:
+		if int(pc.get("e", 0)) == 1:
+			ec[int(pc.get("g", -1))] = pc["col"]
+	var ids := {}
+	var eps := maxf(line.width * 0.0005, 0.001)
+	var first := true
+	for o in laid:
+		for v in o["pts"]:
+			_bounds = Rect2(v, Vector2.ZERO) if first else _bounds.expand(v)
+			first = false
+		if int(o.get("e", 0)) == 1 or (o["pts"] as PackedVector2Array).size() < 3:
+			continue
+		var pc: Dictionary = pcs[int(o.get("i", 0))] if int(o.get("i", 0)) < pcs.size() else {}
+		var g := int(pc.get("g", -1))
+		var hw := 0.0
+		if er.has(g) and fr.has(g):
+			var a: Rect2 = fr[g]
+			var b: Rect2 = er[g]
+			hw = minf(minf(a.position.x - b.position.x, a.position.y - b.position.y), minf(b.end.x - a.end.x, b.end.y - a.end.y))
+			hw = maxf(hw, 0.0) * _reach(o["pts"]) / maxf(_reach(pc["pts"]), 0.0001)
+		var run := {"color": o["col"], "stroke_width": snappedf(hw * 2.0, 0.01), "stroke_color": ec.get(g, Color(0, 0, 0, 0))}
+		var id := hash(run)
+		if not ids.has(id):
+			ids[id] = _runs.size()
+			_runs.append(run)
+		if Geometry2D.triangulate_polygon(o["pts"]).is_empty():
+			for c in Geometry2D.decompose_polygon_in_convex(o["pts"]):
+				_tris.append({"poly": c, "run": ids[id]})
+		else:
+			_tris.append({"poly": o["pts"], "run": ids[id]})
+		_strokes.append({"contours": Geometry2D.offset_polygon(o["pts"], eps), "run": ids[id]})
 
 func get_theme_font_size(_n: StringName) -> int:
 	return 1
@@ -49,6 +130,8 @@ func get_transform() -> Transform2D:
 	return Transform2D.IDENTITY
 
 func get_theme_color(_n: StringName) -> Color:
+	if not _runs.is_empty():
+		return _runs[0]["color"]
 	if is_instance_valid(line):
 		if line.gradient is Gradient and line.gradient.get_point_count() > 0:
 			return line.gradient.get_color(0)
@@ -77,8 +160,12 @@ func _update() -> void:
 	_tris = []
 	_strokes = []
 	_bounds = Rect2()
+	_runs = []
 	var pts := line.points
 	if pts.size() < 2 or w <= 0.0:
+		return
+	if line.has_meta("brush_ref"):
+		_update_letters()
 		return
 	var join := Geometry2D.JOIN_ROUND
 	if line.joint_mode == Line2D.LINE_JOINT_SHARP:
@@ -100,13 +187,6 @@ func _update() -> void:
 				else:
 					outs.append(q)
 		polys = _PathFx._union(outs) + holes0
-	if line.has_meta("brush_ref"):
-		# TEXTO EN TRAZADO: la silueta son sus letras (antes la sombra, el
-		# brillo o el contorno salían de la banda de la curva).
-		polys = []
-		var eps := maxf(w * 0.0005, 0.001)
-		for q in load("res://script_gdscript/shapes/object_brush.gd").letter_polys(line):
-			polys.append_array(Geometry2D.offset_polygon(q, eps))   # separa exterior y huecos
 	if polys.is_empty():
 		return
 

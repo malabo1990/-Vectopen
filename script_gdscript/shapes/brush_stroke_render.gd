@@ -414,6 +414,9 @@ func _draw() -> void:
 		out_ci = line.get_canvas_item()
 		RenderingServer.canvas_item_clear(out_ci)
 		ci = out_ci
+	paint_rev += 1
+	if fx_hide and not obj_mask:
+		return   # desenfoque: las letras las pinta su capa de efectos (text_fx.gd)
 	if ObjectBrush.is_linked(line) and _draw_letters(ci, out_ci, obj_mask, idx, verts, cols, m.get("edge", PackedByteArray())):
 		return
 	var pat_slot := "stroke" if _PatRef.has_stroke(line) else ""
@@ -479,11 +482,32 @@ func _draw_letters(ci: RID, out_ci: RID, masked: bool, idx: PackedInt32Array, ve
 		return true
 	if _paint_pattern(out_ci, "fill", fills, verts):
 		return true
-	if parts[1].is_empty() and _paint_pattern(out_ci, "stroke", fills, verts):
-		return true   # sin contorno: el patrón de trazo va en las letras
 	if not grad or not _draw_text_gradient(out_ci, fills, verts):
-		RenderingServer.canvas_item_add_triangle_array(ci if edges.is_empty() else out_ci, fills, verts, cols, _geom["uvs"])
+		RenderingServer.canvas_item_add_triangle_array(ci if edges.is_empty() and not P.has_stroke(line) else out_ci, fills, verts, cols, _geom["uvs"])
+	if parts[1].is_empty():
+		_paint_pattern(out_ci, "stroke", fills, verts)   # sin contorno: sobre su color
 	return true
+
+## Letras (contorno y relleno, con su patrón o degradado) en `to`: dentro del
+## desenfoque se pinta exactamente lo mismo que fuera de él.
+func paint_letters(to: CanvasItem) -> void:
+	if _geom.is_empty():
+		return
+	paint_edges(to)
+	var m: Dictionary = _geom["m"]
+	var f: PackedInt32Array = _split(m["indices"], m.get("edge", PackedByteArray()))[0]
+	var ci := to.get_canvas_item()
+	if f.is_empty() or _paint_pattern(ci, "fill", f, m["points"]) or _draw_text_gradient(ci, f, m["points"]):
+		return
+	RenderingServer.canvas_item_add_triangle_array(ci, f, m["points"], m["colors"])
+
+## Se incrementa en cada repintado: la capa de efectos sabe que debe seguirlo.
+var paint_rev := 0
+var fx_hide := false:
+	set(v):
+		if v != fx_hide:
+			fx_hide = v
+			queue_redraw()
 
 ## Triángulos de las letras: [relleno, contorno].
 static func _split(idx: PackedInt32Array, edge: PackedByteArray) -> Array:

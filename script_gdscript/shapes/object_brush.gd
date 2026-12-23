@@ -1331,7 +1331,7 @@ static func outlines(pts: PackedVector2Array, half: PackedFloat32Array, src: Arr
 					var gx := _glyph_xf(ctx, ti, grp, asp)
 					for k in grp["polys"]:
 						var pc: Dictionary = tile["polys"][k]
-						out.append({"pts": gx * (pc["pts"] as PackedVector2Array), "col": pc["col"], "e": pc["e"]})
+						out.append({"pts": gx * (pc["pts"] as PackedVector2Array), "col": pc["col"], "e": pc["e"], "i": k})
 				continue
 			for pc in tile["polys"]:
 				var ring := PackedVector2Array()
