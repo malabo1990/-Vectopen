@@ -13,7 +13,11 @@ extends RefCounted
 const MODES := ["fill", "stroke", "both"]
 
 static func is_brush(n: Node) -> bool:
-	return n is Line2D
+	return n is Line2D and not is_path_text(n)
+
+## Texto en trazado: recorta con sus letras, como un texto.
+static func is_path_text(n: Node) -> bool:
+	return n is Line2D and n.has_meta("brush_ref")
 
 static func mode_of(n: Node) -> String:
 	if not is_instance_valid(n) or not ("clip_children" in n) or int(n.clip_children) == 0:
@@ -21,6 +25,8 @@ static func mode_of(n: Node) -> String:
 	var m := String(n.get_meta("mask_by", ""))
 	if is_brush(n):
 		return "stroke"
+	if is_path_text(n):
+		return "fill"
 	# TEXTO: sin tipo guardado = «relleno» (el contenido en las letras y el
 	# trazo alrededor, detrás, como se ve el texto). «both» se guarda.
 	if is_text(n):
@@ -45,6 +51,8 @@ static func allowed(n: Node) -> Array:
 		return []
 	if is_brush(n):
 		return ["stroke"]
+	if is_path_text(n):
+		return ["fill"]
 	if not (n is VectorShape or n is Path2D or is_text(n)):
 		return []
 	return MODES.duplicate() if has_stroke(n) else ["fill"]
@@ -67,7 +75,7 @@ static func apply(n: Node, mode: String) -> void:
 	var clip := CanvasItem.CLIP_CHILDREN_DISABLED
 	if mode != "":
 		var fill_vis: bool = "fill_color" in n and (n.get("fill_color") as Color).a > 0.0
-		clip = CanvasItem.CLIP_CHILDREN_ONLY if (mode == "stroke" or is_brush(n) or not fill_vis or is_text(n)) else CanvasItem.CLIP_CHILDREN_AND_DRAW
+		clip = CanvasItem.CLIP_CHILDREN_ONLY if (mode == "stroke" or is_brush(n) or (not fill_vis and not is_path_text(n)) or is_text(n)) else CanvasItem.CLIP_CHILDREN_AND_DRAW
 	if is_text(n) and mode in MODES:
 		n.set_meta("mask_by", mode)
 	elif mode in ["fill", "stroke"] and not is_brush(n):
@@ -87,7 +95,7 @@ static func apply(n: Node, mode: String) -> void:
 		var dl = n.get_node("DisplayLabel")
 		if dl.has_method("sync_text_mask"):
 			dl.sync_text_mask()
-	if is_brush(n):
+	if n is Line2D:
 		var r = load("res://script_gdscript/shapes/brush_stroke_render.gd").of(n)
 		if r:
 			r._hide_native()

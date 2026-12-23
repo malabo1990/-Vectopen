@@ -379,7 +379,10 @@ static func _brush(l: Line2D, xf: Transform2D, op: float, out: Dictionary) -> vo
 		var tint: Color = l.default_color
 		for pc in OB.outlines(ax[0], ax[1], src, bo.get("params", {})):
 			var col: Color = pc["col"] * tint
-			out["items"].append(_item(_lines(xf, [pc["pts"]], true), col, null, 0.0, op, 0, false))
+			var oit := _item(_lines(xf, [pc["pts"]], true), col, null, 0.0, op, 0, false)
+			if l.has_meta("brush_ref"):
+				_add_pattern(oit, l, xf)
+			out["items"].append(oit)
 		return
 	var caps := {Line2D.LINE_CAP_ROUND: 1, Line2D.LINE_CAP_BOX: 2}
 	var rings: Array = []

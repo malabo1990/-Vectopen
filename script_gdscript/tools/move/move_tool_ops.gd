@@ -37,7 +37,7 @@ func delete_selected() -> void:
 					selected_shapes.append(s)
 	if selected_shapes.is_empty():
 		return
-	var nodes: Array = selected_shapes.duplicate()
+	var nodes: Array = load("res://script_gdscript/shapes/object_brush.gd").with_sources(selected_shapes)
 	var parents: Array = []
 	var indices: Array = []
 	for n in nodes:

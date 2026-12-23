@@ -112,7 +112,8 @@ static func _visible_twin(n: Variant) -> Variant:
 		if s is Line2D and s.has_meta("brush_ref") and s.visible \
 				and s.get_parent().get_node_or_null(NodePath(String((s.get_meta("brush_ref") as Dictionary).get("source", "")))) == n:
 			return s
-	return n
+	var far := (load("res://script_gdscript/shapes/object_brush.gd") as GDScript).call("line_of_source", n) as Line2D   # dentro de un grupo o fusión
+	return far if far != null and far.visible else n
 
 ## Selecciona un conjunto. `mode` REPLACE reemplaza; ADD suma; TOGGLE alterna
 ## cada uno.

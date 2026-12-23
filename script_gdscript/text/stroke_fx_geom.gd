@@ -68,6 +68,8 @@ func _update() -> void:
 	var w := _avg_width()
 	var key := "%d|%s|%d|%d|%d|%s|%d" % [hash(line.points), w, line.joint_mode, line.begin_cap_mode,
 		line.end_cap_mode, line.closed, _BrushR.shape_fx_key(line)]
+	if line.has_meta("brush_ref"):
+		key += "|%d" % hash(line.get_meta("brush_obj", {}))
 	if key == _key:
 		return
 	_key = key
@@ -98,6 +100,13 @@ func _update() -> void:
 				else:
 					outs.append(q)
 		polys = _PathFx._union(outs) + holes0
+	if line.has_meta("brush_ref"):
+		# TEXTO EN TRAZADO: la silueta son sus letras (antes la sombra, el
+		# brillo o el contorno salían de la banda de la curva).
+		polys = []
+		var eps := maxf(w * 0.0005, 0.001)
+		for q in load("res://script_gdscript/shapes/object_brush.gd").letter_polys(line):
+			polys.append_array(Geometry2D.offset_polygon(q, eps))   # separa exterior y huecos
 	if polys.is_empty():
 		return
 

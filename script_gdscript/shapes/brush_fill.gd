@@ -32,6 +32,8 @@ static func color_of(line: Node) -> Color:
 	return Color(0, 0, 0, 0)
 
 static func has_fill(line: Node) -> bool:
+	if line.has_meta("brush_ref"):
+		return false   # texto en trazado: el relleno es el de sus letras
 	if color_of(line).a > 0.001:
 		return true
 	var _P = load("res://script_gdscript/shapes/patterns.gd")

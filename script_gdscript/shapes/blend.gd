@@ -616,7 +616,7 @@ static func signature(g: Node2D) -> int:
 		for k in ["fill_color", "stroke_color", "stroke_width"]:
 			parts.append(n.get(k))
 		if n is Line2D:
-			parts.append([(n as Line2D).width, (n as Line2D).default_color])
+			parts.append([(n as Line2D).width, (n as Line2D).default_color, hash(n.get_meta("brush_obj", {})) if n.has_meta("brush_ref") else 0])
 		if _is_text(n):
 			parts.append([n.get_meta("text", ""), n.get_meta("font_size", 0), n.get_meta("fill_color") if n.has_meta("fill_color") else 0, n.position, n.rotation])
 		if _has_grad(n):
@@ -1032,6 +1032,14 @@ static func _rebuild_single(g: Node2D, A: Node2D, P: Dictionary, spine: PackedVe
 			for mk in ["brush_style", "nib_angle", "brush_obj", "brush_texture", "brush_geo"]:
 				if la.has_meta(mk):
 					ln.set_meta(mk, la.get_meta(mk))
+			if la.has_meta("brush_ref"):
+				# TEXTO EN TRAZADO: los pasos son sus letras con el color del
+				# volumen (antes salían del color de la cara: sin relieve).
+				ln.points = la.points
+				ln.width = la.width
+				ln.transform = step_xf * A.transform
+				ln.default_color = la.default_color
+				ln.set_meta("brush_obj", _tint_brush(la.get_meta("brush_obj", {}), side_col if use_side else null, end_col if use_col else null, lt))
 			node = ln
 		elif ra.size() >= 2:
 			var pts := PackedVector2Array()
@@ -1091,6 +1099,20 @@ static func _rebuild_single(g: Node2D, A: Node2D, P: Dictionary, spine: PackedVe
 		g.set_meta(&"_txt_pool", txt_pool)   # sobrantes (menos pasos): fuera
 	if bool(P.get("shadow", false)) and ra.size() >= 3 and not is_ln:
 		_add_single_shadow(g, ra, n, P, ca, cb, end_sc, end_rot, ease_mode, orient, spine, scum)
+
+## Copia de los datos del pincel con los colores mezclados.
+static func _tint_brush(bo: Dictionary, base: Variant, end: Variant, t: float) -> Dictionary:
+	var OB = load("res://script_gdscript/shapes/object_brush.gd")
+	var src: Array = OB.from_data(bo.get("src", []))
+	for obj in src:
+		for pc in obj:
+			var c: Color = pc["col"]
+			if base is Color:
+				c = Color(base.r, base.g, base.b, c.a)
+			pc["col"] = mix_col(c, end, t) if end is Color else c
+	var out := bo.duplicate()
+	out["src"] = OB.to_data(src)
+	return out
 
 ## Sombra guardada para reutilizar que esta vez no hizo falta (sombra
 ## desactivada, fusión de dos objetos…): se libera.

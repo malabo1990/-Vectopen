@@ -139,6 +139,8 @@ func _clave_icono(nodo: Node, tipo: String) -> String:
 	if nodo is Path2D:
 		return "path"
 	if nodo is Line2D:
+		if nodo.has_meta("brush_ref"):
+			return "text"   # texto en trazado
 		return "brush"
 	var cls: String = nodo.get_class() if is_instance_valid(nodo) else ""
 	var scr = nodo.get_script() if is_instance_valid(nodo) else null
@@ -1351,6 +1353,9 @@ func _es_capa(n: Node) -> bool:
 	# en Capas la tabla es UN objeto.
 	if n.get_parent() and n.get_parent().has_meta("table"):
 		return false
+	# El texto original (oculto) de un texto en trazado: en Capas es UNO.
+	if _es_original_oculto(n):
+		return false
 	if n is VectorShape or n is Line2D or n is Polygon2D or n is Sprite2D or n is Path2D:
 		return true
 	if n.has_meta("shape_type"):
@@ -1360,6 +1365,12 @@ func _es_capa(n: Node) -> bool:
 	# Node2D "pelado" con hijos → grupo. Sin hijos → probablemente auxiliar.
 	return n.get_child_count() > 0
 
+const _ObjBrush = preload("res://script_gdscript/shapes/object_brush.gd")
+const _SUF_TRAZADO := " (en trazado)"
+
+func _es_original_oculto(n: Node) -> bool:
+	return n is Node2D and not (n as Node2D).visible and n.has_meta(_ObjBrush.LINE_META) and _ObjBrush.line_of_source(n) != null
+
 func _nombre_visible_nodo(nodo: Node) -> String:
 	if not is_instance_valid(nodo):
 		return ""
@@ -1368,6 +1379,8 @@ func _nombre_visible_nodo(nodo: Node) -> String:
 		return tr("Lote · %d figuras") % (nodo as BulkTile).count
 	if n.begins_with("@Line2D") or n == "Line2D":
 		return "Dibujo"
+	if _ObjBrush.is_linked(nodo):
+		return String(n).replace(_SUF_TRAZADO, "")
 	return n
 
 func _obtener_rect_global(node: Node2D) -> Rect2:
@@ -2149,7 +2162,7 @@ func _duplicar_seleccion() -> void:
 
 ## Elimina la selección del árbol (sin liberar, para poder deshacer). Un Undo.
 func _eliminar_seleccion() -> void:
-	var nodos := _seleccion_nodos()
+	var nodos := _ObjBrush.with_sources(_seleccion_nodos())
 	if nodos.is_empty():
 		return
 	var estados: Array = []
@@ -2386,14 +2399,16 @@ func _on_layer_tree_item_edited() -> void:
 	# Solo la columna 0 es editable (renombrar por doble clic).
 	var texto : String = item_editado.get_text(0).strip_edges()
 	if texto != "":
-		nodo_real.name = texto
+		nodo_real.name = NameUtils.unique_child_name(nodo_real.get_parent(), texto + _SUF_TRAZADO) if _ObjBrush.is_linked(nodo_real) else texto
 	# Compacta: la fila no muestra el nombre (va en el tooltip).
-	item_editado.set_text(0, "" if _layer_view == "compact" else String(nodo_real.name))
-	item_editado.set_tooltip_text(0, String(nodo_real.name))
+	item_editado.set_text(0, "" if _layer_view == "compact" else _nombre_visible_nodo(nodo_real))
+	item_editado.set_tooltip_text(0, _nombre_visible_nodo(nodo_real))
 
 
 func _on_node_added(nodo: Node) -> void:
 	# Se dispara cuando se agrega un nodo
+	if _ObjBrush.is_linked(nodo):
+		_marcar_arbol_sucio()   # su texto original deja de tener fila
 	if nodo is Node2D:
 		_pending_changes.append({"node": nodo, "action": "added"})
 		_schedule_update()
@@ -2420,6 +2435,8 @@ func _on_any_node_removed(nodo: Node) -> void:
 
 func _on_node_removed(nodo: Node) -> void:
 	# Se dispara cuando se quita un nodo
+	if _ObjBrush.is_linked(nodo):
+		_marcar_arbol_sucio()
 	if nodo is Node2D:
 		# DBG-05: la entrada del mapa se quita YA (el nodo aún es válido); la
 		# fila se borra en el lote. Antes, si el nodo se liberaba antes del

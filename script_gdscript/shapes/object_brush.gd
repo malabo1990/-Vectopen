@@ -227,7 +227,7 @@ static func _stroke_rings(pts: PackedVector2Array, h: float, closed: bool) -> Ar
 
 # ── Texto en trazado / referencias (VGSE fase 3) ─────────────────────────────
 ## Trazado → puntos del eje en el espacio de `into` (padre del trazo).
-static func path_points(path: Node, into: Node2D) -> PackedVector2Array:
+static func path_points(path: Node, into: Node2D, rel: Variant = null) -> PackedVector2Array:
 	var out := PackedVector2Array()
 	if not is_instance_valid(path) or not (path is CanvasItem):
 		return out
@@ -245,7 +245,7 @@ static func path_points(path: Node, into: Node2D) -> PackedVector2Array:
 		return out
 	if closed and pts[0].distance_to(pts[pts.size() - 1]) > 0.001:
 		pts.append(pts[0])
-	var xf: Transform2D = into.get_global_transform().affine_inverse() * (path as CanvasItem).get_global_transform()
+	var xf: Transform2D = rel if rel is Transform2D else into.get_global_transform().affine_inverse() * (path as CanvasItem).get_global_transform()
 	return xf * pts
 
 ## Fuente (normalizada) y alto real en el lienzo de un objeto, aunque esté
@@ -259,6 +259,67 @@ static func source_of(node: Node, into: Node2D) -> Dictionary:
 	var r := _obj_rect(pieces.map(func(pc): return {"pts": inv * (pc["pts"] as PackedVector2Array), "col": pc["col"]}))
 	return {"src": [_normalize(pieces)], "height": maxf(r.size.y, 0.01)}
 
+## ¿Es un texto en trazado (un trazo enlazado a su texto)?
+static func is_linked(n) -> bool:
+	return is_instance_valid(n) and n is Line2D and n.has_meta("brush_ref")
+
+## Letras de un texto en trazado como polígonos simples, en local del trazo.
+static func letter_polys(line: Line2D) -> Array:
+	var ax: Array = load("res://script_gdscript/shapes/brush_stroke_render.gd").centerline(line)
+	var bo: Dictionary = line.get_meta("brush_obj", {})
+	return outlines(ax[0], ax[1], from_data(bo.get("src", [])), bo.get("params", {})).map(func(o) -> PackedVector2Array: return o["pts"])
+
+## Colocación del trazado respecto al texto cuando ya NO están juntos (el texto
+## entró en una máscara, un grupo o una fusión): conserva su curva.
+static func ref_rel(line: Node) -> Variant:
+	var r = (line.get_meta("brush_ref", {}) as Dictionary).get("rel")
+	if r is Array and (r as Array).size() == 6:
+		return Transform2D(Vector2(r[0], r[1]), Vector2(r[2], r[3]), Vector2(r[4], r[5]))
+	return null
+
+const LINE_META := &"_linked_line"   # en el texto original: id de su trazo (no se guarda)
+
+## Texto en trazado visible que sale del texto original `src`, o null.
+static func line_of_source(src) -> Line2D:
+	if not is_instance_valid(src) or not src.has_meta(LINE_META):
+		return null
+	var l = instance_from_id(int(src.get_meta(LINE_META)))
+	if not is_linked(l) or not l.is_inside_tree() or l.get_parent() == null \
+			or l.get_parent().get_node_or_null(NodePath(String((l.get_meta("brush_ref") as Dictionary).get("source", "")))) != src:
+		return null
+	return l
+
+## Capas metidas dentro de `n` (sin sus piezas internas de dibujo).
+static func inner_layers(n: Node) -> Array:
+	return n.get_children().filter(func(c) -> bool: return c is Node2D and not c.has_meta(&"_vectopen_internal") \
+		and not String(c.name).begins_with("_") and not (String(c.name) in ["StrokeRender", "TextFxBack", "TextFxFront", "VectorRichText"]) \
+		and (c is VectorShape or c is Line2D or c is Path2D or c is Polygon2D or c is Sprite2D or c.has_meta("shape_type")))
+
+## Pasa las capas (y el recorte) del texto original al que se ve, o al revés.
+static func move_layers(from: Node2D, to: Node2D) -> void:
+	var kids := inner_layers(from)
+	if kids.is_empty():
+		return
+	var MM = load("res://script_gdscript/shapes/mask_mode.gd")
+	var masked := int(from.clip_children) != 0
+	for k in kids:
+		k.reparent(to, true)
+	if masked:
+		MM.apply(from, "")
+		MM.apply(to, "fill")
+
+## `nodes` + los textos originales ocultos de los textos en trazado que haya
+## (borrar el texto visible borra también el suyo).
+static func with_sources(nodes: Array) -> Array:
+	var out: Array = []
+	for n in nodes:
+		if is_linked(n) and n.get_parent():
+			var s: Node = n.get_parent().get_node_or_null(NodePath(String((n.get_meta("brush_ref") as Dictionary).get("source", ""))))
+			if s is Node2D and not s.visible and line_of_source(s) == n and not (s in nodes) and not (s in out):
+				out.append(s)
+		out.append(n)
+	return out
+
 ## Rehace un texto en trazado (u otro trazo enlazado) a partir de sus objetos
 ## fuente: el texto (contenido, formato) y el trazado (forma, posición).
 ## true si cambió algo.
@@ -269,11 +330,12 @@ static func refresh_ref(line: Line2D, with_source: bool = true) -> bool:
 		return false
 	var src_node := parent.get_node_or_null(NodePath(String(ref.get("source", ""))))
 	var path_node := parent.get_node_or_null(NodePath(String(ref.get("path", ""))))
-	if src_node == null or path_node == null:
+	if src_node == null or (path_node == null and not with_source):
 		return false
 	# En el espacio del PROPIO trazo: si se mueve (y lleva consigo su
 	# trazado), las letras no se desplazan dos veces.
-	var pts := path_points(path_node, line)
+	# (sin su trazado —borrado— conserva la curva y se puede seguir editando)
+	var pts := path_points(path_node, line, ref_rel(line)) if path_node != null else line.points
 	if pts.size() < 2:
 		return false
 	if not with_source:
@@ -282,7 +344,7 @@ static func refresh_ref(line: Line2D, with_source: bool = true) -> bool:
 			return false
 		line.points = pts
 		return true
-	var so := source_of(src_node, parent)
+	var so := source_of(src_node, src_node.get_parent() as Node2D)
 	if so.is_empty():
 		return false
 	var bo: Dictionary = line.get_meta("brush_obj", {}).duplicate()

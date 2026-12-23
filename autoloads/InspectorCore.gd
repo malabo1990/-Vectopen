@@ -292,7 +292,8 @@ func path_text_source(shape) -> Node:
 ## Ajustes de letra que, en un texto en trazado, son de su texto de origen
 ## (oculto): los paneles de tipografía editan ese texto y el trazo se rehace.
 const _PATH_TEXT_REDIRECT := ["text", "font_size", "font_family", "font_weight", "font_italic",
-	"letter_spacing", "line_spacing", "text_align", "fill_color", "stroke_width", "stroke_color",
+	"letter_spacing", "line_spacing", "text_align", "fill_color", "stroke_width", "stroke_color", "fill_paint", "stroke_paint",
+	"text_language", "ot_liga", "ot_dlig", "ot_smcp", "ot_onum", "ot_tnum", "ot_frac", "ot_zero", "ot_ss01", "ot_swsh",
 	"letter_proportions", "letter_wave", "letter_tracking_ramp"]
 
 func _apply_script_to_text(shape) -> void:
@@ -1361,6 +1362,9 @@ func apply(prop: String, value) -> void:
 	before_write.emit(prop)
 	var recs := []
 	for s in _selection:
+		var letters := _path_text_redirect(s, prop)
+		if letters != null:
+			s = letters   # texto en trazado: se cambia (y se deshace) en su texto
 		var before = _read(s, prop)
 		if before == null:
 			continue

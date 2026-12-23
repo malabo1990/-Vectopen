@@ -83,6 +83,8 @@ func _ready() -> void:
 	if line == null:
 		line = get_parent() as Line2D
 	set_process(is_instance_valid(line) and line.has_meta("brush_ref"))
+	if is_processing():
+		_sync_ref()
 	_hide_native()
 	_update_material()
 	if line and not line.draw.is_connected(queue_redraw):
@@ -101,6 +103,57 @@ var _ref_xf_set := false
 var _ref_line_xf := Transform2D.IDENTITY
 var _ref_others: Dictionary = {}   # nodo → su transform la última vez
 
+var _ref_nodes := {}
+var _ref_parent: Node = null
+
+## Mantiene el enlace con su texto y su trazado aunque cambien de nombre o el
+## texto entre en una máscara, un grupo o una fusión (antes se perdía).
+func _sync_ref() -> void:
+	var parent := line.get_parent()
+	if parent == null or not line.is_inside_tree():
+		return
+	var ref: Dictionary = line.get_meta("brush_ref", {})
+	var moved := _ref_parent != parent
+	var fixed := {}
+	for key in ["source", "path"]:
+		var now := parent.get_node_or_null(NodePath(String(ref.get(key, ""))))
+		var old = _ref_nodes.get(key)
+		var old_ok: bool = is_instance_valid(old) and old.is_inside_tree()
+		if old_ok and now != old and (now == null or moved):
+			fixed[key] = String(parent.get_path_to(old))
+			now = old
+		if now != null:
+			_ref_nodes[key] = now
+	if moved:
+		_ref_parent = parent
+		_ref_xf_set = false
+	var src = _ref_nodes.get("source")
+	if is_instance_valid(src) and src.is_inside_tree():
+		var other: Line2D = ObjectBrush.line_of_source(src)
+		if other == null:
+			src.set_meta(ObjectBrush.LINE_META, line.get_instance_id())
+		if not src.visible and not ObjectBrush.inner_layers(src).is_empty():
+			# capas metidas en el texto oculto (documentos anteriores): al visible
+			ObjectBrush.move_layers.call_deferred(src, line)
+	var path = _ref_nodes.get("path")
+	if is_instance_valid(path) and path.is_inside_tree():
+		var rel: Transform2D = line.get_global_transform().affine_inverse() * path.get_global_transform()
+		var saved = ObjectBrush.ref_rel(line)
+		if path.get_parent() == parent:
+			if saved is Transform2D and (saved as Transform2D).is_equal_approx(rel):
+				fixed["rel"] = null   # juntos otra vez, en su sitio
+		elif saved == null:
+			fixed["rel"] = [rel.x.x, rel.x.y, rel.y.x, rel.y.y, rel.origin.x, rel.origin.y]
+	if fixed.is_empty():
+		return
+	ref = ref.duplicate()
+	for k in fixed:
+		if fixed[k] == null:
+			ref.erase(k)
+		else:
+			ref[k] = fixed[k]
+	line.set_meta("brush_ref", ref)
+
 func _carry_linked() -> void:
 	var parent := line.get_parent()
 	if parent == null:
@@ -109,7 +162,7 @@ func _carry_linked() -> void:
 	var others: Array = []
 	for key in ["path", "source"]:
 		var n := parent.get_node_or_null(NodePath(String(ref.get(key, "")))) as Node2D
-		if n:
+		if n and n.get_parent() == parent and not (key == "path" and ref.has("rel")):
 			others.append(n)
 	if not _ref_xf_set:
 		_ref_xf_set = true
@@ -132,6 +185,7 @@ func _process(_delta: float) -> void:
 	if not is_instance_valid(line) or not line.has_meta("brush_ref"):
 		set_process(false)
 		return
+	_sync_ref()
 	_carry_linked()
 	# Dos firmas: el CONTENIDO del texto (letras, formato, escala) y la
 	# COLOCACIÓN (curva y su posición relativa al trazo). Mover todo junto no
@@ -145,6 +199,7 @@ func _process(_delta: float) -> void:
 		_ref_path_key = kp
 		if ObjectBrush.refresh_ref(line):
 			queue_redraw()
+			load("res://script_gdscript/shapes/blend.gd").sync_soon(line)   # su volumen 3D
 	elif kp != _ref_path_key:
 		_ref_path_key = kp
 		if ObjectBrush.refresh_ref(line, false):
@@ -169,12 +224,14 @@ func _ref_watch_key(source_part: bool = true) -> int:
 			var gx: Transform2D = (n as CanvasItem).get_global_transform()
 			if source_part:
 				parts.append(Transform2D(gx.x, gx.y, Vector2.ZERO))   # escala / giro, no posición
-			else:
+			elif not ref.has("rel"):
 				parts.append(line.get_global_transform().affine_inverse() * gx)
 		else:
 			parts.append(null)
-		for mk in ["text", "runs", "font_size", "text_color", "font_family", "font_weight", "font_italic", "stroke_width", "stroke_color"]:
-			parts.append(var_to_str(n.get_meta(mk)) if n.has_meta(mk) else "")
+		if source_part:   # cualquier ajuste del texto (formato, OpenType, degradado…)
+			for mk in n.get_meta_list():
+				if mk != ObjectBrush.LINE_META:
+					parts.append(hash(n.get_meta(mk)))
 		if "curve" in n and n.curve != null:
 			parts.append((n.curve as Curve2D).get_baked_points())
 		for c in n.get_children():
@@ -246,10 +303,12 @@ func _draw() -> void:
 	var pts := line.points
 	if pts.is_empty() or line.width <= 0.0:
 		return
+	var obj_mask := is_mask() and String(line.get_meta("brush_style", "")) == "object"
 	if is_mask():
 		_hide_native()
-		return   # la máscara no se ve: solo recorta (su Line2D da la forma)
-	if line.self_modulate.a != 0.0:
+		if not obj_mask:
+			return   # la máscara no se ve: solo recorta (su Line2D da la forma)
+	elif line.self_modulate.a != 0.0:
 		line.self_modulate.a = 0.0   # dejó de ser máscara
 	# VGSE: geometría DERIVADA en caché (eje, malla, UV). Solo se recalcula
 	# si cambia lo que la define; color, degradado u opacidad solo repintan.
@@ -323,12 +382,19 @@ func _draw() -> void:
 	# sombreador sin imágenes; antes eran texturas repetidas en el Line2D.
 	# Patrón aplicado a pincel (Line2D): funciona tanto en ranura Relleno como Trazo
 	var _PatRef = load("res://script_gdscript/shapes/patterns.gd")
+	# TEXTO EN TRAZADO o pincel de figuras como máscara: recortan sus letras /
+	# figuras, no la banda del trazo → se pintan en el propio Line2D.
+	var out_ci := get_canvas_item()
+	if obj_mask:
+		out_ci = line.get_canvas_item()
+		RenderingServer.canvas_item_clear(out_ci)
+		ci = out_ci
 	var pat_slot := "stroke" if _PatRef.has_stroke(line) else ""
 	if pat_slot == "" and _PatRef.has_fill(line):
 		# Si el pincel encierra un área, _BrushFill pinta el relleno con patrón;
 		# si es un trazo abierto sin área, pintamos la banda del trazo para que sea visible.
 		var bf_node := line.get_node_or_null("_BrushFill")
-		var has_area: bool = bf_node != null and "_polys" in bf_node and not (bf_node.get("_polys") as Array).is_empty()
+		var has_area: bool = not ObjectBrush.is_linked(line) and bf_node != null and "_polys" in bf_node and not (bf_node.get("_polys") as Array).is_empty()
 		if not has_area:
 			pat_slot = "fill"
 	if pat_slot != "":
@@ -348,9 +414,73 @@ func _draw() -> void:
 				for ii in tp_p.size():
 					uvs_p[ii] = tp_p[ii] / tsz
 				var pcol := PackedColorArray([Color(1, 1, 1, clampf(float(pf.get("opacity", 1.0)), 0.0, 1.0))])
-				RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), idx, verts, pcol, uvs_p, PackedInt32Array(), PackedFloat32Array(), ptex.get_rid())
+				if obj_mask:
+					line.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+				if ObjectBrush.is_linked(line):
+					idx = _fill_only(ci, idx, verts, cols)
+				RenderingServer.canvas_item_add_triangle_array(out_ci, idx, verts, pcol, uvs_p, PackedInt32Array(), PackedFloat32Array(), ptex.get_rid())
 				return
+	if ObjectBrush.is_linked(line) and _draw_text_gradient(ci, out_ci, idx, verts, cols):
+		return
 	RenderingServer.canvas_item_add_triangle_array(ci, idx, verts, cols, _geom["uvs"])
+
+## Texto en trazado con patrón o degradado: pinta aparte el contorno de las
+## letras (con su color) y devuelve los triángulos de su relleno.
+func _fill_only(ci: RID, idx: PackedInt32Array, verts: PackedVector2Array, cols: PackedColorArray) -> PackedInt32Array:
+	var src = _ref_nodes.get("source")
+	if not is_instance_valid(src) or float(src.get_meta("stroke_width", 0.0)) <= 0.001 or cols.size() != verts.size():
+		return idx
+	var sc: Color = src.get_meta("stroke_color", Color.BLACK)
+	var fill := PackedInt32Array()
+	var edge := PackedInt32Array()
+	for t in range(0, idx.size() - 2, 3):
+		var c := cols[idx[t]]
+		var to_edge := absf(c.r - sc.r) + absf(c.g - sc.g) + absf(c.b - sc.b) < 0.02
+		for k in 3:
+			if to_edge: edge.append(idx[t + k])
+			else: fill.append(idx[t + k])
+	if fill.is_empty():
+		return idx
+	if not edge.is_empty():
+		RenderingServer.canvas_item_add_triangle_array(ci, edge, verts, cols)
+	return fill
+
+var _text_grad_tex: GradientTexture2D = null
+
+## Degradado del texto original, repartido por la caja de las letras.
+func _draw_text_gradient(ci: RID, out_ci: RID, idx: PackedInt32Array, verts: PackedVector2Array, cols: PackedColorArray) -> bool:
+	var src = _ref_nodes.get("source")
+	var ic := get_node_or_null("/root/InspectorCore")
+	if not is_instance_valid(src) or ic == null or not src.has_meta(ic.TEXT_GRAD_META):
+		return false
+	var fp = ic._read(src, "fill_paint")
+	if not (fp is Dictionary) or not (fp.get("stops") is Array) or (fp["stops"] as Array).size() < 2:
+		return false
+	var g := Gradient.new()
+	var offs := PackedFloat32Array()
+	var gc := PackedColorArray()
+	for st in fp["stops"]:
+		offs.append(float(st[0]))
+		gc.append(st[1])
+	g.offsets = offs
+	g.colors = gc
+	if _text_grad_tex == null:
+		_text_grad_tex = GradientTexture2D.new()
+		_text_grad_tex.width = 256
+		_text_grad_tex.height = 256
+	_text_grad_tex.gradient = g
+	var radial := String(fp.get("type", "linear")) != "linear"
+	_text_grad_tex.fill = GradientTexture2D.FILL_RADIAL if radial else GradientTexture2D.FILL_LINEAR
+	var dir := Vector2.from_angle(deg_to_rad(float(fp.get("angle", 0.0)))) * 0.5
+	_text_grad_tex.fill_from = Vector2(0.5, 0.5) if radial else Vector2(0.5, 0.5) - dir
+	_text_grad_tex.fill_to = Vector2(1.0, 0.5) if radial else Vector2(0.5, 0.5) + dir
+	idx = _fill_only(ci, idx, verts, cols)
+	var b := Rect2(verts[0], Vector2.ZERO)
+	for q in verts:
+		b = b.expand(q)
+	var uv := Transform2D(0.0, -b.position).scaled(Vector2.ONE / b.size.max(Vector2(0.001, 0.001))) * verts
+	RenderingServer.canvas_item_add_triangle_array(out_ci, idx, verts, PackedColorArray([Color.WHITE]), uv, PackedInt32Array(), PackedFloat32Array(), _text_grad_tex.get_rid())
+	return true
 
 var _pencil_folds := false
 var _notify_pending := false

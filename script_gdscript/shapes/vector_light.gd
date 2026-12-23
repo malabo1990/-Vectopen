@@ -616,7 +616,7 @@ static func shadow_polys(n: Node2D) -> Array:
 		return _group_polys(n)
 	var sig := 0
 	if n is Line2D:
-		sig = hash([(n as Line2D).points, (n as Line2D).width])
+		sig = hash([(n as Line2D).points, (n as Line2D).width, n.get_meta("brush_obj", {}) if n.has_meta("brush_ref") else 0])
 	elif n is VectorPath:
 		var vp := n as VectorPath
 		sig = hash([vp.curve.get_baked_points() if vp.curve else PackedVector2Array(), vp.closed, vp.stroke_width, vp.fill_color.a])
@@ -631,7 +631,9 @@ static func shadow_polys(n: Node2D) -> Array:
 	if c and int(c[0]) == sig:
 		return c[1]
 	var out: Array = []
-	if n is Line2D:
+	if n is Line2D and n.has_meta("brush_ref"):   # texto en trazado: sus letras
+		out = load("res://script_gdscript/shapes/object_brush.gd").letter_polys(n)
+	elif n is Line2D:
 		out = _band((n as Line2D).points, (n as Line2D).width * 0.5)
 	elif n is VectorPath:
 		var vp := n as VectorPath

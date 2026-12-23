@@ -59,7 +59,7 @@ func _run() -> void:
 			continue
 		print("DBG grupo ", g.name, " parent=", g.get_parent().name, " hijos=", g.get_child_count(), " clase=", g.get_class(), " script=", g.get_script())
 		await K.frames(10)
-		K.check("%s: el texto en trazado sale en Capas" % mode, tree_has(String(g.name)), String(g.name))
+		K.check("%s: el texto en trazado sale en Capas" % mode, tree_has(String(g.name).replace(" (en trazado)", "")), String(g.name))
 		K.canvas.switch_tool("move")
 		api.select([])
 		await K.frames(4)

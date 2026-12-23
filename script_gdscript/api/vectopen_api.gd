@@ -692,7 +692,7 @@ func import_svg(svg_text: String, pos: Vector2 = Vector2.ZERO, name: String = "S
 # ── organizar ────────────────────────────────────────────────────────────────
 ## Borra objetos (con deshacer).
 func delete(nodes: Variant) -> void:
-	var list: Array = nodes if nodes is Array else [nodes]
+	var list: Array = ObjectBrushA.with_sources(nodes if nodes is Array else [nodes])
 	var recs: Array = []
 	var sm := _n("SelectionManager")
 	for n in list:
@@ -1118,9 +1118,11 @@ func text_on_path(text: Node2D, path: Node2D, params: Dictionary = {}) -> Line2D
 			l.owner = parent if "artboard_size" in parent else parent.owner
 			load("res://script_gdscript/shapes/brush_stroke_render.gd").attach(l)
 		text.visible = false
+		ObjectBrushA.move_layers(text, l)   # lo que tenía dentro (máscara) sigue con él
 	var undo_fn := func() -> void:
-		if l.get_parent() == parent:
-			parent.remove_child(l)
+		ObjectBrushA.move_layers(l, text)
+		if l.get_parent():
+			l.get_parent().remove_child(l)
 		text.visible = was_visible
 	do_fn.call()
 	_record("Texto en trazado", do_fn, undo_fn, false)
@@ -1138,15 +1140,17 @@ func release_text_on_path(line: Node2D) -> Node2D:
 	var text := parent.get_node_or_null(NodePath(String(ref.get("source", "")))) as Node2D
 	var idx := line.get_index()
 	var do_fn := func() -> void:
-		if line.get_parent() == parent:
-			parent.remove_child(line)
 		if text:
 			text.visible = true
+			ObjectBrushA.move_layers(line, text)
+		if line.get_parent() == parent:
+			parent.remove_child(line)
 	var undo_fn := func() -> void:
 		if line.get_parent() == null:
 			parent.add_child(line)
 			parent.move_child(line, mini(idx, parent.get_child_count() - 1))
 		if text:
+			ObjectBrushA.move_layers(text, line)
 			text.visible = false
 	do_fn.call()
 	_record("Separar texto del trazado", do_fn, undo_fn, false)
@@ -1769,9 +1773,10 @@ func simplify_path(nodes: Variant, tolerance: float = 1.0) -> int:
 	return before - count_nodes(paths)
 
 # ── máscaras de recorte ──────────────────────────────────────────────────────
+const ObjectBrushA = preload("res://script_gdscript/shapes/object_brush.gd")
 ## ¿Puede `n` recortar a sus hijos con su forma? (figuras, trazados, polígonos)
 static func _can_mask(n: Node) -> bool:
-	if _is_text_root(n):
+	if _is_text_root(n) or ObjectBrushA.is_linked(n):
 		return true
 	return is_instance_valid(n) and "clip_children" in n and (n is VectorShape or n is Path2D or n is Polygon2D or n.has_method("get_evaluated_geometry"))
 
@@ -1862,6 +1867,7 @@ func make_mask(mask_shape: Node2D, nodes: Variant, by: String = "fill") -> bool:
 			if n is VectorShape:
 				n.doc_position = DVec2.from_v2(n.position)
 		holder.clip_children = mode as CanvasItem.ClipChildrenMode
+		_redraw_path_text(mask_shape)
 		mask_shape.set_meta("clip_mask", true)
 		if is_text:
 			_sync_text_mask(mask_shape)
@@ -1881,6 +1887,7 @@ func make_mask(mask_shape: Node2D, nodes: Variant, by: String = "fill") -> bool:
 			if n is VectorShape:
 				n.doc_position = DVec2.from_v2(n.position)
 		holder.clip_children = before_clip as CanvasItem.ClipChildrenMode
+		_redraw_path_text(mask_shape)
 		if is_text:
 			_sync_text_mask(mask_shape)
 		if by == "stroke" and mask_shape.has_meta("mask_by"):
@@ -1920,6 +1927,7 @@ func release_mask(mask_shape: Node2D) -> Array:
 			if c is VectorShape:
 				c.doc_position = DVec2.from_v2(c.position)
 		holder.clip_children = CanvasItem.CLIP_CHILDREN_DISABLED
+		_redraw_path_text(mask_shape)
 		mask_shape.set_meta("clip_mask", false)
 		if is_text:
 			_sync_text_mask(mask_shape)
@@ -1935,6 +1943,7 @@ func release_mask(mask_shape: Node2D) -> Array:
 			if c is VectorShape:
 				c.doc_position = DVec2.from_v2(c.position)
 		holder.clip_children = before_clip as CanvasItem.ClipChildrenMode
+		_redraw_path_text(mask_shape)
 		mask_shape.set_meta("clip_mask", true)
 		if is_text:
 			_sync_text_mask(mask_shape)
@@ -1944,6 +1953,12 @@ func release_mask(mask_shape: Node2D) -> Array:
 	_record("Soltar máscara", do_fn, undo_fn, true)
 	_layers_changed()
 	return kids
+
+func _redraw_path_text(n: Node) -> void:
+	var r = n.get_node_or_null("StrokeRender") if ObjectBrushA.is_linked(n) else null
+	if r:
+		r._hide_native()
+		r.queue_redraw()
 
 func _layers_changed() -> void:
 	var ge := _n("GlobalEvents")
