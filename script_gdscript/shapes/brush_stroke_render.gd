@@ -389,6 +389,8 @@ func _draw() -> void:
 		out_ci = line.get_canvas_item()
 		RenderingServer.canvas_item_clear(out_ci)
 		ci = out_ci
+	if ObjectBrush.is_linked(line) and _draw_letters(ci, out_ci, obj_mask, idx, verts, cols, m.get("edge", PackedByteArray())):
+		return
 	var pat_slot := "stroke" if _PatRef.has_stroke(line) else ""
 	if pat_slot == "" and _PatRef.has_fill(line):
 		# Si el pincel encierra un área, _BrushFill pinta el relleno con patrón;
@@ -416,39 +418,93 @@ func _draw() -> void:
 				var pcol := PackedColorArray([Color(1, 1, 1, clampf(float(pf.get("opacity", 1.0)), 0.0, 1.0))])
 				if obj_mask:
 					line.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
-				if ObjectBrush.is_linked(line):
-					idx = _fill_only(ci, idx, verts, cols)
 				RenderingServer.canvas_item_add_triangle_array(out_ci, idx, verts, pcol, uvs_p, PackedInt32Array(), PackedFloat32Array(), ptex.get_rid())
 				return
-	if ObjectBrush.is_linked(line) and _draw_text_gradient(ci, out_ci, idx, verts, cols):
-		return
 	RenderingServer.canvas_item_add_triangle_array(ci, idx, verts, cols, _geom["uvs"])
 
-## Texto en trazado con patrón o degradado: pinta aparte el contorno de las
-## letras (con su color) y devuelve los triángulos de su relleno.
-func _fill_only(ci: RID, idx: PackedInt32Array, verts: PackedVector2Array, cols: PackedColorArray) -> PackedInt32Array:
+## TEXTO EN TRAZADO: contorno y relleno de las letras por separado cuando hace
+## falta (máscara, patrón, degradado). false = un color normal: todo junto.
+func _draw_letters(ci: RID, out_ci: RID, masked: bool, idx: PackedInt32Array, verts: PackedVector2Array, cols: PackedColorArray, edge: PackedByteArray) -> bool:
+	var P = load("res://script_gdscript/shapes/patterns.gd")
+	var parts := _split(idx, edge)
+	var fills: PackedInt32Array = parts[0]
+	var edges: PackedInt32Array = parts[1]
+	var by := ""
+	if masked:
+		# igual que un texto normal: recorta el relleno, el contorno o los dos
+		# (con «relleno», el contorno lo pinta detrás mask_stroke.gd)
+		by = load("res://script_gdscript/shapes/mask_mode.gd").mode_of(line)
+		if by == "fill":
+			edges = PackedInt32Array()
+		elif by == "stroke" and not edges.is_empty():
+			fills = PackedInt32Array()
 	var src = _ref_nodes.get("source")
-	if not is_instance_valid(src) or float(src.get_meta("stroke_width", 0.0)) <= 0.001 or cols.size() != verts.size():
-		return idx
-	var sc: Color = src.get_meta("stroke_color", Color.BLACK)
+	var ic := get_node_or_null("/root/InspectorCore")
+	var grad: bool = is_instance_valid(src) and ic != null and src.has_meta(ic.TEXT_GRAD_META)
+	if not masked and not grad and not P.has_fill(line) and not P.has_stroke(line):
+		return false
+	if P.has_fill(line) or P.has_stroke(line):
+		texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		if masked:
+			line.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+	if not edges.is_empty() and not _paint_pattern(out_ci, "stroke", edges, verts):
+		RenderingServer.canvas_item_add_triangle_array(out_ci, edges, verts, cols)
+	if fills.is_empty():
+		return true
+	if _paint_pattern(out_ci, "fill", fills, verts):
+		return true
+	if parts[1].is_empty() and _paint_pattern(out_ci, "stroke", fills, verts):
+		return true   # sin contorno: el patrón de trazo va en las letras
+	if not grad or not _draw_text_gradient(out_ci, fills, verts):
+		RenderingServer.canvas_item_add_triangle_array(ci if edges.is_empty() else out_ci, fills, verts, cols, _geom["uvs"])
+	return true
+
+## Triángulos de las letras: [relleno, contorno].
+static func _split(idx: PackedInt32Array, edge: PackedByteArray) -> Array:
+	if edge.is_empty() or edge.find(1) < 0:
+		return [idx, PackedInt32Array()]
 	var fill := PackedInt32Array()
-	var edge := PackedInt32Array()
+	var out := PackedInt32Array()
 	for t in range(0, idx.size() - 2, 3):
-		var c := cols[idx[t]]
-		var to_edge := absf(c.r - sc.r) + absf(c.g - sc.g) + absf(c.b - sc.b) < 0.02
-		for k in 3:
-			if to_edge: edge.append(idx[t + k])
-			else: fill.append(idx[t + k])
-	if fill.is_empty():
-		return idx
-	if not edge.is_empty():
-		RenderingServer.canvas_item_add_triangle_array(ci, edge, verts, cols)
-	return fill
+		if edge[idx[t]] == 1:
+			out.append_array([idx[t], idx[t + 1], idx[t + 2]])
+		else:
+			fill.append_array([idx[t], idx[t + 1], idx[t + 2]])
+	return [fill, out]
+
+func _paint_pattern(to: RID, slot: String, idx: PackedInt32Array, verts: PackedVector2Array) -> bool:
+	var P = load("res://script_gdscript/shapes/patterns.gd")
+	if not (P.has_stroke(line) if slot == "stroke" else P.has_fill(line)):
+		return false
+	var f: Dictionary = P.fill_of(line, slot)
+	var def: Dictionary = P.get_def(String(f.get("id", "")))
+	if def.is_empty():
+		return false
+	var tex: Texture2D = P.texture(String(f["id"]), P.view_scale(self) * maxf(float(f.get("scale", 1.0)), 0.001))
+	if tex == null:
+		return false
+	var uv: PackedVector2Array = Transform2D.IDENTITY.scaled(Vector2.ONE / P.tile_size(def)) * P.tile_xform(f).affine_inverse() * verts
+	RenderingServer.canvas_item_add_triangle_array(to, idx, verts, PackedColorArray([Color(1, 1, 1, clampf(float(f.get("opacity", 1.0)), 0.0, 1.0))]),
+		uv, PackedInt32Array(), PackedFloat32Array(), tex.get_rid())
+	return true
+
+## Contorno de las letras en `to` (máscara «relleno»: va detrás, mask_stroke.gd).
+func paint_edges(to: CanvasItem) -> void:
+	if _geom.is_empty():
+		return
+	var m: Dictionary = _geom["m"]
+	var e: PackedInt32Array = _split(m["indices"], m.get("edge", PackedByteArray()))[1]
+	if e.is_empty():
+		return
+	to.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+	if not _paint_pattern(to.get_canvas_item(), "stroke", e, m["points"]):
+		RenderingServer.canvas_item_add_triangle_array(to.get_canvas_item(), e, m["points"], m["colors"])
 
 var _text_grad_tex: GradientTexture2D = null
 
 ## Degradado del texto original, repartido por la caja de las letras.
-func _draw_text_gradient(ci: RID, out_ci: RID, idx: PackedInt32Array, verts: PackedVector2Array, cols: PackedColorArray) -> bool:
+func _draw_text_gradient(out_ci: RID, idx: PackedInt32Array, verts: PackedVector2Array) -> bool:
 	var src = _ref_nodes.get("source")
 	var ic := get_node_or_null("/root/InspectorCore")
 	if not is_instance_valid(src) or ic == null or not src.has_meta(ic.TEXT_GRAD_META):
@@ -474,7 +530,6 @@ func _draw_text_gradient(ci: RID, out_ci: RID, idx: PackedInt32Array, verts: Pac
 	var dir := Vector2.from_angle(deg_to_rad(float(fp.get("angle", 0.0)))) * 0.5
 	_text_grad_tex.fill_from = Vector2(0.5, 0.5) if radial else Vector2(0.5, 0.5) - dir
 	_text_grad_tex.fill_to = Vector2(1.0, 0.5) if radial else Vector2(0.5, 0.5) + dir
-	idx = _fill_only(ci, idx, verts, cols)
 	var b := Rect2(verts[0], Vector2.ZERO)
 	for q in verts:
 		b = b.expand(q)

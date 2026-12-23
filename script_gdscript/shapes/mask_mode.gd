@@ -26,7 +26,7 @@ static func mode_of(n: Node) -> String:
 	if is_brush(n):
 		return "stroke"
 	if is_path_text(n):
-		return "fill"
+		return m if m in MODES and has_stroke(n) else "fill"
 	# TEXTO: sin tipo guardado = «relleno» (el contenido en las letras y el
 	# trazo alrededor, detrás, como se ve el texto). «both» se guarda.
 	if is_text(n):
@@ -40,6 +40,8 @@ static func is_text(n: Node) -> bool:
 static func has_stroke(n: Node) -> bool:
 	if is_brush(n):
 		return (n as Line2D).width > 0.0
+	if is_path_text(n):
+		return load("res://script_gdscript/shapes/object_brush.gd").has_edge(n)
 	if is_text(n):
 		var dl = n.get_node("DisplayLabel")
 		return dl.has_method("has_stroke") and dl.has_stroke()
@@ -51,9 +53,7 @@ static func allowed(n: Node) -> Array:
 		return []
 	if is_brush(n):
 		return ["stroke"]
-	if is_path_text(n):
-		return ["fill"]
-	if not (n is VectorShape or n is Path2D or is_text(n)):
+	if not (n is VectorShape or n is Path2D or is_text(n) or is_path_text(n)):
 		return []
 	return MODES.duplicate() if has_stroke(n) else ["fill"]
 
@@ -61,7 +61,7 @@ static func allowed(n: Node) -> Array:
 ## «relleno y trazo» (lo de siempre); el pincel, «trazo».
 static func default_mode(n: Node) -> String:
 	var ok := allowed(n)
-	var last := String(n.get_meta("mask_last", "fill" if is_text(n) else "both"))
+	var last := String(n.get_meta("mask_last", "fill" if is_text(n) or is_path_text(n) else "both"))
 	if last in ok:
 		return last
 	return "both" if "both" in ok else (ok[0] if not ok.is_empty() else "")
@@ -75,8 +75,8 @@ static func apply(n: Node, mode: String) -> void:
 	var clip := CanvasItem.CLIP_CHILDREN_DISABLED
 	if mode != "":
 		var fill_vis: bool = "fill_color" in n and (n.get("fill_color") as Color).a > 0.0
-		clip = CanvasItem.CLIP_CHILDREN_ONLY if (mode == "stroke" or is_brush(n) or (not fill_vis and not is_path_text(n)) or is_text(n)) else CanvasItem.CLIP_CHILDREN_AND_DRAW
-	if is_text(n) and mode in MODES:
+		clip = CanvasItem.CLIP_CHILDREN_ONLY if not is_path_text(n) and (mode == "stroke" or not fill_vis or is_text(n)) else CanvasItem.CLIP_CHILDREN_AND_DRAW
+	if (is_text(n) or is_path_text(n)) and mode in MODES:
 		n.set_meta("mask_by", mode)
 	elif mode in ["fill", "stroke"] and not is_brush(n):
 		n.set_meta("mask_by", mode)

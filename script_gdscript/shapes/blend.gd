@@ -618,7 +618,7 @@ static func signature(g: Node2D) -> int:
 		if n is Line2D:
 			parts.append([(n as Line2D).width, (n as Line2D).default_color, hash(n.get_meta("brush_obj", {})) if n.has_meta("brush_ref") else 0])
 		if _is_text(n):
-			parts.append([n.get_meta("text", ""), n.get_meta("font_size", 0), n.get_meta("fill_color") if n.has_meta("fill_color") else 0, n.position, n.rotation])
+			parts.append([n.get_meta("text", ""), n.get_meta("font_size", 0), n.get_meta("fill_color") if n.has_meta("fill_color") else 0, n.position, n.rotation, n.get_meta("text_color", 0), n.get_meta("font_weight", 0), n.get_meta("font_family", ""), n.get_meta("stroke_width", 0), n.get_meta("stroke_color", 0), n.get_meta("runs", [])])
 		if _has_grad(n):
 			var gg: Gradient = n.get("fill_gradient")
 			parts.append([gg.offsets, gg.colors, n.get("fill_gradient_type"), n.get("fill_gradient_angle"), n.get("fill_gradient_p0"), n.get("fill_gradient_p1")])
@@ -1196,7 +1196,9 @@ static func _add_single_shadow(g: Node2D, ra: PackedVector2Array, n: int, P: Dic
 ## filtros son de la CARA delantera (como el 3D de Illustrator). Copiarlos a
 ## 24 pasos multiplicaba el coste por 24 (10 efectos + 5 filtros = 360 capas:
 ## congelaba la app al arrastrar un indicador).
-const STEP_DROP_KEYS := ["fx", "filters", "layer_fx", "custom_shader", "material", "fx_meta", "children"]
+const STEP_DROP_KEYS := ["fx", "filters", "layer_fx", "custom_shader", "material", "fx_meta", "children",
+	# un paso NO es máscara: cada uno recortaba (y pintaba su contorno) aparte
+	"clip", "clip_mask", "clip_mask_target", "mask_by", "label_clip"]
 
 static func _text_step_template(a: Node2D) -> Dictionary:
 	var CS = load("res://scripts/canvas/canvas_serializer.gd")
@@ -1529,6 +1531,32 @@ static func _get_col(n: Node, k: String) -> Color:
 
 ## Crea una Fusión de transformación / 3D falso desde UN solo objeto `a`
 ## (sin crear capas intermedias visibles en Capas).
+## Si `n` está DENTRO de una máscara y la tapa entera, su volumen no se vería
+## nunca (queda detrás de él mismo): el 3D va en la máscara, con `n` en su cara.
+static func target_3d(n: Node2D) -> Node2D:
+	var m := n.get_parent() as Node2D
+	if m == null or load("res://script_gdscript/shapes/mask_mode.gd").mode_of(m) == "" or blend_of(m) != null:
+		return n
+	var VL = load("res://script_gdscript/shapes/vector_light.gd")
+	if not VL.casts(m):
+		return n
+	var inner := _bounds_of(outline(n))
+	if n is Sprite2D:
+		inner = n.transform * (n as Sprite2D).get_rect()
+	var outer := Rect2()
+	for q in VL.shadow_polys(m):
+		var b := _bounds_of(q)
+		outer = b if outer.size == Vector2.ZERO else outer.merge(b)
+	return m if outer.size != Vector2.ZERO and inner.grow(1.0).encloses(outer) else n
+
+static func _bounds_of(p: PackedVector2Array) -> Rect2:
+	if p.is_empty():
+		return Rect2()
+	var r := Rect2(p[0], Vector2.ZERO)
+	for q in p:
+		r = r.expand(q)
+	return r
+
 static func make_transform(a: Node2D, opts: Dictionary = {}) -> Node2D:
 	if not is_instance_valid(a):
 		return null
@@ -1536,7 +1564,7 @@ static func make_transform(a: Node2D, opts: Dictionary = {}) -> Node2D:
 	if parent == null:
 		return null
 	var g := Node2D.new()
-	g.name = "Fusión 3D"
+	g.name = NameUtils.unique_child_name(parent, "Fusión 3D")
 	g.set_meta("shape_type", "group")
 	var p := DEFAULTS.duplicate()
 	p["single"] = true
@@ -1590,7 +1618,7 @@ static func make_chain(objs: Array, opts: Dictionary = {}, spine: Node2D = null)
 	if parent == null:
 		return null
 	var g := Node2D.new()
-	g.name = "Fusión"
+	g.name = NameUtils.unique_child_name(parent, "Fusión")
 	g.set_meta("shape_type", "group")
 	var p := DEFAULTS.duplicate()
 	p.merge(opts, true)
@@ -1688,7 +1716,7 @@ static func release(g: Node2D) -> void:
 	var k := keys(g)
 	var sp := spine_of(g)
 	var at := g.get_index()
-	var members: Array = ([sp] if sp else []) + k
+	var members: Array = load("res://script_gdscript/shapes/object_brush.gd").with_sources(([sp] if sp else []) + k)
 	var marks: Array = []
 	for n in members:
 		for m in [END_META, SPINE_META]:
@@ -1883,6 +1911,10 @@ static func adopt(g: Node) -> void:
 		(func() -> void:
 			if not is_instance_valid(g) or not g.is_inside_tree():
 				return
+			# la 2.ª fusión recibía un nombre interno («_Node2D_…») y al reabrir
+			# Capas la escondía: también en documentos ya guardados
+			if String(g.name).begins_with("_") or String(g.name).begins_with("@"):
+				g.name = NameUtils.unique_child_name(g.get_parent(), "Fusión 3D" if bool(params(g).get("single", false)) else "Fusión")
 			for c in g.get_children():
 				if c.has_meta(STEP_META) and not c.has_meta(&"_blend_shadow"):
 					return

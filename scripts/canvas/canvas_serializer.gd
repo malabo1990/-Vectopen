@@ -398,6 +398,8 @@ static func _serialize_element(node: Node2D) -> Dictionary:
 			base["fx"] = _enc_deep(_tfx)
 		if node.has_meta(_Patterns.META_FILL) and node.get_meta(_Patterns.META_FILL) is Dictionary:   # patrón en las letras (2026-12-21)
 			base["fill_pattern"] = (node.get_meta(_Patterns.META_FILL) as Dictionary).duplicate(true)
+		if node.has_meta(_Patterns.META_STROKE):
+			base["stroke_pattern"] = (node.get_meta(_Patterns.META_STROKE) as Dictionary).duplicate(true)
 		if node.has_meta("text_fill_grad"):   # relleno con degradado (encargo 17)
 			base["text_fill_grad"] = _enc_deep(node.get_meta("text_fill_grad"))
 		return base
@@ -539,6 +541,10 @@ static func _serialize_element(node: Node2D) -> Dictionary:
 		# relleno propio del trazo (sin convertirlo en curva)
 		if node.has_meta("brush_fill") and node.get_meta("brush_fill") is Color:
 			base["brush_fill"] = _col(node.get_meta("brush_fill"))
+		# patrón del pincel y del texto en trazado (no se guardaba: se perdía)
+		for pk in [[_Patterns.META_FILL, "fill_pattern"], [_Patterns.META_STROKE, "stroke_pattern"]]:
+			if node.has_meta(pk[0]):
+				base[pk[1]] = (node.get_meta(pk[0]) as Dictionary).duplicate(true)
 		if node.has_meta("pencil_grade"):
 			base["pencil_grade"] = String(node.get_meta("pencil_grade"))
 		if node.has_meta("brush_obj"):
@@ -1286,7 +1292,7 @@ static func _add_visual_state(d: Dictionary, node: CanvasItem) -> void:
 	# CLIPPING / MÁSCARA de recorte (un grupo con clip_children recorta a sus hijos)
 	if "clip_children" in node and int(node.clip_children) != 0:
 		d["clip"] = int(node.clip_children)
-		if String(node.get_meta("mask_by", "")) in ["fill", "stroke"]:
+		if String(node.get_meta("mask_by", "")) in ["fill", "stroke", "both"]:
 			d["mask_by"] = String(node.get_meta("mask_by"))   # modo de máscara (0.2.6, mask_mode.gd)
 	# MÁSCARA STENCIL de grupo/texto: el contenido se movió bajo un nodo-máscara.
 	if node.has_meta("clip_mask") and bool(node.get_meta("clip_mask")):
@@ -1402,7 +1408,7 @@ static func _read_visual_state(node: CanvasItem, d: Dictionary) -> void:
 		node.z_as_relative = false
 	if d.has("clip") and "clip_children" in node:
 		node.clip_children = int(d["clip"]) as CanvasItem.ClipChildrenMode
-	if String(d.get("mask_by", "")) in ["fill", "stroke"]:
+	if String(d.get("mask_by", "")) in ["fill", "stroke", "both"]:
 		node.set_meta("mask_by", String(d["mask_by"]))
 	if d.has("light_mask"):
 		node.light_mask = int(d["light_mask"])
@@ -1680,6 +1686,10 @@ static func _element_from(d: Dictionary) -> Node2D:
 				l.end_cap_mode = int(d["caps"][1]) as Line2D.LineCapMode
 			if bool(d.get("hq", false)) or l.has_meta("brush_grad") or d.has("brush_style"):
 				load("res://script_gdscript/shapes/brush_stroke_render.gd").attach(l)
+			for ps in ["fill", "stroke"]:
+				if d.get(ps + "_pattern") is Dictionary:
+					var lp: Dictionary = d[ps + "_pattern"]
+					_Patterns.apply(l, String(lp.get("id", "")), lp, ps)
 			if d.has("stroke_profile"):
 				var lp := StrokeProfile.normalize(_arr_to_pv2(d["stroke_profile"]))
 				l.set_meta("stroke_profile", lp)
@@ -1929,6 +1939,9 @@ static func _text_from(d: Dictionary) -> Node2D:
 	if d.get("fill_pattern") is Dictionary:
 		var tfp: Dictionary = d["fill_pattern"]
 		_Patterns.apply(cont, String(tfp.get("id", "")), tfp)
+	if d.get("stroke_pattern") is Dictionary:
+		var tsp: Dictionary = d["stroke_pattern"]
+		_Patterns.apply(cont, String(tsp.get("id", "")), tsp, "stroke")
 	return cont
 
 

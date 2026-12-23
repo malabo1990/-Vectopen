@@ -171,7 +171,7 @@ static func _collect_text(node: Node, xf: Transform2D, pieces: Array) -> bool:
 		if sw > 0.001 and sc.a > 0.001:
 			for rg in rings:
 				for sr in _stroke_rings(rg, sw * 0.5 * maxf(xf.get_scale().x, 0.0001), true):
-					pieces.append({"pts": sr, "col": sc, "g": gi})
+					pieces.append({"pts": sr, "col": sc, "g": gi, "e": 1})
 		var col: Color = o.get("fill", Color(0.15, 0.15, 0.18))
 		for poly in SG.evenodd_fill(rings):
 			if (poly as PackedVector2Array).size() >= 3:
@@ -296,17 +296,82 @@ static func inner_layers(n: Node) -> Array:
 		and (c is VectorShape or c is Line2D or c is Path2D or c is Polygon2D or c is Sprite2D or c.has_meta("shape_type")))
 
 ## Pasa las capas (y el recorte) del texto original al que se ve, o al revés.
-static func move_layers(from: Node2D, to: Node2D) -> void:
+## `follow`: lo de dentro sigue a las letras (al soltar la curva el texto vuelve
+## a su sitio; el contenido se quedaba atrás y ya no se veía en las letras).
+static func move_layers(from: Node2D, to: Node2D, follow: bool = false) -> void:
 	var kids := inner_layers(from)
 	if kids.is_empty():
 		return
 	var MM = load("res://script_gdscript/shapes/mask_mode.gd")
-	var masked := int(from.clip_children) != 0
+	var mode: String = MM.mode_of(from)
+	var by := letters_rect(to).get_center() - letters_rect(from).get_center() if follow else Vector2.ZERO
 	for k in kids:
 		k.reparent(to, true)
-	if masked:
+		k.global_position += by
+		if k is VectorShape:
+			k.doc_position = DVec2.from_v2(k.position)
+	if mode != "":
 		MM.apply(from, "")
-		MM.apply(to, "fill")
+		MM.apply(to, mode)
+
+## Caja global de las letras de un texto, normal o en trazado.
+static func letters_rect(n: Node2D) -> Rect2:
+	var ps: Array = []
+	if is_linked(n):
+		var xf := n.get_global_transform()
+		for q in letter_polys(n):
+			ps.append({"pts": xf * (q as PackedVector2Array)})
+	else:
+		_collect(n, ps, true)
+	return _obj_rect(ps) if not ps.is_empty() else Rect2(n.global_position, Vector2.ZERO)
+
+## ¿Tienen contorno las letras de este texto en trazado?
+static func has_edge(line: Node) -> bool:
+	for obj in (line.get_meta("brush_obj", {}) as Dictionary).get("src", []):
+		for pc in obj:
+			if (pc as Dictionary).has("e"):
+				return true
+			break   # el contorno de cada letra va antes que su relleno
+	return false
+
+# ── aspecto (no destructivo) ─────────────────────────────────────────────────
+const _LOOK := ["opacity", "blend_mode", "effects", "filters", "custom_shader"]
+
+## Todo lo aplicado a `n` que no es su forma: patrones, efectos, shader…
+static func look_of(n: Node2D) -> Dictionary:
+	var ic := n.get_node_or_null("/root/InspectorCore")
+	var P = load("res://script_gdscript/shapes/patterns.gd")
+	var d := {"fill": P.fill_of(n, "fill").duplicate(true), "stroke": P.fill_of(n, "stroke").duplicate(true),
+		"mat": String(n.get_meta("vector_material_id", ""))}
+	if ic:
+		for k in _LOOK:
+			var v = ic._read(n, k)
+			d[k] = v.duplicate(true) if v is Array or v is Dictionary else v
+	return d
+
+## Pone en `n` el aspecto `d` (al poner un texto en una curva o soltarlo no se
+## pierde nada: antes se quedaba en el objeto que desaparecía).
+static func set_look(n: Node2D, d: Dictionary) -> void:
+	var ic := n.get_node_or_null("/root/InspectorCore")
+	var P = load("res://script_gdscript/shapes/patterns.gd")
+	var now := look_of(n)
+	for s in ["fill", "stroke"]:
+		if d[s] == now[s]:
+			continue
+		if (d[s] as Dictionary).is_empty():
+			P.clear(n, s)
+		else:
+			P.apply(n, String(d[s]["id"]), d[s], s)
+	if ic:
+		for k in _LOOK:
+			if d.get(k) != null and d[k] != now.get(k):
+				ic._write(n, k, d[k])
+	if d["mat"] != now["mat"]:
+		var VM = load("res://script_gdscript/shapes/vector_material.gd")
+		if d["mat"] == "":
+			VM.clear(n)
+		else:
+			VM.assign(n, d["mat"], n.get_tree().get_first_node_in_group("_vectopen_canvas"))
 
 ## `nodes` + los textos originales ocultos de los textos en trazado que haya
 ## (borrar el texto visible borra también el suyo).
@@ -382,6 +447,8 @@ static func _normalize(pieces: Array) -> Array:
 		var np := {"pts": p, "col": pc["col"]}
 		if pc.has("g"):
 			np["g"] = pc["g"]
+		if pc.has("e"):
+			np["e"] = 1   # contorno de la letra (no su relleno)
 		out.append(np)
 	return out
 
@@ -515,7 +582,7 @@ static func _to_tile(obj: Array) -> Dictionary:
 		var poly := PackedVector2Array()
 		for q in pc["pts"]:
 			poly.append(Vector2((q.x - r.position.x) / h, (q.y - r.get_center().y) / h))
-		polys.append({"pts": poly, "col": pc["col"], "g": int(pc.get("g", -1))})
+		polys.append({"pts": poly, "col": pc["col"], "g": int(pc.get("g", -1)), "e": int(pc.get("e", 0))})
 	return {"aspect": aspect, "polys": polys}
 
 ## Tesela cortada en franjas finas en u y triangulada: al llevarla a la
@@ -544,7 +611,7 @@ static func _tile(obj: Array) -> Dictionary:
 					idx = Geometry2D.triangulate_polygon(cut)
 					sub = cut
 				if not idx.is_empty():
-					pieces.append({"pts": sub, "idx": idx, "col": pc["col"]})
+					pieces.append({"pts": sub, "idx": idx, "col": pc["col"], "e": pc["e"]})
 	return {"aspect": aspect, "pieces": pieces}
 
 ## Plan B para triangular un contorno difícil: cortarlo en franjas finas
@@ -929,6 +996,7 @@ static func build_pattern(pts: PackedVector2Array, half: PackedFloat32Array, src
 	var verts: PackedVector2Array = m["points"]
 	var idx: PackedInt32Array = m["indices"]
 	var cols: PackedColorArray = m["colors"]
+	var edge := PackedByteArray()   # 1 = vértice del contorno de la letra
 	for ti in int(ctx["count"]):
 		var tile: Dictionary = tiles[(ctx["order"] as PackedInt32Array)[ti]]
 		var asp := float(tile["aspect"])
@@ -937,11 +1005,13 @@ static func build_pattern(pts: PackedVector2Array, half: PackedFloat32Array, src
 			for q in pc["pts"]:
 				verts.append(_warp(ctx, ti, q, asp))
 				cols.append(pc["col"])
+				edge.append(pc["e"])
 			for t in pc["idx"]:
 				idx.append(base + t)
 	m["points"] = verts
 	m["indices"] = idx
 	m["colors"] = cols
+	m["edge"] = edge
 	m["stamps"] = int(ctx["count"])
 	return m
 
@@ -972,6 +1042,7 @@ static func _build_rigid(pts0: PackedVector2Array, half0: PackedFloat32Array, sr
 	var verts: PackedVector2Array = m["points"]
 	var idx: PackedInt32Array = m["indices"]
 	var cols: PackedColorArray = m["colors"]
+	var edge := PackedByteArray()   # 1 = vértice del contorno de la letra
 	for ti in int(ctx["count"]):
 		var tile: Dictionary = tiles[(ctx["order"] as PackedInt32Array)[ti]]
 		var asp := float(tile["aspect"])
@@ -983,11 +1054,13 @@ static func _build_rigid(pts0: PackedVector2Array, half0: PackedFloat32Array, sr
 					for q in tp["pts"]:
 						verts.append(gx * q)
 						cols.append(tp["col"])
+						edge.append(int(tile["polys"][k]["e"]))
 					for t in tp["idx"]:
 						idx.append(base + t)
 	m["points"] = verts
 	m["indices"] = idx
 	m["colors"] = cols
+	m["edge"] = edge
 	m["stamps"] = int(ctx["count"])
 	return m
 
@@ -1024,13 +1097,13 @@ static func outlines(pts: PackedVector2Array, half: PackedFloat32Array, src: Arr
 					var gx := _glyph_xf(ctx, ti, grp, asp)
 					for k in grp["polys"]:
 						var pc: Dictionary = tile["polys"][k]
-						out.append({"pts": gx * (pc["pts"] as PackedVector2Array), "col": pc["col"]})
+						out.append({"pts": gx * (pc["pts"] as PackedVector2Array), "col": pc["col"], "e": pc["e"]})
 				continue
 			for pc in tile["polys"]:
 				var ring := PackedVector2Array()
 				for q in _subdivide(pc["pts"], asp / float(STRIPS_PER_TILE) * 0.5):
 					ring.append(_warp(ctx, ti, q, asp))
-				out.append({"pts": ring, "col": pc["col"]})
+				out.append({"pts": ring, "col": pc["col"], "e": pc["e"]})
 		return out
 	for st in _stamp_layout(pts, half, src.size(), pr):
 		var xf: Transform2D = st["xf"]
@@ -1050,6 +1123,8 @@ static func to_data(src: Array) -> Array:
 			var d := {"pts": p, "col": (pc["col"] as Color).to_html(true)}
 			if pc.has("g"):
 				d["g"] = int(pc["g"])
+			if pc.has("e"):
+				d["e"] = 1
 			o.append(d)
 		out.append(o)
 	return out
@@ -1071,6 +1146,8 @@ static func from_data(data) -> Array:
 			var piece := {"pts": p, "col": col if col is Color else Color.from_string(String(col), Color(0.15, 0.15, 0.18))}
 			if pc.has("g"):
 				piece["g"] = int(pc["g"])
+			if pc.has("e"):
+				piece["e"] = 1
 			obj.append(piece)
 		if not obj.is_empty():
 			out.append(obj)

@@ -1111,6 +1111,9 @@ func text_on_path(text: Node2D, path: Node2D, params: Dictionary = {}) -> Line2D
 	if path.get_parent() == parent:
 		idx = maxi(idx, path.get_index() + 1)
 	var was_visible := text.visible
+	var BL = load("res://script_gdscript/shapes/blend.gd")
+	var look: Dictionary = ObjectBrushA.look_of(text)
+	var end = text.get_meta(BL.END_META) if text.has_meta(BL.END_META) else null
 	var do_fn := func() -> void:
 		if l.get_parent() == null:
 			parent.add_child(l)
@@ -1118,12 +1121,22 @@ func text_on_path(text: Node2D, path: Node2D, params: Dictionary = {}) -> Line2D
 			l.owner = parent if "artboard_size" in parent else parent.owner
 			load("res://script_gdscript/shapes/brush_stroke_render.gd").attach(l)
 		text.visible = false
-		ObjectBrushA.move_layers(text, l)   # lo que tenía dentro (máscara) sigue con él
+		ObjectBrushA.move_layers(text, l, true)   # lo que tenía dentro (máscara) sigue con él
+		ObjectBrushA.set_look(l, look)   # y sus patrones, efectos, shader…
+		if end != null:
+			text.remove_meta(BL.END_META)
+			l.set_meta(BL.END_META, end)
+			BL.rebuild(parent)
 	var undo_fn := func() -> void:
-		ObjectBrushA.move_layers(l, text)
+		ObjectBrushA.move_layers(l, text, true)
+		if end != null:
+			l.remove_meta(BL.END_META)
+			text.set_meta(BL.END_META, end)
 		if l.get_parent():
 			l.get_parent().remove_child(l)
 		text.visible = was_visible
+		if end != null:
+			BL.rebuild(parent)
 	do_fn.call()
 	_record("Texto en trazado", do_fn, undo_fn, false)
 	var sm := _n("SelectionManager")
@@ -1135,27 +1148,54 @@ func text_on_path(text: Node2D, path: Node2D, params: Dictionary = {}) -> Line2D
 func release_text_on_path(line: Node2D) -> Node2D:
 	if not (line is Line2D) or not line.has_meta("brush_ref") or line.get_parent() == null:
 		return null
+	var BL = load("res://script_gdscript/shapes/blend.gd")
 	var parent := line.get_parent()
 	var ref: Dictionary = line.get_meta("brush_ref")
 	var text := parent.get_node_or_null(NodePath(String(ref.get("source", "")))) as Node2D
+	if text == null:
+		return null
 	var idx := line.get_index()
+	# NO destructivo: patrón, efectos, shader, material, máscara y fusión del
+	# texto en curva pasan al texto suelto, que sigue en el mismo sitio de Capas.
+	var look: Dictionary = ObjectBrushA.look_of(line)
+	var look_before: Dictionary = ObjectBrushA.look_of(text)
+	var home := text.get_parent()
+	var home_idx := text.get_index()
+	var home_xf := text.transform
+	var end = line.get_meta(BL.END_META) if line.has_meta(BL.END_META) else null
 	var do_fn := func() -> void:
-		if text:
-			text.visible = true
-			ObjectBrushA.move_layers(line, text)
+		text.visible = true
+		if home != parent:
+			text.reparent(parent, true)
+			parent.move_child(text, mini(idx, parent.get_child_count() - 1))
+			text.global_position += ObjectBrushA.letters_rect(line).get_center() - ObjectBrushA.letters_rect(text).get_center()
+		ObjectBrushA.move_layers(line, text, true)
+		ObjectBrushA.set_look(text, look)
 		if line.get_parent() == parent:
 			parent.remove_child(line)
+		if end != null:
+			text.set_meta(BL.END_META, end)
+		if BL.is_blend(parent):
+			BL.rebuild(parent)
 	var undo_fn := func() -> void:
 		if line.get_parent() == null:
 			parent.add_child(line)
 			parent.move_child(line, mini(idx, parent.get_child_count() - 1))
-		if text:
-			ObjectBrushA.move_layers(text, line)
-			text.visible = false
+		ObjectBrushA.set_look(text, look_before)
+		ObjectBrushA.move_layers(text, line, true)
+		if end != null:
+			text.remove_meta(BL.END_META)
+		if home != parent:
+			text.reparent(home, true)
+			home.move_child(text, mini(home_idx, home.get_child_count() - 1))
+			text.transform = home_xf
+		text.visible = false
+		if BL.is_blend(parent):
+			BL.rebuild(parent)
 	do_fn.call()
 	_record("Separar texto del trazado", do_fn, undo_fn, false)
 	var sm := _n("SelectionManager")
-	if sm and text and sm.has_method("select"):
+	if sm and sm.has_method("select"):
 		sm.select(text)
 	return text
 
@@ -1836,7 +1876,7 @@ func set_mask_by(mask_shape: Node2D, by: String = "stroke") -> bool:
 	return true
 
 func make_mask(mask_shape: Node2D, nodes: Variant, by: String = "fill") -> bool:
-	if by == "stroke" and float(mask_shape.get("stroke_width") if "stroke_width" in mask_shape else 0.0) <= 0.0:
+	if by == "stroke" and not (ObjectBrushA.is_linked(mask_shape) and ObjectBrushA.has_edge(mask_shape)) and float(mask_shape.get("stroke_width") if "stroke_width" in mask_shape else 0.0) <= 0.0:
 		error("make_mask: para recortar con el trazo, la máscara necesita grosor de trazo")
 		return false
 	if not _can_mask(mask_shape):
@@ -1853,7 +1893,7 @@ func make_mask(mask_shape: Node2D, nodes: Variant, by: String = "fill") -> bool:
 	var recs := []
 	for n in list:
 		recs.append({"n": n, "parent": n.get_parent(), "idx": n.get_index(), "xf": (n as Node2D).global_transform})
-	var mode: int = CanvasItem.CLIP_CHILDREN_ONLY if (is_text or by == "stroke" or ("fill_color" in mask_shape and (mask_shape.fill_color as Color).a <= 0.0)) else CanvasItem.CLIP_CHILDREN_AND_DRAW
+	var mode: int = CanvasItem.CLIP_CHILDREN_ONLY if (is_text or (by == "stroke" and not ObjectBrushA.is_linked(mask_shape)) or ("fill_color" in mask_shape and (mask_shape.fill_color as Color).a <= 0.0)) else CanvasItem.CLIP_CHILDREN_AND_DRAW
 	var before_clip: int = int(holder.clip_children)
 	var had_meta: bool = mask_shape.has_meta("clip_mask")
 	var do_fn := func() -> void:

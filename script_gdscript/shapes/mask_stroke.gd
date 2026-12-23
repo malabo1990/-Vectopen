@@ -12,6 +12,8 @@
 # =============================================================================
 extends Node2D
 
+const _OB = preload("res://script_gdscript/shapes/object_brush.gd")
+const _MM = preload("res://script_gdscript/shapes/mask_mode.gd")
 const PREFIX := "_MaskStroke_"
 
 var mask: Node2D = null
@@ -27,6 +29,8 @@ static func wants(m: Node) -> bool:
 	# máscara de TRAZO: su línea ES el recorte; no se pinta encima
 	if String(m.get_meta("mask_by", "")) == "stroke":
 		return false
+	if _OB.is_linked(m):   # texto en trazado con «relleno»: su contorno, detrás
+		return _OB.has_edge(m) and _MM.mode_of(m) == "fill"
 	# TEXTO: su trazo (por tramos) lo dibuja su etiqueta
 	var dl := _text_label(m)
 	if dl:
@@ -42,7 +46,7 @@ static func wants(m: Node) -> bool:
 ## Sitio del borde: justo DESPUÉS de la máscara (encima del contenido); el
 ## de un texto, justo ANTES (detrás de las letras, como su trazo normal).
 static func _slot(m: Node, o: Node) -> int:
-	if _text_label(m):
+	if _text_label(m) or _OB.is_linked(m):
 		var i := m.get_index()
 		return i - 1 if o.get_parent() == m.get_parent() and o.get_index() < i else i
 	return mini(m.get_index() + 1, m.get_parent().get_child_count() - 1)
@@ -102,6 +106,15 @@ func sync() -> void:
 		var want := _slot(mask, self)
 		if get_index() != want:
 			get_parent().move_child(self, want)
+	if _OB.is_linked(mask):
+		var r = mask.get_node_or_null("StrokeRender")
+		if r:
+			var ls := hash([r.geom_builds, mask.modulate, mask.get_meta("stroke_pattern", {})])
+			if ls != _sig:
+				_sig = ls
+				modulate = mask.modulate
+				queue_redraw()
+		return
 	var tdl := _text_label(mask)
 	if tdl:
 		var sp: Array = tdl._get_stroke_polys()
@@ -121,6 +134,11 @@ func sync() -> void:
 
 func _draw() -> void:
 	if not is_instance_valid(mask):
+		return
+	if _OB.is_linked(mask):
+		var r = mask.get_node_or_null("StrokeRender")
+		if r:
+			r.paint_edges(self)
 		return
 	var tdl := _text_label(mask)
 	if tdl:

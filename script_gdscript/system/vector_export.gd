@@ -381,7 +381,9 @@ static func _brush(l: Line2D, xf: Transform2D, op: float, out: Dictionary) -> vo
 			var col: Color = pc["col"] * tint
 			var oit := _item(_lines(xf, [pc["pts"]], true), col, null, 0.0, op, 0, false)
 			if l.has_meta("brush_ref"):
-				_add_pattern(oit, l, xf)
+				if pc.get("e", 0) == 0:
+					_add_pattern(oit, l, xf)
+				oit["edge"] = int(pc.get("e", 0))
 			out["items"].append(oit)
 		return
 	var caps := {Line2D.LINE_CAP_ROUND: 1, Line2D.LINE_CAP_BOX: 2}
@@ -502,9 +504,11 @@ static func _child_layers(n: Node, n0: int, inv: Transform2D, op: float, out: Di
 	var mode: int = n.get("clip_children") if "clip_children" in n else 0
 	if mode == CanvasItem.CLIP_CHILDREN_DISABLED or items.size() == n1:
 		return
+	# texto en trazado: recorta el relleno de sus letras, su contorno o los dos
+	var pt_by: String = load("res://script_gdscript/shapes/mask_mode.gd").mode_of(n) if n.has_meta("brush_ref") else ""
 	var subs: Array = []
 	for i in range(n0, n1):
-		if items[i]["t"] == "path":
+		if items[i]["t"] == "path" and (pt_by in ["", "both"] or (int(items[i].get("edge", 0)) == 1) == (pt_by == "stroke")):
 			subs.append_array(items[i]["subs"])
 	if subs.is_empty():
 		return
@@ -528,7 +532,7 @@ static func _child_layers(n: Node, n0: int, inv: Transform2D, op: float, out: Di
 	if mode == CanvasItem.CLIP_CHILDREN_ONLY and not is_text:
 		for i in range(n1 - 1, n0 - 1, -1):
 			items.remove_at(i)
-	elif not is_text and MaskStrokeX.wants(n):
+	elif not is_text and pt_by == "" and MaskStrokeX.wants(n):
 		# el borde de la máscara va ENCIMA de lo recortado (mask_stroke.gd)
 		for i in range(n0, n1):
 			var it: Dictionary = items[i]

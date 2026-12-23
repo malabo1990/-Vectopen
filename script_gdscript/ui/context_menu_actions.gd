@@ -364,7 +364,10 @@ static func _execute(id: String, host: Node) -> void:
 		"make_blend_3d":
 			var sel3d := selection(host)
 			if sel3d.size() == 1 and sel3d[0] is Node2D:
-				var g3d := _BlendRef.make_transform(sel3d[0] as Node2D)
+				var to3d := _BlendRef.target_3d(sel3d[0] as Node2D)
+				if to3d != sel3d[0]:
+					_notify_info(host, "El 3D se aplica a la máscara: este elemento la llena por completo.")
+				var g3d := _BlendRef.make_transform(to3d)
 				if g3d:
 					var pm3 := host.get_node_or_null("/root/PluginManager")
 					if pm3 and pm3.api:
