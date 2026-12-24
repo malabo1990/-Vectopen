@@ -8,29 +8,32 @@
 
 ## Download
 
-**Version 0.2.0-alpha** — [all files on the Releases page](https://github.com/malabo1990/-Vectopen/releases/tag/v0.2.0-alpha)
+**Version 0.3.2** — [all files on the Releases page](https://github.com/malabo1990/-Vectopen/releases/tag/v0.3.2) · [what's new](https://malabo1990.github.io/vectopen-web/blog/post.html?p=2026-12-vectopen-0-3-2)
 
 | System | Package |
 |---|---|
-| Windows 10/11 (x64) | `.zip` — extract and run `Vectopen.exe` |
+| Windows 10/11 (x64) | `-setup.exe` installer, or `.zip` — extract and run `Vectopen.exe` |
 | macOS (Intel + Apple Silicon) | universal `.dmg` / `.zip` — *not yet tested on a real Mac* |
 | Linux (x86_64) | `.deb`, `.rpm`, portable `.tar.gz` |
+| Android | `.apk` — preview |
 
-Alpha builds are not signed yet: see the [installation guide](https://malabo1990.github.io/vectopen-web/docs/getting-started/installation/) for the Windows and macOS warnings.
+The Windows and macOS builds are not signed yet: see the [installation guide](https://malabo1990.github.io/vectopen-web/docs/getting-started/installation/) for the Windows and macOS warnings.
 
 ## Features
 
 - ✏️ **Drawing & node editing** — pen, Bézier and brush (with tablet pressure), full node editing; rectangles, ellipses, polygons, stars and a shape library (heart, drop, arrows, cloud…).
-- 🖼️ **Vectorize images with AI** — turn logos, icons, scans and drawings into vector shapes ([VTracer](https://github.com/visioncortex/vtracer): Bézier, polygon or pixel output). Two **offline AI tools** prepare the image: **background removal** (U²-Net) and **×4 upscaling** (Real-ESRGAN). The models ship inside the app — nothing is uploaded. *(Linux build in 0.2.0-alpha.)* [Guide →](https://malabo1990.github.io/vectopen-web/docs/objects/vectorize/)
+- 🖼️ **Vectorize images with AI** — turn logos, icons, scans and drawings into vector shapes ([VTracer](https://github.com/visioncortex/vtracer): Bézier, polygon or pixel output). Two **offline AI tools** prepare the image: **background removal** (U²-Net) and **×4 upscaling** (Real-ESRGAN). The models ship inside the app — nothing is uploaded. *(Linux and Windows, not yet confirmed on a real Windows PC; macOS on Apple Silicon only. Not on Android.)* [Guide →](https://malabo1990.github.io/vectopen-web/docs/objects/vectorize/)
 - 🎨 **Colour & gradients** — solid, linear and radial gradients on fill **and stroke**, edited on the canvas.
 - ✨ **Effects, filters & shaders** — shadows, glow, bevel, 3D, overlays; image filters (frosted glass, grain, duotone, neon, glitch, halftone…); a live shader editor with templates.
 - 🗂️ **Professional layers** — sub-layers, clipping masks, type icons, thumbnails, compact view, search filters.
 - 📄 **Many artboards, huge files** — the `.vtc` format loads pages on demand: 1,000 pages / 100,000 objects open in ~1.4 s.
-- 🔤 **Text & typography** — point and paragraph text, linked frames, Google Fonts, per-letter effects, text to curves.
+- 🔤 **Text & typography** — point and paragraph text, linked frames, drop caps, lists, tab stops with leaders, Google Fonts, per-letter effects, text to curves. **Text on any curve** (circle, ring, arc, Bézier path, brush stroke) stays editable with patterns, effects, masks and 3D blends.
+- 📐 **Containers (auto layout)** — row, column, grid and wrap; gaps, margins and size are dragged on the canvas.
+- 🖱️ **Quick-access card** — right-click in Smart shows only the tools for what is under the cursor.
 - 🧩 **Scripts & add-ons** — a GDScript console with the Vectopen API; install add-ons from `.zip`, folder or `.gd`.
 - 🤖 **MCP server** — let an AI agent drive a running Vectopen through the same undoable operations as the UI.
 - 🖥️ **Three interfaces** — Smart, Modern and Pro; light/dark theme; 10 languages.
-- 📤 **Export** — SVG, PDF, EPS, PNG, JPEG, WEBP, Godot scenes. **Import** — SVG (real Bézier curves), PNG/JPEG/WEBP, glTF.
+- 📤 **Export** — SVG, PDF, EPS, VTP, PNG, JPEG, WEBP, Godot scenes. **Import** — SVG (real Bézier curves), PNG/JPEG/WEBP, glTF.
 
 ## Run from source
 

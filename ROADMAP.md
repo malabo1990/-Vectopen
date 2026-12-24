@@ -13,12 +13,14 @@ This file consolidates the planning that until now lived only inside
 | Zoom-limit comparison vs other editors | [`docs/es/reports/COMPARATIVA_ZOOM_EDITORES.md`](docs/es/reports/COMPARATIVA_ZOOM_EDITORES.md) |
 | UI systems / theming | [`docs/es/guides/MEJORAS_UI_Y_SISTEMAS_2026.md`](docs/es/guides/MEJORAS_UI_Y_SISTEMAS_2026.md) |
 
-**Status (2026-11-23):** **0.2.4-beta** is released for Windows (installer and
+**Status (2026-12-24):** **0.3.2** is released for Windows (installer and
 .zip), macOS universal, Linux and Android (preview)
-([release](https://github.com/malabo1990/-Vectopen/releases/tag/v0.2.4-beta) ·
-[user manual](https://malabo1990.github.io/vectopen-web/docs/)). Section 00
-summarises what shipped and what comes next; the sections below keep the
-detailed history.
+([release](https://github.com/malabo1990/-Vectopen/releases/tag/v0.3.2) ·
+[release notes](docs/releases/0.3.2.md) ·
+[user manual](https://malabo1990.github.io/vectopen-web/docs/)). The current
+plan is in [`docs/roadmap/ROADMAP_03x.md`](docs/roadmap/ROADMAP_03x.md) and the
+open work in [`PENDIENTE.md`](PENDIENTE.md) (both in Spanish). The sections
+below are history: they describe the plans as they stood at each release.
 
 **Legend:** ✅ done · 🟡 partial · ⬜ planned, not started · ❌ evaluated and
 deliberately dropped

@@ -1,9 +1,10 @@
 # PENDIENTE — Lo que queda por hacer
 
 **Proyecto:** Vectopen (Godot 4.7, GDScript)
-**Fecha:** 2026-11-29 · versión publicada: **0.2.4-beta** · siguiente:
-**0.2.5-beta** (borrador de notas en `docs/releases/0.2.5-beta.md`; no se
-publica sin el visto bueno del usuario)
+**Fecha:** 2026-12-24 · versión publicada: **0.3.2** · siguiente:
+**0.3.3** (borrador de notas en `docs/releases/0.3.3.md`; no se
+publica sin el visto bueno del usuario). Las secciones 1 y 2 son de noviembre
+y no se han repasado punto por punto.
 
 **Solo trabajo abierto.** Lo terminado se QUITA de este documento (queda en
 git: `git log -p PENDIENTE.md`). Versiones completas anteriores en
@@ -53,8 +54,7 @@ arranca). Bajar de ~2 s exige cargar bajo demanda gran parte de la interfaz
 (paneles, herramientas, autoloads ligeros). Medido con VECTOPEN_PERF_FILE.
 
 ### Patrones — siguientes pasos
-- Patrón en TEXTO y en trazos de pincel (hoy: figuras, trazados, grupos,
-  booleanas).
+- Patrón en trazos de pincel: por comprobar (en texto ya funciona, 0.3.2).
 - Importar `<pattern>` de SVG (hoy el importador lo ignora; la exportación
   sí lo escribe).
 - EPS: los patrones salen con su color medio.
@@ -90,10 +90,15 @@ pinceles y no hacían nada). Queda:
 | ID | Fallo | Estado |
 |---|---|---|
 | — | Al cerrar queda 1 `RefCounted` (referencias 0). Acotado (clean_exit_e2e con QUIT_AT_FRAME, QUIT_DIRECT, FREE_AUTOLOADS, FREE_NODES): nace al TERMINAR las fases de arranque (fotograma 40–50); no es ningún autoload, ni los paneles de las fases, ni el camino de cierre, ni las clases nativas sueltas. Inofensivo | Abierto (menor) |
+| QA-01 | `quick_access_e2e`: al hacer clic derecho en la punta de una estrella no sale la tarjeta «Esquina», ni después sus parámetros (2 comprobaciones). Anterior al 2026-12-24 | Abierto, sin investigar |
+| I18N-01 | Unas 110 etiquetas del acceso rápido (`quick_access.gd`, `quick_access_card.gd`) no están en `translations/vectopen.csv` | Abierto |
+| TEST-01 | `ui_many_clones_e2e` falla a veces; `PaletteSaveGrid_test`: 2 fallos según el orden de la suite | Abierto |
 
 ## 4. Solo el usuario
 
 - **[usuario]** PLAT-08: interfaz para Android y tabletas (la APK es una vista
   previa).
+- **[usuario]** Elegir los iconos nuevos de la barra de pinceles.
+- **[usuario]** Probar la app en un Windows y un Mac reales (el vectorizador en Windows está sin confirmar).
 - **[usuario]** Firmar los binarios de Windows y macOS (hace falta comprar un
   certificado).

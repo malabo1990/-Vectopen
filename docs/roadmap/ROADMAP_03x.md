@@ -10,6 +10,12 @@ funciona con texto, pincel, 3D, materiales, luces y filtros.
 Lo de InDesign (estilos de párrafo/carácter, documentos largos) va en **0.4**.
 
 ## 0.3.2 — Párrafo completo + pulido
+**Publicada el 2026-12-24.** Hecho: espacio entre párrafos, sangrías, letra
+capital, viñetas, numeración, tabuladores y F11. Fuera del plan entraron también el
+texto en curva con todas las herramientas, los contenedores, los efectos en grupos y la
+exportación igual al lienzo (`docs/releases/0.3.2.md`).
+**Sin hacer**: guiones al partir palabras, retícula base y parte de las traducciones.
+
 - Espacio antes / después de párrafo.
 - Letra capital (drop cap).
 - Viñetas y numeración.
@@ -17,12 +23,16 @@ Lo de InDesign (estilos de párrafo/carácter, documentos largos) va en **0.4**.
 - Guiones al partir palabras (por idioma).
 - Retícula base (baseline grid).
 - Ya existe: alineación/justificado, sangrías, interlineado, columnas, enlazar marcos.
-- Pulido: ventana nunca arranca en pantalla completa + F11 (hecho, sin commit);
+- Pulido: ventana nunca arranca en pantalla completa + F11 (hecho);
   traducción zh_TW de yoyomaimai (issue #10); textos sin traducir (panel
   Tableta, tarjeta de clic derecho, «Colocar vinculado», pista del buscador,
   «fuera del artboard», «Dimensiones»); triángulo de «Tipo por esquina».
 
 ## 0.3.3 — Repetición y distribución
+Nota (2026-12-24): hay arreglos listos para una 0.3.3 pequeña
+(`docs/releases/0.3.3.md`). Si se publica así, este bloque pasa a la siguiente
+versión; lo decide el usuario.
+
 Un objeto «Repetir» en vivo con tiradores: cuadrícula, radial, espejo,
 a lo largo de un trazado (adaptado a esquinas), aleatorio con disco de
 Poisson (sin solaparse, semilla). Clones/instancias de símbolos. Enlazable a
