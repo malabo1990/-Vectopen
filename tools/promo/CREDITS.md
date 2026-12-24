@@ -50,3 +50,16 @@ grep '^MARK' ~/.cache/vectopen_tests/promo_025_e2e.log > ~/.cache/vectopen_tests
 # 2. montar (16:9 y 9:16); --stills 3,10.5 saca fotogramas sueltos para revisar
 python3 tools/promo/make_promo_025.py ~/.cache/vectopen_tests/promo025_en en ~/Vídeos/Vectopen_0.2.5
 ```
+
+## Vídeo de la 0.3.2 (pieza de lanzamiento, 48 s, 1080p60)
+
+Obra a pantalla completa grabada en 4K dentro de la app, cámara que sigue la
+acción y cortes al pulso. Escenas: `bend vinyl tracks logo menu layout clones
+stills app`. Música original sintetizada en `music_032.py` (sin muestras de
+terceros). Tipografía Inter (OFL) y las de la app.
+
+```bash
+bash tools/promo/rec_032.sh 91 vinyl      # una vez por escena (hasta 4 a la vez)
+python3 tools/promo/music_032.py ~/.cache/vectopen_promo032/music.wav
+python3 tools/promo/make_promo_032.py en salida.mp4   # o es; --stills 1,5 para revisar
+```

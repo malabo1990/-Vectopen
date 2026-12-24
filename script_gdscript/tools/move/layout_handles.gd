@@ -281,15 +281,15 @@ func _hud_label(key: String) -> String:
 	var p := AL.params(layout)
 	var ep := AL.effective_padding(p)
 	match key:
-		"pad": return "Margen Izq: %d px · Alt: un lado · Ctrl: iguales" % roundi(ep.w)
-		"pad_right": return "Margen Der: %d px · Alt: un lado · Ctrl: iguales" % roundi(ep.y)
-		"pad_top": return "Margen Arr: %d px · Alt: un lado · Ctrl: iguales" % roundi(ep.x)
-		"pad_bottom": return "Margen Abj: %d px · Alt: un lado · Ctrl: iguales" % roundi(ep.z)
-		"col_gap": return "Sep. columnas: %d px" % roundi(float(p["gap"]))
-		"row_gap": return "Sep. filas: %d px" % roundi(AL.effective_row_gap(p))
-		"wrap_w": return "Ancho salto: %d px" % roundi(float(p.get("wrap_width", 600.0)))
+		"pad": return tr("Margen Izq: %d px · Alt: un lado · Ctrl: iguales") % roundi(ep.w)
+		"pad_right": return tr("Margen Der: %d px · Alt: un lado · Ctrl: iguales") % roundi(ep.y)
+		"pad_top": return tr("Margen Arr: %d px · Alt: un lado · Ctrl: iguales") % roundi(ep.x)
+		"pad_bottom": return tr("Margen Abj: %d px · Alt: un lado · Ctrl: iguales") % roundi(ep.z)
+		"col_gap": return tr("Sep. columnas: %d px") % roundi(float(p["gap"]))
+		"row_gap": return tr("Sep. filas: %d px") % roundi(AL.effective_row_gap(p))
+		"wrap_w": return tr("Ancho salto: %d px") % roundi(float(p.get("wrap_width", 600.0)))
 	if key.begins_with("gap"):
-		return "Separación: %d px" % roundi(float(p["gap"]))
+		return tr("Separación: %d px") % roundi(float(p["gap"]))
 	return ""
 
 func draw(c: Node2D, zoom: float) -> void:
