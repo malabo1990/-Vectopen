@@ -29,6 +29,7 @@ TXT = {
         "free": "Libre. Código abierto. Tuyo.", "plat": "Windows   macOS   Linux   Android (previa)"}}
 URL = "malabo1990.github.io/vectopen-web"
 L = TXT["en"]
+CLEAN = False   # sin rótulos: piezas sueltas para el proyecto de Blender
 
 clamp = lambda x, a=0.0, b=1.0: max(a, min(b, x))
 out5 = lambda t: 1 - (1 - clamp(t)) ** 5
@@ -103,7 +104,7 @@ def words(fr, s, x, y, size, col, t, kind="Black", track=-.03, stag=.022, center
 
 def caption(fr, s, t, dur, dark=False):
     """Rótulo pequeño abajo a la izquierda, sobre pastilla para que se lea siempre."""
-    if not s: return
+    if not s or CLEAN: return
     f = font("SemiBold", 40); w = int(f.getlength(s)) + 72; k = out5(t / .45) * (1 - io((t - dur + .22) / .22))
     if k <= .01: return
     g = Image.new("RGBA", (w * 2, 168)); d = ImageDraw.Draw(g); d.rounded_rectangle((0, 0, w * 2 - 1, 167), 84, fill=(*(CREAM if dark else INK), 255)); g = g.resize((w, 84), Image.LANCZOS)
@@ -212,8 +213,28 @@ def frame(n):
     return fr
 def raw(n): return frame(n).tobytes()
 
+TAIL = .5   # cola de cada pieza, para las transiciones
+def pieces():
+    out = [("01_words", s_words, 2), ("02_bend", s_bend, 2), ("03_tracks", s_tracks, 2), ("04_vinyl_drag", s_drag, 4), ("05_vinyl_3d", s_ext, 2), ("07_logo", s_logo, 4), ("08_halfmoon", s_lockup, 1),
+           ("10_dropcap", s_cap, 2.5), ("11_tabs", s_tab, 2.5), ("13_container", s_layout, 5), ("15_clones", s_clones, 3), ("17_app", s_app, 5)]
+    def shot(n):   # la cola sigue el mismo movimiento
+        nm, a, b = SHOTS[n]
+        return lambda q: cam(load(f"{SRC}/stills/{nm}.png"), *[x + (y - x) * out5(q / .8) for x, y in zip(a, b)])[0]
+    return out + [(f"16_{'abcdefgh'[n]}_{SHOTS[n][0]}", shot(n), .5) for n in range(8)]
+def piece(job):
+    k, folder = job; name, fn, d = pieces()[k]
+    ff = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-preset", "fast", "-threads", "2", "-crf", "14", "-g", "15", "-bf", "0",
+        "-pix_fmt", "yuv420p", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-vf", "scale=out_color_matrix=bt709:out_range=tv", f"{folder}/{name}.mp4"], stdin=subprocess.PIPE)
+    for n in range(int((d + TAIL) * FPS)): ff.stdin.write(fn(n / FPS).tobytes())
+    ff.stdin.close(); return name, ff.wait()
+
 def main():
     global L
+    global CLEAN
+    if sys.argv[1] == "clips":   # make_promo_032.py clips <carpeta>
+        CLEAN = True
+        with Pool(10) as p: print(p.map(piece, [(k, sys.argv[2]) for k in range(len(pieces()))], chunksize=1))
+        return
     L = TXT[sys.argv[1]]; out = sys.argv[2]
     if "--stills" in sys.argv:
         ts = [float(x) for x in sys.argv[sys.argv.index("--stills") + 1].split(",")]
