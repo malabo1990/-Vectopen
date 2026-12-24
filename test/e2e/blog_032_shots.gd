@@ -2,7 +2,8 @@
 # CAPTURAS DEL BLOG 0.3.2 (interfaz en inglés). PNG en user://blog_032/.
 # PART: "poster" (título en curva 3D) · "guides" (guías verde/rojo) ·
 #       "menu" (párrafos) · "brushes" (barra de pinceles) ·
-#       "quick" (tarjeta de Smart con dos objetos) · "container" (contenedor)
+#       "quick" (tarjeta de Smart con dos objetos) · "container" (contenedor) ·
+#       "recent" (barra de inicio: ejecutar DOS veces; la 1.ª guarda los trabajos)
 #   sed 's/PART := "poster"/PART := "menu"/' … y bash invisible.sh <copia>
 # =============================================================================
 extends SceneTree
@@ -23,7 +24,7 @@ func _init() -> void:
 func snap(name: String, rect: Rect2 = Rect2()) -> void:
 	await create_timer(1.2).timeout
 	await K.frames(6)
-	await RenderingServer.frame_post_draw
+	RenderingServer.force_draw(false)   # en reposo la app no redibuja
 	var img := root.get_texture().get_image()
 	if rect.size != Vector2.ZERO:
 		img = img.get_region(Rect2i(rect).intersection(Rect2i(Vector2i.ZERO, img.get_size())))
@@ -63,7 +64,7 @@ func _run() -> void:
 	DirAccess.make_dir_recursive_absolute(OUT)
 	K = load("res://test/e2e/lib/campaign_kit.gd").new(self, OUT)
 	root.get_node("LanguageManager").set_locale("en", false)
-	if not await K.boot("smart" if PART in ["brushes", "quick"] else "modern"):
+	if not await K.boot("smart" if PART in ["brushes", "quick", "recent"] else "modern"):
 		quit(1); return
 	api = K.api
 	ic = K.ic
@@ -78,6 +79,7 @@ func _run() -> void:
 		"brushes": await brushes()
 		"quick": await quick()
 		"container": await container()
+		"recent": await recent()
 	print("RESULT: OK")
 	quit(0)
 
@@ -213,3 +215,31 @@ func container() -> void:
 	api.select([g])
 	await K.frames(12)
 	await snap("032_container")
+
+func recent() -> void:
+	var rf = root.get_node("RecentFilesManager")
+	if not rf.get_files().is_empty():   # 2.ª vez: tal como abre la app
+		await create_timer(6.0).timeout
+		var bar := root.find_child("RecentShelf", true, false) as Control
+		print("SHELF recent ", bar != null and bar.visible, " ", bar.get_global_rect() if bar else null)
+		await snap("032_recent")
+		return
+	var dir := ProjectSettings.globalize_path("user://trabajos")
+	DirAccess.make_dir_recursive_absolute(dir)
+	var works := {"Olive oil label": func() -> void: await S.packaging(await K.artboard(Vector2(1200, 800), "Label")),
+		"Mountain map": func() -> void: await S.spread_left(await K.artboard(Vector2(800, 1100), "Map")),
+		"Halfmoon logo": quick, "Winter palette": container, "Winter menu": menu, "Coast Roast badge": guides,
+		"Type festival": func() -> void: await S.type3d(await K.artboard(Vector2(1000, 640), "Festival")),
+		"Midnight Vinyl": poster}
+	for n in works:
+		# el primer trabajo usa la página que ya hay
+		var antes: Array = K.cont.get_children().filter(func(a): return a.is_in_group("artboards")) if n != works.keys()[0] else []
+		await works[n].call()
+		for a in antes:
+			K.cont.remove_child(a)
+			a.free()
+		api.select([])
+		await K.frames(6)
+		var f := dir.path_join(n + ".vtc")
+		print("GUARDA ", n, " ", K.CS.write_vtc(f, K.cont))
+		rf.add_file(f)
