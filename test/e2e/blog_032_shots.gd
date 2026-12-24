@@ -1,7 +1,8 @@
 # =============================================================================
 # CAPTURAS DEL BLOG 0.3.2 (interfaz en inglés). PNG en user://blog_032/.
 # PART: "poster" (título en curva 3D) · "guides" (guías verde/rojo) ·
-#       "menu" (párrafos) · "brushes" (barra de pinceles)
+#       "menu" (párrafos) · "brushes" (barra de pinceles) ·
+#       "quick" (tarjeta de Smart con dos objetos) · "container" (contenedor)
 #   sed 's/PART := "poster"/PART := "menu"/' … y bash invisible.sh <copia>
 # =============================================================================
 extends SceneTree
@@ -62,7 +63,7 @@ func _run() -> void:
 	DirAccess.make_dir_recursive_absolute(OUT)
 	K = load("res://test/e2e/lib/campaign_kit.gd").new(self, OUT)
 	root.get_node("LanguageManager").set_locale("en", false)
-	if not await K.boot("smart" if PART == "brushes" else "modern"):
+	if not await K.boot("smart" if PART in ["brushes", "quick"] else "modern"):
 		quit(1); return
 	api = K.api
 	ic = K.ic
@@ -75,6 +76,8 @@ func _run() -> void:
 		"guides": await guides()
 		"menu": await menu()
 		"brushes": await brushes()
+		"quick": await quick()
+		"container": await container()
 	print("RESULT: OK")
 	quit(0)
 
@@ -160,3 +163,53 @@ func brushes() -> void:
 		if sc and sc.resource_path.ends_with("brush_shelf.gd"):
 			print("SHELF ", n.name, " ", n.is_visible_in_tree(), " ", n.get_global_rect())
 	await snap("032_brushes")
+
+func right_click(sp: Vector2) -> void:
+	var m := InputEventMouseMotion.new()
+	m.position = sp
+	m.global_position = sp
+	Input.warp_mouse(sp)
+	Input.parse_input_event(m)
+	await K.frames(3)
+	for pressed in [true, false]:
+		var b := InputEventMouseButton.new()
+		b.position = sp
+		b.global_position = sp
+		b.button_index = MOUSE_BUTTON_RIGHT
+		b.pressed = pressed
+		b.button_mask = MOUSE_BUTTON_MASK_RIGHT if pressed else 0
+		Input.parse_input_event(b)
+		Input.flush_buffered_events()
+		await K.frames(2)
+	await K.frames(10)
+
+func quick() -> void:
+	var ab: Node2D = await K.artboard(Vector2(1100, 700), "Logo", Color("#f7f1e4"))
+	var a := disc(Vector2(300, 300), 270, Color("#ff7a59"), "Sun")
+	var b := disc(Vector2(450, 300), 270, Color("#1f5c50"), "Hill")
+	await S.text(Vector2(196, 480), "HALFMOON", 64, Color("#23201a"), "Merriweather", 700, 4.0)
+	await S.text(Vector2(262, 570), "STUDIO FOR SLOW DESIGN", 16, Color("#b4502c"), "Inter", 700, 3.0)
+	await K.look_at(ab)
+	K.canvas.switch_tool("move")
+	api.select([a, b])
+	await K.frames(8)
+	await right_click(K.canvas.get_viewport().get_canvas_transform() * (ab.global_position + Vector2(520, 300)))
+	var card := root.find_child("QuickAccessCard", true, false) as Control
+	print("SHELF card ", card != null and card.visible, " ", card.get_global_rect() if card else null)
+	await snap("032_quick", on_screen(ab).merge(card.get_global_rect()).grow(12.0) if card else Rect2())
+
+func container() -> void:
+	var ab: Node2D = await K.artboard(Vector2(1000, 700), "Palette", Color("#fbf8f1"))
+	await S.text(Vector2(70, 52), "WINTER PALETTE", 15, Color("#b4502c"), "Inter", 700, 4.0)
+	await S.text(Vector2(68, 80), "Bread, smoke & citrus", 44, Color("#23201a"), "Merriweather", 700, -1.0)
+	var items: Array = []
+	var cols := ["#2f3d24", "#6f8a4c", "#c9d3b0", "#e9dcc4", "#ffb84d", "#ff7a59", "#b4502c", "#23201a"]
+	for i in cols.size():
+		items.append(await S.rrect(Vector2(160 + (i % 4) * 210, 270 + (i / 4) * 200), Vector2(180, 170), 22.0, Color(cols[i]), "Swatch %d" % (i + 1)))
+	var g: Node2D = api.make_layout(items, {"mode": "grid", "columns": 4, "gap": 24.0})
+	await K.frames(6)
+	await K.look_at(ab)
+	K.canvas.switch_tool("move")
+	api.select([g])
+	await K.frames(12)
+	await snap("032_container")
