@@ -24,6 +24,7 @@ HOMEPAGE="https://malabo1990.github.io/vectopen-web/"
 LEGAL=(LICENSE THIRD_PARTY_NOTICES.txt)
 PRE="${VERSION#"$NUM"}"; PRE="${PRE#-}"   # alpha
 DIST="dist/$VERSION"
+bash tools/make_splash.sh --check   # la pantalla de inicio, con el número de esta versión
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 rm -rf "$DIST"; mkdir -p "$DIST"
