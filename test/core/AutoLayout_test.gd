@@ -142,3 +142,51 @@ func test_ajustes_de_hijo_se_guardan() -> void:
 	assert_float(float((copy.get_meta(AL.ITEM_META) as Dictionary)["margin"])).is_equal(9.0)
 	assert_bool(bool((copy.get_meta(AL.ITEM_META) as Dictionary)["fill"])).is_true()
 	assert_object(a).is_not_null()
+
+## El reparto de siempre, celda a celda desde el principio (sin atajos).
+func _pack_simple(its: Array, cols: int) -> Array:
+	var occ := {}
+	var out: Array = []
+	for it in its:
+		var ip := AL.item_params(it)
+		var cs := clampi(int(ip["col_span"]), 1, cols)
+		var rs := clampi(int(ip["row_span"]), 1, 12)
+		var r := 0
+		var done := false
+		while not done:
+			for c in cols - cs + 1:
+				var want: Array = []
+				for dr in rs:
+					for dc in cs:
+						want.append(Vector2i(c + dc, r + dr))
+				if want.any(func(k) -> bool: return occ.has(k)):
+					continue
+				for k in want:
+					occ[k] = true
+				out.append([c, r])
+				done = true
+				break
+			r += 1
+	return out
+
+func test_rejilla_rapida_igual_que_celda_a_celda() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 33
+	for cols in [1, 3, 5, 12]:
+		var its: Array = []
+		for i in 120:
+			var n: Node2D = auto_free(Node2D.new())
+			if rng.randf() < 0.4:
+				n.set_meta(AL.ITEM_META, {"col_span": rng.randi_range(1, 4), "row_span": rng.randi_range(1, 3)})
+			its.append(n)
+		var got: Array = (AL._pack_grid(its, cols)["cells"] as Array).map(func(c) -> Array: return [c["col"], c["row"]])
+		assert_array(got).is_equal(_pack_simple(its, cols))
+
+## Con más de 256 filas daba error y los elementos no se colocaban.
+func test_rejilla_de_mas_de_256_filas() -> void:
+	for i in 300:
+		_rect(Vector2(20, 10))
+	AL.make(_g, {"mode": "grid", "columns": 1, "gap": 2.0})
+	var its := AL.items(_g)
+	assert_int(its.size()).is_equal(300)
+	assert_float(_top(its[299]) - _top(its[0])).is_equal_approx(299.0 * 12.0, 0.1)

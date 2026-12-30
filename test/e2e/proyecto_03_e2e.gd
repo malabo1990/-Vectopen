@@ -125,7 +125,7 @@ func _run() -> void:
 	var ok: bool = await api.export(pdf, ab)
 	var pdf_ms := Time.get_ticks_msec() - t0
 	check("exportar PDF", ok and FileAccess.file_exists(pdf))
-	var txt := FileAccess.get_file_as_bytes(pdf).get_string_from_ascii()
+	var txt: String = load("res://test/e2e/lib/campaign_kit.gd").pdf_text(pdf)
 	var re := RegEx.new()
 	re.compile("/MediaBox \\[0 0 ([0-9.]+) ([0-9.]+)\\]")
 	var m := re.search(txt)

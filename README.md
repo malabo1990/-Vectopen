@@ -8,7 +8,7 @@
 
 ## Download
 
-**Version 0.3.2** — [all files on the Releases page](https://github.com/malabo1990/-Vectopen/releases/tag/v0.3.2) · [what's new](https://malabo1990.github.io/vectopen-web/blog/post.html?p=2026-12-vectopen-0-3-2)
+**Version 0.3.3** — [all files on the Releases page](https://github.com/malabo1990/-Vectopen/releases/tag/v0.3.3) · [what's new](https://malabo1990.github.io/vectopen-web/blog/post.html?p=2026-12-vectopen-0-3-3)
 
 | System | Package |
 |---|---|
@@ -24,6 +24,9 @@ The Windows and macOS builds are not signed yet: see the [installation guide](ht
 - ✏️ **Drawing & node editing** — pen, Bézier and brush (with tablet pressure), full node editing; rectangles, ellipses, polygons, stars and a shape library (heart, drop, arrows, cloud…).
 - 🖼️ **Vectorize images with AI** — turn logos, icons, scans and drawings into vector shapes ([VTracer](https://github.com/visioncortex/vtracer): Bézier, polygon or pixel output). Two **offline AI tools** prepare the image: **background removal** (U²-Net) and **×4 upscaling** (Real-ESRGAN). The models ship inside the app — nothing is uploaded. *(Linux and Windows, not yet confirmed on a real Windows PC; macOS on Apple Silicon only. Not on Android.)* [Guide →](https://malabo1990.github.io/vectopen-web/docs/objects/vectorize/)
 - 🎨 **Colour & gradients** — solid, linear and radial gradients on fill **and stroke**, edited on the canvas.
+- 🔁 **Repeat & patterns** — live copies in a grid, circle, mirror, along a path or scattered; 52 patterns and 29 procedural art generators, all vector.
+- 🪣 **Smart Fill & path tools** — click any area closed by lines to fill it; trim, smooth, simplify and offset paths.
+- 🧍 **3D person** — an adjustable human figure to pose, and any 3D view turned into vector outlines.
 - ✨ **Effects, filters & shaders** — shadows, glow, bevel, 3D, overlays; image filters (frosted glass, grain, duotone, neon, glitch, halftone…); a live shader editor with templates.
 - 🗂️ **Professional layers** — sub-layers, clipping masks, type icons, thumbnails, compact view, search filters.
 - 📄 **Many artboards, huge files** — the `.vtc` format loads pages on demand: 1,000 pages / 100,000 objects open in ~1.4 s.
@@ -123,7 +126,7 @@ We welcome contributions! See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
 
 You may use, copy, modify, merge, publish, distribute, sublicense and sell copies of Vectopen, provided the copyright notice and the license text are kept in all copies or substantial portions of the software.
 
-Vectopen includes third-party software (Godot Engine, godot-rust, VTracer, ONNX Runtime, the U²-Net and Real-ESRGAN models, the Inter font and Rust libraries), each under its own permissive license — see [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt). Every release package includes both files.
+Vectopen includes third-party software (Godot Engine, godot-rust, VTracer, ONNX Runtime, the U²-Net and Real-ESRGAN models, a reduced version of Google's GNM Body model, the Inter font and Rust libraries), each under its own permissive license — see [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt). Every release package includes both files.
 
 ## Acknowledgments
 

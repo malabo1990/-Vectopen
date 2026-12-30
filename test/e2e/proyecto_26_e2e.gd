@@ -159,7 +159,7 @@ func _run() -> void:
 		K.check("PNG a 1920 × 1080", img != null and img.get_size() == Vector2i(1920, 1080), str(img.get_size()) if img else "-")
 		panel_ex.dest_dir = ProjectSettings.globalize_path(OUT)
 		var pdf: String = await panel_ex.export_pages_pdf()
-		var raw := FileAccess.get_file_as_bytes(pdf).get_string_from_ascii() if pdf != "" else ""
+		var raw: String = load("res://test/e2e/lib/campaign_kit.gd").pdf_text(pdf) if pdf != "" else ""
 		var np := RegEx.create_from_string("/Type /Page[^s]").search_all(raw).size()
 		K.check("PDF de 10 páginas", np == 10, str(np))
 	await K.frames(10)

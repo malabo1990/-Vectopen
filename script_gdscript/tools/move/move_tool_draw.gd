@@ -208,22 +208,22 @@ func _draw_modifier_hint(c: Node2D) -> void:
 	if is_resizing:
 		if _is_image_only_selection():
 			if ctrl:
-				parts.append("Ctrl: estirar imagen")
+				parts.append(TranslationServer.translate("Ctrl: estirar imagen"))
 			else:
-				parts.append("Normal: proporción fija")
+				parts.append(TranslationServer.translate("Normal: proporción fija"))
 		else:
 			if shift:
 				var tx: Node2D = null
 				if selected_shapes.size() == 1 and is_instance_valid(selected_shapes[0]):
 					tx = selected_shapes[0] if _is_text_shape(selected_shapes[0]) else _letters_of(selected_shapes[0])
 				if resize_handle not in ["rc", "lc", "bc", "tc"]:
-					parts.append("Mayús: escala uniforme")
+					parts.append(TranslationServer.translate("Mayús: escala uniforme"))
 				elif tx != null:
-					parts.append("Contorno %.1f px" % float(tx.get_meta("stroke_width", 0.0)) if alt else "Negrita %d" % int(tx.get_meta("font_weight", 400)))
+					parts.append(TranslationServer.translate("Contorno %.1f px") % float(tx.get_meta("stroke_width", 0.0)) if alt else TranslationServer.translate("Negrita %d") % int(tx.get_meta("font_weight", 400)))
 				else:
-					parts.append("Mayús: grosor de trazo")
+					parts.append(TranslationServer.translate("Mayús: grosor de trazo"))
 		if alt and not shift:
-			parts.append("Alt: desde el centro")
+			parts.append(TranslationServer.translate("Alt: desde el centro"))
 	elif is_rotating:
 		if shift:
 			parts.append("Shift: 15°")
@@ -233,13 +233,13 @@ func _draw_modifier_hint(c: Node2D) -> void:
 		if shift and _is_stroke_adjusting and selected_shapes.size() > 0 and is_instance_valid(selected_shapes[0]):
 			var s0: Node2D = selected_shapes[0]
 			var lt := s0 if _is_text_shape(s0) else _letters_of(s0)
-			parts.append("Contorno %.1f px" % float(lt.get_meta("stroke_width", 0.0)) if lt != null else "Grosor %.1f px" % _get_shape_stroke_width(s0))
+			parts.append(TranslationServer.translate("Contorno %.1f px") % float(lt.get_meta("stroke_width", 0.0)) if lt != null else TranslationServer.translate("Grosor %.1f px") % _get_shape_stroke_width(s0))
 		elif shift:
-			parts.append("Mayús: grosor")
+			parts.append(TranslationServer.translate("Mayús: grosor"))
 		if alt:
-			parts.append("Alt: duplicar")
+			parts.append(TranslationServer.translate("Alt: duplicar"))
 		if ctrl:
-			parts.append("Ctrl: ajustar a grilla")
+			parts.append(TranslationServer.translate("Ctrl: ajustar a grilla"))
 
 	if parts.is_empty():
 		return
@@ -292,6 +292,9 @@ func wants_click_at(gm: Vector2) -> bool:
 			return true
 	_blh.blend = BlendHandles.target(selected_shapes)
 	if _blh.blend != null and _blh.hit(gm, z) != "":
+		return true
+	_rph.group = RepeatHandles.target(selected_shapes)
+	if _rph.group != null and _rph.hit(gm, z) != "":
 		return true
 	_m3h.model = Model3DHandles.target(selected_shapes)
 	if _m3h.model != null and _m3h.hit(gm, z) != "":
@@ -493,6 +496,56 @@ func _blend_handle_input(event: InputEvent, gm: Vector2) -> bool:
 		if hv != _blh.hover:
 			_blh.hover = hv
 			Input.set_default_cursor_shape(Input.CURSOR_HSIZE if hv == "steps_scrub" else (Input.CURSOR_POINTING_HAND if hv != "" else Input.CURSOR_ARROW))
+			canvas.queue_redraw()
+	return false
+
+## Tiradores de «Repetir» (copias, separación, radio, eje, zona).
+const RepeatHandles = preload("res://script_gdscript/tools/move/repeat_handles.gd")
+var _rph := RepeatHandles.new()
+
+func _repeat_changed() -> void:
+	call("_update_bounding_box")
+	var ic_r := canvas.get_node_or_null("/root/InspectorCore") if is_instance_valid(canvas) else null
+	if ic_r and ic_r.has_method("refresh"):
+		ic_r.refresh()
+	canvas.queue_redraw()
+
+func _repeat_handle_input(event: InputEvent, gm: Vector2) -> bool:
+	var tgt := RepeatHandles.target(selected_shapes)
+	if tgt != _rph.group and _rph.drag != "":
+		_rph.cancel()
+	_rph.group = tgt
+	if tgt == null:
+		_rph.hover = ""
+		return false
+	var z := _view_zoom()
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			var h := _rph.hit(gm, z)
+			if h == "":
+				return false
+			if not _rph.click(h, event.shift_pressed or Input.is_key_pressed(KEY_SHIFT)):
+				_rph.begin(h, gm)
+				call("_bbox_pass", true)
+				canvas.queue_redraw()
+			else:
+				_repeat_changed()
+			return true
+		if _rph.drag != "":
+			_rph.finish()
+			call("_bbox_pass", false)
+			_repeat_changed()
+			return true
+	elif event is InputEventMouseMotion:
+		if _rph.drag != "":
+			_rph.update(gm, z)
+			call("_update_bounding_box")
+			canvas.queue_redraw()
+			return true
+		var hv := _rph.hit(gm, z)
+		if hv != _rph.hover:
+			_rph.hover = hv
+			Input.set_default_cursor_shape(Input.CURSOR_HSIZE if hv.begins_with("scrub") else (Input.CURSOR_POINTING_HAND if hv != "" else Input.CURSOR_ARROW))
 			canvas.queue_redraw()
 	return false
 
@@ -883,6 +936,9 @@ func draw_preview(c: Node2D) -> void:
 	_blh.blend = BlendHandles.target(selected_shapes)
 	if _blh.blend != null:
 		_blh.draw(c, _view_zoom())
+	_rph.group = RepeatHandles.target(selected_shapes)
+	if _rph.group != null:
+		_rph.draw(c, _view_zoom())
 	_m3h.model = active_3d_model if is_instance_valid(active_3d_model) else Model3DHandles.target(selected_shapes)
 	if _m3h.model != null:
 		_m3h.draw(c, _view_zoom(), is_instance_valid(active_3d_model))

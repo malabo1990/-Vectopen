@@ -325,21 +325,21 @@ func _hud_text(h: String, lay: Dictionary) -> String:
 		"offset":
 			return "3D: %d, %d px" % [int(round(float(lay["off_x"]))), int(round(float(lay["off_y"])))]
 		"end_a":
-			return "Extremo A (arrastra)"
+			return TranslationServer.translate("Extremo A (arrastra)")
 		"end_b":
-			return "Extremo B (arrastra)"
+			return TranslationServer.translate("Extremo B (arrastra)")
 		"bend":
-			return "Curva: %+d%%" % int(round(float(lay["bend"])))
+			return TranslationServer.translate("Curva: %+d%%") % int(round(float(lay["bend"])))
 		"scale":
-			return "Escala: %d%%" % int(round(float(lay["scale_val"])))
+			return TranslationServer.translate("Escala: %d%%") % int(round(float(lay["scale_val"])))
 		"steps_dec":
-			return "-1 paso (Mayús: -10)"
+			return TranslationServer.translate("-1 paso (Mayús: -10)")
 		"steps_inc":
-			return "+1 paso (Mayús: +10)"
+			return TranslationServer.translate("+1 paso (Mayús: +10)")
 		"steps_scrub":
-			return "%d pasos · arrastra ← → (Mayús: fino)" % int(lay["steps"])
+			return TranslationServer.translate("%d pasos · arrastra ← → (Mayús: fino)") % int(lay["steps"])
 		"shadow":
-			return "Sombra: %d, %d px" % [int(round(float(lay["sh_x"]))), int(round(float(lay["sh_y"])))]
+			return TranslationServer.translate("Sombra: %d, %d px") % [int(round(float(lay["sh_x"]))), int(round(float(lay["sh_y"])))]
 	return ""
 
 ## Texto a tamaño FIJO en pantalla (el lienzo está escalado por el zoom).

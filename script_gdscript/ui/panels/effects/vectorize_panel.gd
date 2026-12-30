@@ -13,6 +13,7 @@
 # =============================================================================
 extends VBoxContainer
 
+const Simplify = preload("res://script_gdscript/shapes/paths/path_simplify.gd")
 const FxUI = preload("res://script_gdscript/ui/panels/effects/fx_ui.gd")
 const BugReport = preload("res://script_gdscript/system/bug_report.gd")
 const PANEL_NAME := "VectorizePanel"
@@ -341,7 +342,7 @@ static func _reduce_nodes(group: Node2D, tol: float) -> void:
 		if Time.get_ticks_msec() - t0 > REDUCE_BUDGET_MS:
 			break
 		last_nodes_before += p.curve.point_count
-		var nc: Curve2D = Api._simplify_curve(p.curve, p.closed, tol)
+		var nc: Curve2D = Simplify.quick(p.curve, p.closed, tol)
 		if nc != p.curve:
 			p.curve = nc
 		last_nodes_after += p.curve.point_count
@@ -349,7 +350,7 @@ static func _reduce_nodes(group: Node2D, tol: float) -> void:
 			var subs: Array[Curve2D] = []
 			for c in p.subpaths:
 				last_nodes_before += c.point_count
-				var s2: Curve2D = Api._simplify_curve(c, true, tol)
+				var s2: Curve2D = Simplify.quick(c, true, tol)
 				subs.append(s2)
 				last_nodes_after += s2.point_count
 			p.subpaths = subs

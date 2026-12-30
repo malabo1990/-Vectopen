@@ -65,6 +65,18 @@ func rebuild() -> void:
 		_add(self, "release_blend", "Quitar fusión (conserva los originales)")
 		_add(self, "expand_blend", "Expandir fusión")
 		add_separator()
+	if ContextMenuActions.is_repeat_selected(self):
+		_add(self, "release_repeat", "Quitar repetición (conserva el original)")
+		_add(self, "expand_repeat", "Expandir repetición")
+		add_separator()
+	elif ContextMenuActions.art_selected(self) != null:
+		_add(self, "art_panel", "Arte procedural…")
+		_add(self, "art_random", "Otra semilla al azar")
+		_add(self, "expand_art", "Convertir en trazados")
+		_add(self, "art_to_image", "Convertir en imagen")
+		add_separator()
+	elif not ContextMenuActions.repeat_parts(self).is_empty():
+		_add(self, "make_repeat", "Repetir")
 	match kind:
 		"text":
 			if ContextMenuActions.can_data_merge(self):
@@ -81,6 +93,12 @@ func rebuild() -> void:
 			_add(self, "to_bezier", "Convertir en trazado Bézier")
 			if ContextMenuActions.can_outline_stroke(self):
 				_add(self, "outline_stroke", "Contornear trazo")
+			if ContextMenuActions.can_edit_paths(self):
+				_add(self, "offset_path", "Desplazar trazado…")
+				_add(self, "trim_paths", "Recortar trazados")
+				_add(self, "smart_fill", "Relleno inteligente")
+			if ContextMenuActions.can_smooth(self):
+				_add(self, "smooth_options", "Suavizar trazado…")
 			if ContextMenuActions.has_shape_fx(self):
 				_add(self, "expand_shape_fx", "Expandir efectos de forma")
 			_add(self, "recolor", "Recolorear ilustración…")
@@ -103,6 +121,8 @@ func rebuild() -> void:
 			add_separator()
 		"brush":
 			_add(self, "text_to_curves", "Convertir trazo en contorno", KEY_O | KEY_MASK_CTRL | KEY_MASK_SHIFT)
+			if ContextMenuActions.can_smooth(self):
+				_add(self, "smooth_options", "Suavizar trazado…")
 			if ContextMenuActions.is_universal_path_text_selected(self):
 				_add(self, "release_universal_text_on_path", "Quitar texto del trazado")
 			else:

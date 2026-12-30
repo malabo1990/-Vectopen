@@ -54,7 +54,7 @@ func _run() -> void:
 	await K.frames(4)
 	K.check("tabla de 7 × 4 con 28 celdas de texto", t.get_children().filter(func(c) -> bool: return c.has_meta("table_cell")).size() == 28)
 	var hdr = cell(t, 0, 1)
-	K.check("cabecera en blanco y negrita", hdr != null and int(hdr.get_meta("font_weight", 400)) == 700 and (hdr.get_meta("text_color") as Color).is_equal_approx(Color.WHITE))
+	K.check("cabecera en negrita y con su color", hdr != null and int(hdr.get_meta("font_weight", 400)) == 700 and (hdr.get_meta("text_color") as Color).is_equal_approx(Color("#1f2430")))
 	# ✓ centrado en su columna
 	var chk = cell(t, 2, 2)
 	var col_x0 := 400.0 + 200.0

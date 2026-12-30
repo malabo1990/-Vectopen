@@ -6,6 +6,10 @@
 # =============================================================================
 extends PanelContainer
 const _PanelToolButtons = preload("res://script_gdscript/ui/components/panel_tool_buttons.gd")
+const _PathGeometryBox = preload("res://script_gdscript/ui/components/path_geometry_box.gd")
+const _SmartJoinOptions = preload("res://script_gdscript/ui/components/smart_join_options.gd")
+const _TrimTool = preload("res://script_gdscript/tools/trim_tool.gd")
+const _PathSettings = preload("res://script_gdscript/shapes/paths/path_settings.gd")
 
 signal closed
 
@@ -14,13 +18,18 @@ var _header_title: Label
 @warning_ignore("unused_private_class_variable")
 var _btn_close: Button
 var _status_label: Label
+var _scroll: ScrollContainer
+var _last_fit_y := -99999.0
+const PanelFit := preload("res://script_gdscript/ui/components/panel_fit.gd")
 
 var _btn_delete: Button
 var _btn_join: Button
 var _btn_split: Button
 var _btn_join_line: Button
-var _btn_close_path: Button
-var _btn_simplify: Button
+var _chk_trim_join: CheckBox
+var _btn_trim_ends: Button
+var _geometry: VBoxContainer
+var _smart_join: VBoxContainer
 var _hint: Label
 var _hint_t := 0.0
 var _last_hint_key := ""
@@ -55,6 +64,14 @@ func _ready() -> void:
 	_connect_theme()
 	_apply_theme()
 	_sync_from_selection()
+	get_viewport().size_changed.connect(func() -> void: _keep_on_screen.call_deferred())
+	visibility_changed.connect(func() -> void: _keep_on_screen.call_deferred())
+	_keep_on_screen.call_deferred()
+
+func _keep_on_screen() -> void:
+	PanelFit.fit(self, _scroll)
+	if is_inside_tree():
+		_last_fit_y = global_position.y
 
 # ── Conexión con Eventos y Tema ───────────────────────────────────────────────
 
@@ -113,197 +130,188 @@ func _build_ui() -> void:
 	for child in get_children():
 		child.queue_free()
 
+	# Más alto que la ventana: se desplaza por dentro (panel_fit.gd)
+	_scroll = ScrollContainer.new()
+	_scroll.name = "Scroll"
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	add_child(_scroll)
 	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 14)
-	margin.add_theme_constant_override("margin_right", 14)
-	margin.add_theme_constant_override("margin_top", 12)
-	margin.add_theme_constant_override("margin_bottom", 14)
-	add_child(margin)
+	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	margin.minimum_size_changed.connect(func() -> void: _keep_on_screen.call_deferred())
+	for k in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
+		margin.add_theme_constant_override(k, TPS.PAD)
+	_scroll.add_child(margin)
 
 	var root_vbox := VBoxContainer.new()
-	root_vbox.add_theme_constant_override("separation", 10)
+	root_vbox.add_theme_constant_override("separation", TPS.SECTION_GAP)
 	margin.add_child(root_vbox)
 
-	# 1. Cabecera (Header)
+	# Cabecera: título y, en la misma línea, qué hay seleccionado.
+	# Sin botón ✕: ocultaba el panel y no había forma de volver a abrirlo
+	# (se muestra solo con su herramienta).
 	var header := HBoxContainer.new()
-	header.alignment = BoxContainer.ALIGNMENT_CENTER
 	root_vbox.add_child(header)
-
 	_header_title = Label.new()
 	_header_title.text = "Bézier y nodos"
 	_header_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_header_title.add_theme_font_size_override("font_size", 13)
 	header.add_child(_header_title)
-
-	# Sin botón ✕: ocultaba el panel y no había forma de volver a abrirlo
-	# (se muestra solo con su herramienta).
-
-	# Subtítulo informativo
 	_status_label = Label.new()
-	_status_label.text = "Selecciona un trazo o nodo"
+	_status_label.name = "Status"
+	_status_label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	_status_label.add_theme_font_size_override("font_size", 10)
-	root_vbox.add_child(_status_label)
+	header.add_child(_status_label)
 
-	# 2. Tarjeta: Acciones de nodos (rejilla 2×3 con iconos + qué hará cada una)
-	var actions_card := _create_card(tr("Acciones de nodos"))
-	root_vbox.add_child(actions_card)
-	var actions_box := actions_card.get_child(0) as VBoxContainer
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 6)
-	grid.add_theme_constant_override("v_separation", 6)
-	actions_box.add_child(grid)
+	# 1. Nodos: lo que se hace con ellos y, debajo, de qué tipo son
 	const IC := "res://icon/UI/nodes/"
-	_btn_delete = _create_action_button(tr("Eliminar"), tr("Borra los nodos seleccionados y ajusta los vecinos para que la curva conserve su forma (Supr). Ctrl+Supr: borrar sin ajustar."), IC + "node_delete.svg")
+	var nodes_box := _create_card("Nodos")
+	var grid := _grid(nodes_box)
+	_btn_delete = _create_action_button("Eliminar", "Borra los nodos seleccionados y ajusta los vecinos para que la curva conserve su forma (Supr). Ctrl+Supr: borrar sin ajustar.", IC + "node_delete.svg")
 	_btn_delete.name = "NodeDelete"
 	_btn_delete.pressed.connect(_on_btn_delete_pressed)
 	grid.add_child(_btn_delete)
-	_btn_simplify = _create_action_button(tr("Simplificar"), tr("Quita los nodos que sobran sin cambiar la forma del trazado."), IC + "node_simplify.svg")
-	_btn_simplify.name = "NodeSimplify"
-	_btn_simplify.pressed.connect(_on_btn_simplify_pressed)
-	grid.add_child(_btn_simplify)
-	_btn_join = _create_action_button(tr("Unir"), tr("Une dos extremos en un solo nodo (cierra el trazado o lo junta con el extremo libre más cercano de otro trazado), o junta dos nodos vecinos (Mayús+J). Para elegir con qué nodo de OTRO elemento (trazado o figura) se une: Mayús+clic en ese nodo."), IC + "node_join.svg")
-	_btn_join.name = "NodeJoin"
-	_btn_join.pressed.connect(_on_btn_join_pressed)
-	grid.add_child(_btn_join)
-	_btn_join_line = _create_action_button(tr("Unir con línea"), tr("Conecta los dos extremos con un tramo recto nuevo (Alt+J)."), IC + "node_join_line.svg")
-	_btn_join_line.name = "NodeJoinLine"
-	_btn_join_line.pressed.connect(_on_btn_join_line_pressed)
-	grid.add_child(_btn_join_line)
-	_btn_split = _create_action_button(tr("Dividir"), tr("Rompe el trazado en los nodos seleccionados; cada trozo conserva el estilo (Mayús+B)."), IC + "node_split.svg")
+	_btn_split = _create_action_button("Dividir", "Rompe el trazado en los nodos seleccionados; cada trozo conserva el estilo (Mayús+B).", IC + "node_split.svg")
 	_btn_split.name = "NodeSplit"
 	_btn_split.pressed.connect(_on_btn_split_pressed)
 	grid.add_child(_btn_split)
-	_btn_close_path = _create_action_button(tr("Cerrar / abrir"), tr("Cierra el trazado (relleno) o lo abre."), IC + "node_close.svg")
-	_btn_close_path.name = "NodeClose"
-	_btn_close_path.pressed.connect(_on_btn_close_pressed)
-	grid.add_child(_btn_close_path)
+	_btn_join = _create_action_button("Unir", "Une dos extremos en un solo nodo (cierra el trazado o lo junta con el extremo libre más cercano de otro trazado), o junta dos nodos vecinos (Mayús+J). Para elegir con qué nodo de OTRO elemento (trazado o figura) se une: Mayús+clic en ese nodo.", IC + "node_join.svg")
+	_btn_join.name = "NodeJoin"
+	_btn_join.pressed.connect(_on_btn_join_pressed)
+	grid.add_child(_btn_join)
+	_btn_join_line = _create_action_button("Unir con línea", "Conecta los dos extremos con un tramo recto nuevo (Alt+J).", IC + "node_join_line.svg")
+	_btn_join_line.name = "NodeJoinLine"
+	_btn_join_line.pressed.connect(_on_btn_join_line_pressed)
+	grid.add_child(_btn_join_line)
 	_hint = Label.new()
 	_hint.name = "NodeHint"
-	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_hint.add_theme_font_size_override("font_size", 10)
-	_hint.custom_minimum_size = Vector2(0, 28)
-	actions_box.add_child(_hint)
+	_hint.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	TPS.hint(_hint)
+	_hint.custom_minimum_size = Vector2(0, 28)   # siempre dos líneas: el panel no salta
+	nodes_box.add_child(_hint)
 
-	# 2 b. Tarjeta: Cortar trazados (antes, botones sueltos en la barra)
-	var cut_card := _create_card(tr("Cortar trazados"))
-	cut_card.name = "CutCard"
-	root_vbox.add_child(cut_card)
-	(cut_card.get_child(0) as VBoxContainer).add_child(_PanelToolButtons.row([
-		["knife", "tool_knife", "Cuchillo", "Cuchillo: arrastra una línea para partir las figuras que cruza"],
-		["scissors", "tool_scissors", "Tijeras", "Tijeras: clic en un contorno para cortarlo en ese punto"]]))
-
-	# 3. Tarjeta: Conversión de Nodos (Affinity / Illustrator)
-	var modes_card := _create_card("Tipo de nodo")
-	root_vbox.add_child(modes_card)
-	var modes_box := modes_card.get_child(0) as VBoxContainer
-
-	var modes_grid := GridContainer.new()
-	modes_grid.columns = 2
-	modes_grid.add_theme_constant_override("h_separation", 6)
-	modes_grid.add_theme_constant_override("v_separation", 6)
-	modes_box.add_child(modes_grid)
-
+	var types := _grid(_create_card("Tipo de nodo"))
 	_btn_mode_sharp = _create_action_button("Cúspide", "Tiradores independientes en ángulo (esquinas pronunciadas)", IC + "node_cusp.svg")
 	_btn_mode_sharp.pressed.connect(func(): _apply_node_mode("sharp"))
-	modes_grid.add_child(_btn_mode_sharp)
-
+	types.add_child(_btn_mode_sharp)
 	_btn_mode_smooth = _create_action_button("Suave", "Tiradores opuestos alineados en tangente continua", IC + "node_smooth.svg")
 	_btn_mode_smooth.pressed.connect(func(): _apply_node_mode("smooth"))
-	modes_grid.add_child(_btn_mode_smooth)
-
+	types.add_child(_btn_mode_smooth)
 	_btn_mode_symmetric = _create_action_button("Simétrico", "Tiradores alineados con igual longitud y curvatura uniforme", IC + "node_symmetric.svg")
 	_btn_mode_symmetric.pressed.connect(func(): _apply_node_mode("symmetric"))
-	modes_grid.add_child(_btn_mode_symmetric)
-
+	types.add_child(_btn_mode_symmetric)
 	_btn_mode_retract = _create_action_button("Recto", "Retira todos los tiradores, dejando un vértice recto", IC + "node_retract.svg")
 	_btn_mode_retract.pressed.connect(func(): _apply_node_mode("retract"))
-	modes_grid.add_child(_btn_mode_retract)
+	types.add_child(_btn_mode_retract)
 
-	# 4. Tarjeta: Ajustes de Tiradores y Visualización
-	var handles_card := _create_card("Tiradores")
-	root_vbox.add_child(handles_card)
-	var handles_box := handles_card.get_child(0) as VBoxContainer
+	# 2. Trazado: cortar (antes, botones sueltos en la barra) y arreglar
+	# (simplificar, suavizar y desplazar, con vista previa), seguidos
+	var path_box := _create_card("Trazado")
+	path_box.get_parent().name = "PathCard"
+	path_box.add_child(_PanelToolButtons.row([
+		["knife", "tool_knife", "Cuchillo", "Cuchillo: arrastra una línea para partir las figuras que cruza"],
+		["scissors", "tool_scissors", "Tijeras", "Tijeras: clic en un contorno para cortarlo en ese punto"],
+		["trim", "tool_trim", "Recortar", "Recortar: quita el tramo entre dos cruces y une lo que queda"]]))
+	_chk_trim_join = CheckBox.new()
+	_chk_trim_join.name = "TrimJoin"
+	_chk_trim_join.text = "Unir los extremos que coinciden"
+	_chk_trim_join.tooltip_text = "Al recortar, dos extremos que acaban en el mismo cruce pasan a ser un solo trazado"
+	_chk_trim_join.focus_mode = Control.FOCUS_NONE
+	_chk_trim_join.clip_text = true
+	_chk_trim_join.button_pressed = _PathSettings.value("trim_join")
+	_chk_trim_join.toggled.connect(func(v: bool) -> void: _PathSettings.store("trim_join", v))
+	path_box.add_child(_chk_trim_join)
+	_btn_trim_ends = _create_action_button("Limpiar puntas sueltas", "Quita de una vez las puntas que asoman tras los cruces de los trazados seleccionados")
+	_btn_trim_ends.name = "TrimEnds"
+	_btn_trim_ends.pressed.connect(_on_btn_trim_ends_pressed)
+	path_box.add_child(_btn_trim_ends)
+	_geometry = _PathGeometryBox.new()
+	_geometry.add_to_group("path_geometry_box")
+	path_box.add_child(_geometry)
+	# la unión inteligente al dibujar (la misma opción está en el panel Pincel)
+	_smart_join = _SmartJoinOptions.new()
+	path_box.add_child(_smart_join)
+	_chk_closed = CheckBox.new()
+	_chk_closed.name = "PathClosed"
+	_chk_closed.text = "Cerrado (con relleno)"
+	_chk_closed.tooltip_text = "Cierra el trazado (relleno) o lo abre."
+	_chk_closed.clip_text = true
+	_chk_closed.focus_mode = Control.FOCUS_NONE
+	_chk_closed.toggled.connect(_on_closed_toggled)
+	path_box.add_child(_chk_closed)
+	# Campo numérico común (arrastrar con el lápiz, escribir, Intro).
+	_spin_stroke_width = NumericField.new("", " px", 0.0, 100.0, 0.5)
+	_spin_stroke_width.adaptive_step = true   # antes no bajaba de 0,5
+	_spin_stroke_width.value = 2.0
+	_spin_stroke_width.custom_minimum_size = Vector2(112, 24)
+	_spin_stroke_width.value_changed.connect(_on_stroke_width_changed)
+	_spin_stroke_width.drag_ended.connect(_on_stroke_width_dropped)
+	_lbl_width = _row(path_box, "Grosor", _spin_stroke_width)
 
+	# 3. Tiradores: cómo se ven en el lienzo
+	var handles_box := _create_card("Tiradores")
 	var handles_row := HBoxContainer.new()
-	handles_row.add_theme_constant_override("separation", 6)
+	handles_row.add_theme_constant_override("separation", TPS.ROW_GAP)
 	handles_box.add_child(handles_row)
-
 	_btn_handle_small = _create_toggle_button("Pequeño", true)
 	_btn_handle_small.pressed.connect(func(): _set_handle_size("small"))
 	handles_row.add_child(_btn_handle_small)
-
 	_btn_handle_medium = _create_toggle_button("Medio", false)
 	_btn_handle_medium.pressed.connect(func(): _set_handle_size("medium"))
 	handles_row.add_child(_btn_handle_medium)
-
 	_btn_handle_large = _create_toggle_button("Grande", false)
 	_btn_handle_large.pressed.connect(func(): _set_handle_size("large"))
 	handles_row.add_child(_btn_handle_large)
-
 	_chk_all_handles = CheckBox.new()
 	_chk_all_handles.text = "Mostrar tiradores siempre"
+	_chk_all_handles.clip_text = true
 	_chk_all_handles.button_pressed = true
 	_chk_all_handles.focus_mode = Control.FOCUS_NONE
 	_chk_all_handles.toggled.connect(_on_all_handles_toggled)
 	handles_box.add_child(_chk_all_handles)
 
-	# 5. Tarjeta: Propiedades Rápidas del Trazo
-	var stroke_card := _create_card("Trazo")
-	root_vbox.add_child(stroke_card)
-	var stroke_box := stroke_card.get_child(0) as VBoxContainer
-
-	var closed_row := HBoxContainer.new()
-	stroke_box.add_child(closed_row)
-
-	_chk_closed = CheckBox.new()
-	_chk_closed.text = "Cerrado (con relleno)"
-	_chk_closed.focus_mode = Control.FOCUS_NONE
-	_chk_closed.toggled.connect(_on_closed_toggled)
-	closed_row.add_child(_chk_closed)
-
-	var stroke_w_row := HBoxContainer.new()
-	stroke_box.add_child(stroke_w_row)
-
-	_lbl_width = Label.new()
-	_lbl_width.text = "Grosor"
-	_lbl_width.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	stroke_w_row.add_child(_lbl_width)
-
-	# Campo numérico común (arrastrar con el lápiz, escribir, Intro).
-	_spin_stroke_width = NumericField.new("", " px", 0.0, 100.0, 0.5)
-	_spin_stroke_width.adaptive_step = true   # antes no bajaba de 0,5
-	_spin_stroke_width.value = 2.0
-	_spin_stroke_width.custom_minimum_size = Vector2(90, 24)
-	_spin_stroke_width.value_changed.connect(_on_stroke_width_changed)
-	stroke_w_row.add_child(_spin_stroke_width)
-
 # ── Helpers de Creación de Widgets ────────────────────────────────────────────
 
 ## Grupo con cabecera (estilo del tema: superficie + borde fino).
-func _create_card(title: String) -> PanelContainer:
+func _create_card(title: String) -> VBoxContainer:
 	var pc := PanelContainer.new()
+	_scroll.get_child(0).get_child(0).add_child(pc)
 	_cards.append(pc)
-
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 6)
+	vb.add_theme_constant_override("separation", TPS.ROW_GAP)
 	pc.add_child(vb)
-
 	var lbl := Label.new()
 	lbl.text = title
 	vb.add_child(lbl)
 	_card_titles.append(lbl)
+	return vb
 
-	return pc
+func _grid(parent: Control) -> GridContainer:
+	var g := GridContainer.new()
+	g.columns = 2
+	g.add_theme_constant_override("h_separation", TPS.ROW_GAP)
+	g.add_theme_constant_override("v_separation", TPS.ROW_GAP)
+	parent.add_child(g)
+	return g
+
+func _row(parent: Control, text: String, field: Control) -> Label:
+	var h := HBoxContainer.new()
+	parent.add_child(h)
+	var l := Label.new()
+	l.text = text
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	l.add_theme_font_size_override("font_size", 11)
+	h.add_child(l)
+	h.add_child(field)
+	return l
 
 func _create_action_button(text: String, tooltip: String, icon_path: String = "") -> Button:
 	var b := Button.new()
 	b.text = text
 	b.tooltip_text = tooltip
-	b.custom_minimum_size = Vector2(0, 28)
+	b.custom_minimum_size = Vector2(0, TPS.ROW_H)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.focus_mode = Control.FOCUS_NONE
 	b.add_theme_font_size_override("font_size", 11)
+	TPS.fit_text(b)
 	if icon_path != "":
 		b.set_meta("tps_icon", icon_path)
 	_actions.append(b)
@@ -360,14 +368,14 @@ func _sync_from_selection() -> void:
 	if is_instance_valid(path) and is_instance_valid(path.curve):
 		var n_pts = path.curve.point_count
 		var n_sel = node_tool.selected_nodes.size() if is_instance_valid(node_tool) else 0
-		_status_label.text = tr("%s: %d puntos (%d seleccionados)") % [path.name, n_pts, n_sel]
+		_status_label.text = tr("%d puntos · %d elegidos") % [n_pts, n_sel]
 
 		if "closed" in path:
-			_chk_closed.button_pressed = path.closed
+			_chk_closed.set_pressed_no_signal(path.closed)
 		if "stroke_width" in path:
 			_spin_stroke_width.value = path.stroke_width
 	else:
-		_status_label.text = "Ningún trazo Bézier seleccionado"
+		_status_label.text = ""
 
 	_syncing = false
 
@@ -399,37 +407,28 @@ func _on_btn_join_line_pressed() -> void:
 		node_tool.join_selected("line")
 		_sync_from_selection()
 
-func _on_btn_close_pressed() -> void:
-	var node_tool := _get_node_tool()
-	if is_instance_valid(node_tool):
-		node_tool.join_or_close_path()
-		_sync_from_selection()
-		return
-	var path := _get_active_path()
-	if is_instance_valid(path) and "closed" in path:
-		path.closed = not path.closed
-		path.queue_redraw()
-		_sync_from_selection()
-
 func _on_btn_split_pressed() -> void:
 	var node_tool := _get_node_tool()
 	if is_instance_valid(node_tool):
 		node_tool.split_curve_at_selected()
 		_sync_from_selection()
 
-func _on_btn_simplify_pressed() -> void:
-	var path := _get_active_path()
+## Trazados de la selección que se pueden recortar (también dentro de grupos).
+func _trim_targets() -> Array:
+	return _geometry._selected() if is_instance_valid(_geometry) else []
+
+func _on_btn_trim_ends_pressed() -> void:
 	var pm := get_node_or_null("/root/PluginManager")
-	if not is_instance_valid(path) or pm == null or pm.api == null:
+	if pm == null or pm.api == null:
 		return
-	var node_tool := _get_node_tool()
-	if is_instance_valid(node_tool):
-		node_tool.selected_nodes.clear()
-	var removed: int = pm.api.simplify_path([path], 1.0)
+	var n: int = pm.api.trim_ends(_trim_targets(), _PathSettings.value("trim_join"))
 	var un := get_node_or_null("/root/UserNotices")
 	if un and un.has_method("show_notice"):
-		un.show_notice("info", tr("Simplificado: %d nodos menos.") % removed if removed > 0 else tr("Este trazado ya no tiene nodos de sobra."))
-	_sync_from_selection()
+		un.show_notice("info", tr("Puntas quitadas: %d.") % n if n > 0 else tr("No hay puntas sueltas entre los trazados seleccionados."))
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSLATION_CHANGED and is_node_ready():
+		_last_hint_key = ""
 
 ## Activa los botones según la selección y explica qué hará cada uno.
 func _process(delta: float) -> void:
@@ -439,12 +438,17 @@ func _process(delta: float) -> void:
 	if _hint_t > 0.0:
 		return
 	_hint_t = 0.15
+	if absf(global_position.y - _last_fit_y) > 1.0 and not PanelFit.is_docked(self):
+		_keep_on_screen()   # su contenedor lo ha movido
 	_refresh_actions()
 
 func _refresh_actions() -> void:
 	if not is_instance_valid(_hint):
 		return
 	var nt := _get_node_tool()
+	var cv := get_tree().get_first_node_in_group("_vectopen_canvas")
+	_chk_trim_join.visible = cv != null and "current_tool" in cv and cv.current_tool is _TrimTool
+	_btn_trim_ends.visible = _trim_targets().size() >= 2
 	var path := _get_active_path()
 	var has_path := is_instance_valid(path) and path.curve != null
 	var n_sel: int = nt.selected_nodes.size() if is_instance_valid(nt) else 0
@@ -453,12 +457,12 @@ func _refresh_actions() -> void:
 	if key == _last_hint_key:
 		return
 	_last_hint_key = key
+	_sync_from_selection()   # el recuento de la cabecera, al elegir nodos
 	_btn_delete.disabled = n_sel == 0
 	_btn_join.disabled = jk == ""
 	_btn_join_line.disabled = jk == "" or jk == "neighbors"
 	_btn_split.disabled = n_sel == 0
-	_btn_close_path.disabled = not has_path
-	_btn_simplify.disabled = not has_path or path.curve.point_count < 3
+	_chk_closed.disabled = not has_path
 	var txt := ""
 	if not has_path:
 		txt = tr("Haz doble clic en un trazado para editar sus nodos.")
@@ -516,24 +520,66 @@ func _on_all_handles_toggled(pressed: bool) -> void:
 		canvas.queue_redraw()
 
 func _on_closed_toggled(pressed: bool) -> void:
-	if _syncing: return
+	if _syncing:
+		return
 	var path := _get_active_path()
-	if is_instance_valid(path):
-		if "closed" in path:
-			path.closed = pressed
-		path.queue_redraw()
-		var canvas = get_tree().get_first_node_in_group("_vectopen_canvas") if get_tree() else null
-		if canvas: canvas.queue_redraw()
+	if not is_instance_valid(path) or not ("closed" in path) or path.closed == pressed:
+		return
+	var nt := _get_node_tool()
+	if is_instance_valid(nt) and nt.edit_path == path:
+		nt.join_or_close_path()   # con su propio deshacer y sus nodos al día
+	else:
+		_commit(path, "closed", path.closed, pressed, "Cerrar / abrir trazado")
+	_sync_from_selection()
+
+## Arrastrar el grosor lo enseña en vivo; al soltar queda UN paso de deshacer
+## (antes ni el grosor ni «Cerrado» se podían deshacer).
+var _width_of: Path2D = null
+var _width_before := 0.0
 
 func _on_stroke_width_changed(val: float) -> void:
-	if _syncing: return
+	if _syncing:
+		return
 	var path := _get_active_path()
+	if not is_instance_valid(path) or not ("stroke_width" in path):
+		return
+	if _spin_stroke_width.get("_is_dragging"):
+		if _width_of != path:
+			_width_of = path
+			_width_before = path.stroke_width
+		path.stroke_width = val
+		_redraw(path)
+	else:
+		_commit(path, "stroke_width", path.stroke_width, val, "Grosor")
+
+func _on_stroke_width_dropped() -> void:
+	var path := _width_of
+	_width_of = null
 	if is_instance_valid(path):
-		if "stroke_width" in path:
-			path.stroke_width = val
-		path.queue_redraw()
-		var canvas = get_tree().get_first_node_in_group("_vectopen_canvas") if get_tree() else null
-		if canvas: canvas.queue_redraw()
+		_commit(path, "stroke_width", _width_before, _spin_stroke_width.value, "Grosor")
+
+func _commit(path: Path2D, prop: String, before: Variant, after: Variant, action: String) -> void:
+	if before == after:
+		return
+	var put := func(v: Variant) -> void:
+		if is_instance_valid(path):
+			path.set(prop, v)
+			_redraw(path)
+			_sync_from_selection()
+	put.call(after)   # el historial solo lo apunta: no lo ejecuta
+	var hm := get_node_or_null("/root/HistoryManager")
+	if hm == null:
+		return
+	hm.register_action(action)
+	hm.add_do(put.bind(after))
+	hm.add_undo(put.bind(before))
+	hm.commit()
+
+func _redraw(path: Path2D) -> void:
+	path.queue_redraw()
+	var canvas = get_tree().get_first_node_in_group("_vectopen_canvas") if is_inside_tree() else null
+	if canvas:
+		canvas.queue_redraw()
 
 # ── Aplicación de Tema ────────────────────────────────────────────────────────
 ## Todo con los colores del tema actual (UX-07): antes el fondo y los textos
@@ -551,6 +597,9 @@ func _apply_theme() -> void:
 	for b in _actions:
 		TPS.style_action(b)
 	TPS.style_text(_lbl_width)
+	if is_instance_valid(_geometry):
+		_geometry.style()
+		_smart_join.style()
 	_style_handle_toggles()
 
 func _style_handle_toggles() -> void:

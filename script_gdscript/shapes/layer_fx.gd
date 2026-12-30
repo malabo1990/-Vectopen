@@ -139,7 +139,8 @@ func refresh(force: bool) -> void:
 ## Piezas de la silueta en espacio de `shape`: [tipo, transform, datos, firma].
 ## tipo 0 = polígonos, 1 = textura (por su alfa), 2 = polilínea, 3 = texto (su
 ## etiqueta), 4 = letras de un texto en curva o de su volumen 3D:
-## [letras, pasos (Transform2D)]. En 3 y 4 la firma es la de las LETRAS: los
+## [letras, pasos (Transform2D)], 5 = pasos de una fusión en un solo objeto
+## (blend_steps_view.gd: se dibuja su propia silueta). En 3 y 4 la firma es la de las LETRAS: los
 ## pasos, su escala y su color no la cambian y la malla se aprovecha.
 ## `sig_only`: para saber si algo cambió (cada fotograma) no hace falta calcular
 ## las letras de los textos en curva ni las de los 60 pasos de un volumen.
@@ -155,18 +156,23 @@ func _collect(n: Node, xf: Transform2D, out: Array, is_root: bool, sig_only := f
 	elif n.has_method("has_shape_fx") and n.has_shape_fx():
 		# efectos de forma (propios o del grupo): la forma RESULTANTE
 		var fpolys: Array = _PathFxL.effective_geometry(n)
-		out.append([0, xf, fpolys, "fx%d%s" % [fpolys.size(), _PathFxL.local_bounds(n)]])
+		out.append([0, xf, fpolys, "fx%d" % hash(fpolys)])
 	elif n is VectorShape:
 		var polys: Array = (n as VectorShape).get_evaluated_geometry()
-		out.append([0, xf, polys, str(polys.size()) + str(polys[0].size() if polys.size() > 0 else 0) + str((n as VectorShape).get_local_bounding_box(polys[0]) if polys.size() > 0 and polys[0].size() > 2 else Rect2()) + str(_half_stroke(n)), _half_stroke(n)])
+		out.append([0, xf, polys, "%d|%.3f" % [hash(polys), _half_stroke(n)], _half_stroke(n)])
+	elif n.has_method("step_node"):   # muchos pasos de una Fusión en un objeto
+		if n.step_count() > 0:
+			out.append([5, xf, n, "bv%d" % n.data()["stamp"], 0.0])
 	elif n is Path2D and n.has_method("get_evaluated_geometry"):
 		# trazados (antes no entraban en la silueta de la sombra del grupo)
 		var ppolys: Array = n.get_evaluated_geometry()
 		if bool(n.get("closed")):
-			out.append([0, xf, ppolys, "p%d%s%.2f" % [ppolys.size(), str(ppolys[0].size()) if ppolys.size() > 0 else "", _half_stroke(n)], _half_stroke(n)])
+			# (la firma llevaba solo cuántos puntos hay: dos trazados distintos con
+			# los mismos puntos compartían el contorno del primero, 2026-12-30)
+			out.append([0, xf, ppolys, "p%d|%.2f" % [hash(ppolys), _half_stroke(n)], _half_stroke(n)])
 		else:
 			for pl in ppolys:
-				out.append([2, xf, [pl, maxf(float(n.get("stroke_width")), 1.0)], "pl%d" % (pl as PackedVector2Array).size()])
+				out.append([2, xf, [pl, maxf(float(n.get("stroke_width")), 1.0)], "pl%d|%s" % [hash(pl), n.get("stroke_width")]])
 	elif n is Line2D and n.has_meta(&"_vol_tint"):   # volumen 3D: letras de cada paso
 		var vsig := "v%d" % hash([n.get_meta(&"_vol_tint"), (n as Line2D).points, (n as Line2D).width])
 		if sig_only:
@@ -193,9 +199,9 @@ func _collect(n: Node, xf: Transform2D, out: Array, is_root: bool, sig_only := f
 		var ln := n as Line2D
 		if _BrushRL.has_fx(ln):
 			for ax in _BrushRL.fx_axes(ln):
-				out.append([2, xf, [ax, ln.width], "fx%d%s%f" % [(ax as PackedVector2Array).size(), ax[0], ln.width]])
+				out.append([2, xf, [ax, ln.width], "fx%d|%f" % [hash(ax), ln.width]])
 		else:
-			out.append([2, xf, [ln.points, ln.width], "%d%s%f" % [ln.points.size(), ln.points[0], ln.width]])
+			out.append([2, xf, [ln.points, ln.width], "%d|%f" % [hash(ln.points), ln.width]])
 	elif n is Node2D and _TextShapeL.has_shape(n):
 		# texto con efectos de forma: sus letras deformadas (espacio del texto)
 		var tf = n.get_node_or_null("TextFx")
@@ -240,7 +246,7 @@ func _rebuild(fx: Array, parts: Array) -> void:
 	var parent_ci := shape.get_canvas_item()
 	_meshes = []
 	for p in parts:   # mallas de las letras antes de medir la caja
-		if int(p[0]) >= 3:
+		if int(p[0]) in [3, 4]:
 			_meshes.append(_band_mesh(p))
 	var box := _bounds(parts)
 	for i in fx.size():
@@ -292,7 +298,9 @@ func _rebuild(fx: Array, parts: Array) -> void:
 			var it := RenderingServer.canvas_item_create()
 			RenderingServer.canvas_item_set_parent(it, root)
 			RenderingServer.canvas_item_set_transform(it, p[1])
-			if int(p[0]) >= 3:
+			if int(p[0]) == 5:
+				_meshes.append(p[2].silhouette(it, spread / maxf((p[1] as Transform2D).get_scale().x, 0.0001), ink))
+			elif int(p[0]) >= 3:
 				RenderingServer.canvas_item_set_material(it, _grow_mats[i].get_rid())
 				_draw_letters(it, p, spread)
 			else:
@@ -578,6 +586,9 @@ func _bounds(parts: Array) -> Rect2:
 			2:
 				for q in p[2][0]:
 					pts.append(xf * q)
+			5:
+				var vb: Rect2 = xf * (p[2].data()["rect"] as Rect2)
+				pts.append_array([vb.position, vb.end])
 			4:
 				var lb: Rect2 = _band_mesh(p)[1]
 				for st: Transform2D in p[2][1]:

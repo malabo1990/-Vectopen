@@ -342,6 +342,7 @@ func _build() -> void:
 		b.add_theme_font_size_override("font_size", 11)
 		var id := String(it[0])
 		b.pressed.connect(func() -> void: _action(id))
+		TPS.fit_text(b)
 		row.add_child(b)
 		_actions.append(b)
 
@@ -452,6 +453,8 @@ func _summary(g: Node2D) -> String:
 	for c in g.get_children():
 		if c.has_meta(&"_vol_tint"):
 			n += (c.get_meta(&"_vol_tint")["steps"] as Array).size()
+		elif c.has_method("step_count"):
+			n += c.step_count()
 		elif c.has_meta(BlendScript.STEP_META) and not c.has_meta(&"_blend_shadow"):
 			n += 1
 	var guide := tr(" · con guía") if BlendScript.spine_of(g) != null else ""

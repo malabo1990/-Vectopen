@@ -702,6 +702,10 @@ func release_tool_panels(target_parent: Node) -> void:
 	if is_instance_valid(sec_tool):
 		sec_tool.release_all(target_parent)
 
+## Ayuda del «+» de cada sección: frase entera, porque el género cambia en cada
+## idioma («Nuevo» + «exportar» salía mal hasta en español).
+const ADD_TIPS := {"FILL": "Nuevo relleno", "STROKE": "Nuevo trazo", "EFFECTS": "Nuevo efecto", "EXPORT": "Nueva exportación"}
+
 func _create_section_header(title: String, on_add: Callable = Callable()) -> Control:
 	var hbox := HBoxContainer.new()
 	hbox.add_theme_constant_override("separation", 4)
@@ -717,7 +721,7 @@ func _create_section_header(title: String, on_add: Callable = Callable()) -> Con
 	hbox.add_child(lbl)
 
 	if on_add.is_valid():
-		var btn_add := _create_chip_button("+", "%s %s" % [tr("New"), tr(title).to_lower()], Vector2(20, 20))
+		var btn_add := _create_chip_button("+", tr(String(ADD_TIPS.get(title, "New"))), Vector2(20, 20))
 		btn_add.pressed.connect(on_add)
 		hbox.add_child(btn_add)
 
@@ -1009,7 +1013,7 @@ func _fold(title: String, inner: Control) -> Control:
 
 ## Títulos de sección como Figma: en tipo frase («Relleno», no «RELLENO»).
 static func _sentence(t: String) -> String:
-	if t == t.to_upper() and t.length() > 1:
+	if t == t.to_upper() and t.length() > 1 and not preload("res://script_gdscript/ui/components/tool_panel_style.gd")._keeps_caps(t):
 		var low := t.to_lower()
 		return low.substr(0, 1).to_upper() + low.substr(1)
 	return t
@@ -1793,7 +1797,7 @@ func _build_3d_model_section() -> void:
 	row_views.add_theme_constant_override("v_separation", 3)
 	sec_3d_model.add_child(row_views)
 	for v in [["Frente", "front", "1"], ["Derecha", "right", "3"], ["Arriba", "top", "7"], ["Iso", "iso", "9"]]:
-		var vb := _create_chip_button(v[0], "Vista %s (tecla %s; Ctrl = opuesta)" % [v[0].to_lower(), v[2]], Vector2(0, 22))
+		var vb := _create_chip_button(v[0], tr("Vista: %s (tecla %s; Ctrl = opuesta)") % [tr(String(v[0])), v[2]], Vector2(0, 22))
 		vb.pressed.connect(_on_3d_view.bind(v[1]))
 		row_views.add_child(vb)
 	btn_3d_ortho = _create_chip_button("Orto", "Perspectiva / ortográfica (tecla 5)", Vector2(0, 22))

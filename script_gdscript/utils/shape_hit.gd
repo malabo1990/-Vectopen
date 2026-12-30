@@ -95,20 +95,39 @@ static func path_hit(path: Path2D, gpos: Vector2, tol: float) -> bool:
 	if path.has_method("has_gradient_fill") and closed and path.has_gradient_fill():
 		fill_on = true
 	if fill_on:
-		for poly in VP.fill_polygons(pts):
-			if Geometry2D.is_point_in_polygon(q, poly):
-				return true
+		var rings: Array = path.hit_rings() if path.has_method("hit_rings") else []
+		if rings.is_empty():
+			for poly in VP.fill_polygons(pts):
+				if Geometry2D.is_point_in_polygon(q, poly):
+					return true
+		elif _in_evenodd(q, pts, rings, path.sub_rects(), int(path.get("fill_rule")) == 1):
+			return true
 	var sw := float(path.get("stroke_width")) if "stroke_width" in path else 0.0
 	var stroke_on := sw > 0.0 and (not ("stroke_color" in path) or (path.get("stroke_color") as Color).a > 0.01)
 	var reach := (sw * 0.5 if stroke_on else 0.0) + tl
 	# Las subrutas (agujeros) también tienen línea.
 	if dist_to_polyline(q, pts, closed) <= reach:
 		return true
-	if "subpaths" in path:
-		for c in path.get("subpaths"):
-			if c and (c as Curve2D).point_count >= 2 and dist_to_polyline(q, VP.closed_points(c), true) <= reach:
+	if path.has_method("hit_rings"):
+		var parts: Array = path.hit_rings()
+		var rects: Array = path.sub_rects()
+		for i in parts.size():
+			if (rects[i] as Rect2).grow(reach).has_point(q) and dist_to_polyline(q, parts[i], closed) <= reach:
 				return true
 	return false
+
+## ¿`q` cae en el relleno par-impar (fuera de los agujeros)?
+## `sum`: regla «no cero» (basta con caer en una parte).
+static func _in_evenodd(q: Vector2, main: PackedVector2Array, rings: Array, rects: Array, sum := false) -> bool:
+	var inside := Geometry2D.is_point_in_polygon(q, main)
+	if sum and inside:
+		return true
+	for i in rings.size():
+		if (rects[i] as Rect2).has_point(q) and Geometry2D.is_point_in_polygon(q, rings[i]):
+			if sum:
+				return true
+			inside = not inside
+	return inside
 
 ## Figura SIN relleno (rectángulo, elipse, polígono…): solo su borde.
 static func outline_hit(node: Node2D, gpos: Vector2, tol: float) -> bool:
@@ -186,6 +205,20 @@ static func rect_hit(node: Node2D, r: Rect2, tol: float = 0.0) -> bool:
 		var rp := _rect_local(path, r.grow(sw * 0.5 * sc + tol))
 		if polyline_touches(pts, closed, rp):
 			return true
+		var rings: Array = path.hit_rings() if path.has_method("hit_rings") else []
+		if not rings.is_empty():
+			var rr := Rect2(rp[0], Vector2.ZERO)
+			for c in rp:
+				rr = rr.expand(c)
+			var rects: Array = path.sub_rects()
+			for i in rings.size():
+				if rr.intersects(rects[i], true) and polyline_touches(rings[i], closed, rp):
+					return true
+			if closed and has_visible_fill(path):
+				for c in rp:
+					if _in_evenodd(c, pts, rings, rects, int(path.get("fill_rule")) == 1):
+						return true
+			return false
 		if closed and has_visible_fill(path):
 			for poly in VP.fill_polygons(pts):
 				for c in rp:

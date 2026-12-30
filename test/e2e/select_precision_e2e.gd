@@ -127,6 +127,7 @@ func _run() -> void:
 	check("recuadro del trazo fino ajustado (≤ trazo + su grosor)", r.size.x <= pts_r.size.x + 1.5 and r.size.y <= pts_r.size.y + 1.5, "%s vs %s" % [r.size, pts_r.size])
 	sm.select(l)
 	await frames(6)
+	root.get_node("PerformanceManager").set_idle_render(false)   # en reposo no llega ningún dibujo
 	await RenderingServer.frame_post_draw
 	root.get_texture().get_image().save_png(OUT.path_join("trazo_fino_zoom20.png"))
 	sm.clear()

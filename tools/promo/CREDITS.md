@@ -63,3 +63,23 @@ bash tools/promo/rec_032.sh 91 vinyl      # una vez por escena (hasta 4 a la vez
 python3 tools/promo/music_032.py ~/.cache/vectopen_promo032/music.wav
 python3 tools/promo/make_promo_032.py en salida.mp4   # o es; --stills 1,5 para revisar
 ```
+
+## Vídeo de la 0.3.3 (120 s, 1080p60, es y en)
+
+Cada título lo dibuja la propia función nueva (la palabra «REPITE» se repite,
+«SUAVIZA» se alisa…). Escenas de `test/e2e/promo_033_e2e.gd`, grabadas en 4K
+dentro de la app; rótulos y montaje, en `make_promo_033.py`. Música original
+sintetizada en `music_033.py` (sin muestras de terceros).
+
+```bash
+tools/promo/rec_033.sh 91 <escena> [es|en]        # STEP=n: solo uno de cada n fotogramas
+python3 tools/promo/music_033.py ~/.cache/vectopen_promo033/music.wav
+python3 tools/promo/make_promo_033.py es salida.mp4   # --stills 1,5.5 para revisar
+```
+
+| Recurso | Autor | Licencia |
+|---|---|---|
+| Foto del sillón («Armchair», MET DP227250) | The Metropolitan Museum of Art, por Wikimedia Commons | CC0 |
+| Foto del busto («Marble bust of a youth», MET DP333734) | The Metropolitan Museum of Art, por Wikimedia Commons | CC0 |
+| Persona 3D (GNM Body) | Google | Apache 2.0 |
+| Tipografías Inter, Anton, Bebas Neue, Oswald y Playfair Display | sus autores | SIL Open Font License 1.1 |

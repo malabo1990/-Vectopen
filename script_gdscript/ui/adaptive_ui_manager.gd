@@ -48,7 +48,7 @@ const EDGE_GAP := 10.0
 
 # Paneles flotantes de herramienta (hijos de Herramientas) que en Modern se
 # acoplan al DockedInspector en lugar de flotar junto al lienzo.
-const TOOL_PANEL_NAMES := ["polygon", "text", "Selector", "bezier", "brush", "light", "blend", "layout", "table", "model3d", "mesh", "cad", "artboard"]
+const TOOL_PANEL_NAMES := ["polygon", "text", "Selector", "bezier", "brush", "light", "blend", "repeat", "layout", "table", "model3d", "mesh", "smartfill", "cad", "artboard"]
 
 # Elementos existentes de main.tscn a armonizar
 @export var barra_visual_panel: Control
@@ -1363,7 +1363,7 @@ func _update_toolbar_subpanels_direction(is_pro: bool, is_modern: bool = false) 
 			bez.offset_left = -325.0
 			bez.offset_right = -15.0
 
-	for pname in ["brush", "light", "blend", "layout", "table", "model3d", "mesh", "cad", "artboard"]:
+	for pname in ["brush", "light", "blend", "repeat", "layout", "table", "model3d", "mesh", "smartfill", "cad", "artboard"]:
 		var bru = tools.get_node_or_null(pname) as Control
 		if is_instance_valid(bru):
 			bru.z_index = 100
@@ -1377,7 +1377,7 @@ func _update_toolbar_subpanels_direction(is_pro: bool, is_modern: bool = false) 
 	# Ajuste final con la geometría REAL: cada subpanel queda a EDGE_GAP del
 	# borde exterior del panel de capas (antes: polígonos pegado, texto a 4
 	# px, selector a 27…), también cada vez que se abre.
-	for sub_name in ["polygon", "text", "Selector", "bezier", "brush", "light", "blend", "layout", "table", "model3d", "mesh", "cad", "artboard"]:
+	for sub_name in ["polygon", "text", "Selector", "bezier", "brush", "light", "blend", "repeat", "layout", "table", "model3d", "mesh", "smartfill", "cad", "artboard"]:
 		var sp = tools.get_node_or_null(sub_name) as Control
 		if is_instance_valid(sp):
 			_hook_tool_panel_exclusivity(sp)
@@ -1437,8 +1437,13 @@ func _align_subpanel(sp: Control) -> void:
 		var rv := windows_regla.get_node_or_null("regla vertical") as Control
 		if rv and rv.is_visible_in_tree():
 			ruler_w = rv.get_global_rect().size.x
-	var dock_right := layout_node.get_global_rect().end.x
+	# en Smart (árabe) layout_node no mide lo que su panel: manda el más ancho
+	var dock_right := maxf(layout_node.get_global_rect().end.x, fr.end.x)
 	var delta: float = (dock_right + ruler_w + EDGE_GAP - r.position.x) if docked_left else (fr.position.x - EDGE_GAP - r.end.x)
+	if docked_left and sp.name == &"repeat":
+		delta = _clear_of_selection(r, delta)
+	if sp.is_layout_rtl():   # árabe: Godot refleja los márgenes y el panel se iba fuera de la pantalla
+		delta = -delta
 	if absf(delta) > 0.5:
 		sp.offset_left += delta
 		sp.offset_right += delta
@@ -1462,6 +1467,24 @@ func _align_subpanel(sp: Control) -> void:
 	if absf(dy) > 0.5:
 		sp.offset_top += dy
 		sp.offset_bottom += dy
+
+## Pro: un panel que se abre SOLO al seleccionar no debe tapar lo seleccionado.
+## Si junto a Capas lo tapa, va al borde derecho del lienzo (si ahí no lo tapa).
+func _clear_of_selection(r: Rect2, delta: float) -> float:
+	var ic := get_node_or_null("/root/InspectorCore")
+	var sel: Array = ic.selection() if ic else []
+	var mt = ic._mt if ic else null
+	if sel.size() != 1 or not is_instance_valid(sel[0]) or mt == null:
+		return delta
+	var box: Rect2 = (sel[0] as Node2D).get_viewport().get_canvas_transform() * (mt._global_rect(sel[0]) as Rect2)
+	box = box.grow(30.0)
+	var edge := get_viewport().get_visible_rect().size.x
+	if is_instance_valid(pro_studio) and pro_studio.is_visible_in_tree():
+		edge = pro_studio.get_global_rect().position.x
+	var right: float = edge - EDGE_GAP - r.end.x
+	var here := Rect2(r.position + Vector2(delta, 0), r.size)
+	var there := Rect2(r.position + Vector2(right, 0), r.size)
+	return right if here.position.x < box.end.x and here.end.x > box.position.x and there.position.x >= box.end.x else delta
 
 ## Acoplado en el inspector (Modern/Pro): lo coloca su contenedor, no se mueve.
 func _is_docked_tool_panel(sp: Control) -> bool:
@@ -1642,6 +1665,25 @@ func _ensure_cad_panel_and_button() -> void:
 		_hook_tool_panel_exclusivity(cp)
 		if not cp.visibility_changed.is_connected(_align_subpanel):
 			cp.visibility_changed.connect(_align_subpanel.bind(cp))
+	# 0.3.3: Repetir (se abre al seleccionar una repetición) y Relleno
+	# inteligente (con su herramienta)
+	for it in [["repeat", "panel_repeat"], ["smartfill", "panel_smart_fill"]]:
+		var rp := _get_tool_panel(it[0])
+		if rp == null:
+			rp = load("res://script_gdscript/ui/%s.gd" % it[1]).new()
+			rp.name = it[0]
+			rp.visible = false
+			rp.z_index = 100
+			rp.offset_left = -325.0
+			rp.offset_top = 21.0
+			rp.offset_right = -15.0
+			rp.offset_bottom = 420.0
+			tools.add_child(rp)
+			_tool_panels[it[0]] = rp
+		if is_instance_valid(rp):
+			_hook_tool_panel_exclusivity(rp)
+			if not rp.visibility_changed.is_connected(_align_subpanel):
+				rp.visibility_changed.connect(_align_subpanel.bind(rp))
 	# Panel dedicado para el botón Artboard (Mesa de trabajo + Diseño Responsivo)
 	var ap := _get_tool_panel("artboard")
 	if ap == null:

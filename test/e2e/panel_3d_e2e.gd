@@ -46,11 +46,11 @@ func btn(panel: Node, name: String) -> Button:
 ## y el clic real caía en otro sitio).
 func reveal(c: Control) -> void:
 	var p: Node = c.get_parent()
-	while p and not (p is ScrollContainer):
+	while p:      # todos: la barra propia del panel y la del inspector
+		if p is ScrollContainer:
+			(p as ScrollContainer).ensure_control_visible(c)
 		p = p.get_parent()
-	if p:
-		(p as ScrollContainer).ensure_control_visible(c)
-		await K.frames(3)
+	await K.frames(3)
 
 func press(b: Button) -> void:
 	if b and b.is_visible_in_tree():

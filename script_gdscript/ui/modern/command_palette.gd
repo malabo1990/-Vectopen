@@ -52,6 +52,7 @@ func _register_default_commands() -> void:
 		{"id": "tool_bezier", "name": "Bézier Tool", "shortcut": "D", "category": "Tools", "action": func(): _switch_tool("bezier")},
 		{"id": "tool_paragraph", "name": "Paragraph Text Tool", "shortcut": "P", "category": "Tools", "action": func(): _switch_tool("paragraph")},
 		{"id": "tool_text", "name": "Text Tool", "shortcut": "T", "category": "Tools", "action": func(): _switch_tool("text")},
+		{"id": "tool_smartfill", "name": "Relleno inteligente", "shortcut": "K", "category": "Tools", "action": func(): _switch_tool("smartfill")},
 		{"id": "align_left", "name": "Align Left", "shortcut": "", "category": "Align", "action": func(): _align("left")},
 		{"id": "align_center_h", "name": "Align Center Horizontal", "shortcut": "", "category": "Align", "action": func(): _align("center_h")},
 		{"id": "align_right", "name": "Align Right", "shortcut": "", "category": "Align", "action": func(): _align("right")},

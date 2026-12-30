@@ -39,6 +39,7 @@ func _screen_rect(n: Node2D) -> Rect2i:
 func _shot(n: Node2D) -> Image:
 	await K.frames(6)
 	await create_timer(0.7).timeout   # horneado de sombras/desenfoques
+	root.get_node("PerformanceManager").set_idle_render(false)   # en reposo no llega ningún dibujo
 	await RenderingServer.frame_post_draw
 	return root.get_texture().get_image().get_region(_screen_rect(n))
 

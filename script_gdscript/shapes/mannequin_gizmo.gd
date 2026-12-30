@@ -57,7 +57,7 @@ func _fig() -> Node3D:
 	return model._current_imported_scene as Node3D if is_instance_valid(model._current_imported_scene) else null
 
 func _human() -> bool:
-	return String(model.mannequin.get("style", "wood")) == "human"
+	return M.has_bones(model.mannequin)
 
 func _skeleton() -> Skeleton3D:
 	var f := _fig()

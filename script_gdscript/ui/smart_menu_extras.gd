@@ -30,7 +30,18 @@ const _ITEMS := [
 	["EditAttachedText", "edit_attached_text", "Editar texto"],
 	["ReleaseBlend", "release_blend", "Quitar fusión (conserva los originales)"],
 	["ExpandBlend", "expand_blend", "Expandir fusión"],
+	["MakeRepeat", "make_repeat", "Repetir"],
+	["ReleaseRepeat", "release_repeat", "Quitar repetición (conserva el original)"],
+	["ExpandRepeat", "expand_repeat", "Expandir repetición"],
+	["ArtPanel", "art_panel", "Arte procedural…"],
+	["ArtRandom", "art_random", "Otra semilla al azar"],
+	["ExpandArt", "expand_art", "Convertir en trazados"],
+	["ArtToImage", "art_to_image", "Convertir en imagen"],
 	["OutlineStroke", "outline_stroke", "Contornear trazo"],
+	["OffsetPath", "offset_path", "Desplazar trazado…"],
+	["SmoothPath", "smooth_options", "Suavizar trazado…"],
+	["TrimPaths", "trim_paths", "Recortar trazados"],
+	["SmartFill", "smart_fill", "Relleno inteligente"],
 	["ExpandShapeFx", "expand_shape_fx", "Expandir efectos de forma"],
 	["Recolor", "recolor", "Recolorear ilustración…"],
 	["To3D", "to_3d", "Convertir en 3D"],
@@ -95,6 +106,14 @@ func _applies(action: String) -> bool:
 		return ContextMenuActions.is_layout_selected(_menu)
 	if action == "make_blend":
 		return not ContextMenuActions.blend_parts(_menu).is_empty()
+	if action == "make_repeat":
+		return not ContextMenuActions.repeat_parts(_menu).is_empty() and not ContextMenuActions.is_repeat_selected(_menu)
+	if action in ["expand_repeat", "release_repeat"]:
+		return ContextMenuActions.is_repeat_selected(_menu)
+	if action == "art_panel":
+		return ContextMenuActions.can_art(_menu)
+	if action in ["art_random", "expand_art", "art_to_image"]:
+		return ContextMenuActions.art_selected(_menu) != null
 	if action == "make_blend_3d":
 		return ContextMenuActions.can_make_blend_3d(_menu)
 	if action == "text_in_shape":
@@ -121,6 +140,10 @@ func _applies(action: String) -> bool:
 		return ContextMenuActions.can_to_3d(_menu)
 	if action == "outline_stroke":
 		return ContextMenuActions.can_outline_stroke(_menu)
+	if action in ["offset_path", "trim_paths", "smart_fill"]:
+		return ContextMenuActions.can_edit_paths(_menu)
+	if action == "smooth_options":
+		return ContextMenuActions.can_smooth(_menu)
 	if action == "expand_shape_fx":
 		return ContextMenuActions.has_shape_fx(_menu)
 	if action == "make_symbol":

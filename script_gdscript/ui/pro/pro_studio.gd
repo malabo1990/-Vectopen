@@ -309,6 +309,7 @@ func _build_ui() -> void:
 	# PATRONES (pattern_panel.gd), pestaña al lado de Efectos
 	var pat := load("res://script_gdscript/ui/panels/patterns/pattern_panel.gd").new() as Control
 	pat.name = "SecPatterns"
+	pat.custom_minimum_size.x = 0.0   # 300 px es para la ventana: aquí manda la columna
 	pat.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_pages_b = [_sec_transform, _sec_typography, _sec_effects, pat]
 	var grp_b := _tab_group(TAB_TITLES["b"], _pages_b, _tabs_b, _tab_b, _select_tab_b, "b")

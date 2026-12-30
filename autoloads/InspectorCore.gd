@@ -5,6 +5,7 @@
 extends Node
 const StrokeProfile = preload("res://script_gdscript/shapes/stroke_profile.gd")
 const BrushFill = preload("res://script_gdscript/shapes/brush_fill.gd")
+const _Compound = preload("res://script_gdscript/utils/compound_path.gd")
 const TextRuns = preload("res://script_gdscript/text/text_runs.gd")
 const TextCore = preload("res://script_gdscript/text/text_core.gd")
 
@@ -42,6 +43,8 @@ const _Symbols = preload("res://script_gdscript/shapes/symbols.gd")
 const _GlobalColors = preload("res://script_gdscript/shapes/global_colors.gd")
 const _TableProps = preload("res://script_gdscript/shapes/table_props.gd")
 const _BlendRef = preload("res://script_gdscript/shapes/blend.gd")
+const _RepeatRef = preload("res://script_gdscript/shapes/repeat.gd")
+const _ArtRef = preload("res://script_gdscript/shapes/art_object.gd")
 const _AutoLayoutRef = preload("res://script_gdscript/shapes/auto_layout.gd")
 const _BlendModes = preload("res://script_gdscript/shapes/blend_modes.gd")
 
@@ -82,6 +85,7 @@ const PROPS := [
 	"table_header", "table_zebra", "table_font_size", "table_row_h", "table_border",
 	"table_align", "table_header_bg", "table_header_fg", "table_cell_bg", "table_zebra_bg",
 	"table_text_color", "table_border_color",
+	"repeat_mode", "repeat_cols", "repeat_rows", "repeat_gap_x", "repeat_gap_y", "repeat_shift", "repeat_flip_cols", "repeat_flip_rows", "repeat_count", "repeat_radius", "repeat_sweep", "repeat_rings", "repeat_ring_gap", "repeat_orient", "repeat_axes", "repeat_axis_angle", "repeat_axis_gap", "repeat_path_mode", "repeat_spacing", "repeat_offset", "repeat_corners", "repeat_area_w", "repeat_area_h", "repeat_min_gap", "repeat_seed", "repeat_end_scale", "repeat_end_rotation", "repeat_end_opacity", "repeat_jitter_pos", "repeat_jitter_rot", "repeat_jitter_scale",
 	"blend_steps", "blend_step_mode", "blend_spacing", "blend_orient", "blend_rot_scale", "blend_ease", "blend_bend", "blend_mid_scale", "blend_color_space",
 	# 3D falso (fusión de 1 objeto): sin estar aquí, el panel Fusión no
 	# aplicaba desplazamiento, escala/giro final, colores ni sombra (2026-12-13)
@@ -343,6 +347,10 @@ func _read(shape, prop):
 		return _TableProps.read(shape, String(prop))
 	if _BlendRef.handles(String(prop)):
 		return _BlendRef.read_prop(shape, String(prop))
+	if _RepeatRef.handles(String(prop)):
+		return _RepeatRef.read_prop(shape, String(prop))
+	if _ArtRef.handles(String(prop)):
+		return _ArtRef.read_prop(shape, String(prop))
 	if _AutoLayoutRef.handles(String(prop)):
 		return _AutoLayoutRef.read_prop(shape, String(prop))
 	if prop in ["pattern_start_piece", "pattern_corner_piece", "pattern_end_piece"]:
@@ -792,7 +800,7 @@ func _read_fill_paint(shape, line_body: bool = false) -> Variant:
 	# pincel: «relleno» = su relleno propio; el cuerpo es el TRAZO
 	if shape is Line2D and not line_body:
 		return {"type": "solid", "color": BrushFill.color_of(shape)}
-	if shape is VectorShape and shape.has_gradient_fill():
+	if _has_shape_gradient(shape):
 		var g: Gradient = shape.fill_gradient
 		var stops: Array = []
 		for i in g.get_point_count():
@@ -1343,7 +1351,7 @@ func _paint_owner(s) -> Node:
 
 func _has_shape_gradient(s) -> bool:
 	var o = _paint_owner(s)
-	return o is VectorShape and o.has_gradient_fill()
+	return (o is VectorShape or o is VectorPath) and o.has_gradient_fill()
 
 func apply(prop: String, value) -> void:
 	if prop == "fill_color" and value is Color:
@@ -1637,7 +1645,7 @@ func _geom_state(s) -> Variant:
 				st["doc"] = s.get_doc_vertices().duplicate()
 			return st
 	if s is Path2D and s.curve:
-		return {"curve": (s.curve as Curve2D).duplicate()}
+		return {"curve": (s.curve as Curve2D).duplicate(), "subs": _Compound.data(s)}
 	if s is Sprite2D:
 		return {"scale": (s as Sprite2D).scale}
 	if s is Node2D and String(s.get_meta("shape_type", "")) == "group":
@@ -1666,6 +1674,7 @@ func _set_geom_state(s, st) -> void:
 		cv.clear_points()
 		for i in src.point_count:
 			cv.add_point(src.get_point_position(i), src.get_point_in(i), src.get_point_out(i))
+		_Compound.set_data(s, st.get("subs", []))
 	elif st.has("scale"):
 		s.scale = st["scale"]
 	elif st.has("parts") and _mt:
@@ -1740,6 +1749,12 @@ func _write_prop(shape, prop, value) -> void:
 	if _BlendRef.handles(String(prop)):
 		_BlendRef.write_prop(shape, String(prop), value)
 		return
+	if _RepeatRef.handles(String(prop)):
+		_RepeatRef.write_prop(shape, String(prop), value)
+		return
+	if _ArtRef.handles(String(prop)):
+		_ArtRef.write_prop(shape, String(prop), value)
+		return
 	if _AutoLayoutRef.handles(String(prop)):
 		_AutoLayoutRef.write_prop(shape, String(prop), value)
 		return
@@ -1792,7 +1807,7 @@ func _write_prop(shape, prop, value) -> void:
 				_write_text_color(shape, "font_color", value)
 			else:
 				# Elegir un color plano quita el degradado.
-				if shape is VectorShape and shape.has_gradient_fill():
+				if _has_shape_gradient(shape):
 					shape.clear_fill_gradient()
 				if "fill_color" in shape: shape.fill_color = value
 				elif shape is Polygon2D: shape.color = value
@@ -2382,7 +2397,7 @@ func _write_fill_paint(shape, value, line_body: bool = false) -> void:
 				_write_text_fill_grad(shape, null)
 			_write_text_color(shape, "font_color", c)
 			return
-		if shape is VectorShape and shape.has_gradient_fill():
+		if _has_shape_gradient(shape):
 			shape.clear_fill_gradient()
 		elif shape is Line2D and shape.gradient is Gradient:
 			shape.gradient = null
@@ -2419,7 +2434,7 @@ func _write_fill_paint(shape, value, line_body: bool = false) -> void:
 		if offsets.size() >= 2:
 			g.offsets = PackedFloat32Array(offsets)
 			g.colors = PackedColorArray(colors)
-	if shape is VectorShape:
+	if shape is VectorShape or shape is VectorPath:
 		if kind == "radial":
 			shape.fill_gradient_type = 1
 		elif kind in ["conic", "angular", "sweep"]:
@@ -3008,9 +3023,11 @@ func _write_extent(shape, prop: String, v: float) -> void:
 		var cv: Curve2D = shape.curve
 		if cv.point_count == 0:
 			return
-		var lbs := _local_bounds(cv.get_baked_points()).size
+		var full: Rect2 = _Compound.merge_rect(shape, _local_bounds(cv.get_baked_points()))   # con todas las partes
+		var lbs := full.size
 		var f := _extent_factor(lbs, prop, v - _stroke_extra(shape, lbs, prop))
-		var c := _local_bounds(cv.get_baked_points()).get_center()
+		var c := full.get_center()
+		_Compound.scale(shape, f, c)
 		for i in cv.point_count:
 			cv.set_point_position(i, c + (cv.get_point_position(i) - c) * f)
 			cv.set_point_in(i, cv.get_point_in(i) * f)

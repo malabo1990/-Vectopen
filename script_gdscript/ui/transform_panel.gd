@@ -127,7 +127,8 @@ class _ZoomStep:
 		var dec := base
 		if absf(v) > 0.0 and absf(v) < 1.0:
 			dec = maxi(base, clampi(int(-floor(log(absf(v)) / log(10.0))) + 2, 2, 4))
-		return (("%." + str(dec) + "f") % v).rstrip("0").rstrip(".")
+		var t := ("%." + str(dec) + "f") % v
+		return t.rstrip("0").rstrip(".") if t.contains(".") else t   # 40,5 sin decimales no es «4»
 
 class Field extends PanelContainer:
 	signal value_changed(v: float)

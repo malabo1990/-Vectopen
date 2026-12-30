@@ -189,8 +189,10 @@ static func _fit_width(panel: Control) -> void:
 				var l := c as Label
 				if l.tooltip_text == "":
 					l.tooltip_text = l.text
-				l.clip_text = true
-				l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+				# las que saltan de línea ya caben: recortadas se quedan en 1 px de alto
+				if l.autowrap_mode == TextServer.AUTOWRAP_OFF:
+					l.clip_text = true
+					l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 				l.custom_minimum_size.x = minf(l.custom_minimum_size.x, 70.0)
 				l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				l.mouse_filter = Control.MOUSE_FILTER_PASS

@@ -772,6 +772,7 @@ func _input(event: InputEvent) -> void:
 	if gui != null and gui.has_method("is_modern_mode") and gui.is_modern_mode():
 		if target_node and target_node.visible:
 			target_node.visible = false
+		_select_under_mouse()
 		var mcm := _ensure_modern_context_menu()
 		if mcm:
 			mcm.popup_at(get_global_mouse_position())
@@ -783,6 +784,7 @@ func _input(event: InputEvent) -> void:
 			target_node.visible = false
 		if is_instance_valid(_modern_context_menu) and _modern_context_menu.visible:
 			_modern_context_menu.visible = false
+		_select_under_mouse()
 		var pcm := _ensure_pro_context_menu()
 		pcm.popup_at(get_global_mouse_position())
 		return
@@ -808,6 +810,14 @@ func _input(event: InputEvent) -> void:
 const _QuickAccess = preload("res://script_gdscript/ui/quick_access/quick_access.gd")
 const _QuickCard = preload("res://script_gdscript/ui/quick_access/quick_access_card.gd")
 var _quick_card: Control
+
+## Modern y Pro: el clic derecho sobre un objeto sin seleccionar lo selecciona
+## (como en Smart); antes el menú salía con todo apagado.
+func _select_under_mouse() -> void:
+	var canvas := get_tree().get_first_node_in_group("_vectopen_canvas") as Node2D
+	var mt = ContextMenuActions.move_tool(self)
+	if canvas and mt and int(mt.get("current_key_mode")) == 0 and not bool(mt.get("is_dragging_shape")) and not bool(mt.get("is_marquee")):
+		_QuickAccess.resolve(canvas, canvas.get_global_mouse_position())
 
 ## Abre la tarjeta si se puede. No la abre (y tampoco el inspector) con una
 ## transformación G/R/S o un arrastre a medias, ni mientras la pluma o el

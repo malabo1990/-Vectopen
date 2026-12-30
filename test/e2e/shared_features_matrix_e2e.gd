@@ -26,6 +26,7 @@ func _init() -> void:
 		quit(2))
 
 func _shot() -> Image:
+	root.get_node("PerformanceManager").set_idle_render(false)   # en reposo no llega ningún dibujo
 	await RenderingServer.frame_post_draw
 	return root.get_texture().get_image()
 
@@ -233,7 +234,7 @@ func _row(kind: String) -> void:
 	await K.frames(3)
 	# 2) filtro
 	var a := await _shot()
-	var fres: Dictionary = K.api.add_filter(n, "posterize", {})
+	var fres: Dictionary = K.api.add_filter(n, "duotone", {})   # (posterizar un rojo puro da el mismo rojo)
 	if fres.is_empty():
 		fres = K.api.add_filter(n, "pixelate", {"size": 12.0})
 	await K.frames(6)

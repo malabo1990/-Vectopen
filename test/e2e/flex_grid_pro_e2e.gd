@@ -67,6 +67,7 @@ func _drag_world(a_g: Vector2, b_g: Vector2, steps: int = 8) -> void:
 
 func snap(fname: String) -> void:
 	await K.frames(8)
+	root.get_node("PerformanceManager").set_idle_render(false)   # en reposo no llega ningún dibujo
 	await RenderingServer.frame_post_draw
 	var img := root.get_texture().get_image()
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT))

@@ -30,6 +30,7 @@ extends RefCounted
 
 const Expr = preload("res://script_gdscript/cad/parametric_expr.gd")
 const BezierCAD = preload("res://script_gdscript/cad/bezier_cad.gd")
+const _Compound = preload("res://script_gdscript/utils/compound_path.gd")
 
 const DOC_META := "parametric_system"   # guardado en la capa / artboard raíz
 
@@ -81,7 +82,10 @@ static func local_bounds(n: Node2D) -> Rect2:
 			for p in pts:
 				mn = mn.min(p)
 				mx = mx.max(p)
-			return Rect2(mn, (mx - mn).max(Vector2(1.0, 1.0)))
+			var full: Rect2 = _Compound.merge_rect(n, Rect2(mn, mx - mn))   # con agujeros, islas y demás partes
+			return Rect2(full.position, full.size.max(Vector2(1.0, 1.0)))
+	if n is Sprite2D and (n as Sprite2D).texture != null:
+		return (n as Sprite2D).get_rect()
 	if n is Line2D and (n as Line2D).points.size() >= 1:
 		var lpts := (n as Line2D).points
 		var mnl := lpts[0]
@@ -440,6 +444,14 @@ static func _apply_one(c: Dictionary, nodes: Dictionary, vars: Dictionary, pins:
 							err = absf(float(bs.read_prop(a, "blend_steps")) - float(st_n))
 							if err > 0.0:
 								bs.write_prop(a, "blend_steps", st_n)
+					elif prop.begins_with("repeat:"):   # Repetir: «copias = ancho / 40»
+						var rs = load("res://script_gdscript/shapes/repeat.gd")
+						var rk := "repeat_" + prop.trim_prefix("repeat:")
+						if rs != null and rs.is_repeat(a) and rs.handles(rk):
+							var rv = rs.clean(prop.trim_prefix("repeat:"), target)
+							err = absf(float(rs.read_prop(a, rk)) - float(rv))
+							if err > 0.0:
+								rs.write_prop(a, rk, rv)
 			# Actualizar variables derivadas del nodo
 			var sz2 := node_size(a)
 			var cc3 := node_center(a)

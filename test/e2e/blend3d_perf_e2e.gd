@@ -193,7 +193,7 @@ func _run() -> void:
 				n.queue_free()
 		await K.frames(3)
 		K.canvas.camera.zoom = Vector2.ONE
-		K.canvas.camera.global_position = c
+		K.canvas.camera.global_position = c + Vector2(260, 0)   # a la izquierda: los paneles tapaban los tiradores
 		var obj = makers[k].call()
 		await K.frames(6)
 		await create_timer(0.6).timeout

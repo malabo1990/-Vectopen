@@ -245,10 +245,25 @@ func install(path: String) -> Dictionary:
 		var was := _instances.has(id)
 		if was:
 			disable(id, false)
+		_forget_scripts(USER_DIR + id)
 		refresh()
 		if was:
 			enable(id, false)
 	return res
+
+## Al actualizar, los .gd auxiliares (los que carga main.gd) seguían siendo los
+## viejos hasta reiniciar: Godot los guarda por su ruta. Sin ruta, se vuelven a
+## leer; lo que aún quede vivo del complemento anterior conserva los suyos.
+## Todos, no solo los cambiados: el que no cambia lleva dentro al que sí.
+func _forget_scripts(dir: String) -> void:
+	for d in DirAccess.get_directories_at(dir):
+		_forget_scripts(dir.path_join(d))
+	for f in DirAccess.get_files_at(dir):
+		var p := dir.path_join(f)
+		if f.get_extension() == "gd" and ResourceLoader.has_cached(p):
+			var old := ResourceLoader.load(p) as Script
+			if old:
+				old.resource_path = ""
 
 func _install_zip(zip_path: String) -> Dictionary:
 	var zr := ZIPReader.new()

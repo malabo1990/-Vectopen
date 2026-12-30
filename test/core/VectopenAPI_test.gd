@@ -265,6 +265,25 @@ func test_instalar_gd_suelto() -> void:
 	assert_int(_api.operators("test_addon_gd").size()).is_equal(1)
 	PluginManager.uninstall("test_addon_gd")
 
+## Actualizar un complemento activo: también sus .gd auxiliares, sin reiniciar.
+func test_actualizar_complemento_renueva_sus_scripts() -> void:
+	var dir := "user://test_src/test_actualiza"
+	DirAccess.make_dir_recursive_absolute(dir)
+	for v in [1, 2, 3]:
+		var files := {"addon.cfg": "[addon]\nname=\"A\"\nversion=\"%d\"\napi=\"1.0\"\nmain=\"main.gd\"\n" % v,
+				"dato.gd": "extends RefCounted\nconst N := %d\n" % v,
+				"pieza.gd": "extends Node\nconst D = preload(\"dato.gd\")\nfunc n() -> int:\n\treturn D.N\n",
+				"main.gd": "extends VectopenAddon\nconst P = preload(\"pieza.gd\")\nvar p := P.new()\nfunc _enable() -> void:\n\tadd_child(p)\nfunc n() -> int:\n\treturn p.n()\n"}
+		for f: String in files:
+			var fa := FileAccess.open(dir + "/" + f, FileAccess.WRITE)
+			fa.store_string(files[f])
+			fa.close()
+		assert_bool(PluginManager.install(ProjectSettings.globalize_path(dir))["ok"]).is_true()
+		assert_str(PluginManager.enable("test_actualiza")).is_empty()
+		assert_int(PluginManager._instances["test_actualiza"].n()).is_equal(v)
+	PluginManager.uninstall("test_actualiza")
+	PluginManager._remove_dir("user://test_src")
+
 func test_complemento_roto_queda_desactivado_con_error() -> void:
 	var zip := ProjectSettings.globalize_path("user://test_roto.zip")
 	_zip_addon(zip, "test_roto", "extends VectopenAddon\nfunc _enable() -> void:\n\tvar n = null\n\tn.boom()\n")

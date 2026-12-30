@@ -74,7 +74,7 @@ func _others_visible() -> bool:
 	if host == null:
 		return false
 	for c in host.get_children():
-		if c != self and c is Control and (c as Control).visible and c.name in ["polygon", "text", "Selector", "bezier", "brush", "light", "blend", "layout"]:
+		if c != self and c is Control and (c as Control).visible and c.name in ["polygon", "text", "Selector", "bezier", "brush", "light", "blend", "repeat", "layout"]:
 			return true
 	return false
 
@@ -252,6 +252,7 @@ func _btn(row: Control, nm: String, text: String, tip: String, cb: Callable) -> 
 	b.custom_minimum_size = Vector2(0, 24)
 	b.add_theme_font_size_override("font_size", 11)
 	b.pressed.connect(cb)
+	TPS.fit_text(b)
 	row.add_child(b)
 	_buttons.append(b)
 

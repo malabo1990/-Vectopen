@@ -155,7 +155,7 @@ func _run() -> void:
 	# 4. PDF de imprenta con sangrado.
 	var pdf := ProjectSettings.globalize_path(OUT.path_join("tarjeta.pdf"))
 	var ok: bool = await api.export(pdf, ab)
-	var txt := FileAccess.get_file_as_bytes(pdf).get_string_from_ascii() if ok else ""
+	var txt: String = load("res://test/e2e/lib/campaign_kit.gd").pdf_text(pdf) if ok else ""
 	var re := RegEx.new()
 	re.compile("/MediaBox \\[0 0 ([0-9.]+) ([0-9.]+)\\] /TrimBox \\[([0-9.]+) ([0-9.]+) ([0-9.]+) ([0-9.]+)\\]")
 	var mm2 := re.search(txt)

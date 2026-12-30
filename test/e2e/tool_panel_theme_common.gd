@@ -37,6 +37,10 @@ func frames(n: int = 2) -> void:
 		await process_frame
 
 func shot(name: String) -> void:
+	# en reposo la app no dibuja: sin esto la espera no acaba nunca
+	var pm := root.get_node_or_null("PerformanceManager")
+	if pm:
+		pm.set_idle_render(false)
 	await RenderingServer.frame_post_draw
 	root.get_texture().get_image().save_png(OUT.path_join(name + ".png"))
 

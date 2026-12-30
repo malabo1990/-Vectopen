@@ -277,6 +277,19 @@ static func _walk(n: Node, inv: Transform2D, opacity: float, out: Dictionary) ->
 				_path2d(e, xf * e.transform, op, out)
 			e.free()
 		return
+	if n.has_method("step_node"):   # muchos pasos de una Fusión en un objeto
+		for i in n.step_count():
+			var sn: Node2D = n.step_node(i)
+			if sn == null:
+				continue
+			var sop: float = op * sn.modulate.a
+			if sop > 0.001:
+				if sn is VectorShape:
+					_shape(sn, xf, sop, out)
+				else:
+					_path2d(sn, xf, sop, out)
+			sn.free()
+		return
 	if baked.is_empty():
 		_note_raster_only(n, out)
 	var n0: int = (out["items"] as Array).size()
@@ -696,6 +709,31 @@ static func _svg_join(it: Dictionary) -> String:
 		out += ' stroke-miterlimit="%s"' % _n(float(it.get("miter", 4.0)))
 	return out
 
+## Relleno degradado de una figura o un trazado: lineal y circular van como
+## degradado; los demás devuelven una imagen recortada ({} si no hace falta).
+static func _add_fill_grad(it: Dictionary, s: Node, subs: Array, xf: Transform2D, op: float) -> Dictionary:
+	var img_item := {}
+	if s.has_gradient_fill() and it.get("pattern") == null:
+		var bb := _local_bounds(subs, xf)
+		var unit := xf * Transform2D(Vector2(bb.size.x, 0.0), Vector2(0.0, bb.size.y), bb.position)
+		if s.fill_gradient_type in [0, 1]:
+			var k := Vector2.ONE   # círculo: redondo aunque la caja sea alargada
+			if s.fill_gradient_type == 1 and bb.size.x > 0.001 and bb.size.y > 0.001:
+				k = bb.size / maxf(bb.size.x, bb.size.y)
+			it["grad"] = {"type": s.fill_gradient_type, "angle": s.fill_gradient_angle, "stops": _stops(s.fill_gradient),
+				"m": unit * Transform2D(Vector2(1.0 / k.x, 0.0), Vector2(0.0, 1.0 / k.y), Vector2.ZERO),
+				"p0": s.get_gradient_p0_norm() * k, "p1": s.get_gradient_p1_norm() * k}
+			it["fill"] = s.fill_gradient.get_color(0)
+		else:
+			# cónico, rombo…: ningún formato lo tiene → imagen recortada por la figura
+			var gi := _grad_image(s)
+			it["fill"] = s.fill_gradient.sample(0.5)
+			if gi:
+				img_item = {"t": "image", "xf": xf * Transform2D(0.0, bb.position), "size": bb.size, "image": gi,
+					"opacity": op, "clip": {"subs": subs, "evenodd": it["evenodd"]}}
+				it["fill"] = null
+	return img_item
+
 static func _shape(s: VectorShape, xf: Transform2D, op: float, out: Dictionary) -> void:
 	var subs: Array = []
 	var ring: Array = []   # línea del borde interior / exterior ([] = la de la figura)
@@ -736,26 +774,7 @@ static func _shape(s: VectorShape, xf: Transform2D, op: float, out: Dictionary) 
 		stroke = s.stroke_color
 	var it := _item(subs, fill, stroke, s.stroke_width * _scale_of(xf), op, 0, false)
 	_add_pattern(it, s, xf)
-	var img_item := {}
-	if s.has_gradient_fill() and it.get("pattern") == null and not open_arc:
-		var bb := _local_bounds(subs, xf)
-		var unit := xf * Transform2D(Vector2(bb.size.x, 0.0), Vector2(0.0, bb.size.y), bb.position)
-		if s.fill_gradient_type in [0, 1]:
-			var k := Vector2.ONE   # círculo: redondo aunque la caja sea alargada
-			if s.fill_gradient_type == 1 and bb.size.x > 0.001 and bb.size.y > 0.001:
-				k = bb.size / maxf(bb.size.x, bb.size.y)
-			it["grad"] = {"type": s.fill_gradient_type, "angle": s.fill_gradient_angle, "stops": _stops(s.fill_gradient),
-				"m": unit * Transform2D(Vector2(1.0 / k.x, 0.0), Vector2(0.0, 1.0 / k.y), Vector2.ZERO),
-				"p0": s.get_gradient_p0_norm() * k, "p1": s.get_gradient_p1_norm() * k}
-			it["fill"] = s.fill_gradient.get_color(0)
-		else:
-			# cónico, rombo…: ningún formato lo tiene → imagen recortada por la figura
-			var gi := _grad_image(s)
-			it["fill"] = s.fill_gradient.sample(0.5)
-			if gi:
-				img_item = {"t": "image", "xf": xf * Transform2D(0.0, bb.position), "size": bb.size, "image": gi,
-					"opacity": op, "clip": {"subs": subs}}
-				it["fill"] = null
+	var img_item: Dictionary = _add_fill_grad(it, s, subs, xf, op) if not open_arc else {}
 	_add_stroke_grad(it, s, xf)
 	_add_dash(it, s, _scale_of(xf))
 	_add_join(it, s)
@@ -826,7 +845,7 @@ static func _stops(g: Gradient) -> Array:
 		out.append([g.get_offset(i), g.get_color(i)])
 	return out
 
-static func _grad_image(s: VectorShape) -> Image:
+static func _grad_image(s: Node) -> Image:
 	var tex: Texture2D = s._ensure_grad_tex()
 	if tex is GradientTexture2D:
 		tex = tex.duplicate()
@@ -980,12 +999,12 @@ static func _path2d(p: Path2D, xf: Transform2D, op: float, out: Dictionary) -> v
 	if has_ptr:
 		line_pts = StrokeGeomX.curve_points(p.curve)
 		subs = _lines(xf, [p._trim_for_pointers(line_pts)], false)
-	var evenodd := false
+	var evenodd: bool = shape_fx and closed and subs.size() > 1 and PathFxX.even_odd(p)
 	if "subpaths" in p and not shape_fx:
 		for c in p.get("subpaths"):
 			if c is Curve2D and c.point_count >= 2:
-				subs.append(_curve(xf, c, true))
-				evenodd = true
+				subs.append(_curve(xf, c, closed))   # abierto: más líneas
+				evenodd = closed and int(p.get("fill_rule")) == 0
 	var fc: Color = p.get("fill_color") if "fill_color" in p else Color(0, 0, 0, 0)
 	var sc: Color = p.get("stroke_color") if "stroke_color" in p else Color.BLACK
 	var sw: float = float(p.get("stroke_width")) if "stroke_width" in p else 2.0
@@ -997,8 +1016,11 @@ static func _path2d(p: Path2D, xf: Transform2D, op: float, out: Dictionary) -> v
 	if sw > 0.0 and (sc.a > 0.0 or (p.has_method("has_gradient_stroke") and p.has_gradient_stroke())):
 		stroke = sc
 	var pit := _item(subs, fill, stroke, sw * _scale_of(xf), op, cap, evenodd)
+	var img_item := {}
 	if closed:
 		_add_pattern(pit, p, xf)
+		if p.has_method("has_gradient_fill"):
+			img_item = _add_fill_grad(pit, p, subs, xf, op)
 	_add_stroke_grad(pit, p, xf)
 	_add_dash(pit, p, _scale_of(xf))
 	_add_join(pit, p)
@@ -1006,7 +1028,10 @@ static func _path2d(p: Path2D, xf: Transform2D, op: float, out: Dictionary) -> v
 		var shadows := _shadows_of(p, xf)
 		if not shadows.is_empty() and not has_ptr:
 			pit["shadow"] = shadows
-	out["items"].append_array(_split_stroke(pit, p, xf, [], closed))
+	var parts := _split_stroke(pit, p, xf, [], closed)
+	if not img_item.is_empty():
+		parts.insert(1 if parts.size() > 1 and parts[0].has("is_stroke") else 0, img_item)
+	out["items"].append_array(parts)
 	if has_ptr and stroke != null and line_pts.size() >= 2:
 		var sz: float = p._pointer_size()
 		var col: Color = p._render_width_color()[1] if p.has_method("_render_width_color") else sc

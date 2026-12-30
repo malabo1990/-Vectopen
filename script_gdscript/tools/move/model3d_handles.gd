@@ -96,7 +96,7 @@ static func is_drag_item(id: String) -> bool:
 static func help(id: String) -> String:
 	for it in ITEMS:
 		if String(it[0]) == id:
-			return String(it[1])
+			return TranslationServer.translate(String(it[1]))
 	return ""
 
 ## Pulsar un botón. `tool` = la herramienta Mover (para entrar/salir del 3D).

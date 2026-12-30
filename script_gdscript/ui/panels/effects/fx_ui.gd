@@ -46,6 +46,8 @@ const ES := {
 	"Hatch": "Tramado", "Strokes": "Pasadas", "Jitter": "Temblor", "Spacing": "Separación",
 	"Thickness": "Grosor",
 	"Distance": "Distancia", "Join": "Unión", "Miter": "En ángulo", "Round": "Redonda",
+	"Side": "Lado", "Both sides": "Los dos", "Left": "Izquierda", "Right": "Derecha",
+	"Ends": "Extremos", "Round ends": "Redondos", "Flat ends": "Rectos", "Square ends": "Cuadrados",
 	"Miter limit": "Límite de ángulo", "Axis": "Eje", "Vertical": "Vertical", "Horizontal": "Horizontal",
 	"Both": "Los dos", "Gap": "Separación", "Keep original": "Conservar el original",
 	"Copies": "Copias", "Start angle": "Ángulo inicial", "Rotate copies": "Girar las copias",
@@ -75,7 +77,19 @@ const ES := {
 const SUFFIX_BY_LABEL := {"Angle": "°", "Opacity": ""}
 
 static func t(s: String) -> String:
-	return String(ES.get(s, s)) if TranslationServer.get_locale().begins_with("es") else s
+	return localized(s, String(ES.get(s, "")))
+
+## Los textos de los paneles de efectos se escriben en inglés y llevan su versión
+## en español. En los demás idiomas se busca la traducción del español en el CSV;
+## si no está, se queda en inglés (nunca en español).
+static func localized(en: String, es: String) -> String:
+	var loc := TranslationServer.get_locale()
+	if es == "" or loc.begins_with("en"):
+		return en
+	if loc.begins_with("es"):
+		return es
+	var out := String(TranslationServer.translate(es))
+	return out if out != es else en
 
 static func c(slot: String) -> Color:
 	return ProUIStyle.col(slot)

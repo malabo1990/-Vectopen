@@ -1107,7 +1107,7 @@ static func fx_axes(l: Line2D) -> Array:
 		var t := String(f.get("type", ""))
 		if t in _VERTEX_FX:
 			base = simplify(l.points, maxf(l.width * 0.75, 2.0))
-		if t == "Offset Path":
+		if t == "Offset Path" and int(f.get("side", 0)) == 0:
 			closes = true
 	var rings: Array = PathFx.apply([base], false, fxs) if not fxs.is_empty() else [base]
 	if not chain.is_empty():

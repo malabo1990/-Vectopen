@@ -481,9 +481,22 @@ func _on_node_added(n: Node) -> void:
 func _toggle_to_right(cb: CheckBox) -> void:
 	if not is_instance_valid(cb) or cb.text.is_empty():
 		return
-	cb.layout_direction = Control.LAYOUT_DIRECTION_RTL
-	cb.text_direction = Control.TEXT_DIRECTION_LTR
+	# en árabe todo al revés: texto a la derecha, interruptor a la izquierda
+	# (salía el nombre en una punta y el interruptor en la contraria)
+	var rtl := TextServerManager.get_primary_interface().is_locale_right_to_left(TranslationServer.get_locale())
+	cb.layout_direction = Control.LAYOUT_DIRECTION_LTR if rtl else Control.LAYOUT_DIRECTION_RTL
+	cb.text_direction = Control.TEXT_DIRECTION_RTL if rtl else Control.TEXT_DIRECTION_LTR
 	cb.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	if not cb.is_in_group(TOGGLE_GROUP):
+		cb.add_to_group(TOGGLE_GROUP)
+
+const TOGGLE_GROUP := &"_toggle_right"
+
+## Cambio de idioma en vivo: los interruptores ya puestos cambian de lado.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSLATION_CHANGED and is_inside_tree():
+		for cb in get_tree().get_nodes_in_group(TOGGLE_GROUP):
+			_toggle_to_right(cb)
 
 func _attach_vectopen_picker(cp: ColorPickerButton) -> void:
 	if not is_instance_valid(cp) or cp.has_meta("text_color_popover"):
@@ -704,12 +717,20 @@ func _apply_theme_resource() -> void:
 				for side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
 					sb.set_content_margin(side, ref.get_content_margin(side))
 				base.set_stylebox(st, t, sb)
+			# De derecha a izquierda (árabe) Godot usa los «_mirrored» de su tema
+			# aunque el control tenga estilo propio: listas gris oscuro en el tema
+			# claro. Sin ellos usa el estilo normal, que ya vale para los dos.
+			for st in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+				if base.has_stylebox(st + "_mirrored", t):
+					base.clear_stylebox(st + "_mirrored", t)
 		# casillas = interruptores (toggle) en TODA la app, también en los
 		# paneles que no heredan el tema
 		for t in ["CheckBox", "CheckButton"]:
 			for ic in ["checked", "unchecked"]:
 				if theme.has_icon(ic, t):
 					base.set_icon(ic, t, theme.get_icon(ic, t))
+					if t == "CheckButton":   # árabe
+						base.set_icon(ic + "_mirrored", t, theme.get_icon(ic, t))
 		# barras de desplazamiento finas también en esos paneles, y separadas
 		# del contenido (antes pegadas a los campos)
 		base.set_constant("scrollbar_h_separation", "ScrollContainer", SCROLL_GAP)
@@ -785,8 +806,9 @@ func _build_theme() -> Theme:
 	var icon_muted := get_color(Slot.ICON_MUTED)
 	theme.set_color("icon_normal_color", "Button", icon_primary)
 	theme.set_color("icon_hover_color", "Button", text_primary)
-	theme.set_color("icon_pressed_color", "Button", accent)
-	theme.set_color("icon_hover_pressed_color", "Button", accent)
+	# activo = icono en su color, no azul (en oscuro se teñía de azul)
+	theme.set_color("icon_pressed_color", "Button", icon_primary)
+	theme.set_color("icon_hover_pressed_color", "Button", icon_primary)
 	theme.set_color("icon_focus_color", "Button", icon_primary)
 	theme.set_color("icon_disabled_color", "Button", icon_muted)
 	theme.set_font_size("font_size", "Button", 13)

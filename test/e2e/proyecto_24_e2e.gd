@@ -116,7 +116,7 @@ func _run() -> void:
 	await K.undo_redo(20)
 	var ex: Dictionary = await K.export_all(ab, "certificado")
 	if ex.has("pdf"):
-		var raw := FileAccess.get_file_as_bytes(ex["pdf"]).get_string_from_ascii()
+		var raw: String = load("res://test/e2e/lib/campaign_kit.gd").pdf_text(ex["pdf"])
 		var mb := RegEx.create_from_string("/MediaBox \\[0 0 ([0-9.]+) ([0-9.]+)\\]").search(raw)
 		var w := float(mb.get_string(1)) if mb else 0.0
 		var h := float(mb.get_string(2)) if mb else 0.0

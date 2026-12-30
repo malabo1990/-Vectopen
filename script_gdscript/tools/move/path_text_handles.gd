@@ -194,7 +194,7 @@ func draw(c: Node2D, zoom: float) -> void:
 		var font := ThemeDB.fallback_font
 		if font:
 			var fs := maxi(9, int(round(11.0 / z)))
-			var txt := ("Inicio: %d%%" % int(round(float(h["start_offset"]) * 100.0))) if active == "start" else ("Altura: %+d px · arrastra para voltear" % int(round(float(h["baseline_shift"]))))
+			var txt := (TranslationServer.translate("Inicio: %d%%") % int(round(float(h["start_offset"]) * 100.0))) if active == "start" else (TranslationServer.translate("Altura: %+d px · arrastra para voltear") % int(round(float(h["baseline_shift"]))))
 			var anchor := p_top if active == "start" else sh_pt
 			var tsz := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
 			var pad := Vector2(12.0 / z, 8.0 / z)

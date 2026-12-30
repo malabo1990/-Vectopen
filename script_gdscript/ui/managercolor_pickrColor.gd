@@ -787,9 +787,10 @@ func _on_global_gradient_changed(gradient: Gradient) -> void:
 			return
 		if gradient.get_point_count() > 0:
 			var primer_color = gradient.get_color(0)
+			# solo se enseña: avisar de «color elegido» ponía un color plano y
+			# borraba el degradado recién hecho (tecla G en Modern)
 			if nodo_color_rect.color != primer_color:
 				nodo_color_rect.color = primer_color
-				color_actualizado.emit(primer_color)
 
 
 ## RELLENO / TRAZO arriba del selector (como en Pro). En Pro no: el estudio

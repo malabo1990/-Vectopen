@@ -46,6 +46,8 @@ extends VectopenAddon
 func _enable() -> void:
 	add_operator("Center", center, "Move the selection to the artboard center")
 	add_panel(my_settings_control)      # shown on the add-on card
+	# add_3d_creator(label, tooltip, icon, fn)   button in the 3D panel, Create
+	# add_3d_panel(control)            card in the 3D panel; give it sync_model(m) -> bool
 
 func center() -> void:                   # runs as ONE undo step
 	for s in api.selection():

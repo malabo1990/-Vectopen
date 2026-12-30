@@ -62,6 +62,8 @@ static func normalize_badge(tool_name: String) -> String:
 			return "text"
 		"knife", "cuchillo":
 			return "knife"
+		"trim", "recortar":
+			return "trim"
 		"scissors", "tijeras":
 			return "scissors"
 		"eraser", "vectoreraser", "borrador":
@@ -84,6 +86,8 @@ static func normalize_badge(tool_name: String) -> String:
 			return "light"
 		"blend", "fusion":
 			return "blend"
+		"smartfill", "rellenointeligente", "cubo":
+			return "bucket"
 		"mesh", "malla":
 			return "mesh"
 		"model3d", "3d", "extrude":
@@ -132,6 +136,8 @@ static func _badge_svg(badge: String) -> String:
 			geom = "<path d='M18.4 18.6 H28.6 M23.5 18.6 V28.8 M21.0 28.8 H26.0'/>"
 		"knife":
 			geom = "<path d='M18.0 28.6 L28.8 17.8 M22.4 24.2 L28.8 24.2'/>"
+		"trim":
+			geom = "<path d='M23.5 17.4 V29.4 M17.6 23.4 H21.6'/><path d='M25.4 23.4 H29.6' stroke-dasharray='1.4 1.6'/>"
 		"scissors":
 			geom = "<circle cx='20.0' cy='26.8' r='2.1'/><circle cx='27.0' cy='26.8' r='2.1'/><path d='M21.4 25.0 L27.4 18.0 M25.6 25.0 L19.6 18.0'/>"
 		"eraser":
@@ -150,6 +156,8 @@ static func _badge_svg(badge: String) -> String:
 			geom = "<circle cx='23.5' cy='23.5' r='2.8'/><path d='M23.5 17.2 V19.0 M23.5 28.0 V29.8 M17.2 23.5 H19.0 M28.0 23.5 H29.8'/>"
 		"blend":
 			geom = "<rect x='17.8' y='21.6' width='6.2' height='6.2' rx='0.8'/><circle cx='26.0' cy='21.2' r='3.4'/>"
+		"bucket":
+			geom = "<path d='M17.4 23.6 L22.4 18.6 L27.4 23.6 L22.4 28.6 Z M21.0 17.2 L22.4 18.6'/><path d='M29.0 25.6 C30.2 27.2 30.2 28.8 29.0 28.8 C27.8 28.8 27.8 27.2 29.0 25.6 Z'/>"
 		"mesh":
 			geom = "<rect x='17.6' y='18.6' width='11.8' height='10.0' rx='1.0'/><path d='M17.6 23.6 Q23.5 21.4 29.4 23.6 M23.5 18.6 Q25.6 23.6 23.5 28.6'/>"
 		"3d":

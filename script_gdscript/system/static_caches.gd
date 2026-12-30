@@ -24,6 +24,9 @@ const CACHES := {
 	"res://script_gdscript/ui/panels/layer_icons.gd": ["_cache"],
 	"res://scripts/canvas/world_text_label.gd": ["_glyph_cache"],
 	"res://script_gdscript/shapes/vector_light.gd": ["_tex_cache"],
+	"res://script_gdscript/shapes/patterns.gd": ["_tex_cache", "_held"],
+	"res://script_gdscript/shapes/person3d.gd": ["_mats"],
+	"res://script_gdscript/shapes/mannequin3d.gd": ["_figures", "makers"],
 	# Objetos de las librerías NATIVAS (Rust): al cerrar, Godot descarga las
 	# extensiones antes de revisar los objetos vivos y uno que quede se
 	# avisaba como «1 ObjectDB instance leaked» de clase «RefCounted».
@@ -32,6 +35,10 @@ const CACHES := {
 	# Llamadas guardadas (Callable a lambdas que retienen objetos), listas y
 	# diccionarios de objetos: se vacían también.
 	"res://script_gdscript/shapes/blend.gd": ["recorder"],
+	"res://script_gdscript/shapes/repeat.gd": ["recorder"],
+	"res://script_gdscript/shapes/art_object.gd": ["recorder"],
+	"res://script_gdscript/shapes/fill/region_sources.gd": ["_cache"],
+	"res://script_gdscript/shapes/fill/smart_fill.gd": ["_state", "_uids", "_arriving"],
 	"res://script_gdscript/shapes/master_pages.gd": ["recorder"],
 	"res://script_gdscript/shapes/symbols.gd": ["recorder", "_dirty"],
 	"res://script_gdscript/shapes/global_colors.gd": ["recorder"],

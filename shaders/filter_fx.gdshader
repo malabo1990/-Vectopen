@@ -67,6 +67,15 @@ uniform vec4 u_pb[16];
 uniform vec4 u_pc[16];
 uniform vec4 u_rect = vec4(-50.0, -50.0, 100.0, 100.0);   // x, y, ancho, alto (local)
 
+// PATRÓN fundido con la foto (op 33): el mosaico y su transformación
+// (local del objeto → 0..1 del mosaico). Sin ese filtro no se lee.
+uniform sampler2D u_pt : filter_linear_mipmap, repeat_enable;
+uniform vec2 u_pt_x = vec2(0.02, 0.0);
+uniform vec2 u_pt_y = vec2(0.0, 0.02);
+uniform vec2 u_pt_o = vec2(0.0);
+uniform float u_pt_lod = 0.0;
+uniform float u_pt_on = 0.0;   // 0 = el patrón ya no existe
+
 vec2 to_local(vec2 sp) { return u_s2l_x * sp.x + u_s2l_y * sp.y + u_s2l_o; }
 vec2 to_screen(vec2 lp) { return u_l2s_x * lp.x + u_l2s_y * lp.y + u_l2s_o; }
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -221,6 +230,37 @@ vec4 stack_detail(int op, vec4 a, vec4 ca, vec4 cb, vec4 cur, vec2 p, vec2 px) {
 }
 
 // Color / estilo: por píxel, sobre el color sin premultiplicar.
+// Fusión de una tinta `s` sobre la foto `b` (fórmulas estándar, W3C).
+vec3 blend_ink(int m, vec3 b, vec3 s) {
+	if (m == 1) return b * s;                                          // multiplicar
+	if (m == 2) return b + s - b * s;                                  // pantalla
+	if (m == 3) return mix(2.0 * b * s, 1.0 - 2.0 * (1.0 - b) * (1.0 - s), step(vec3(0.5), b));   // superponer
+	if (m == 4) return mix(b - (1.0 - 2.0 * s) * b * (1.0 - b),
+		b + (2.0 * s - 1.0) * (sqrt(max(b, vec3(0.0))) - b), step(vec3(0.5), s));   // luz suave
+	if (m == 5) return min(b, s);                                      // oscurecer
+	if (m == 6) return max(b, s);                                      // aclarar
+	if (m == 7) {                                                      // color: la luz de la foto
+		vec3 c = s + (luma(b) - luma(s));
+		float l = luma(c);
+		float lo = min(min(c.r, c.g), c.b);
+		float hi = max(max(c.r, c.g), c.b);
+		if (lo < 0.0) c = l + (c - l) * l / max(l - lo, 0.0001);
+		if (hi > 1.0) c = l + (c - l) * (1.0 - l) / max(hi - l, 0.0001);
+		return c;
+	}
+	if (m == 8) return abs(b - s);                                     // diferencia
+	return s;
+}
+
+// Parecido de `c` al color `k` sin contar apenas la sombra que le caiga: la
+// camiseta roja sigue siendo roja en sus pliegues.
+float color_gap(vec3 c, vec3 k) {
+	vec3 nc = c / max(max(max(c.r, c.g), c.b), 0.08);
+	vec3 nk = k / max(max(max(k.r, k.g), k.b), 0.08);
+	float sat = 1.0 - min(min(nk.r, nk.g), nk.b);
+	return length(nc - nk) * 0.6 + abs(luma(c) - luma(k)) * mix(0.9, 0.2, smoothstep(0.1, 0.5, sat));
+}
+
 vec3 stack_color(int op, vec4 a, vec4 b, vec4 cc, vec3 c, vec2 lp, vec2 p, vec2 px) {
 	if (op == 1) {             // brillo y contraste
 		c += a.x / 100.0 * 0.6;
@@ -306,6 +346,26 @@ vec3 stack_color(int op, vec4 a, vec4 b, vec4 cc, vec3 c, vec2 lp, vec2 p, vec2 
 		if (l < 0.55) ink = max(ink, 1.0 - smoothstep(0.08, 0.08 + aa, h2));
 		if (l < 0.3) ink = max(ink, 1.0 - smoothstep(0.1, 0.1 + aa, h3));
 		return mix(c, mix(cc.rgb, b.rgb, ink), a.y / 100.0);
+	} else if (op == 33) {     // patrón fundido: a = modo, cantidad, relieve, respetar
+		float side = max(u_rect.z, u_rect.w);
+		vec2 q = lp;
+		if (a.z != 0.0) {      // la luz de la foto (alisada) empuja el dibujo: sigue los pliegues
+			float r = side * 0.008;
+			float h = luma(unpremul(fetch(lp, px))) * 2.0
+				+ luma(unpremul(fetch(lp + vec2(r, 0.0), px))) + luma(unpremul(fetch(lp - vec2(r, 0.0), px)))
+				+ luma(unpremul(fetch(lp + vec2(0.0, r), px))) + luma(unpremul(fetch(lp - vec2(0.0, r), px)));
+			q += vec2(h / 6.0 - 0.5) * a.z / 100.0 * side * 0.08;
+		}
+		vec4 t = textureLod(u_pt, u_pt_x * q.x + u_pt_y * q.y + u_pt_o, u_pt_lod);
+		float l = luma(c);
+		float w = t.a * u_pt_on * a.y / 100.0;
+		w *= mix(1.0, smoothstep(0.02, 0.3, l) * (1.0 - smoothstep(0.72, 0.98, l)), a.w / 100.0);
+		int zone = int(cc.x + 0.5);
+		float tol = cc.y / 100.0;
+		if (zone == 1) w *= smoothstep(0.85 - tol, 1.15 - tol, l);            // solo las luces
+		else if (zone == 2) w *= 1.0 - smoothstep(tol - 0.15, tol + 0.15, l);   // solo las sombras
+		else if (zone == 3) w *= 1.0 - smoothstep(tol * 0.75, tol * 1.1 + 0.01, color_gap(c, b.rgb));   // solo un color
+		return mix(c, clamp(blend_ink(int(a.x + 0.5), clamp(c, 0.0, 1.0), t.rgb), 0.0, 1.0), w);
 	}
 	return c;
 }

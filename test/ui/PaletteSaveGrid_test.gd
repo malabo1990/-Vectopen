@@ -2,6 +2,14 @@ extends GdUnitTestSuite
 
 const _GridClass = preload("res://script_gdscript/ui/PaletteSaveGrid.gd")
 
+## Otra prueba del mismo grupo puede dejar un degradado como color activo, y el
+## «+» guarda lo activo: se parte siempre de un color liso.
+func before_test() -> void:
+	var cc := get_node_or_null("/root/ColorCore")
+	if cc:
+		cc._fill_paint = {"type": "solid", "color": cc.fill_color}
+		cc._stroke_paint = {"type": "solid", "color": cc.stroke_color}
+
 func _grid() -> GridContainer:
 	return auto_free(_GridClass.new())
 

@@ -148,6 +148,8 @@ func _apply_resize(gm: Vector2, mods: Dictionary = {}) -> void:
 	_scale_targets(pivot, sx, sy, shift, alt, ctrl, is_image_only)
 
 const _AutoLayoutT = preload("res://script_gdscript/shapes/auto_layout.gd")
+const _RepeatT = preload("res://script_gdscript/shapes/repeat.gd")
+const _ArtT = preload("res://script_gdscript/shapes/art_object.gd")
 
 ## Lo que de verdad cambia de tamaño: en un GRUPO, sus piezas (también las de
 ## los grupos de dentro). El nodo del grupo no tiene tamaño propio y escalarlo
@@ -160,12 +162,14 @@ func _resize_targets() -> Array:
 	return out
 
 func _add_resize_target(n: Node, out: Array) -> void:
-	if String(n.get_meta("shape_type", "")) != "group" or n.has_meta("table") or _AutoLayoutT.is_layout(n):
+	if String(n.get_meta("shape_type", "")) != "group" or n.has_meta("table") or _AutoLayoutT.is_layout(n) or _ArtT.is_art(n):
 		out.append(n)
 		return
 	for c in n.get_children():
 		if c is Node2D and not c.has_meta(&"_vectopen_internal") and not _is_internal_child(c):
 			_add_resize_target(c, out)
+	if _RepeatT.is_repeat(n):   # después de sus piezas: separaciones y copias
+		out.append(n)
 
 ## Escala los objetos desde `pivot` a partir de su foto inicial
 ## (transform_initial_states). La usan los tiradores, la escala con teclado
@@ -181,6 +185,16 @@ func _scale_targets(pivot: Vector2, sx: float, sy: float, shift := false, alt :=
 		if not is_instance_valid(shape) or not transform_initial_states.has(shape):
 			continue
 		var snap: Dictionary = transform_initial_states[shape]
+
+		if snap.has("repeat"):
+			shape.set_meta(_RepeatT.META, _RepeatT.scaled_params(snap["repeat"], scale_vec.abs()))
+			_RepeatT.rebuild(shape)
+			continue
+
+		if snap.has("art"):   # se rehace a la medida nueva (los puntos siguen redondos)
+			shape.global_position = pivot + ((snap["gpos"] as Vector2) - pivot) * scale_vec
+			_ArtT.write(shape, _ArtT.scaled_params(snap["art"], scale_vec.abs()), true)
+			continue
 
 		if snap.has("layout"):
 			_resize_layout(shape, snap["layout"], pivot, scale_vec.abs(), targets.size() == 1)
@@ -262,6 +276,11 @@ func _scale_targets(pivot: Vector2, sx: float, sy: float, shift := false, alt :=
 				
 				curve.set_point_in(i, shape.to_local(new_g_in) - curve.get_point_position(i))
 				curve.set_point_out(i, shape.to_local(new_g_out) - curve.get_point_position(i))
+			if snap.has("path_subs"):
+				# las demás partes: la misma escala, llevada a los ejes del trazado
+				var gb: Transform2D = shape.get_global_transform()
+				gb.origin = Vector2.ZERO
+				_Compound.set_data(shape, snap["path_subs"], gb.affine_inverse() * Transform2D(Vector2(scale_vec.x, 0), Vector2(0, scale_vec.y), Vector2.ZERO) * gb)
 				
 			var renderer = shape.get_node_or_null("Render_Visual")
 			if renderer is Line2D:

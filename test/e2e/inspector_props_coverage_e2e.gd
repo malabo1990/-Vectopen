@@ -534,6 +534,7 @@ func cover(mode: String, panel_root: Control, obj: Node2D, kind: String) -> void
 	api.select(obj)
 	await frames(8)
 	if OS.has_environment("UX06_SHOT"):
+		root.get_node("PerformanceManager").set_idle_render(false)   # en reposo no llega ningún dibujo
 		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_png(OS.get_environment("UX06_SHOT") + "/%s_%s.png" % [mode, kind])
 		return

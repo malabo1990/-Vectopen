@@ -8,10 +8,11 @@
 # =============================================================================
 extends HBoxContainer
 
+const TPS := preload("res://script_gdscript/ui/components/tool_panel_style.gd")
 const FxIcons = preload("res://script_gdscript/ui/panels/effects/fx_icons.gd")
 
 ## herramienta (switch_tool) → nombre de clase de la herramienta activa
-const CLASS_OF := {"knife": "KnifeTool", "scissors": "ScissorsTool", "vector_eraser": "VectorEraserTool"}
+const CLASS_OF := {"knife": "KnifeTool", "scissors": "ScissorsTool", "trim": "TrimTool", "vector_eraser": "VectorEraserTool"}
 
 var buttons := {}   # herramienta → Button
 
@@ -19,7 +20,8 @@ var buttons := {}   # herramienta → Button
 static func row(specs: Array) -> HBoxContainer:
 	var r = load("res://script_gdscript/ui/components/panel_tool_buttons.gd").new()
 	r.name = "ToolButtons"
-	r.add_theme_constant_override("separation", 6)
+	r.add_theme_constant_override("separation", 4)
+	r.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for sp in specs:
 		r._add(String(sp[0]), String(sp[1]), String(sp[2]), String(sp[3]))
 	return r
@@ -31,7 +33,9 @@ func _add(tool_id: String, icon_key: String, text: String, tip: String) -> void:
 	b.tooltip_text = tr(tip)
 	b.toggle_mode = true
 	b.focus_mode = Control.FOCUS_NONE
-	b.custom_minimum_size = Vector2(0, 28)
+	b.custom_minimum_size = Vector2(0, 26)
+	b.add_theme_constant_override("h_separation", 3)
+	b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.add_theme_font_size_override("font_size", 11)
 	b.set_meta("fx_icon_key", icon_key)
@@ -87,3 +91,4 @@ func recolor() -> void:
 		var tex := FxIcons.icon(String(b.get_meta("fx_icon_key", "")), col, 16)
 		if tex:
 			b.icon = tex
+		TPS.style_tool(b)

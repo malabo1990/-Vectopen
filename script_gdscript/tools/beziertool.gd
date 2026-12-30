@@ -36,6 +36,7 @@ const BEZIER_STROKE_WIDTH: float = 1.5
 # (fill_color / stroke_color / stroke_width / closed).
 # ═══════════════════════════════════════════════════════════════════════════════
 const VectorPathScript := preload("res://script_gdscript/shapes/VectorPath.gd")
+const SmartJoin := preload("res://script_gdscript/tools/smart_join.gd")
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # CICLO DE VIDA
@@ -415,8 +416,14 @@ func _update_close_snap(local: Vector2) -> void:
 func _finalize(was_closed: bool) -> void:
 	if is_creating and is_instance_valid(current_path):
 		current_path.closed = was_closed
-		_last_path = current_path
 		_sync()
+		# dibujar con la pluma se deshace como todo lo demás (antes no)
+		var hm := get_node_or_null("/root/HistoryManager")
+		if hm:
+			hm.record_create(current_path, "Dibujar trazado")
+		if not was_closed:
+			current_path = SmartJoin.after_draw(current_path) as Path2D
+		_last_path = current_path
 		var sm := get_node_or_null("/root/SelectionManager")
 		if is_instance_valid(sm) and sm.has_method("set_selection"):
 			sm.set_selection([current_path])

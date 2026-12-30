@@ -119,7 +119,7 @@ func _run() -> void:
 		await RenderingServer.frame_post_draw
 		var img_u := root.get_texture().get_image()
 		var xf: Transform2D = K.canvas.get_viewport().get_canvas_transform()
-		var edge := img_u.get_pixelv(Vector2i(xf * (ab.global_position + Vector2(60, 360))))
+		var edge := img_u.get_pixelv(Vector2i(xf * (ab.global_position + Vector2(260, 360))))
 		K.check("…y en pantalla vuelve el color original (rojizo, no turquesa)", edge.r > edge.g + 0.2, str(edge))
 	# Biblioteca
 	var errs: Array = api.save_shader("Degradado con ruido", CODE)

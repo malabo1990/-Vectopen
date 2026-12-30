@@ -15,7 +15,8 @@ const CMA = preload("res://script_gdscript/ui/context_menu_actions.gd")
 const FONT_PX := 10
 const COLS := 8          # iconos por fila (petición del usuario 2026-12-21)
 const BTN := 26          # lado del botón de acción
-const LABEL_W := 50      # etiqueta de un parámetro
+const LABEL_W := 50      # etiqueta de un parámetro (mínimo; ver _measure_labels)
+const LABEL_MAX := 96    # …y máximo: más largo se corta (el texto entero va en el tooltip)
 const FIELD_W := 62      # campo numérico
 const CARD_W := 278      # ancho mínimo: rótulo + 8 iconos (todas iguales)
 
@@ -35,6 +36,10 @@ var _buttons: Array = []
 # Vista en vivo de un valor (pasar el ratón): propiedad y valores de antes.
 var _live_prop := ""
 var _live_before := {}
+# Ancho de los rótulos de la 1.ª y la 2.ª columna: en alemán o ruso no caben en
+# LABEL_W y cada fila empujaba sus iconos a un sitio distinto (2026-12-29).
+var _lw1 := float(LABEL_W)
+var _lw2 := float(LABEL_W)
 
 func _init() -> void:
 	name = "QuickAccessCard"
@@ -117,6 +122,9 @@ func _build() -> void:
 	# columna que «Opacidad», «Relleno»… (2026-12-22). Las teclas 1-9 siguen
 	# el orden en que se ven.
 	var groups: Array = QA.action_groups(action_ids)
+	var kinds: Array = QA.values_for(ctx)
+	var params: Array = QA.params_for(ctx, self)
+	_measure_labels(groups, kinds, params)
 	action_ids = []
 	var rows := VBoxContainer.new()
 	rows.name = "Actions"
@@ -130,7 +138,7 @@ func _build() -> void:
 		var rl := Label.new()
 		rl.name = "GroupLabel"
 		rl.text = tr(String(QA.GROUP_TITLES.get(QA.group_of(String(groups[ri][0])), "")))
-		rl.custom_minimum_size = Vector2(LABEL_W, BTN)
+		rl.custom_minimum_size = Vector2(_lw1, BTN)
 		rl.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		rl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		rl.add_theme_color_override("font_color", ProUIStyle.col("TEXT_SECONDARY"))
@@ -154,8 +162,6 @@ func _build() -> void:
 		_vbox.add_child(typo)
 		_sync_typography.call_deferred(typo)
 	# Valores
-	var kinds: Array = QA.values_for(ctx)
-	var params: Array = QA.params_for(ctx, self)
 	if not kinds.is_empty() or not params.is_empty():
 		var sep := HSeparator.new()
 		sep.add_theme_stylebox_override("separator", ProUIStyle.flat(border, 0))
@@ -184,6 +190,31 @@ func _build() -> void:
 		if cb.is_valid():
 			cb.call())
 	_vbox.add_child(more)
+
+## Ancho de cada columna de rótulos según el idioma: el del más largo.
+func _measure_labels(groups: Array, kinds: Array, params: Array) -> void:
+	var first: Array = groups.map(func(g): return String(QA.GROUP_TITLES.get(QA.group_of(String(g[0])), "")))
+	var second: Array = []
+	for kind in kinds:
+		match String(kind):
+			"fill": first.append("Relleno")
+			"canvas": first.append_array(["Lienzo", "Tema", "Color"])
+			_: first.append("Trazo")
+	var lists: Array = params.filter(func(p): return String(QA.spec(String(p))[1]) == "option")
+	var nums: Array = params.filter(func(p): return String(QA.spec(String(p))[1]) != "option")
+	for col in [[lists, lists.size() > 1 and _all_short(lists)], [nums, true]]:
+		for i in col[0].size():
+			(second if col[1] and i % 2 == 1 else first).append(QA.short_label(String(col[0][i])))
+	_lw1 = _widest(first)
+	_lw2 = _widest(second)
+
+func _widest(labels: Array) -> float:
+	var font := get_theme_default_font()
+	var w := float(LABEL_W)
+	for t in labels:
+		if font:
+			w = maxf(w, ceilf(font.get_string_size(tr(String(t)), HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_PX).x) + 2.0)
+	return minf(w, LABEL_MAX)
 
 ## Deshacer / rehacer (en todas las tarjetas). La tarjeta sigue abierta y
 ## sus valores se releen; si el objeto ya no existe, se cierra.
@@ -261,7 +292,7 @@ func _values_row(kind: String) -> void:
 	row.name = "V_" + kind
 	row.add_theme_constant_override("separation", 4)
 	var l := Label.new()
-	l.custom_minimum_size = Vector2(LABEL_W, 0)
+	l.custom_minimum_size = Vector2(_lw1, 0)
 	l.add_theme_color_override("font_color", ProUIStyle.col("TEXT_SECONDARY"))
 	l.text = tr("Relleno") if kind == "fill" else tr("Trazo")
 	row.add_child(l)
@@ -295,7 +326,7 @@ func _theme_rows() -> void:
 	row.name = "V_theme"
 	row.add_theme_constant_override("separation", 4)
 	var l := Label.new()
-	l.custom_minimum_size = Vector2(LABEL_W, 0)
+	l.custom_minimum_size = Vector2(_lw1, 0)
 	l.add_theme_color_override("font_color", ProUIStyle.col("TEXT_SECONDARY"))
 	l.text = tr("Tema")
 	row.add_child(l)
@@ -323,7 +354,7 @@ func _theme_rows() -> void:
 	row2.name = "V_accent"
 	row2.add_theme_constant_override("separation", 4)
 	var l2 := Label.new()
-	l2.custom_minimum_size = Vector2(LABEL_W, 0)
+	l2.custom_minimum_size = Vector2(_lw1, 0)
 	l2.add_theme_color_override("font_color", ProUIStyle.col("TEXT_SECONDARY"))
 	l2.text = tr("Color")
 	row2.add_child(l2)
@@ -373,8 +404,8 @@ func _params_grid(params: Array) -> void:
 		lg.add_theme_constant_override("h_separation", 6)
 		lg.add_theme_constant_override("v_separation", 3)
 		_vbox.add_child(lg)
-		for prop in lists:
-			lg.add_child(_param_cell(String(prop)))
+		for i in lists.size():
+			lg.add_child(_param_cell(String(lists[i]), _lw2 if lg.columns == 2 and i % 2 == 1 else _lw1))
 	params = nums
 	if params.is_empty():
 		return
@@ -384,8 +415,8 @@ func _params_grid(params: Array) -> void:
 	grid.add_theme_constant_override("h_separation", 6)
 	grid.add_theme_constant_override("v_separation", 3)
 	_vbox.add_child(grid)
-	for prop in params:
-		grid.add_child(_param_cell(String(prop)))
+	for i in params.size():
+		grid.add_child(_param_cell(String(params[i]), _lw2 if i % 2 == 1 else _lw1))
 
 ## ¿Todas las listas tienen opciones cortas (caben en media columna)?
 func _all_short(lists: Array) -> bool:
@@ -394,7 +425,7 @@ func _all_short(lists: Array) -> bool:
 			return false
 	return true
 
-func _param_cell(prop: String) -> Control:
+func _param_cell(prop: String, label_w: float) -> Control:
 	var sp := QA.spec(prop)
 	var cell := HBoxContainer.new()
 	cell.name = "V_corner_this" if prop.begins_with("corner_") and prop.length() == 9 else "V_" + prop
@@ -404,7 +435,7 @@ func _param_cell(prop: String) -> Control:
 	l.text = tr(QA.short_label(prop))
 	l.tooltip_text = tr(String(sp[0]))
 	l.mouse_filter = Control.MOUSE_FILTER_PASS
-	l.custom_minimum_size = Vector2(LABEL_W, 0)
+	l.custom_minimum_size = Vector2(label_w, 0)
 	l.clip_text = true
 	l.add_theme_color_override("font_color", ProUIStyle.col("TEXT_SECONDARY"))
 	cell.add_child(l)

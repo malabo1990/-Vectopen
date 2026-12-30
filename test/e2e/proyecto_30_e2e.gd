@@ -148,6 +148,9 @@ func _run() -> void:
 	for a in abs:
 		if String(a.name) == "Foto":
 			var np: int = a.find_children("*", "", true, false).filter(func(n) -> bool: return n is VectorPath).size()
+			for t in a.find_children("*", "", true, false):   # los que aún van en un lote ligero
+				if t.has_meta(&"bulk_tile"):
+					np += int(t.get("count"))
 			K.check("reabrir: los mismos trazados", np == n1 + n_after_del, "%d vs %d" % [np, n1 + n_after_del])
 			await K.look_at(a)
 			var fr3: float = await K.frame_ms("reabierto")

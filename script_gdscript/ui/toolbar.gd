@@ -27,6 +27,7 @@ func _init_toolbar() -> void:
 	# Fusión, Cuchillo, Tijeras y Borrador vectorial ya NO van sueltos en la
 	# barra (pedido del usuario): la Fusión está en el panel Efectos (con 2+
 	# objetos), el corte en «Bézier y nodos» y el borrador en «Pincel».
+	_add_smart_fill()
 	_preparar_iconos()
 	_conectar_botones()
 	_aplicar_tema()
@@ -47,6 +48,27 @@ func _init_toolbar() -> void:
 			gui.ui_mode_changed.connect(_on_ui_mode_changed)
 		if gui.has_signal("layout_prefs_changed") and not gui.layout_prefs_changed.is_connected(_aplicar_tema):
 			gui.layout_prefs_changed.connect(_aplicar_tema)
+
+## Relleno inteligente (0.3.3), junto al degradado de malla. Por código: las
+## escenas .tscn no se editan a mano.
+func _add_smart_fill() -> void:
+	var mesh := get_node_or_null("button_toolmesh") as Button
+	if mesh == null or has_node("button_toolsmartfill"):
+		return
+	var b := Button.new()
+	b.set_script(load("res://scenes/ui/tool_button.gd"))
+	b.name = "button_toolsmartfill"
+	b.tool_name = "smartfill"
+	b.tooltip_text = "Relleno inteligente (K)"
+	b.accessibility_name = "Relleno inteligente"
+	b.icon = load("res://icon/UI/fill-color.svg")
+	b.custom_minimum_size = mesh.custom_minimum_size
+	add_child(b)
+	move_child(b, mesh.get_index())
+	var p := get_parent()
+	while p and p.name != "Herramientas":
+		p = p.get_parent()
+	b.target_node = p.get_node_or_null("smartfill") if p else null
 
 func _is_pro_mode() -> bool:
 	var gui := get_node_or_null("/root/GlobalUI")
@@ -201,6 +223,11 @@ func _theme_subpanels() -> void:
 		# estado activo): el estilo genérico de abajo les borraba el fondo.
 		if is_instance_valid(p) and p.has_method("_apply_theme"):
 			p._apply_theme()
+			continue
+		# «Texto» lo pinta su contenido, con el marco de los demás paneles
+		var par: Node = p.find_child("ParagraphConfig", true, false) if is_instance_valid(p) else null
+		if par:
+			par._apply_theme()
 			continue
 		if is_instance_valid(p):
 			var sb := StyleBoxFlat.new()

@@ -113,7 +113,7 @@ func _run() -> void:
 		K.check("SVG: el retorno discontinuo", svg.contains("stroke-dasharray"))
 		K.check("SVG: las puntas salen como formas (≥ 6 conectores × 2)", svg.count("<path") + svg.count("<circle") + svg.count("<polygon") >= 30, "%d" % (svg.count("<path") + svg.count("<circle")))
 	if ex.has("pdf"):
-		var pdf := FileAccess.get_file_as_bytes(ex["pdf"]).get_string_from_ascii()
+		var pdf: String = K.pdf_text(ex["pdf"])
 		K.check("PDF con guiones (operador d)", pdf.contains("] 0 d") or pdf.contains("] 0.0 d") or RegEx.create_from_string("\\[[0-9. ]+\\] [0-9.]+ d").search(pdf) != null)
 	var abs: Array = await K.save_reload("diagrama")
 	for a in abs:

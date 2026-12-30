@@ -25,7 +25,9 @@ func _init() -> void:
 		quit(2))
 
 func _send(ev: InputEvent) -> void:
-	if ev is InputEventMouse:
+	# con el botón pulsado no: el sistema manda además un movimiento SIN botón y
+	# el pincel da el trazo por terminado
+	if ev is InputEventMouse and (ev as InputEventMouse).button_mask == 0:
 		Input.warp_mouse((ev as InputEventMouse).position)
 	Input.parse_input_event(ev)
 	Input.flush_buffered_events()

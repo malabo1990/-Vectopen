@@ -17,6 +17,7 @@ const TOOL_HINTS := {
 	"node": "Clic: nodo · Mayús: varios · Doble clic en trazo: añadir nodo · Supr: borrar · Alt: romper tirador",
 	"pen": "Clic: vértice · Arrastrar: curva Bézier · Alt: romper tirador · Esc: terminar trazo",
 	"bezier": "Clic: vértice · Arrastrar: curva Bézier · Alt: romper tirador · Esc: terminar trazo",
+	"smartfill": "Clic: pintar una zona · Arrastrar: pintar varias · Alt+clic: quitar · Esc: terminar",
 	"rectangle": "Arrastrar: rectángulo · Mayús: cuadrado · Alt: desde el centro",
 	"ellipse": "Arrastrar: elipse · Mayús: círculo · Alt: desde el centro",
 	"polygon": "Arrastrar: polígono · Mayús: restringir ángulo · Alt: desde el centro",

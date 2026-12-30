@@ -82,7 +82,7 @@ func _run() -> void:
 	K.check("SVG: la luz por encima de las figuras", i_rect >= 0 and i_light > i_rect, "%d %d" % [i_rect, i_light])
 	var pdf_path := ProjectSettings.globalize_path("user://light_page/a.pdf")
 	var ok_pdf: bool = await api.export(pdf_path, a, {"format": "pdf"})
-	var pdf := FileAccess.get_file_as_bytes(pdf_path).get_string_from_ascii() if ok_pdf else ""
+	var pdf: String = load("res://test/e2e/lib/campaign_kit.gd").pdf_text(pdf_path) if ok_pdf else ""
 	K.check("PDF: la luz con /BM /Screen", pdf.contains("/BM /Screen"), "%d bytes" % pdf.length())
 	await K.shot("paginas")
 	print("RESULT: %s" % ("OK" if K.fails == 0 else "%d FAIL" % K.fails))

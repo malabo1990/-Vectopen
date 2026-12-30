@@ -323,11 +323,15 @@ func _snap_equal(a: Dictionary, b: Dictionary) -> bool:
 		return false
 	if a.has("layout") and b.has("layout") and (a["layout"]["bg"] != b["layout"]["bg"] or var_to_str(a["layout"]["meta"]) != var_to_str(b["layout"]["meta"])):
 		return false
+	if a.has("repeat") and b.has("repeat") and var_to_str(a["repeat"]) != var_to_str(b["repeat"]):
+		return false
+	if a.has("art") and b.has("art") and a["art"] != b["art"]:
+		return false
 	if a.get("font_size", 0) != b.get("font_size", 0):
 		return false
 	# Puntos: agrandar un trazo de pincel o una forma libre no mueve su origen;
 	# sin mirarlos, el cambio no entraba en el historial (no se podía deshacer).
-	for k in ["g_pts", "g_verts", "g_poly_pts", "g_path_nodes"]:
+	for k in ["g_pts", "g_verts", "g_poly_pts", "g_path_nodes", "path_subs"]:
 		if a.has(k) and b.has(k) and a[k] != b[k]:
 			return false
 	if not NodeState.equal(a.get("_ns", {}), b.get("_ns", {})):
@@ -356,6 +360,11 @@ func _restore_transform(shape: Node2D, snap: Dictionary) -> void:
 		var lay: Dictionary = snap["layout"]
 		if lay["bg"] != _LayoutStroke.background(shape) or var_to_str(lay["meta"]) != var_to_str(shape.get_meta(_LayoutStroke.META)):
 			_LayoutStroke.restore(shape, lay)
+	if snap.has("repeat") and _RepeatStroke.is_repeat(shape) and var_to_str(snap["repeat"]) != var_to_str(shape.get_meta(_RepeatStroke.META)):
+		shape.set_meta(_RepeatStroke.META, (snap["repeat"] as Dictionary).duplicate())
+		_RepeatStroke.rebuild(shape)
+	if snap.has("art") and _ArtStroke.is_art(shape) and snap["art"] != shape.get_meta(_ArtStroke.META):
+		_ArtStroke.write(shape, snap["art"])
 	# 3) tamaño / extent — el `size` nativo es la verdad de render
 	if snap.has("size") and "size" in shape:
 		shape.set("size", snap["size"])
@@ -411,6 +420,8 @@ func _restore_transform(shape: Node2D, snap: Dictionary) -> void:
 			cv.set_point_position(i, lpp)
 			cv.set_point_in(i, shape.to_local(nd[i]["in"]) - lpp)
 			cv.set_point_out(i, shape.to_local(nd[i]["out"]) - lpp)
+		if snap.has("path_subs"):
+			_Compound.set_data(shape, snap["path_subs"])
 	# 9) estado no-geométrico (visibilidad / bloqueo / recorte / z-order)
 	if snap.has("_ns"):
 		NodeState.restore(shape, snap["_ns"])
@@ -808,6 +819,7 @@ func _primer_seleccionado_en_rama(grupo: Node) -> Node2D:
 	return null
 
 const ShapeHit = preload("res://script_gdscript/utils/shape_hit.gd")
+const _Compound = preload("res://script_gdscript/utils/compound_path.gd")
 
 ## Caja RÁPIDA (y holgada) de una curva para descartar en el clic: la de sus
 ## puntos de control (la curva siempre cabe dentro), sin recorrer los cientos
@@ -824,6 +836,9 @@ func _quick_path_rect(node: Path2D) -> Rect2:
 		for q in [p, p + c.get_point_in(i), p + c.get_point_out(i)]:
 			mn = mn.min(q)
 			mx = mx.max(q)
+	var lr: Rect2 = _Compound.merge_rect(node, Rect2(mn, mx - mn))
+	mn = lr.position
+	mx = lr.end
 	var xf := node.get_global_transform()
 	var r := Rect2(xf * mn, Vector2.ZERO)
 	for q in [xf * Vector2(mx.x, mn.y), xf * mx, xf * Vector2(mn.x, mx.y)]:
@@ -842,6 +857,8 @@ func _node_contains_point(node: Node2D, gpos: Vector2) -> bool:
 		return false
 	if node is BulkTile:
 		return (node as BulkTile).hit(gpos, _hit_tol()) >= 0
+	if node.has_method("step_node"):   # los pasos de una Fusión, juntos
+		return node.hit(gpos, _hit_tol())
 	# Precisión de editor profesional: se comprueba la forma, no su recuadro.
 	if node.has_method("has_shape_fx") and node.has_shape_fx():
 		var sc := maxf(node.get_global_transform().get_scale().x, 0.0001)
@@ -1163,6 +1180,8 @@ func _sync_doc_position_from_native(shape: Node2D) -> void:
 		shape.doc_position = DVec2.from_v2(shape.position)
 
 const _LayoutStroke = preload("res://script_gdscript/shapes/auto_layout.gd")
+const _RepeatStroke = preload("res://script_gdscript/shapes/repeat.gd")
+const _ArtStroke = preload("res://script_gdscript/shapes/art_object.gd")
 
 func _get_shape_stroke_width(shape: Node2D) -> float:
 	if not is_instance_valid(shape):
@@ -1239,6 +1258,10 @@ func _snapshot(shape: Node2D) -> Dictionary:
 		snap["stroke_sides"] = shape.stroke_sides
 	if _LayoutStroke.is_layout(shape):
 		snap["layout"] = _LayoutStroke.capture(shape)
+	if _RepeatStroke.is_repeat(shape):
+		snap["repeat"] = (shape.get_meta(_RepeatStroke.META) as Dictionary).duplicate()
+	if _ArtStroke.is_art(shape):
+		snap["art"] = _ArtStroke.harvest(shape)
 	if _is_text_shape(shape):
 		snap["font_weight"] = int(shape.get_meta("font_weight", 400))
 		snap["has_stroke_color"] = shape.has_meta("stroke_color")
@@ -1290,6 +1313,8 @@ func _snapshot(shape: Node2D) -> Dictionary:
 				"out": shape.to_global(n_pos + curve.get_point_out(i))
 			})
 		snap["g_path_nodes"] = nodes_data
+		if _Compound.has(shape):
+			snap["path_subs"] = _Compound.data(shape)
 	
 	elif shape is Polygon2D:
 		var g_poly = PackedVector2Array()

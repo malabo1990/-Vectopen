@@ -403,8 +403,14 @@ static func _constrain_main(its: Array, main: int, fixed: Vector2, gap: float, m
 
 ## Empaquetado 2D de CSS Grid con soporte para col_span y row_span.
 ## Devuelve [{col, row, cspan, rspan}, ...] + total_rows.
+## Cada elemento va al primer hueco donde cabe, de izquierda a derecha y de arriba
+## abajo. `first` guarda la primera columna libre de cada fila y `top` la primera
+## fila con sitio: antes cada elemento volvía a mirar desde la primera celda
+## (1000 elementos: 90 ms) y a partir de 256 filas daba error y no se colocaba.
 static func _pack_grid(its: Array, cols: int) -> Dictionary:
 	var occ := {} # Vector2i(c, r) -> true
+	var first: Dictionary[int, int] = {}
+	var top := 0
 	var cells: Array = []
 	var max_row := 0
 	for it in its:
@@ -412,9 +418,9 @@ static func _pack_grid(its: Array, cols: int) -> Dictionary:
 		var cspan := clampi(int(ip.get("col_span", 1)), 1, cols)
 		var rspan := clampi(int(ip.get("row_span", 1)), 1, 12)
 		var placed := false
-		var r := 0
-		while not placed and r < 256:
-			for c in range(0, cols - cspan + 1):
+		var r := top
+		while not placed:   # siempre acaba: por debajo de max_row todo está libre
+			for c in range(int(first.get(r, 0)), cols - cspan + 1):
 				var ok := true
 				for dr in rspan:
 					for dc in cspan:
@@ -427,6 +433,12 @@ static func _pack_grid(its: Array, cols: int) -> Dictionary:
 					for dr in rspan:
 						for dc in cspan:
 							occ[Vector2i(c + dc, r + dr)] = true
+						var free := int(first.get(r + dr, 0))
+						while free < cols and occ.has(Vector2i(free, r + dr)):
+							free += 1
+						first[r + dr] = free
+					while int(first.get(top, 0)) >= cols:
+						top += 1
 					cells.append({"col": c, "row": r, "cspan": cspan, "rspan": rspan})
 					max_row = maxi(max_row, r + rspan)
 					placed = true

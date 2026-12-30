@@ -28,6 +28,7 @@ func test_baja_a_idle_sin_actividad_y_vuelve() -> void:
 	if pm == null:
 		return
 	pm.idle_render_enabled = true
+	pm._boot_time_ms = -100000   # sin el período de gracia del arranque
 	pm.target_fps = 60
 	pm.set_idle_render(true)
 

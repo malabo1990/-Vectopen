@@ -17,6 +17,9 @@ const NumField = preload("res://script_gdscript/ui/pro/pro_num_field.gd")
 const ColorPopover = preload("res://script_gdscript/ui/pro/text_color_popover.gd")
 const FxUI = preload("res://script_gdscript/ui/panels/effects/fx_ui.gd")
 
+const Patterns = preload("res://script_gdscript/shapes/patterns.gd")
+const PatternMenu = preload("res://script_gdscript/ui/panels/patterns/pattern_menu.gd")
+
 const PANEL_NAME := "Filters"
 const BUTTON_NAME := "ButtonFilters"
 
@@ -52,16 +55,13 @@ const ES := {
 }
 
 static func t(s: String) -> String:
-	if not TranslationServer.get_locale().begins_with("es"):
-		return s
-	if ES.has(s):
-		return String(ES[s])
-	if FilterStack.ES.has(s):
-		return String(FilterStack.ES[s])
-	for k in FilterStack.DEFS:
-		if String(FilterStack.DEFS[k]["label"]) == s:
-			return String(FilterStack.DEFS[k]["es"])
-	return s
+	var es := String(ES.get(s, FilterStack.ES.get(s, "")))
+	if es == "":
+		for k in FilterStack.DEFS:
+			if String(FilterStack.DEFS[k]["label"]) == s:
+				es = String(FilterStack.DEFS[k]["es"])
+				break
+	return FxUI.localized(s, es)
 
 ## Ids del menú «Añadir filtro»: los 8 clásicos y luego los nuevos por familia.
 static func menu_order() -> Array:
@@ -321,6 +321,10 @@ func _make_card(i: int, f: Dictionary) -> Control:
 	rm.pressed.connect(func() -> void: _remove(i))
 	head.add_child(rm)
 	for spec in specs_of(ft):
+		if ft == "pattern" and String(spec[0]) in ["color", "range"]:
+			var zone := String(f.get("zone", "all"))
+			if zone == "all" or (spec[0] == "color" and zone != "color"):
+				continue
 		v.add_child(_make_row(i, ft, f, spec))
 	FxUI.dress_card(card, head, "filter_" + ft)
 	return card
@@ -340,6 +344,22 @@ func _make_row(i: int, ft: String, f: Dictionary, spec: Array) -> Control:
 		cp.color_changed.connect(func(c: Color) -> void: _set_live(i, key, c))
 		ColorPopover.attach(cp, t(String(spec[1])))
 		row.add_child(cp)
+	elif spec.size() == 3 and spec[2] == "pattern":
+		var pb: Button = PatternMenu.button(String(f.get(key, def)), func(id: String) -> void: _set_structural(i, key, id))
+		pb.name = "Value"
+		row.add_child(pb)
+	elif spec.size() == 3 and spec[2] == "option":
+		var ob := OptionButton.new()
+		ob.name = "Value"
+		ob.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		for v in FilterStack.DEFS[ft]["opts"][key]:
+			var nm := FilterStack.opt_name(key, String(v))
+			ob.add_item(FxUI.localized(nm[0], nm[1]))
+			ob.set_item_metadata(ob.item_count - 1, v)
+			if String(v) == String(f.get(key, def)):
+				ob.select(ob.item_count - 1)
+		ob.item_selected.connect(func(k: int) -> void: _set_structural(i, key, ob.get_item_metadata(k)))
+		row.add_child(ob)
 	elif spec.size() == 3 and spec[2] == "bool":
 		var cb := CheckBox.new()
 		cb.name = "Value"
@@ -380,7 +400,11 @@ func add_filter(kind: String) -> void:
 			f["enabled"] = true
 			_apply(list)
 			return
-	list.append(FilterFx.make(c))
+	var made := FilterFx.make(c)
+	var sel: Array = _ic().selection() if _ic() else []
+	if c == "pattern" and not sel.is_empty() and Patterns.is_photo(sel[0]):
+		made["scale"] = Patterns._photo_scale(sel[0], String(made["id"])) * 100.0
+	list.append(made)
 	_apply(list)
 
 func _remove(i: int) -> void:
@@ -395,6 +419,10 @@ func _set_structural(i: int, key: String, val: Variant) -> void:
 		return
 	var list := _filters.duplicate(true)
 	list[i][key] = val
+	if key == "zone" and String(val) == "color" and list[i].get("color") == FilterFx.default_of("pattern", "color"):
+		var sel: Array = _ic().selection() if _ic() else []
+		if not sel.is_empty():
+			list[i]["color"] = Patterns.photo_color(sel[0])   # el del centro de la foto
 	_apply(list)
 
 ## Cambio de valor (arrastre / escribir / color): en vivo, deshacer al final.

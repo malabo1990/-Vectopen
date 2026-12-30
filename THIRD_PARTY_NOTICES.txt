@@ -12,6 +12,8 @@ Summary
   ONNX Runtime (via `ort`) ........ MIT — https://github.com/microsoft/onnxruntime
   U²-Net (u2netp model) ........... Apache-2.0 — https://github.com/xuebinqin/U-2-Net
   Real-ESRGAN General x4v3 model .. BSD-3-Clause — https://github.com/xinntao/Real-ESRGAN
+  GNM Body 4.0 (3D person) ........ Apache-2.0 — https://github.com/google/GNM
+                                    (modified: reduced and compressed, section 8)
   Inter font ...................... SIL Open Font License 1.1 — https://rsms.me/inter/
   Rust libraries (182 crates) ...... permissive licenses (MIT, Apache-2.0, BSD, Zlib, ISC,
                                     BSL-1.0, Unicode-3.0, CDLA-Permissive-2.0, MPL-2.0), section 6
@@ -9088,3 +9090,39 @@ SHALL THE COPYRIGHT HOLDERS OR ANYONE DISTRIBUTING THE SOFTWARE BE LIABLE
 FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT OR OTHERWISE,
 ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+
+
+==============================================================================
+8. GNM BODY 4.0 — 3D person
+==============================================================================
+GNM (Generative aNthropometric Model) — https://github.com/google/GNM
+Model: https://huggingface.co/google/gnm-v4 — Apache License 2.0 (text in
+section 7 and in assets/models/person/LICENSE-APACHE-2.0.txt).
+
+Vectopen includes a MODIFIED version of the model data
+(assets/models/person/person.res): fewer points, 34 named adjustments instead
+of the original parameters, and values rounded and compressed. The scripts that
+produce it are in tools/person3d. Not affiliated with or endorsed by Google.
+
+The tongue meshes were adapted by the GNM authors from work under the MIT
+License:
+
+Copyright (c) 2022 Salvador Medina
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

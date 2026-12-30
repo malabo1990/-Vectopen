@@ -746,7 +746,7 @@ func _on_addon_menu(item: int) -> void:
 			if not info.is_empty():
 				OS.shell_open(ProjectSettings.globalize_path(String(info["dir"])))
 		2:
-			_confirm("¿Desinstalar «%s»? Se borrará su carpeta." % String(pm.get_info(id).get("name", id)), "Desinstalar",
+			_confirm(tr("¿Desinstalar «%s»? Se borrará su carpeta.") % String(pm.get_info(id).get("name", id)), "Desinstalar",
 				func() -> void: pm.uninstall(id))
 
 func _on_install_pressed() -> void:

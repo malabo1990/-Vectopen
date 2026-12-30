@@ -31,6 +31,9 @@ const GlobalColors = preload("res://script_gdscript/shapes/global_colors.gd")
 const _PageFields = preload("res://script_gdscript/text/page_fields.gd")
 const _BlendModes = preload("res://script_gdscript/shapes/blend_modes.gd")
 const _Blend = preload("res://script_gdscript/shapes/blend.gd")
+const _Repeat = preload("res://script_gdscript/shapes/repeat.gd")
+const _SmartFill = preload("res://script_gdscript/shapes/fill/smart_fill.gd")
+const _Art = preload("res://script_gdscript/shapes/art_object.gd")
 const BrushRenderS = preload("res://script_gdscript/shapes/brush_stroke_render.gd")
 const _VectorLight = preload("res://script_gdscript/shapes/vector_light.gd")
 const _AutoLayout = preload("res://script_gdscript/shapes/auto_layout.gd")
@@ -139,11 +142,11 @@ static func read_vtc_chunk_compressed(path: String, off: int, clen: int) -> Pack
 const _PATH_STROKE_KEYS := ["stroke_style", "stroke_cap_start", "stroke_cap_end",
 	"stroke_pointer_start", "stroke_pointer_end", "stroke_pointer_scale",
 	"stroke_dash_len", "stroke_dash_gap", "stroke_profile", "stroke_join", "stroke_miter_limit",
-	"stroke_dash_offset", "stroke_dash_pattern", "stroke_behind_fill"]
+	"stroke_dash_offset", "stroke_dash_pattern", "stroke_behind_fill", "fill_rule"]
 const _PATH_STROKE_DEFAULTS := {"stroke_style": 0, "stroke_cap_start": 0, "stroke_cap_end": 0,
 	"stroke_pointer_start": 0, "stroke_pointer_end": 0, "stroke_pointer_scale": 1.0,
 	"stroke_dash_len": 12.0, "stroke_dash_gap": 8.0, "stroke_join": 0, "stroke_miter_limit": 4.0,
-	"stroke_dash_offset": 0.0, "stroke_dash_pattern": [], "stroke_behind_fill": false}
+	"stroke_dash_offset": 0.0, "stroke_dash_pattern": [], "stroke_behind_fill": false, "fill_rule": 0}
 ## Trazo de las figuras (rectángulo, elipse, estrella, polígono, booleana):
 ## antes no se guardaban estilo, alineación ni guiones y se perdían al reabrir.
 const _SHAPE_STROKE_DEFAULTS := {"stroke_style": 0, "stroke_align": 0,
@@ -502,6 +505,8 @@ static func _serialize_element(node: Node2D) -> Dictionary:
 			base["stroke"] = _col(node.get("stroke_color"))
 		if "stroke_width" in node:
 			base["stroke_w"] = node.get("stroke_width")
+		if node.has_method("has_gradient_fill") and node.has_gradient_fill():
+			base["fill_grad"] = _grad_to_dict(node.fill_gradient, int(node.fill_gradient_type), float(node.fill_gradient_angle), node.fill_gradient_p0, node.fill_gradient_p1)
 		if node.has_method("has_gradient_stroke") and node.has_gradient_stroke():
 			base["stroke_grad"] = _grad_to_dict(node.stroke_gradient, int(node.stroke_gradient_type), float(node.stroke_gradient_angle))
 		# Estilo, extremos, puntas y perfil: antes no se guardaban y se perdían
@@ -705,6 +710,18 @@ static func _add_style(d: Dictionary, s: VectorShape) -> void:
 	if not fx.is_empty():
 		d["fx"] = fx
 
+
+## Relleno degradado de una figura o un trazado cerrado.
+static func _read_fill_grad(s: Node, d: Dictionary) -> void:
+	if not (d.get("fill_grad") is Dictionary) or not ("fill_gradient" in s):
+		return
+	var g: Dictionary = d["fill_grad"]
+	s.fill_gradient_type = int(g.get("type", 0))
+	s.fill_gradient_angle = float(g.get("angle", 0.0))
+	for k in ["p0", "p1"]:
+		if g.get(k) is Array and (g[k] as Array).size() >= 2:
+			s.set("fill_gradient_" + k, Vector2(float(g[k][0]), float(g[k][1])))
+	s.fill_gradient = _grad_from_dict(g)
 
 static func _grad_to_dict(g: Gradient, gtype: int, angle: float, p0: Vector2 = Vector2(-1, -1), p1: Vector2 = Vector2(-1, -1)) -> Dictionary:
 	var stops := []
@@ -1312,6 +1329,18 @@ static func _add_visual_state(d: Dictionary, node: CanvasItem) -> void:
 	# Fusión (Blend): parámetros del grupo y papel de cada hijo.
 	if node.has_meta(_Blend.META):
 		d["blend"] = node.get_meta(_Blend.META)
+	if node.has_meta(_Repeat.META):   # Repetir: parámetros y guía (las copias se rehacen)
+		d["repeat"] = node.get_meta(_Repeat.META)
+	if node.has_meta(_Repeat.GUIDE_META):
+		d["repeat_guide"] = true
+	if node.has_meta(_SmartFill.META):   # Relleno inteligente: de qué líneas sale
+		d["smart_fill"] = node.get_meta(_SmartFill.META)
+	if node.has_meta(_SmartFill.UID):
+		d["fill_uid"] = String(node.get_meta(_SmartFill.UID))
+	if node.has_meta(_Art.META):   # arte procedural: generador, semilla y ajustes
+		d["art"] = node.get_meta(_Art.META)
+	if node.has_meta(_Art.LAYER):
+		d["art_layer"] = [node.get_meta(_Art.LAYER), node.get_meta(_Art.WAS, [])]
 	for bm in [_Blend.STEP_META, _Blend.END_META, _Blend.SPINE_META]:
 		if node.has_meta(bm):
 			d[bm] = node.get_meta(bm)
@@ -1443,6 +1472,22 @@ static func _read_visual_state(node: CanvasItem, d: Dictionary) -> void:
 	if d.get("blend") is Dictionary:
 		node.set_meta(_Blend.META, d["blend"])
 		_Blend.adopt(node)
+	if bool(d.get("repeat_guide", false)):
+		node.set_meta(_Repeat.GUIDE_META, true)
+	if d.get("repeat") is Dictionary:
+		node.set_meta(_Repeat.META, d["repeat"])
+		_Repeat.adopt(node)
+	if d.has("fill_uid"):
+		node.set_meta(_SmartFill.UID, String(d["fill_uid"]))
+	if d.get("smart_fill") is Dictionary:
+		node.set_meta(_SmartFill.META, d["smart_fill"])
+		_SmartFill.adopt(node)
+	if d.get("art") is Dictionary:
+		node.set_meta(_Art.META, d["art"])
+		_Art.adopt(node)
+	if d.get("art_layer") is Array:
+		node.set_meta(_Art.LAYER, int(d["art_layer"][0]))
+		node.set_meta(_Art.WAS, d["art_layer"][1])
 	for bm in [_Blend.STEP_META, _Blend.END_META, _Blend.SPINE_META]:
 		if d.has(bm):
 			node.set_meta(bm, d[bm])
@@ -1668,6 +1713,7 @@ static func _element_from(d: Dictionary) -> Node2D:
 			if d.has("stroke"): vp.set("stroke_color", _to_col(d["stroke"]))
 			if d.has("stroke_w"): vp.set("stroke_width", float(d["stroke_w"]))
 			_read_stroke_grad(vp, d)
+			_read_fill_grad(vp, d)
 			vp.set("closed", bool(d.get("path_closed", false)))
 			if d.get("subs") is Array:
 				var subs: Array[Curve2D] = []
@@ -2026,14 +2072,7 @@ static func _read_style(s: VectorShape, d: Dictionary) -> void:
 		if d.has(k) and k in s:
 			s.set(k, _arr_to_pv2(d[k]))
 	_read_stroke_grad(s, d)
-	if d.has("fill_grad") and d["fill_grad"] is Dictionary:
-		s.fill_gradient_type = int(d["fill_grad"].get("type", 0))
-		s.fill_gradient_angle = float(d["fill_grad"].get("angle", 0.0))
-		if d["fill_grad"].has("p0") and d["fill_grad"]["p0"] is Array and d["fill_grad"]["p0"].size() >= 2:
-			s.fill_gradient_p0 = Vector2(float(d["fill_grad"]["p0"][0]), float(d["fill_grad"]["p0"][1]))
-		if d["fill_grad"].has("p1") and d["fill_grad"]["p1"] is Array and d["fill_grad"]["p1"].size() >= 2:
-			s.fill_gradient_p1 = Vector2(float(d["fill_grad"]["p1"][0]), float(d["fill_grad"]["p1"][1]))
-		s.fill_gradient = _grad_from_dict(d["fill_grad"])
+	_read_fill_grad(s, d)
 	# Efectos (best-effort): reconstruye efectos desde los datos.
 	if d.has("fx") and d["fx"] is Array:
 		s.effects = []

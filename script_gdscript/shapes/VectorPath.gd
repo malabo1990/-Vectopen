@@ -18,6 +18,7 @@ const StrokeProfile = preload("res://script_gdscript/shapes/stroke_profile.gd")
 const StrokeMarkers = preload("res://script_gdscript/shapes/stroke_markers.gd")
 const StrokeGeom = preload("res://script_gdscript/shapes/stroke_geom.gd")
 const _PathFx = preload("res://script_gdscript/shapes/path_fx.gd")
+const _Lod = preload("res://script_gdscript/shapes/path_lod.gd")
 
 ## ¿Tiene efectos de forma activos?
 func has_shape_fx() -> bool:
@@ -27,6 +28,101 @@ func has_shape_fx() -> bool:
 	set(v):
 		fill_color = v
 		queue_redraw()
+
+## RELLENO DEGRADADO (solo en cerrados), con los mismos campos que las figuras
+## (path_gradient.gd): 0 lineal, 1 círculo, 2 cónico, 3 rombo, 4 cuadrado,
+## 5 espiral, 6 reflejado.
+const _Grad = preload("res://script_gdscript/shapes/path_gradient.gd")
+@export var fill_gradient: Gradient = null:
+	set(v):
+		if fill_gradient and fill_gradient.changed.is_connected(_on_fill_gradient_changed):
+			fill_gradient.changed.disconnect(_on_fill_gradient_changed)
+		fill_gradient = v
+		if v and not v.changed.is_connected(_on_fill_gradient_changed):
+			v.changed.connect(_on_fill_gradient_changed)
+		_on_fill_gradient_changed()
+@export var fill_gradient_type: int = 0:
+	set(v):
+		fill_gradient_type = v
+		_on_fill_gradient_changed()
+## Radianes (0 = de izquierda a derecha). Con los dos puntos puestos, los gira.
+@export var fill_gradient_angle: float = 0.0:
+	set(v):
+		fill_gradient_angle = v
+		if not _internal_point_update and fill_gradient_p0 != _Grad.NONE and fill_gradient_p1 != _Grad.NONE:
+			var linear := fill_gradient_type == 0
+			var at := (fill_gradient_p0 + fill_gradient_p1) * 0.5 if linear else fill_gradient_p0
+			var arm := Vector2.from_angle(v) * fill_gradient_p0.distance_to(fill_gradient_p1) * (0.5 if linear else 1.0)
+			fill_gradient_p0 = at - arm if linear else at
+			fill_gradient_p1 = at + arm
+		_on_fill_gradient_changed()
+@export var fill_gradient_p0: Vector2 = Vector2(-1, -1):
+	set(v):
+		fill_gradient_p0 = v
+		_on_fill_gradient_changed()
+@export var fill_gradient_p1: Vector2 = Vector2(-1, -1):
+	set(v):
+		fill_gradient_p1 = v
+		_on_fill_gradient_changed()
+var _internal_point_update := false
+var _grad_tex: Texture2D = null
+var _grad_box := Rect2()
+
+func _on_fill_gradient_changed() -> void:
+	_grad_tex = null
+	queue_redraw()
+
+func has_gradient_fill() -> bool:
+	return fill_gradient != null and fill_gradient.get_point_count() >= 2
+
+func clear_fill_gradient() -> void:
+	fill_gradient = null
+
+func get_gradient_p0_norm() -> Vector2:
+	return _Grad.p0_of(self)
+
+func get_gradient_p1_norm() -> Vector2:
+	return _Grad.p1_of(self)
+
+func set_gradient_points(p0_norm: Vector2, p1_norm: Vector2) -> void:
+	fill_gradient_p0 = p0_norm
+	fill_gradient_p1 = p1_norm
+	if p0_norm.distance_squared_to(p1_norm) > 0.0001:
+		_internal_point_update = true
+		fill_gradient_angle = (p1_norm - p0_norm).angle()
+		_internal_point_update = false
+
+func set_gradient_endpoint_0(p: Vector2) -> void:
+	set_gradient_points(p, get_gradient_p1_norm())
+
+func set_gradient_endpoint_1(p: Vector2) -> void:
+	set_gradient_points(get_gradient_p0_norm(), p)
+
+func _ensure_grad_tex(box: Vector2 = Vector2.ZERO) -> Texture2D:
+	if box != Vector2.ZERO and box != _grad_box.size:
+		_grad_box.size = box
+		_grad_tex = null
+	if _grad_tex == null and has_gradient_fill():
+		if _grad_box.size == Vector2.ZERO and curve:
+			_grad_box = _Grad.bounds([closed_points(curve)] + sub_rings())
+		_grad_tex = _Grad.texture(self, _grad_box.size)
+	return _grad_tex
+
+func _gradient_uvs(points: PackedVector2Array) -> PackedVector2Array:
+	var box := _Grad.bounds([points])
+	_ensure_grad_tex(box.size)
+	return _Grad.uvs(self, points, box)
+
+func _draw_gradient(rings: Array, evenodd: bool) -> void:
+	var box: Rect2 = _Grad.bounds(rings)
+	var tex := _ensure_grad_tex(box.size)
+	var m := _cached_evenodd_mesh(rings, evenodd)
+	if not m.is_empty():
+		RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), m["indices"], m["points"], PackedColorArray([Color.WHITE]),
+			_Grad.uvs(self, m["points"], box), PackedInt32Array(), PackedFloat32Array(), tex.get_rid())
+		return
+	for poly in (_cached_evenodd(rings) if rings.size() > 1 else _cached_fill(rings[0])):
+		draw_colored_polygon(poly, Color.WHITE, _Grad.uvs(self, poly, box), tex)
 
 @export var stroke_color: Color = Color(0.22, 0.22, 0.22, 1.0):
 	set(v):
@@ -112,10 +208,107 @@ func stroke_colors_for(points: PackedVector2Array) -> PackedColorArray:
 ## regla par-impar: una "O" o un anillo vectorizado es UN trazado con su
 ## hueco (antes cada subtrazado era una forma rellena aparte que tapaba el
 ## interior).
+## En un trazado ABIERTO son más líneas (arte procedural, tramas): se dibujan
+## todas con el mismo trazo, sin cerrarse.
 @export var subpaths: Array[Curve2D] = []:
 	set(v):
 		subpaths = v
 		queue_redraw()
+
+# Partes en caché: puntos, caja de cada una y del conjunto. Se rehacen cuando
+# cambia la lista o alguna de las curvas (con miles de partes, volver a
+# subdividirlas en cada redibujado costaba más que pintarlas).
+## Regla de relleno con varias partes: 0 = par-impar (una parte dentro de otra
+## es un hueco), 1 = «no cero» (lo que se solapa se suma; semitonos).
+@export var fill_rule: int = 0:
+	set(v):
+		fill_rule = clampi(v, 0, 1)
+		_eo_key = []
+		_eo_mesh_key = []
+		queue_redraw()
+
+var _subs_ids: Array = []
+var _subs_rev := 0
+var _subs_rings: Array = []
+var _subs_list: Array = []      # partes con al menos dos nodos
+var _segments := 0
+var _subs_rects: Array = []
+var _subs_rect := Rect2()
+
+func _on_sub_changed() -> void:
+	_subs_ids = []
+	queue_redraw()
+
+func _subs_sync() -> void:
+	var ids: Array = [closed]
+	for c in subpaths:
+		ids.append(c.get_instance_id() if c else 0)
+	if ids == _subs_ids:
+		return
+	_subs_ids = ids
+	_subs_rev += 1
+	_subs_rings = []
+	_subs_rects = []
+	_subs_rect = Rect2()
+	_subs_list = []
+	_segments = _Lod.segments(curve, closed)
+	for c in subpaths:
+		if c == null or c.point_count < 2:
+			continue
+		if not c.changed.is_connected(_on_sub_changed):
+			c.changed.connect(_on_sub_changed)
+		_subs_list.append(c)
+		_segments += _Lod.segments(c, closed)
+
+## Puntos precisos de cada parte (sin la curva principal).
+func sub_rings() -> Array:
+	if subpaths.is_empty():
+		return []
+	_subs_sync()
+	if _subs_rings.size() != _subs_list.size():
+		_subs_rings = _subs_list.map(func(c: Curve2D) -> PackedVector2Array: return closed_points(c) if closed else StrokeGeom.curve_points(c))
+	return _subs_rings
+
+## Caja local de cada parte, en el mismo orden.
+func sub_rects() -> Array:
+	if subpaths.is_empty():
+		return []
+	_subs_sync()
+	if _subs_rects.size() != _subs_list.size():
+		_subs_rects = _subs_list.map(func(c: Curve2D) -> Rect2: return _Lod.box(c, closed))
+		_subs_rect = _subs_rects[0] if not _subs_rects.is_empty() else Rect2()
+		for r in _subs_rects:
+			_subs_rect = _subs_rect.merge(r)
+	return _subs_rects
+
+## Con muchos tramos se dibuja con el detalle que pide el zoom (path_lod.gd).
+var _lod_key: Array = []
+var _lod_rings: Array = []
+
+func _uses_lod() -> bool:
+	if subpaths.is_empty() or not is_inside_tree():
+		return false
+	_subs_sync()
+	return _segments >= _Lod.FROM
+
+## Todas las partes, la principal la primera, con el detalle de `band`.
+func _rings_at(band: int) -> Array:
+	var key := [_subs_rev, closed, band, hash((curve.get("_data") as Dictionary).get("points"))]
+	if key != _lod_key:
+		_lod_key = key
+		var err := _Lod.error_of(band)
+		_lod_rings = [_Lod.ring(curve, closed, err)]
+		for c in _subs_list:
+			_lod_rings.append(_Lod.ring(c, closed, err))
+	return _lod_rings
+
+## Partes para saber dónde cae un clic: las que se ven.
+func hit_rings() -> Array:
+	return _rings_at(_lod_key[2] if not _lod_key.is_empty() else _Lod.band_of(self)).slice(1) if _uses_lod() else sub_rings()
+
+## Caja local de todas las partes.
+func subs_rect() -> Rect2:
+	return _subs_rect if not sub_rects().is_empty() else Rect2()
 
 ## Perfil de grosor (StrokeProfile): puntos (t, w). Vacío = uniforme.
 @export var stroke_profile: PackedVector2Array = PackedVector2Array():
@@ -217,16 +410,17 @@ func _draw() -> void:
 		return
 	# Puntos PRECISOS (subdivisión adaptativa por ángulo) en vez de los
 	# horneados cada 5 px: curvas lisas y uniones exactas a cualquier zoom.
-	var pts := closed_points(curve) if closed else StrokeGeom.curve_points(curve)
+	var parts: Array = []
+	if effects.is_empty() and not has_shape_fx() and stroke_pointer_start == 0 and stroke_pointer_end == 0 and _uses_lod():
+		var band := _Lod.band_of(self)
+		parts = _rings_at(band)
+		_Lod.watch(self, band)
+	var pts: PackedVector2Array = parts[0] if not parts.is_empty() else (closed_points(curve) if closed else StrokeGeom.curve_points(curve))
 	if pts.size() < 2:
 		return
 	# EFECTOS DE FORMA (path_fx.gd): la forma resultante en lugar del trazado
 	if has_shape_fx():
-		var base: Array = [pts]
-		if closed:
-			for c in subpaths:
-				if c and c.point_count >= 2:
-					base.append(closed_points(c))
+		var base: Array = [pts] + sub_rings()
 		if _PathFx.draw_node(self, base, closed):
 			return
 
@@ -247,6 +441,8 @@ func _draw() -> void:
 					_Patterns.draw_fill_mesh(self, pm["indices"], pm["points"])
 				else:
 					_Patterns.draw_fill(self, _cached_fill(pts))
+			elif has_gradient_fill() and pts.size() >= 3 and not mask_by_stroke():
+				_draw_gradient([pts], false)
 			elif fc.a > 0.0 and pts.size() >= 3:
 				# Contornos grandes: teselado nativo («no cero»), mucho más
 				# rápido que unir con Clipper + triangular (VAL-66).
@@ -260,24 +456,22 @@ func _draw() -> void:
 			if stroke_width > 0.0 and not stroke_behind_fill:
 				_draw_stroke_mesh(pts, true)
 		else:
-			var rings: Array = [pts]
-			for c in subpaths:
-				if c and c.point_count >= 2:
-					rings.append(closed_points(c))
+			var rings: Array = parts if not parts.is_empty() else [pts] + sub_rings()
 			var fc2 := _area_color()
 			if stroke_behind_fill and stroke_width > 0.0:
-				for r in rings:
-					_draw_stroke_mesh(r, true)
+				_draw_strokes(rings, true)
 			if has_meta(&"fill_mesh") and not mask_by_stroke() and _MeshFill.has(self):
 				_MeshFill.draw(self, rings)
 			elif has_meta(&"fill_pattern") and _Patterns.has_fill(self) and not mask_by_stroke():
-				var pm2 := _cached_evenodd_mesh(rings)
+				var pm2 := _cached_evenodd_mesh(rings, fill_rule == 0)
 				if not pm2.is_empty():
 					_Patterns.draw_fill_mesh(self, pm2["indices"], pm2["points"])
 				else:
 					_Patterns.draw_fill(self, _cached_evenodd(rings))
+			elif has_gradient_fill() and not mask_by_stroke():
+				_draw_gradient(rings, fill_rule == 0)
 			elif fc2.a > 0.0:
-				var mesh := _cached_evenodd_mesh(rings)
+				var mesh := _cached_evenodd_mesh(rings, fill_rule == 0)
 				if not mesh.is_empty():
 					RenderingServer.canvas_item_add_triangle_array(get_canvas_item(),
 						mesh["indices"], mesh["points"], PackedColorArray([fc2]))
@@ -285,8 +479,7 @@ func _draw() -> void:
 					for poly in _cached_evenodd(rings):
 						_FlatFill.draw(self, poly, fc2)
 			if stroke_width > 0.0 and not stroke_behind_fill:
-				for r in rings:
-					_draw_stroke_mesh(r, true)
+				_draw_strokes(rings, true)
 		draw_effects_overlays(pts)
 	else:
 		# Trazado ABIERTO con patrón de relleno (o usado como máscara): rellena su
@@ -299,8 +492,12 @@ func _draw() -> void:
 		if stroke_width > 0.0:
 			# Bajo una punta la línea acaba en su base (punta afilada, y con el
 			# estilo doble las dos líneas mueren dentro de la flecha).
-			_draw_stroke_mesh(_trim_for_pointers(pts), false)
-			_draw_pointers(pts)
+			if subpaths.is_empty() or stroke_pointer_start > 0 or stroke_pointer_end > 0:
+				for r in [pts] + sub_rings():
+					_draw_stroke_mesh(_trim_for_pointers(r), false)
+					_draw_pointers(r)
+			else:
+				_draw_strokes(parts if not parts.is_empty() else [pts] + sub_rings(), false)
 
 ## Relleno en caché (encargo 30: una foto vectorizada con 1 650 trazados y
 ## 890 000 puntos tardaba 25 s en dibujarse la primera vez y lo recalculaba
@@ -332,12 +529,16 @@ var _eo_key: Array = []
 var _eo_cache: Array = []
 
 func _cached_evenodd(rings: Array) -> Array:
-	var key := [curve.get_instance_id() if curve else 0, curve.get_baked_length() if curve else 0.0]
-	for c in subpaths:
-		key.append(c.get_baked_length() if c else 0.0)
+	var key := [curve.get_instance_id() if curve else 0, curve.get_baked_length() if curve else 0.0, _subs_rev]
 	for r in rings:
 		key.append((r as PackedVector2Array).size())
 	if key == _eo_key:
+		return _eo_cache
+	if fill_rule == 1:   # se suman: cada parte por su cuenta
+		_eo_cache = []
+		for r in rings:
+			_eo_cache.append_array(fill_polygons(r))
+		_eo_key = key
 		return _eo_cache
 	# Primero con los anillos diezmados (mucho más rápido); si alguna pieza no
 	# se triangula, con los originales (más lento, pero sin huecos en el relleno).
@@ -374,9 +575,7 @@ var _eo_mesh: Dictionary = {}
 const NATIVE_FILL_FROM := 200   # puntos: contornos sin huecos por debajo, por GDScript
 
 func _cached_evenodd_mesh(rings: Array, evenodd: bool = true) -> Dictionary:
-	var key := [evenodd, curve.get_instance_id() if curve else 0, curve.get_baked_length() if curve else 0.0]
-	for c in subpaths:
-		key.append(c.get_baked_length() if c else 0.0)
+	var key := [evenodd, curve.get_instance_id() if curve else 0, curve.get_baked_length() if curve else 0.0, _subs_rev]
 	for r in rings:
 		key.append((r as PackedVector2Array).size())
 	if key == _eo_mesh_key:
@@ -567,14 +766,46 @@ func _style_and_profile() -> Array:
 		return [0, stroke_profile if not StrokeProfile.is_uniform(stroke_profile) else StrokeProfile.preset("taper")]
 	return [stroke_style, stroke_profile if stroke_style == 0 else PackedVector2Array()]
 
+func _stroke_mesh(pts: PackedVector2Array, is_closed: bool, width: float) -> Dictionary:
+	var sp := _style_and_profile()
+	return StrokeGeom.build(pts, is_closed, int(sp[0]), width,
+		stroke_cap_start, stroke_cap_end, sp[1], stroke_dash_len, stroke_dash_gap,
+		stroke_join, stroke_miter_limit, stroke_dash_offset, stroke_dash_pattern, stroke_bias)
+
+var _strokes_key: Array = []
+var _strokes: Dictionary = {}
+
+## Trazo de TODAS las partes en una sola malla, en caché (un arte de 600
+## líneas eran 600 mallas nuevas en cada redibujado).
+func _draw_strokes(rings: Array, is_closed: bool) -> void:
+	if rings.size() == 1:
+		_draw_stroke_mesh(rings[0], is_closed)
+		return
+	if mask_by_fill_only():
+		return
+	var wc := _render_width_color()
+	var key := [is_closed, wc[0], _subs_rev, _lod_key, hash(rings[0]), _style_and_profile(), stroke_cap_start, stroke_cap_end, stroke_dash_len,
+		stroke_dash_gap, stroke_join, stroke_miter_limit, stroke_dash_offset, stroke_dash_pattern, stroke_bias]
+	if key != _strokes_key:
+		_strokes_key = key
+		var pts := PackedVector2Array()
+		var idx := PackedInt32Array()
+		for r in rings:
+			var m := _stroke_mesh(r, is_closed, float(wc[0]))
+			var base := pts.size()
+			pts.append_array(m["points"])
+			for i in (m["indices"] as PackedInt32Array):
+				idx.append(base + i)
+		_strokes = {"points": pts, "indices": idx}
+	_paint_stroke({"points": _strokes["points"], "indices": _strokes["indices"]}, wc)
+
 func _draw_stroke_mesh(pts: PackedVector2Array, is_closed: bool) -> void:
 	if mask_by_fill_only():
 		return
 	var wc := _render_width_color()
-	var sp := _style_and_profile()
-	var m := StrokeGeom.build(pts, is_closed, int(sp[0]), float(wc[0]),
-		stroke_cap_start, stroke_cap_end, sp[1], stroke_dash_len, stroke_dash_gap,
-		stroke_join, stroke_miter_limit, stroke_dash_offset, stroke_dash_pattern, stroke_bias)
+	_paint_stroke(_stroke_mesh(pts, is_closed, float(wc[0])), wc)
+
+func _paint_stroke(m: Dictionary, wc: Array) -> void:
 	if (m["indices"] as PackedInt32Array).is_empty():
 		return
 	if has_meta(&"stroke_pattern") and _Patterns.draw_stroke_mesh(self, m["indices"], m["points"]):
@@ -659,20 +890,25 @@ func to_svg() -> String:
 	if not curve or curve.point_count < 2:
 		return ""
 	var o := position
-	var n := curve.point_count
-	var p0 := curve.get_point_position(0) + o
-	var d := "M %f,%f " % [p0.x, p0.y]
-	var segs := n if closed else n - 1
-	for k in segs:
-		var i := k
-		var j := (k + 1) % n
-		var a := curve.get_point_position(i) + o
-		var b := curve.get_point_position(j) + o
-		var c1 := a + curve.get_point_out(i)
-		var c2 := b + curve.get_point_in(j)
-		d += "C %f,%f %f,%f %f,%f " % [c1.x, c1.y, c2.x, c2.y, b.x, b.y]
-	if closed:
-		d += "Z"
+	var d := ""
+	for cv in [curve] + Array(subpaths):
+		var n: int = cv.point_count if cv else 0
+		if n < 2:
+			continue
+		var p0: Vector2 = cv.get_point_position(0) + o
+		d += "M %f,%f " % [p0.x, p0.y]
+		var segs := n if closed else n - 1
+		for k in segs:
+			var i := k
+			var j := (k + 1) % n
+			var a: Vector2 = cv.get_point_position(i) + o
+			var b: Vector2 = cv.get_point_position(j) + o
+			var c1: Vector2 = a + cv.get_point_out(i)
+			var c2: Vector2 = b + cv.get_point_in(j)
+			d += "C %f,%f %f,%f %f,%f " % [c1.x, c1.y, c2.x, c2.y, b.x, b.y]
+		if closed:
+			d += "Z "
+	d = d.strip_edges()
 
 	var fill: String = fill_color.to_html() if (closed and fill_color.a > 0.0) else "none"
 	var cap_str: String = "butt"
@@ -691,8 +927,8 @@ func to_svg() -> String:
 		8: dash_str = "%f,%f" % [maxf(stroke_width, dl * 0.35), dg * 0.6]
 		13: dash_str = "%f,%f" % [stroke_width, dg]
 
-	return '<path d="%s" fill="%s" stroke="%s" stroke-width="%f" stroke-linecap="%s" stroke-dasharray="%s" />' % [
-		d, fill, stroke_color.to_html(), stroke_width, cap_str, dash_str
+	return '<path d="%s" fill="%s"%s stroke="%s" stroke-width="%f" stroke-linecap="%s" stroke-dasharray="%s" />' % [
+		d, fill, "" if subpaths.is_empty() or fill_rule == 1 else ' fill-rule="evenodd"', stroke_color.to_html(), stroke_width, cap_str, dash_str
 	]
 
 ## Efectos en GPU con los shaders gaussianos exactos de las figuras
@@ -969,10 +1205,10 @@ func get_evaluated_geometry() -> Array[PackedVector2Array]:
 	if pts.is_empty():
 		return []
 	var out: Array[PackedVector2Array] = [pts]
-	if closed:   # VAL-16: agujeros e islas también son geometría del objeto
-		for c in subpaths:
-			if c and c.point_count >= 3:
-				out.append(c.get_baked_points())
+	# VAL-16: agujeros, islas y líneas sueltas también son geometría del objeto
+	for c in subpaths:
+		if c and c.point_count >= (3 if closed else 2):
+			out.append(c.get_baked_points())
 	return out
 
 ## Contornos reales para los efectos: trazado cerrado con agujeros / islas.

@@ -202,6 +202,12 @@ func _build_level_2_contextual_items(kind: String) -> void:
 			_add_menu_item("to_bezier", "Convertir en trazado Bézier", "")
 			if ContextMenuActions.can_outline_stroke(self):
 				_add_menu_item("outline_stroke", "Contornear trazo", "")
+			if ContextMenuActions.can_edit_paths(self):
+				_add_menu_item("offset_path", "Desplazar trazado…", "")
+				_add_menu_item("trim_paths", "Recortar trazados", "")
+				_add_menu_item("smart_fill", "Relleno inteligente", "K")
+			if ContextMenuActions.can_smooth(self):
+				_add_menu_item("smooth_options", "Suavizar trazado…", "")
 			if ContextMenuActions.has_shape_fx(self):
 				_add_menu_item("expand_shape_fx", "Expandir efectos de forma", "")
 			_add_menu_item("recolor", "Recolorear ilustración…", "")
@@ -236,6 +242,8 @@ func _build_level_2_contextual_items(kind: String) -> void:
 			_add_separator()
 		"brush":
 			_add_menu_item("text_to_curves", "Convertir trazo en contorno", "Ctrl+Shift+O", "outline_stroke")
+			if ContextMenuActions.can_smooth(self):
+				_add_menu_item("smooth_options", "Suavizar trazado…", "")
 			if ContextMenuActions.is_universal_path_text_selected(self):
 				_add_menu_item("release_universal_text_on_path", "Quitar texto del trazado", "")
 			else:
@@ -309,6 +317,18 @@ func _build_menu() -> void:
 		_add_menu_item("release_blend", "Quitar fusión (conserva los originales)", "")
 		_add_menu_item("expand_blend", "Expandir fusión", "")
 		_add_separator()
+	if ContextMenuActions.is_repeat_selected(self):
+		_add_menu_item("release_repeat", "Quitar repetición (conserva el original)", "")
+		_add_menu_item("expand_repeat", "Expandir repetición", "")
+		_add_separator()
+	elif ContextMenuActions.art_selected(self) != null:
+		_add_menu_item("art_panel", "Arte procedural…", "")
+		_add_menu_item("art_random", "Otra semilla al azar", "")
+		_add_menu_item("expand_art", "Convertir en trazados", "")
+		_add_menu_item("art_to_image", "Convertir en imagen", "")
+		_add_separator()
+	elif not ContextMenuActions.repeat_parts(self).is_empty():
+		_add_menu_item("make_repeat", "Repetir", "")
 	_build_level_2_contextual_items(kind)
 
 	# 1. Edición y portapapeles

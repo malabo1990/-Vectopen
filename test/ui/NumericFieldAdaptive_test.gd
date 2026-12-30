@@ -37,3 +37,12 @@ func test_pro_field_no_redondea_a_medio_pixel() -> void:
 	f.adaptive_step = true
 	assert_float(f._clamp(0.005)).is_equal_approx(0.005, 0.00001)
 	assert_str(f._fmt(0.005)).is_equal("0.005")
+
+## regresión: sin decimales, 40,5 salía como «4» (se quitaba el cero de «40»)
+func test_sin_decimales_no_se_come_ceros_enteros() -> void:
+	var nf = auto_free(NF.new("", " px", -1000.0, 1000.0, 1.0))
+	nf.decimals = 0
+	add_child(nf)
+	for v in [40.5, 100.4, -20.3]:
+		nf.set_value_silent(v)
+		assert_str(nf._line_edit.text).is_equal("%.0f" % v)

@@ -133,7 +133,7 @@ func _run() -> void:
 		await K.frames(3)
 		K.check("%s: Ctrl+Z devuelve los 8 nodos" % mode, circ.curve.point_count == 8)
 		# 2. unir con otro trazado (Mayús+J)
-		var a = api.add_path(PackedVector2Array([Vector2(200, 650), Vector2(350, 600), Vector2(500, 650)]), false, "Línea A")
+		var a = api.add_path(PackedVector2Array([Vector2(340, 650), Vector2(420, 600), Vector2(500, 650)]), false, "Línea A")
 		var b = api.add_path(PackedVector2Array([Vector2(520, 655), Vector2(650, 700), Vector2(800, 650)]), false, "Línea B")
 		await K.frames(3)
 		t = await edit(a)

@@ -13,7 +13,8 @@ func mouse(pos: Vector2, pressed = null) -> void:
 		e.pressed = pressed
 	e.position = pos
 	e.global_position = pos
-	Input.warp_mouse(pos)
+	# Sin warp_mouse aquí: mover el puntero REAL manda además un movimiento sin
+	# botón (en la pantalla invisible) y la herramienta cancelaba el arrastre.
 	Input.parse_input_event(e)
 	Input.flush_buffered_events()
 func drag(from: Vector2, to: Vector2) -> void:

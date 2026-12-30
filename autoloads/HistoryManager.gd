@@ -36,6 +36,8 @@ func commit() -> void:
 	action_committed.emit(_undo_redo.get_current_action_name() if _undo_redo.has_method("get_current_action_name") else "")
 	_Symbols.on_history_step()
 	_Blend.on_history_step()
+	_Repeat.on_history_step()
+	_SmartFill.on_history_step()
 	_VectorLight.on_history_step(get_tree())
 	_NestedMasks.on_history_step(get_tree())
 	_AutoLayout.on_history_step(get_tree())
@@ -46,6 +48,10 @@ func commit() -> void:
 const _Symbols = preload("res://script_gdscript/shapes/symbols.gd")
 ## Fusiones (Blend): se rehacen si cambian sus extremos.
 const _Blend = preload("res://script_gdscript/shapes/blend.gd")
+## Repeticiones: sus copias siguen al original y a la guía.
+const _Repeat = preload("res://script_gdscript/shapes/repeat.gd")
+## Relleno inteligente: cada zona sigue a las líneas que la cierran.
+const _SmartFill = preload("res://script_gdscript/shapes/fill/smart_fill.gd")
 ## Luces 2D con sombras: los oclusores siguen a las figuras.
 const _VectorLight = preload("res://script_gdscript/shapes/vector_light.gd")
 ## Máscaras anidadas (VAL-43): la interior se dibuja con recorte propio.
@@ -67,6 +73,8 @@ func undo() -> void:
 		_undo_redo.undo()
 		_Symbols.on_history_step(true)
 		_Blend.on_history_step()
+		_Repeat.on_history_step()
+		_SmartFill.on_history_step()
 		_VectorLight.on_history_step(get_tree())
 		_NestedMasks.on_history_step(get_tree())
 		_AutoLayout.on_history_step(get_tree())
@@ -82,6 +90,8 @@ func redo() -> void:
 		_undo_redo.redo()
 		_Symbols.on_history_step(true)
 		_Blend.on_history_step()
+		_Repeat.on_history_step()
+		_SmartFill.on_history_step()
 		_VectorLight.on_history_step(get_tree())
 		_NestedMasks.on_history_step(get_tree())
 		_AutoLayout.on_history_step(get_tree())

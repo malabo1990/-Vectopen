@@ -8,6 +8,8 @@
 # =============================================================================
 extends RefCounted
 
+const _Compound = preload("res://script_gdscript/utils/compound_path.gd")
+
 const META := "_vo_bounds"
 const HOOK := "_vo_bounds_hook"
 
@@ -62,9 +64,13 @@ static func closed_local_rect(c: Curve2D) -> Rect2:
 		c.changed.connect(_clear.bind(weakref(c)))
 	return r
 
+## Caja LOCAL del trazado entero: curva principal y demás partes.
+static func path_local_rect(path: Node2D, c: Curve2D) -> Rect2:
+	return _Compound.merge_rect(path, closed_local_rect(c) if bool(path.get("closed")) else local_rect(c))
+
 ## Caja GLOBAL: las 4 esquinas de la caja local transformadas.
 static func global_rect(path: Node2D, c: Curve2D) -> Rect2:
-	var lr := closed_local_rect(c) if bool(path.get("closed")) else local_rect(c)
+	var lr := path_local_rect(path, c)
 	var xf := path.get_global_transform()
 	var r := Rect2(xf * lr.position, Vector2.ZERO)
 	for q in [xf * Vector2(lr.end.x, lr.position.y), xf * lr.end, xf * Vector2(lr.position.x, lr.end.y)]:

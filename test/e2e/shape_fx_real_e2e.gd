@@ -90,6 +90,7 @@ func open_fx(mode: String) -> Control:
 
 ## Imagen del rectángulo de pantalla `r` (píxeles «tinta» = no blancos).
 func ink(r: Rect2) -> PackedByteArray:
+	root.get_node("PerformanceManager").set_idle_render(false)   # en reposo no llega ningún dibujo
 	await RenderingServer.frame_post_draw
 	var img := root.get_texture().get_image()
 	var ri := Rect2i(r).intersection(Rect2i(Vector2i.ZERO, img.get_size()))
@@ -110,8 +111,9 @@ func diff(a: PackedByteArray, b: PackedByteArray) -> int:
 func _run() -> void:
 	K = load("res://test/e2e/lib/campaign_kit.gd").new(self, "user://shape_fx_real")
 	var modes := ["smart", "modern", "professional"]
-	if OS.get_environment("ONLY_MODE") != "":
-		modes = [OS.get_environment("ONLY_MODE")]
+	for v in ["ONLY_MODE", "FORCE_MODE"]:
+		if OS.get_environment(v) != "":
+			modes = [OS.get_environment(v)]
 	for mode in modes:
 		if not await K.boot(mode):
 			quit(1)
@@ -220,6 +222,7 @@ func _run() -> void:
 		var pop := panel.get("_add_popup") as PopupMenu
 		await click(add_btn)
 		await K.frames(3)
+		(panel.get("_col_popup") as PopupPanel).hide()
 		var idx := pop.get_item_index(100)
 		K.check("%s/imagen: efectos de Forma en gris con su motivo" % mode, pop.is_item_disabled(idx) and pop.get_item_tooltip(idx) != "", pop.get_item_tooltip(idx))
 		K.check("%s/imagen: los de Apariencia siguen activos" % mode, not pop.is_item_disabled(pop.get_item_index(0)))
@@ -250,7 +253,6 @@ func brush_stroke(ab: Node2D) -> Line2D:
 
 func fx_round(mode: String, what: String, panel: Control, node: Node2D, area: Rect2, types_of: Callable) -> void:
 	var add_btn := _add_btn_for(panel)
-	var pop := panel.get("_add_popup") as PopupMenu
 	api.select([node])
 	await K.frames(10)
 	var base := await ink(area)
@@ -262,19 +264,30 @@ func fx_round(mode: String, what: String, panel: Control, node: Node2D, area: Re
 		K.check("%s: «+ Añadir efecto» visible" % tag, add_btn.is_visible_in_tree() and not add_btn.disabled)
 		await click(add_btn)
 		await K.frames(3)
-		if not pop.visible:
+		var col := panel.get("_col_popup") as PopupPanel   # el menú en columnas
+		if col == null or not col.visible:
 			K.check("%s: el menú se abre con el clic" % tag, false)
 			continue
-		var idx := pop.get_item_index(100 + PathFx.ORDER.find(kind))
+		var item: Button = null
+		for b in col.find_children("*", "Button", true, false):
+			if not b.is_queued_for_deletion() and int(b.get_meta("fx_id", -1)) == 100 + PathFx.ORDER.find(kind):
+				item = b
+		if item == null:
+			K.check("%s: el efecto está en el menú" % tag, false)
+			col.hide()
+			continue
 		if kind in PathFx.CLOSED_ONLY and PathFx.is_open_stroke(node):
 			# p. ej. Tramado en un pincel: en gris, con el motivo
-			K.check("%s: en gris en un trazo abierto, con motivo" % tag, pop.is_item_disabled(idx) and pop.get_item_tooltip(idx) != "", pop.get_item_tooltip(idx))
-			pop.hide()
+			K.check("%s: en gris en un trazo abierto, con motivo" % tag, item.disabled and item.tooltip_text != "", item.tooltip_text)
+			col.hide()
 			continue
-		K.check("%s: entrada activa en el menú" % tag, not pop.is_item_disabled(idx))
-		pop.set_focused_item(idx)
-		await K.frames(2)
-		await key(KEY_ENTER)
+		K.check("%s: entrada activa en el menú" % tag, not item.disabled)
+		var at := Vector2(col.position) + item.get_global_rect().get_center()
+		move_to(at)
+		await K.frames(1)
+		mouse(at, true)
+		await K.frames(1)
+		mouse(at, false)
 		await K.frames(8)
 		var types: Array = (types_of.call() as Array).map(func(f): return String(f.get("type", "")))
 		K.check("%s: el efecto queda en el objeto" % tag, kind in types, str(types))
@@ -289,8 +302,6 @@ func fx_round(mode: String, what: String, panel: Control, node: Node2D, area: Re
 			await K.shot("%s_%s_%s_back" % [mode, what, kind.replace(" ", "_")])
 		var types2: Array = (types_of.call() as Array).map(func(f): return String(f.get("type", "")))
 		K.check("%s: deshacer lo quita" % tag, diff(base, back) < 25 and not types2.has(kind), str(diff(base, back)))
-		if pop.visible:
-			pop.hide()
 
 ## Botón de añadir efecto: en Modern, el «+» de la cabecera de Efectos (como
 ## Figma); en los demás, el botón del panel.

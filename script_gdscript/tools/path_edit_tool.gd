@@ -31,6 +31,8 @@ func activate() -> void:
 	var msgs := {
 		"knife": tr("Cuchillo: arrastra una línea por encima de las figuras para partirlas."),
 		"scissors": tr("Tijeras: haz clic sobre el contorno de una figura o un trazado para cortarlo ahí."),
+		"trim": tr("Recortar: haz clic en un tramo para quitarlo, o arrastra por encima de varios."),
+		"smartfill": tr("Relleno inteligente: haz clic dentro de una zona cerrada, o arrastra por varias. Con Alt se quita."),
 		"eraser": tr("Borrador: arrastra por encima de las figuras para borrar esa zona ([ y ] cambian el grosor)."),
 	}
 	var msg: String = String(msgs.get(mode, ""))

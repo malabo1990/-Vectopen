@@ -66,6 +66,12 @@ var _opt_light: OptionButton
 var _btn_extrude: Button
 var _btn_revolve: Button
 var _syncing := false
+var _addon_box: VBoxContainer
+var _person: Control              # cuerpo, cara, gesto y manos (person_card.gd)
+var _scroll: ScrollContainer
+var _trace_detail: NF
+var _trace_fill: CheckButton
+var _create_tiles: GridContainer
 var _live_orig := {}
 var _ball: Control
 var _card_pose: Control
@@ -80,6 +86,7 @@ var _icon_buttons := {}       # Button → ruta del icono (se tiñe con el tema)
 
 func _ready() -> void:
 	name = "model3d"
+	add_to_group(&"vectopen_panel_3d")
 	custom_minimum_size = Vector2(290, 0)
 	_build()
 	var hm0 := get_node_or_null("/root/HistoryManager")
@@ -104,7 +111,9 @@ func _ready() -> void:
 		tm.theme_changed.connect(func(_m) -> void: _apply_theme())
 	visibility_changed.connect(func() -> void:
 		if visible:
-			sync())
+			sync()
+			_fit.call_deferred())
+	addons_changed()
 	if is_visible_in_tree():
 		_apply_theme()
 		sync()
@@ -157,6 +166,7 @@ func _build() -> void:
 	_empty.add_child(prl)
 	var tiles := GridContainer.new()
 	tiles.name = "CreateTiles"
+	_create_tiles = tiles
 	tiles.columns = 5
 	tiles.add_theme_constant_override("h_separation", 3)
 	tiles.add_theme_constant_override("v_separation", 3)
@@ -173,7 +183,7 @@ func _build() -> void:
 			im.import_3d_model())
 	for pl in PRIM_LABELS:
 		var k: String = pl[0]
-		_tile(tiles, "Add_" + k, String(pl[1]), "Añadir: %s" % tr(String(pl[1])), "res://icon/UI/3d/%s.svg" % k, func() -> void:
+		_tile(tiles, "Add_" + k, String(pl[1]), tr("Añadir: %s") % tr(String(pl[1])), "res://icon/UI/3d/%s.svg" % k, func() -> void:
 			var api = _api()
 			if api:
 				api.add_primitive(k)
@@ -182,15 +192,24 @@ func _build() -> void:
 	_body = VBoxContainer.new()
 	_body.name = "Body"
 	_body.add_theme_constant_override("separation", 4)
-	outer.add_child(_body)
+	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_scroll = ScrollContainer.new()
+	_scroll.name = "Scroll"
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	outer.add_child(_scroll)
+	_scroll.add_child(_body)
+	_body.minimum_size_changed.connect(func() -> void: _fit.call_deferred())
+	# el alto mínimo del panel llega un momento después de esconder el cuerpo
+	minimum_size_changed.connect(func() -> void: _fit.call_deferred())
 	# MANIQUÍ: pose, articulación y complexión
 	_card_pose = _card(_body, "Pose")
-	# figura: humana (realista, CC0) o maniquí articulado
+	# figura: persona (person3d.gd), maniquí articulado o, en documentos de
+	# antes de la 0.3.3, la figura que llevaban
 	var srow := HBoxContainer.new()
 	srow.add_theme_constant_override("separation", 4)
 	_card_pose.add_child(srow)
 	_toggles["man_style"] = {}
-	for st in [["human", "Humano"], ["wood", "Articulado"]]:
+	for st in [["figure", "Persona"], ["wood", "Articulado"], ["human", "Anterior"]]:
 		var sb := Button.new()
 		sb.name = "Style_" + String(st[0])
 		sb.text = tr(String(st[1]))
@@ -206,9 +225,15 @@ func _build() -> void:
 				_man_before = (mm.mannequin as Dictionary).duplicate(true)
 				var d: Dictionary = (mm.mannequin as Dictionary).duplicate(true)
 				d["style"] = sk_key
+				if sk_key == "figure" and String(d.get("figure", "")) == "":
+					d = load("res://script_gdscript/shapes/person3d.gd").with_person(d, {})
 				mm.set_mannequin(d)
 				_man_commit(mm, "Figura del maniquí")
 			_sync_soon())
+		if sk_key == "figure":
+			sb.tooltip_text = tr("Cuerpo, cara, gesto y manos ajustables")
+		elif sk_key == "human":
+			sb.tooltip_text = tr("La figura de las versiones anteriores")
 		srow.add_child(sb)
 		_toggles["man_style"][sk_key] = sb
 	var pg := GridContainer.new()
@@ -237,6 +262,13 @@ func _build() -> void:
 			_sync_soon())
 		pg.add_child(pb)
 		_actions.append(pb)
+	_person = load("res://script_gdscript/ui/components/person_card.gd").new()
+	_body.add_child(_person)
+	# tarjetas de complementos
+	_addon_box = VBoxContainer.new()
+	_addon_box.name = "AddonCards"
+	_addon_box.add_theme_constant_override("separation", 4)
+	_body.add_child(_addon_box)
 	# FIGURA 3D seleccionada: tipo y color (el material, en su tarjeta)
 	_card_prim = _card(_body, "Figura 3D")
 	_toggles["prim_kind"] = _prim_grid(_card_prim, func(k: String) -> void:
@@ -376,7 +408,7 @@ func _build() -> void:
 	views.add_theme_constant_override("separation", 3)
 	rot.add_child(views)
 	for v in VIEWS:
-		var vb := _action(views, String(v[0]), "Vista: %s" % tr(String(v[0])), func() -> void:
+		var vb := _action(views, String(v[0]), tr("Vista: %s") % tr(String(v[0])), func() -> void:
 			_apply_rotation(Vector3(float(v[1]), float(v[2]), float(v[3]))), "res://icon/UI/3d/%s.svg" % String(v[4]))
 		vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		vb.custom_minimum_size.y = 24
@@ -478,9 +510,80 @@ func _build() -> void:
 		if api and mm:
 			api.release_3d(mm), "res://icon/UI/menu/back_2d.svg")
 	_btn_release.name = "Release2D"
+	# DIBUJO DE LÍNEA: el modelo, en trazados (model_trace.gd)
+	var card_line := _card(_body, "Dibujo de línea")
+	# tras la rotación: primero se elige la vista y luego se dibuja
+	var rot_card := _body.find_child("Card_Rotación", false, false)
+	_body.move_child(_card_of(card_line), rot_card.get_index() + 1 if rot_card else acts.get_index())
+	var lg := _grid(card_line)
+	var dl := Label.new()
+	dl.text = tr("Detalle")
+	dl.custom_minimum_size.x = LABEL_W
+	dl.add_theme_font_size_override("font_size", 11)
+	_labels.append(dl)
+	lg.add_child(dl)
+	_trace_detail = NF.new("", "%", 0.0, 100.0, 5.0)
+	_trace_detail.name = "TraceDetail"
+	_trace_detail.decimals = 0
+	_trace_detail.custom_minimum_size = Vector2(90, 22)
+	_trace_detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_trace_detail.tooltip_text = tr("Más detalle: también los pliegues y cantos suaves")
+	lg.add_child(_trace_detail)
+	_trace_detail.set_value_silent(50.0)
+	_trace_fill = CheckButton.new()
+	_trace_fill.name = "TraceFill"
+	_trace_fill.text = tr("Silueta rellena")
+	_trace_fill.button_pressed = true
+	_trace_fill.focus_mode = Control.FOCUS_NONE
+	_trace_fill.add_theme_font_size_override("font_size", 11)
+	card_line.add_child(_trace_fill)
+	var bt := _action(card_line, "Contornos a vector", "Dibuja el modelo con trazados editables, tal como se ve ahora", func() -> void:
+		var api = _api()
+		var mm := model()
+		if api and mm:
+			api.trace_3d(mm, {"detail": _trace_detail.value / 100.0, "silhouette": _trace_fill.button_pressed})
+		_sync_soon(), "res://icon/UI/menu/edit_shape.svg")
+	bt.name = "Trace3D"
+	bt.custom_minimum_size.y = 26
 	var btn_exp := _action(acts, "Exportar…", "Exportar el modelo a GLB u OBJ", func() -> void:
 		ContextMenuActions.execute("export_3d", self), "res://icon/UI/menu/export_3d.svg")
 	btn_exp.name = "Export3D"
+
+## Suelto sobre el lienzo (Smart): no pasa del borde de abajo y lo que no cabe se
+## desplaza dentro (antes se salía de la pantalla y los últimos botones no se
+## alcanzaban). Dentro del inspector, que ya se desplaza: entero.
+func _fit() -> void:
+	if not is_visible_in_tree() or _scroll == null:
+		return
+	_scroll.visible = _body.visible
+	var want := _body.get_combined_minimum_size().y
+	var outer: Node = get_parent()
+	while outer and not (outer is ScrollContainer):
+		outer = outer.get_parent()
+	# dentro del inspector: sin una segunda barra que se quede la rueda
+	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED if outer else ScrollContainer.SCROLL_MODE_AUTO
+	var h := 0.0 if outer else want
+	if outer == null:
+		var head_h := _scroll.global_position.y - global_position.y
+		h = clampf(want, 60.0, maxf(get_viewport_rect().size.y - TOP_ROOM - head_h - 24.0, 60.0))
+	# también si solo sobra alto: al quedarse sin modelo, el panel seguía como
+	# una columna vacía hasta el borde de la pantalla
+	if not is_equal_approx(_scroll.custom_minimum_size.y, h) or (outer == null and size.y > get_combined_minimum_size().y + 1.0):
+		_scroll.custom_minimum_size.y = h
+		size.y = 0.0
+		reset_size()
+		if outer == null:
+			var ui := get_tree().get_first_node_in_group(&"adaptive_ui_manager")
+			if ui and ui.has_method("_align_subpanel"):
+				ui._align_subpanel(self)
+
+const TOP_ROOM := 96.0     # la barra y la regla de arriba
+
+## Otro idioma sin reiniciar: los títulos con flecha no se traducen solos.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSLATION_CHANGED:
+		for b: Button in _fold_btns:
+			(b.get_meta("relabel") as Callable).call()
 
 ## La tarjeta (PanelContainer) de una caja de contenido de _card.
 func _card_of(content: Control) -> Control:
@@ -513,6 +616,7 @@ func _card(parent: Control, title: String) -> VBoxContainer:
 		hb.text = ("▸  " if folded else "▾  ") + tr(title)
 	hb.pressed.connect(func() -> void: set_fold.call(not bool(_folded.get(key, false))))
 	set_fold.call(bool(_folded.get(key, false)))
+	hb.set_meta("relabel", func() -> void: set_fold.call(bool(_folded.get(key, false))))
 	_fold_btns.append(hb)
 	return v
 
@@ -963,6 +1067,33 @@ func _rebuild_colors(m: Node) -> void:
 			break
 	_card_of(_card_colors).visible = count > 0
 
+# ── complementos ─────────────────────────────────────────────────────────────
+## Un complemento se activó o se quitó: sus botones de «Crear» y sus tarjetas.
+func addons_changed() -> void:
+	for t in _tiles.duplicate():
+		if is_instance_valid(t) and t.has_meta(&"addon_tile"):
+			_tiles.erase(t)
+			_create_tiles.remove_child(t)     # ya: si no, el nuevo no puede llevar su nombre
+			t.queue_free()
+	for a in get_tree().get_nodes_in_group(&"vectopen_3d_addons"):
+		var n := 0
+		for c in a.get_3d_creators():
+			var t := _tile(_create_tiles, "Addon_%s_%d" % [a.addon_id, n], String(c[0]), String(c[1]), String(c[2]), c[3])
+			t.set_meta(&"addon_tile", true)
+			_create_tiles.move_child(t, 1 + n)   # junto al maniquí
+			n += 1
+		for c: Control in a.get_3d_panels():
+			if c.get_parent() == null:
+				_addon_box.add_child(c)
+	_create_tiles.columns = 5 if _create_tiles.get_child_count() <= 10 else 4   # sin uno suelto
+	if is_visible_in_tree():
+		sync()
+
+func _sync_addons(m: Node) -> void:
+	for c in _addon_box.get_children():
+		if c.has_method("sync_model"):
+			c.visible = c.sync_model(m)
+
 # ── sincronizar ──────────────────────────────────────────────────────────────
 var _sync_pending := false
 
@@ -983,6 +1114,7 @@ func sync() -> void:
 	var ext: bool = m != null and m.is_extruded()
 	_empty.visible = m == null
 	_body.visible = m != null
+	_fit.call_deferred()
 	var ic = _ic()
 	var nsel: int = ic.selection().size() if ic else 0
 	_btn_extrude.disabled = nsel == 0
@@ -1028,6 +1160,11 @@ func sync() -> void:
 			_ball.rotation_deg = m.model_rotation
 		var man: bool = m.is_mannequin()
 		_card_of(_card_pose).visible = man
+		_toggles["man_style"]["human"].visible = man and (String(m.mannequin.get("style", "")) == "human" or m.has_meta(&"_old_figure"))
+		if man and String(m.mannequin.get("style", "")) == "human":
+			m.set_meta(&"_old_figure", true)   # se puede volver a ella en esta sesión
+		_person.visible = _person.sync_model(m)
+		_sync_addons(m)
 		_card_of(_card_joint).visible = man
 		if man:
 			# gizmo del lienzo ↔ panel: el punto elegido en el lienzo se elige aquí

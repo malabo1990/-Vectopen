@@ -125,7 +125,7 @@ func _run() -> void:
 				K.check("PNG de %s a 1200 × 900" % String(pth).get_file(), img.get_size() == Vector2i(1200, 900), str(img.get_size()))
 		panel_ex.dest_dir = ProjectSettings.globalize_path(OUT)
 		var pdf: String = await panel_ex.export_pages_pdf()
-		var raw := FileAccess.get_file_as_bytes(pdf).get_string_from_ascii() if pdf != "" else ""
+		var raw: String = load("res://test/e2e/lib/campaign_kit.gd").pdf_text(pdf) if pdf != "" else ""
 		var np := RegEx.create_from_string("/Type /Page[^s]").search_all(raw).size()
 		K.check("PDF con las páginas del documento (≥ 2)", np >= 2, str(np))
 		K.check("PDF con los recortes de las viñetas", raw.count(" W n") >= 8, str(raw.count(" W n")))

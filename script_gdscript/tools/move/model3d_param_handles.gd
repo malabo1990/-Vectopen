@@ -77,11 +77,11 @@ func label(key: String) -> String:
 	if not is_instance_valid(model):
 		return ""
 	match key:
-		"depth": return "Profundidad %d px" % int(roundf(float(model.get("extrude_depth"))))
-		"bevel": return "Bisel %d px" % int(roundf(float(model.get("extrude_bevel"))))
-		"angle": return "Ángulo %d°" % int(roundf(float(model.get("revolve_angle"))))
-		"sides": return "Lados %d (↑↓)" % int(model.get("revolve_sides"))
-		"axis": return "Eje %d px (←→)" % int(roundf(float(model.get("revolve_axis"))))
+		"depth": return TranslationServer.translate("Profundidad %d px") % int(roundf(float(model.get("extrude_depth"))))
+		"bevel": return TranslationServer.translate("Bisel %d px") % int(roundf(float(model.get("extrude_bevel"))))
+		"angle": return TranslationServer.translate("Ángulo %d°") % int(roundf(float(model.get("revolve_angle"))))
+		"sides": return TranslationServer.translate("Lados %d (↑↓)") % int(model.get("revolve_sides"))
+		"axis": return TranslationServer.translate("Eje %d px (←→)") % int(roundf(float(model.get("revolve_axis"))))
 		"shadow":
 			return ("Sombra suelo %d%%" % int(roundf(float(model.get("ground_shadow_strength")) * 100.0))) \
 				if bool(model.get("ground_shadow")) else "Sombra suelo: arrastra ↓"

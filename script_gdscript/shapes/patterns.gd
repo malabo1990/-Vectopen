@@ -28,6 +28,9 @@ static func meta_for(slot: String) -> String:
 	return META_STROKE if slot == "stroke" else META_FILL
 
 static var _tex_cache := {}          # clave → ImageTexture
+static var _tex_size := {}           # clave → bytes
+static var _tex_bytes := 0
+const CACHE_BYTES := 48_000_000
 
 # ── documento ───────────────────────────────────────────────────────────────
 static func container() -> Node:
@@ -109,15 +112,14 @@ static func from_data(c: Node, d) -> void:
 # ── biblioteca de serie ─────────────────────────────────────────────────────
 ## Categorías y patrones de serie (id → nombre). Procedurales: parámetros fg,
 ## bg, size (lado del mosaico, px), thick (grosor relativo 0..1).
-const LIBRARY := {
-	"Geométricos": [["stripes", "Rayas"], ["stripes_diag", "Rayas diagonales"], ["dots", "Puntos"],
-		["grid", "Cuadrícula"], ["checker", "Cuadros"], ["chevron", "Zigzag"], ["diamonds", "Rombos"],
-		["hexagons", "Hexágonos"], ["triangles", "Triángulos"], ["waves", "Ondas"], ["crosshatch", "Tramado cruzado"],
-		["circles", "Círculos"]],
-	"Decorativos": [["stars", "Estrellas"], ["hearts", "Corazones"], ["flowers", "Flores"], ["leaves", "Hojas"],
-		["scales", "Escamas"], ["confetti", "Confeti"]],
-	"Texturas": [["noise", "Ruido"], ["grain", "Grano"], ["paper", "Papel"], ["fabric", "Tela"]],
-	"Materiales": [["bricks", "Ladrillo"], ["wood", "Madera"], ["stone", "Piedra"], ["tiles", "Baldosas"]],
+const _M = preload("res://script_gdscript/shapes/pattern_motifs.gd")
+const LIBRARY := _M.LIBRARY
+const _NAMES := {
+	"stripes": "Rayas", "stripes_diag": "Rayas diagonales", "dots": "Puntos", "grid": "Cuadrícula", "checker": "Cuadros", "chevron": "Zigzag",
+	"diamonds": "Rombos", "hexagons": "Hexágonos", "triangles": "Triángulos", "waves": "Ondas", "crosshatch": "Tramado cruzado", "circles": "Círculos",
+	"stars": "Estrellas", "hearts": "Corazones", "flowers": "Flores", "leaves": "Hojas", "scales": "Escamas", "confetti": "Confeti",
+	"noise": "Ruido", "grain": "Grano", "paper": "Papel", "fabric": "Tela", "bricks": "Ladrillo", "wood": "Madera",
+	"stone": "Piedra", "tiles": "Baldosas",
 }
 
 const _DEFAULTS := {
@@ -153,25 +155,28 @@ static func library_ids() -> Array:
 	var out: Array = []
 	for cat in LIBRARY:
 		for e in LIBRARY[cat]:
-			out.append("lib:" + String(e[0]))
+			out.append("lib:" + String(e))
 	return out
 
 static func library_name(id: String) -> String:
 	var key := id.trim_prefix("lib:")
-	for cat in LIBRARY:
-		for e in LIBRARY[cat]:
-			if String(e[0]) == key:
-				return String(e[1])
-	return key
+	return String(_M.DEFS[key][0]) if _M.has(key) else String(_NAMES.get(key, key))
 
 ## Definición procedural de serie (colores y tamaño por defecto).
 static func library_def(id: String) -> Dictionary:
 	var key := id.trim_prefix("lib:")
+	if _M.has(key):
+		var e: Array = _M.DEFS[key]
+		var d := {"kind": "procedural", "proc": key, "name": e[0], "fg": "#" + String(e[1]), "bg": "#" + String(e[2]),
+			"size": float(e[3]), "thick": float(e[4]), "seed": 7}
+		if e.size() > 5:
+			d.merge(e[5], true)
+		return d
 	if not _DEFAULTS.has(key):
 		return {}
 	var dv: Array = _DEFAULTS[key]
 	return {"kind": "procedural", "proc": key, "name": library_name(id), "fg": _hex(dv[0]), "bg": _hex(dv[1]),
-		"size": float(dv[2]), "thick": float(dv[3]), "row_offset": 0.0, "seed": 7}
+		"size": float(dv[2]), "thick": float(dv[3]), "seed": 7}
 
 static func _hex(c: Color) -> String:
 	return "#" + c.to_html(c.a < 0.999)
@@ -184,12 +189,19 @@ static func _col(v, d: Color) -> Color:
 	return d
 
 # ── contenido del motivo (SVG o imagen) ─────────────────────────────────────
-## Lado del mosaico (unidades del documento).
+## Lado del MOSAICO (unidades del documento): uno o varios motivos, con su
+## separación (pattern_motifs.gd).
 static func tile_size(def: Dictionary) -> Vector2:
+	return _M.tile_size(def, motif_size(def))
+
+## Lado del motivo.
+static func motif_size(def: Dictionary) -> Vector2:
 	if def.has("tile"):
 		var t = def["tile"]
 		return Vector2(float(t[0]), float(t[1])) if t is Array else Vector2(40, 40)
 	var s := float(def.get("size", 40.0))
+	if _M.has(String(def.get("proc", ""))):
+		return _M.size(String(def["proc"]), s)
 	match String(def.get("proc", "")):
 		"hexagons":
 			return Vector2(s * 1.7320508, s * 3.0) * 0.5
@@ -203,25 +215,50 @@ static func tile_size(def: Dictionary) -> Vector2:
 static func is_raster(def: Dictionary) -> bool:
 	return String(def.get("kind", "")) == "bitmap" or String(def.get("proc", "")) in ["noise", "grain", "paper", "fabric", "wood", "stone"]
 
-## SVG del motivo (viewBox = un mosaico). Las piezas que cruzan el borde se
-## repiten al otro lado: el mosaico encaja sin costuras.
+## SVG del mosaico entero: el motivo o, con separación, filas desplazadas o
+## simetría, varios motivos colocados.
 static func tile_svg(def: Dictionary) -> String:
-	var t := tile_size(def)
+	var svg := motif_svg(def)
+	if not _M.arranged(def) or svg == "":
+		return svg
+	var vector := String(def.get("kind", "")) == "vector"
+	var bgc := _col(def.get("bg"), Color(1, 1, 1, 0))
+	var bare := def.duplicate()
+	bare["bg"] = "#00000000"   # el fondo va una vez, debajo de todo
+	if String(def.get("proc", "")) == "bricks":
+		bare["bg"] = def.get("bg")   # sus juntas son el fondo
+	var inner := svg if vector else motif_svg(bare)
+	var a := inner.find(">", inner.find("<svg"))
+	var b := inner.rfind("</svg>")
+	return _M.arrange_svg(def, motif_size(def), inner.substr(a + 1, b - a - 1) if a >= 0 and b > a else "", _hex(bgc) if bgc.a > 0.001 else "")
+
+## SVG del motivo (viewBox = su cuadro). Las piezas que cruzan el borde se
+## repiten al otro lado: el mosaico encaja sin costuras.
+static func motif_svg(def: Dictionary) -> String:
+	var t := motif_size(def)
 	if String(def.get("kind", "")) == "vector":
-		return String(def.get("svg", ""))
+		var src := String(def.get("svg", ""))
+		var vk := float(def.get("svg_scale", 1.0))   # tamaño cambiado en el panel
+		if is_equal_approx(vk, 1.0) or src == "":
+			return src
+		var sa := src.find(">", src.find("<svg"))
+		return '<svg xmlns="http://www.w3.org/2000/svg" width="%s" height="%s" viewBox="0 0 %s %s"><g transform="scale(%s)">%s</g></svg>' % [
+			_n(t.x), _n(t.y), _n(t.x), _n(t.y), _n(vk), src.substr(sa + 1, src.rfind("</svg>") - sa - 1)]
 	var fg := _hex(_col(def.get("fg"), Color.BLACK))
 	var bgc := _col(def.get("bg"), Color(1, 1, 1, 0))
 	var bg := '<rect width="%s" height="%s" fill="%s"/>' % [_n(t.x), _n(t.y), _hex(bgc)] if bgc.a > 0.001 else ""
 	var s := float(def.get("size", 40.0))
 	var k := clampf(float(def.get("thick", 0.5)), 0.01, 1.0)
 	var b := PackedStringArray()
+	if _M.has(String(def.get("proc", ""))):
+		b.append(_M.body(String(def["proc"]), s, k, _col(def.get("fg"), Color.BLACK), bgc if bgc.a > 0.001 else Color.WHITE))
 	match String(def.get("proc", "")):
 		"stripes":
 			b.append('<rect width="%s" height="%s" fill="%s"/>' % [_n(t.x), _n(t.y * k), fg])
 		"stripes_diag":
 			var w := s * k * 0.7071
-			b.append('<path d="M0,0 L%s,0 L%s,%s L%s,%s Z M%s,0 L%s,0 L%s,%s Z M0,%s L0,%s L%s,%s Z" fill="%s"/>' % [
-				_n(w), _n(s), _n(s - w), _n(s), _n(s), _n(s - w), _n(s), _n(s), _n(w), _n(s - w), _n(s), _n(w), _n(s), fg])
+			b.append('<path d="M0,0 L%s,0 L%s,%s L%s,%s Z M0,%s L%s,%s L0,%s Z" fill="%s"/>' % [
+				_n(w), _n(s), _n(s - w), _n(s), _n(s), _n(s - w), _n(w), _n(s), _n(s), fg])
 		"dots":
 			b.append('<circle cx="%s" cy="%s" r="%s" fill="%s"/>' % [_n(s / 2), _n(s / 2), _n(s * k * 0.5), fg])
 		"circles":
@@ -238,9 +275,10 @@ static func tile_svg(def: Dictionary) -> String:
 				_n(s / 2), _n(s / 2), fg, _n(s / 2), _n(s / 2), _n(s / 2), _n(s / 2), fg])
 		"chevron":
 			var h := s * 0.5
-			b.append('<path d="M0,%s L%s,0 L%s,%s" fill="none" stroke="%s" stroke-width="%s" stroke-linejoin="miter"/>' % [_n(h), _n(s / 2), _n(s), _n(h), fg, _n(s * k)])
-			b.append('<path d="M0,%s L%s,%s L%s,%s" fill="none" stroke="%s" stroke-width="%s"/>' % [_n(h + s), _n(s / 2), _n(s), _n(s), _n(h + s), fg, _n(s * k)])
-			b.append('<path d="M0,%s L%s,%s L%s,%s" fill="none" stroke="%s" stroke-width="%s"/>' % [_n(h - s), _n(s / 2), _n(-s), _n(s), _n(h - s), fg, _n(s * k)])
+			# sigue medio motivo por cada lado: así la punta del borde sale entera
+			for dy in [0.0, s, -s]:
+				b.append('<path d="M%s,%s L0,%s L%s,%s L%s,%s L%s,%s" fill="none" stroke="%s" stroke-width="%s" stroke-linejoin="miter"/>' % [
+					_n(-s / 2), _n(dy), _n(h + dy), _n(s / 2), _n(dy), _n(s), _n(h + dy), _n(s * 1.5), _n(dy), fg, _n(s * k)])
 		"diamonds":
 			b.append('<path d="M%s,0 L%s,%s L%s,%s L0,%s Z" fill="%s"/>' % [_n(s / 2), _n(s), _n(s / 2), _n(s / 2), _n(s), _n(s / 2), fg])
 		"triangles":
@@ -248,7 +286,7 @@ static func tile_svg(def: Dictionary) -> String:
 		"waves":
 			var a := s * 0.18
 			var y := s / 2
-			b.append('<path d="M0,%s C%s,%s %s,%s %s,%s C%s,%s %s,%s %s,%s" fill="none" stroke="%s" stroke-width="%s"/>' % [
+			b.append('<path d="M0,%s C%s,%s %s,%s %s,%s C%s,%s %s,%s %s,%s" fill="none" stroke="%s" stroke-width="%s" stroke-linecap="square"/>' % [
 				_n(y), _n(s * 0.25), _n(y - a), _n(s * 0.25), _n(y - a), _n(s / 2), _n(y), _n(s * 0.75), _n(y + a), _n(s * 0.75), _n(y + a), _n(s), _n(y), fg, _n(s * k)])
 		"hexagons":
 			var r := s / 2
@@ -409,13 +447,18 @@ static func texture(id: String, px_per_unit: float = 1.0) -> Texture2D:
 		px = clampi(px, 64, 512)   # el ruido no gana detalle con más píxeles
 	var key := "%s|%d|%d" % [id, int(def.get("rev", 0)), px]
 	if _tex_cache.has(key):
-		return _tex_cache[key]
+		var hit: Texture2D = _tex_cache[key]
+		_tex_cache.erase(key)
+		_tex_cache[key] = hit   # al final: la última usada
+		return hit
 	var img: Image
 	if raster:
 		img = tile_image(def, px)
 		if img and String(def.get("kind", "")) == "bitmap" and maxi(img.get_width(), img.get_height()) > px:
 			var sc := float(px) / maxi(img.get_width(), img.get_height())
 			img.resize(maxi(1, int(img.get_width() * sc)), maxi(1, int(img.get_height() * sc)), Image.INTERPOLATE_LANCZOS)
+		if img and _M.arranged(def):
+			img = _M.arrange_image(def, motif_size(def), img, px, _col(def.get("bg"), Color(1, 1, 1, 0)))
 	else:
 		img = Image.new()
 		var scale := float(px) / maxf(t.x, t.y)
@@ -425,18 +468,100 @@ static func texture(id: String, px_per_unit: float = 1.0) -> Texture2D:
 		return null
 	img.generate_mipmaps()
 	var tex := ImageTexture.create_from_image(img)
-	if _tex_cache.size() > 96:
-		_tex_cache.clear()
 	_tex_cache[key] = tex
+	_tex_size[key] = img.get_data_size()
+	_tex_bytes += _tex_size[key]
+	while _tex_bytes > CACHE_BYTES and _tex_cache.size() > 1:   # fuera, las que llevan más sin usarse
+		var old: String = _tex_cache.keys()[0]
+		_tex_bytes -= int(_tex_size[old])
+		_tex_cache.erase(old)
+		_tex_size.erase(old)
 	return tex
 
 # ── uso en los objetos ──────────────────────────────────────────────────────
 static func fill_of(n: Object, slot: String = "fill") -> Dictionary:
+	if is_photo(n):
+		return filter_fill(n)
 	var mk := meta_for(slot)
 	if n == null or not n.has_meta(mk):
 		return {}
 	var f = n.get_meta(mk)
 	return f if f is Dictionary and String((f as Dictionary).get("id", "")) != "" else {}
+
+## FOTO: no tiene relleno que cambiar, así que su patrón es un FILTRO fundido
+## con ella (filter_stack.gd ▸ "pattern"). Aquí se lee y se escribe con los
+## mismos valores que el relleno de una figura: el panel, la API y el deshacer
+## no distinguen una cosa de otra.
+const PHOTO_KEYS := ["mode", "zone", "color", "range", "relief", "keep"]
+
+static func is_photo(n: Object) -> bool:
+	return n is Sprite2D
+
+static func filter_fill(n: Object) -> Dictionary:
+	var list = n.get_meta("filters") if n != null and n.has_meta("filters") else null
+	if not (list is Array):
+		return {}
+	for f in list:
+		if f is Dictionary and String(f.get("type", "")) == "pattern" and bool(f.get("enabled", true)):
+			var out := {"id": String(f.get("id", "")), "scale": float(f.get("scale", 100.0)) / 100.0, "rot": float(f.get("angle", 0.0)),
+				"off": [float(f.get("off_x", 0.0)), float(f.get("off_y", 0.0))], "sy": float(f.get("sy", 1.0)), "opacity": float(f.get("amount", 100.0)) / 100.0}
+			for k in PHOTO_KEYS:
+				if f.has(k):
+					out[k] = f[k]
+			return out
+	return {}
+
+## Primera vez: unas doce repeticiones a lo ancho, sea la foto pequeña o enorme.
+static func _photo_scale(n: Sprite2D, id: String) -> float:
+	var t := tile_size(get_def(id))
+	return clampf(snappedf(n.get_rect().size.x / 12.0 / maxf(t.x, 0.01), 0.01), 0.05, 50.0)
+
+static func _apply_photo(n: Sprite2D, id: String, params: Dictionary) -> void:
+	var FF = load("res://script_gdscript/shapes/filter_fx.gd")
+	var prev := filter_fill(n)
+	var f: Dictionary = FF.make("pattern")
+	if prev.is_empty():
+		prev = {"scale": _photo_scale(n, id)}
+	prev = prev.merged(params, true)
+	var off: Array = prev.get("off", [0.0, 0.0])
+	f.merge({"id": id, "scale": float(prev.get("scale", 1.0)) * 100.0, "angle": float(prev.get("rot", 0.0)), "off_x": float(off[0]),
+		"off_y": float(off[1]), "amount": float(prev.get("opacity", 1.0)) * 100.0}, true)
+	if not is_equal_approx(float(prev.get("sy", 1.0)), 1.0):
+		f["sy"] = float(prev["sy"])
+	for k in PHOTO_KEYS:
+		if prev.has(k):
+			f[k] = prev[k]
+	_write_photo(n, f)
+
+## Cambia (o quita, con {}) su filtro de patrón sin tocar los demás ni su orden.
+static func _write_photo(n: Sprite2D, f: Dictionary) -> void:
+	var out: Array = []
+	var done := f.is_empty()
+	for x in n.get_meta("filters", []) if n.get_meta("filters", []) is Array else []:
+		if not (x is Dictionary and String(x.get("type", "")) == "pattern"):
+			out.append(x)
+		elif not done:
+			out.append(f)
+			done = true
+	if not done:
+		out.append(f)
+	if out.is_empty():
+		n.remove_meta("filters")
+	else:
+		n.set_meta("filters", out)
+	load("res://script_gdscript/shapes/filter_fx.gd").sync(n)
+
+## Color que manda en el centro de la foto: el primero al elegir «Un color».
+static func photo_color(n: Object) -> Color:
+	var tex: Texture2D = (n as Sprite2D).texture if n is Sprite2D else null
+	var img := tex.get_image() if tex else null
+	if img == null or img.is_empty() or (img.is_compressed() and img.decompress() != OK):
+		return Color(0.8, 0.2, 0.2)
+	var s := img.get_size()
+	@warning_ignore("integer_division")
+	var part := img.get_region(Rect2i(s * 2 / 5, (s / 5).max(Vector2i.ONE)))
+	part.resize(1, 1, Image.INTERPOLATE_TRILINEAR)
+	return Color(part.get_pixel(0, 0), 1.0)
 
 static func has_fill(n: Object, slot: String = "fill") -> bool:
 	return not fill_of(n, slot).is_empty() and not get_def(String(fill_of(n, slot)["id"])).is_empty()
@@ -449,10 +574,13 @@ static func has_stroke(n: Object) -> bool:
 ## guardado y vuelve al quitarlo). `params`: scale, rot (grados), off [x,y],
 ## opacity.
 static func apply(n: Node, id: String, params: Dictionary = {}, slot: String = "fill") -> void:
+	if is_photo(n):
+		_apply_photo(n as Sprite2D, id, params)
+		return
 	var prev := fill_of(n, slot)
 	var f := {"id": id, "scale": float(params.get("scale", prev.get("scale", 1.0))),
 		"rot": float(params.get("rot", prev.get("rot", 0.0))),
-		"off": params.get("off", prev.get("off", [0.0, 0.0])),
+		"off": params.get("off", prev.get("off", [0.0, 0.0])), "sy": float(params.get("sy", prev.get("sy", 1.0))),
 		"opacity": float(params.get("opacity", prev.get("opacity", 1.0)))}
 	n.set_meta(meta_for(slot), f)
 	if n is CanvasItem:
@@ -472,6 +600,9 @@ static func apply(n: Node, id: String, params: Dictionary = {}, slot: String = "
 	_watch(n)
 
 static func clear(n: Node, slot: String = "fill") -> void:
+	if is_photo(n):
+		_write_photo(n as Sprite2D, {})
+		return
 	if n.has_meta(meta_for(slot)):
 		n.remove_meta(meta_for(slot))
 	_sync_text(n)
@@ -508,7 +639,8 @@ static func view_scale(n: CanvasItem) -> float:
 static func tile_xform(f: Dictionary) -> Transform2D:
 	var off = f.get("off", [0.0, 0.0])
 	var o := Vector2(float(off[0]), float(off[1])) if off is Array and (off as Array).size() >= 2 else Vector2.ZERO
-	return Transform2D(deg_to_rad(float(f.get("rot", 0.0))), Vector2.ONE * maxf(float(f.get("scale", 1.0)), 0.001), 0.0, o)
+	# «sy»: alto respecto al ancho (encajar un número entero de repeticiones)
+	return Transform2D(deg_to_rad(float(f.get("rot", 0.0))), Vector2(1.0, clampf(float(f.get("sy", 1.0)), 0.01, 100.0)) * maxf(float(f.get("scale", 1.0)), 0.001), 0.0, o)
 
 ## Dibuja el relleno de patrón de `ci` en los polígonos `polys` (espacio local).
 ## Devuelve false si no hay patrón válido (se dibuja el relleno normal).
@@ -540,8 +672,7 @@ static func draw_fill_mesh(ci: CanvasItem, idx: PackedInt32Array, pts: PackedVec
 	var def := get_def(id)
 	if def.is_empty():
 		return false
-	var px := view_scale(ci) * maxf(float(f.get("scale", 1.0)), 0.001)
-	var tex := texture(id, px)
+	var tex := _live_texture(ci, slot, id, def, f)
 	if tex == null:
 		return false
 	if ci.texture_repeat != CanvasItem.TEXTURE_REPEAT_ENABLED:
@@ -570,6 +701,30 @@ static func average_color(id: String) -> Color:
 
 # ── zoom: rehacer con más resolución al acercarse ───────────────────────────
 static var _users := {}   # id de instancia → nodo con patrón
+static var _held := {}    # «id de instancia|ranura» → [patrón, versión, textura]: la que está dibujando
+static var zooming := false   # lo pone pattern_lod.gd: mientras, vale la textura que haya
+
+static func _live_texture(ci: CanvasItem, slot: String, id: String, def: Dictionary, f: Dictionary) -> Texture2D:
+	var k := "%d|%s" % [ci.get_instance_id(), slot]
+	var rev := int(def.get("rev", 0))
+	var h: Array = _held.get(k, [])
+	if zooming and not h.is_empty() and h[0] == id and h[1] == rev:
+		return h[2]
+	var tex := texture(id, view_scale(ci) * maxf(float(f.get("scale", 1.0)), 0.001))
+	_held[k] = [id, rev, tex]
+	return tex
+
+## Deja hecha la textura que pedirá `n` (para repartir el trabajo por turnos).
+static func warm(n: CanvasItem) -> void:
+	for slot in ["fill", "stroke"]:
+		var f := fill_of(n, slot)
+		if not f.is_empty():
+			texture(String(f["id"]), view_scale(n) * maxf(float(f.get("scale", 1.0)), 0.001))
+
+static func forget(id: int) -> void:
+	_users.erase(id)
+	for slot in ["fill", "stroke"]:
+		_held.erase("%d|%s" % [id, slot])
 static var _watcher: Node = null
 
 static func _watch(n: Node) -> void:
@@ -592,6 +747,9 @@ static func _sync_text(n: Node) -> void:
 ## Repinta un objeto con patrón (en un texto, su capa de efectos).
 static func redraw_user(n: CanvasItem) -> void:
 	n.queue_redraw()
+	var ff := n.get_node_or_null("FilterFx")
+	if ff and ff.has_method("_pattern_params"):
+		ff._pattern_params()
 	if _is_text(n):
 		var fx := n.get_node_or_null("TextFx")
 		if fx and fx.has_method("redraw_pattern"):
@@ -602,14 +760,17 @@ static func _refresh_users(id: String) -> void:
 	for k in _users.keys():
 		var n = (_users[k] as WeakRef).get_ref()
 		if n == null:
-			_users.erase(k)
-		elif String(fill_of(n).get("id", "")) == id or String(fill_of(n, "stroke").get("id", "")) == id:
+			forget(k)
+		elif _uses(n, id):
 			redraw_user(n as CanvasItem)
+
+static func _uses(n: Object, id: String) -> bool:
+	return id in [String(fill_of(n).get("id", "")), String(fill_of(n, "stroke").get("id", "")), String(filter_fill(n).get("id", ""))]
 
 static func users_of(id: String) -> Array:
 	var out: Array = []
 	for k in _users.keys():
 		var n = (_users[k] as WeakRef).get_ref()
-		if n and (String(fill_of(n).get("id", "")) == id or String(fill_of(n, "stroke").get("id", "")) == id):
+		if n and _uses(n, id):
 			out.append(n)
 	return out

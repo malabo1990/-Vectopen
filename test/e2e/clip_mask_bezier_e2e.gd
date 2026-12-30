@@ -35,6 +35,7 @@ func frames(n: int = 2) -> void:
 		await process_frame
 
 func grab() -> Image:
+	root.get_node("PerformanceManager").set_idle_render(false)   # en reposo no llega ningún dibujo
 	await RenderingServer.frame_post_draw
 	return root.get_texture().get_image()
 

@@ -115,6 +115,9 @@ func add_from_menu(panel: Control, kind: String) -> void:
 	var id := 100 + PathFx.ORDER.find(kind) if PathFx.is_shape_fx(kind) else int(panel.EFFECT_ORDER.find(kind))
 	pop.id_pressed.emit(id)
 	pop.hide()
+	var cols = panel.get("_col_popup")   # el menú en columnas: abierto taparía los botones
+	if cols and cols.visible:
+		cols.hide()
 	await K.frames(4)
 
 func wait_commit() -> void:
@@ -154,7 +157,7 @@ func _run() -> void:
 			if pop.is_item_separator(i):
 				seps += 1
 				continue
-			if pop.get_item_id(i) >= 100 and pop.get_item_id(i) != 900:   # 900 = Fusión (Objetos)
+			if pop.get_item_id(i) >= 100 and pop.get_item_id(i) < 900:   # 900+ = Fusión, envolvente… (Objetos)
 				n_shape += 1
 			if pop.get_item_icon(i) != null:
 				n_icons += 1
@@ -262,7 +265,7 @@ func _run() -> void:
 				for ch in g.get_children():
 					if ch is VectorPath and PathFx.has_any(ch.effects):
 						keeps = false
-				K.check("%s: las piezas ya no tienen efectos de forma (conservan la sombra)" % mode, keeps and (g.get_child(0).effects as Array).size() == 1)
+				K.check("%s: las piezas ya no tienen efectos de forma (conservan la sombra)" % mode, keeps and (g.get_child(0).effects as Array).size() == 1, str(g.get_child(0).effects))
 			api.undo()
 			await K.frames(6)
 			K.check("%s: deshacer Expandir devuelve la figura con sus efectos" % mode, r.get_parent() == ab and "Grid Repeat" in shape_types(r) and ab.get_child_count() == n_before)
@@ -299,6 +302,8 @@ func _run() -> void:
 			K.check("%s: se añade a %s" % [kind, t.get_class()], api.add_path_effect(t, kind))
 			var eff: Array = PathFx.effective_geometry(t)
 			var changed: bool = eff.size() != base_geo.size() or (eff.size() > 0 and base_geo.size() > 0 and eff[0] != base_geo[0])
+			if kind == "Round Corners" and String(t.name).begins_with("Elipse"):
+				continue   # una elipse no tiene esquinas que redondear
 			if kind in PathFx.CLOSED_ONLY and PathFx.is_open_stroke(t):
 				K.check("%s no toca el trazo abierto %s" % [kind, t.name], not changed)
 			else:

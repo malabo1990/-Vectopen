@@ -24,14 +24,22 @@ exportación igual al lienzo (`docs/releases/0.3.2.md`).
 - Retícula base (baseline grid).
 - Ya existe: alineación/justificado, sangrías, interlineado, columnas, enlazar marcos.
 - Pulido: ventana nunca arranca en pantalla completa + F11 (hecho);
-  traducción zh_TW de yoyomaimai (issue #10); textos sin traducir (panel
+  traducción zh_TW de yoyomaimai (issue #10); textos sin traducir (hecho el
+  2026-12-29 para la 0.3.3: unos 850 textos; quedan mensajes sueltos) (panel
   Tableta, tarjeta de clic derecho, «Colocar vinculado», pista del buscador,
   «fuera del artboard», «Dimensiones»); triángulo de «Tipo por esquina».
 
 ## 0.3.3 — Repetición y distribución
-Nota (2026-12-24): hay arreglos listos para una 0.3.3 pequeña
-(`docs/releases/0.3.3.md`). Si se publica así, este bloque pasa a la siguiente
-versión; lo decide el usuario.
+**Publicada el 2026-12-30** (`docs/releases/0.3.3.md`). Adelanta casi toda la 0.3.4
+(recortar, unión inteligente, simplificar, suavizar, desplazar y relleno inteligente)
+y buena parte de la 0.3.5 (generadores). **Sin hacer**: guiones y retícula base.
+
+Nota (2026-12-29): el usuario pide seguir con este bloque: entra en la 0.3.3
+junto con los arreglos de `docs/releases/0.3.3.md`. «Repetir» y su enlace con
+las variables CAD, hechos. También Pattern Studio, armonías de color y arte
+procedural (`PROPUESTA_033_PATTERN_STUDIO_GNM.md`), que adelanta casi todo el
+bloque 0.3.5: queda de él el L-System y deformar con ruido. Y de la parte 3D:
+«Contornos a vector» y el maniquí nuevo, la Persona 3D, ya de serie (`EVALUACION_GNM.md`).
 
 Un objeto «Repetir» en vivo con tiradores: cuadrícula, radial, espejo,
 a lo largo de un trazado (adaptado a esquinas), aleatorio con disco de
@@ -39,6 +47,12 @@ Poisson (sin solaparse, semilla). Clones/instancias de símbolos. Enlazable a
 variables CAD («copias = ancho / 40»). Paletas matemáticas (armonías).
 
 ## 0.3.4 — Motor de trazados
+Nota (2026-12-30): adelantado a la 0.3.3 a petición del usuario: simplificar, suavizar,
+curvas paralelas y offset dinámico, además de Recortar y Unión inteligente.
+También el Relleno inteligente (zonas cerradas por líneas): `script_gdscript/shapes/fill/`.
+Quedan: reconstruir, redondear esquinas en el lienzo, simetrizar y
+reconocer formas. Se hacen sobre `script_gdscript/shapes/paths/`.
+
 Simplificar, reconstruir, suavizar (Chaikin), redondear esquinas en el
 lienzo, curvas paralelas, offset dinámico, simetrizar, reconocer formas
 (círculo/rectángulo/estrella dibujados a mano → perfectos).

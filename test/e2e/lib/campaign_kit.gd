@@ -110,7 +110,9 @@ func look_at(ab: Node2D, zoom: float = 0.0) -> void:
 	await frames(6)
 
 func shot(name: String) -> void:
-	await RenderingServer.frame_post_draw
+	# Esperar «frame_post_draw» se colgaba: en reposo Vectopen no dibuja.
+	await t.process_frame
+	RenderingServer.force_draw()
 	t.root.get_texture().get_image().save_png(out_dir.path_join(name + ".png"))
 
 # ── Formas ───────────────────────────────────────────────────────────────────
@@ -380,3 +382,44 @@ func frame_ms(label: String, nframes: int = 30) -> float:
 
 func memory_mb() -> float:
 	return snappedf(OS.get_static_memory_usage() / 1048576.0, 1.0)
+
+## Texto de un PDF con sus flujos descomprimidos (desde la 0.3.2 salen
+## comprimidos: leído tal cual se cortaba en el primer byte vacío).
+static func pdf_text(path: String) -> String:
+	var raw := FileAccess.get_file_as_bytes(path)
+	var hex := raw.hex_encode()   # buscar palabras en datos binarios
+	var out := ""
+	var at := 0
+	while at < raw.size():
+		var s := _find_hex(hex, "stream\n", at)
+		if s < 0:
+			out += _ascii(raw.slice(at))
+			break
+		out += _ascii(raw.slice(at, s + 7))
+		var e := _find_hex(hex, "endstream", s + 7)
+		if e < 0:
+			break
+		var head := _ascii(raw.slice(maxi(at, s - 300), s))
+		head = head.substr(maxi(0, head.rfind(" obj")))
+		if not head.contains("/Filter"):
+			out += _ascii(raw.slice(s + 7, e))
+		elif head.contains("/FlateDecode") and not head.contains("/Image") and not head.contains("/Length1"):
+			# solo /Length bytes: con el salto de línea final no acababa nunca
+			out += _ascii(raw.slice(s + 7, s + 7 + int(head.get_slice("/Length ", 1))).decompress_dynamic(-1, FileAccess.COMPRESSION_DEFLATE))
+		at = e
+		out += "endstream"
+		at += 9
+	return out
+
+static func _find_hex(hex: String, word: String, from: int) -> int:
+	var w := word.to_ascii_buffer().hex_encode()
+	var i := hex.find(w, from * 2)
+	while i >= 0 and i % 2 == 1:
+		i = hex.find(w, i + 1)
+	return i / 2 if i >= 0 else -1
+
+static func _ascii(b: PackedByteArray) -> String:
+	for i in b.size():
+		if b[i] == 0:
+			b[i] = 32
+	return b.get_string_from_ascii()

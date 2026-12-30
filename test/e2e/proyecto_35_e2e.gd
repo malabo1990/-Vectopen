@@ -122,6 +122,7 @@ func _run() -> void:
 	for i in 40:
 		var z := z0 * (1.0 + i * 0.05)
 		cam.zoom = Vector2(z, z)
+		root.get_node("PerformanceManager").set_idle_render(false)   # en reposo no llega ningún dibujo
 		await RenderingServer.frame_post_draw
 	K.note("fps_zoom", snappedf(40.0 / ((Time.get_ticks_usec() - tz) / 1000000.0), 0.1))
 	await K.look_at(wall, 1.0)

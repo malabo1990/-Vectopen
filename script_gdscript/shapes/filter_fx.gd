@@ -728,6 +728,7 @@ func _apply_params() -> void:
 				_fp("u_lt", _look["lights"])
 				_fp("u_fx_grad", _look["grad"])
 			_update_rect()
+			_pattern_params()
 		var on := func(t: String) -> bool: return _active.has(t)
 		_fp("u_gl_on", on.call("glitch"))
 		if _active.has("glitch"):
@@ -777,6 +778,37 @@ func _apply_params() -> void:
 		_glass_mat.set_shader_parameter("u_frost", clampf(_num(f, "frost", "glass") / 100.0, 0.0, 1.0) * 0.4)
 		_glass_mat.set_shader_parameter("u_saturation", maxf(0.0, _num(f, "saturation", "glass")) / 100.0)
 
+# ── patrón fundido con la foto (filter_stack.gd ▸ "pattern") ─────────────────
+const _Pat = preload("res://script_gdscript/shapes/patterns.gd")
+var _pt_band := 0        # 0 = sin patrón
+
+static func _band(zoom: float) -> int:
+	return 100 + ceili(log(maxf(zoom, 1e-4)) / log(2.0))
+
+## Textura del mosaico (compartida con las figuras que usan el mismo patrón) y
+## su sitio en el objeto. También al editar el patrón del documento.
+func _pattern_params() -> void:
+	_pt_band = 0
+	if _mat == null or not is_instance_valid(shape) or not (33 in (_stack.get("op", PackedInt32Array()) as PackedInt32Array)):
+		return
+	var f := _Pat.filter_fill(shape)
+	var def := _Pat.get_def(String(f.get("id", "")))
+	var zoom := maxf(_l2s.get_scale().abs().x if _l2s != NO_XF else _Pat.view_scale(shape), 1e-4)
+	_pt_band = _band(zoom)
+	_Pat._watch(shape)
+	var k := maxf(float(f.get("scale", 1.0)), 0.001) * zoom
+	var tex: Texture2D = null if def.is_empty() else _Pat.texture(String(f["id"]), k)
+	_fp("u_pt_on", 0.0 if tex == null else 1.0)
+	if tex == null:
+		return
+	var tile := _Pat.tile_size(def)
+	var m := Transform2D().scaled(Vector2.ONE / tile) * _Pat.tile_xform(f).affine_inverse()
+	_fp("u_pt", tex)
+	_fp("u_pt_x", m.x)
+	_fp("u_pt_y", m.y)
+	_fp("u_pt_o", m.origin)
+	_fp("u_pt_lod", maxf(0.0, log(tex.get_width() / maxf(tile.x * k, 0.01)) / log(2.0)))
+
 ## Margen (px de pantalla) que el grupo necesita alrededor del objeto: el
 ## halo del neón y los desplazamientos de glitch / aberración salen fuera.
 func _needed_margin_local() -> float:
@@ -816,6 +848,8 @@ func _update_transform_uniforms() -> void:
 		_fp("u_s2l_y", inv.y)
 		_fp("u_s2l_o", inv.origin)
 		_fp("u_zoom", zoom)
+		if _pt_band != 0 and _band(zoom) != _pt_band:
+			_pattern_params()   # otra banda de zoom: su textura a esa resolución
 	if _group.is_valid():
 		var margin := ceilf((_needed_margin_local() + (float(get_custom(shape).get("margin", 0.0)) if _merged else 0.0)) * zoom) + 2.0
 		var mips := _active.has("neon") or bool(_stack.get("mips", false))

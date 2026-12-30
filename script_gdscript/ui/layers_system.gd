@@ -926,6 +926,7 @@ func _on_btn_delete() -> void:
 
 
 func conectar_senales_sistema() -> void:
+	add_to_group(&"_vectopen_layers_panel")
 	if not is_instance_valid(artboard_container):
 		return
 			
@@ -2360,6 +2361,12 @@ func _seleccionar_solo(nodo: Node) -> void:
 ## Pide una reconstrucción del árbol tras una acción que cambió la jerarquía
 ## (agrupar / desagrupar / duplicar / eliminar / orden Z). Diferido para
 ## coalescer varias señales de la misma acción.
+## Unas copias internas pasan a ser objetos normales (expandir) o al revés: el
+## árbol de nodos no cambia y nadie avisaba, así que no salían en Capas.
+## Se llama con call_group(&"_vectopen_layers_panel", "structure_changed").
+func structure_changed() -> void:
+	_marcar_arbol_sucio()
+
 func _marcar_arbol_sucio() -> void:
 	# UNA reconstrucción por fotograma, se pida las veces que se pida (clonar 25
 	# textos en curva rehacía el panel entero 25 veces: 0,8 s).

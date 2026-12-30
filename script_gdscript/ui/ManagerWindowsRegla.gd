@@ -503,7 +503,8 @@ func _page_text(n: Node) -> String:
 	var out := ""
 	for c in n.find_children("*", "", true, false):
 		if c is Label or c is Button:
-			out += " " + String(c.text).to_lower()
+			# lo que se LEE (traducido): el buscador no encontraba nada en otros idiomas
+			out += " " + String(c.atr(c.text)).to_lower()
 	return out
 
 func _fix_texts(root_node: Node) -> void:

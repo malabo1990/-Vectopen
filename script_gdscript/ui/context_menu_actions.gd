@@ -9,6 +9,8 @@ class_name ContextMenuActions
 extends RefCounted
 
 const _BlendRef = preload("res://script_gdscript/shapes/blend.gd")
+const _RepeatRef = preload("res://script_gdscript/shapes/repeat.gd")
+const _ArtRef = preload("res://script_gdscript/shapes/art_object.gd")
 const _LayoutRef = preload("res://script_gdscript/shapes/auto_layout.gd")
 const _TextInShapeRef = preload("res://script_gdscript/text/text_in_shape.gd")
 const _AttachedTextRef = preload("res://script_gdscript/text/attached_text_editor.gd")
@@ -63,6 +65,37 @@ static func blend_parts(host: Node) -> Array:
 	sel.sort_custom(func(a, b) -> bool: return a.get_index() < b.get_index())
 	return [sel, spine]
 
+## Qué se repetiría con lo seleccionado: [objetos, trazado guía o null]; []
+## si no se puede. Dos o más objetos y UNA línea abierta: a lo largo de ella.
+static func repeat_parts(host: Node) -> Array:
+	var sel: Array = selection(host).filter(func(n) -> bool: return is_instance_valid(n))
+	if sel.is_empty() or sel.any(func(n) -> bool: return not _RepeatRef.can_repeat(n) or n.get_parent() != sel[0].get_parent()):
+		return []
+	var guide: Node2D = null
+	if sel.size() >= 2:
+		var open_paths: Array = sel.filter(func(n) -> bool: return n is VectorPath and not (n as VectorPath).closed)
+		if open_paths.size() == 1:
+			guide = open_paths[0]
+			sel.erase(guide)
+	return [sel, guide]
+
+static func is_repeat_selected(host: Node) -> bool:
+	return selection(host).any(func(n) -> bool: return _RepeatRef.repeat_of(n) != null)
+
+## El dibujo procedural seleccionado (o el de la pieza seleccionada).
+static func art_selected(host: Node) -> Node2D:
+	var sel := selection(host)
+	return _ArtRef.art_of(sel[0]) if sel.size() == 1 else null
+
+## ¿Tiene sentido «Arte procedural…»? Un dibujo, una figura cerrada o una imagen.
+static func can_art(host: Node) -> bool:
+	var sel := selection(host)
+	if sel.size() != 1 or not is_instance_valid(sel[0]):
+		return false
+	var n: Node = sel[0]
+	return _ArtRef.art_of(n) != null or n is Sprite2D or (n is VectorShape and not String(n.get_meta("shape_type", "")).begins_with("text")) \
+		or (n is VectorPath and (n as VectorPath).closed)
+
 static func is_blend_selected(host: Node) -> bool:
 	return selection(host).any(func(n) -> bool: return _BlendRef.blend_of(n) != null)
 
@@ -96,11 +129,12 @@ const NEEDS_SELECTION: Array[String] = [
 	"bring_to_front", "bring_forward", "send_backward", "send_to_back",
 	"flip_h", "flip_v", "rotate_cw", "rotate_ccw", "group", "ungroup", "ungroup_all", "rename",
 	"make_blend", "make_blend_3d", "expand_blend", "release_blend", "make_layout", "release_layout", "data_merge",
+	"make_repeat", "expand_repeat", "release_repeat", "art_panel", "art_random", "expand_art", "art_to_image",
 	"text_in_shape", "release_text_in_shape", "universal_text_on_path", "release_universal_text_on_path",
 	"envelope_flag", "envelope_arch", "envelope_perspective", "envelope_clear",
 	"mat_gold", "mat_chrome", "mat_glass", "mat_wood", "mat_plastic", "mat_neon_animated", "mat_clear",
 	"topology_mesh", "topology_toggle_mode", "topology_toggle_symmetry", "topology_clear",
-	"outline_stroke", "expand_shape_fx", "recolor", "make_slice", "to_3d", "export_3d",
+	"outline_stroke", "offset_path", "simplify_options", "smooth_options", "trim_paths", "smart_fill", "expand_shape_fx", "recolor", "make_slice", "to_3d", "export_3d",
 	"toggle_visibility", "toggle_lock", "invert_fill_stroke",
 	"align_left", "align_center_h", "align_right", "align_top", "align_middle", "align_bottom",
 	"align_text_left", "align_text_center", "align_text_right",
@@ -109,7 +143,7 @@ const NEEDS_SELECTION: Array[String] = [
 ## Actions that need two or more selected shapes.
 const NEEDS_MULTI: Array[String] = [
 	"dist_h", "dist_v", "distribute_horizontal", "distribute_vertical",
-	"boolean_union", "boolean_subtract", "boolean_intersect", "boolean_exclude", "shape_builder", "make_mask",
+	"boolean_union", "boolean_subtract", "boolean_intersect", "boolean_exclude", "shape_builder", "make_mask", "trim_ends",
 	"cad_auto_constrain", "cad_distance", "cad_equal_size", "cad_symmetry"
 ]
 
@@ -118,6 +152,14 @@ const NEEDS_MULTI: Array[String] = [
 const _MetaUndoIds := ["envelope_flag", "envelope_arch", "envelope_perspective", "envelope_clear",
 	"topology_mesh", "topology_toggle_mode", "topology_toggle_symmetry", "topology_clear"]
 const _HandleUndo = preload("res://script_gdscript/tools/move/handle_undo.gd")
+
+## ¿Hay trazados o figuras que desplazar y recortar?
+static func can_edit_paths(host: Node) -> bool:
+	return selection(host).any(func(n) -> bool: return load("res://script_gdscript/shapes/path_cut.gd").editable(n))
+
+## ¿Hay trazados o trazos de pincel que suavizar?
+static func can_smooth(host: Node) -> bool:
+	return selection(host).any(func(n) -> bool: return load("res://script_gdscript/shapes/paths/path_geometry.gd").can_smooth(n))
 
 static func execute(id: String, host: Node) -> void:
 	if id.begins_with("cad_"):
@@ -214,7 +256,7 @@ static func _execute(id: String, host: Node) -> void:
 					var paths: Array = await load("res://script_gdscript/system/export_slices.gd").export_full(pmx2.api.artboard(), d, ["png", "svg"], [1.0, 2.0])
 					var un := host.get_node_or_null("/root/UserNotices")
 					if un and un.has_method("show_notice"):
-						un.show_notice("info", "%d archivos exportados en %s" % [paths.size(), d.get_file()])
+						un.show_notice("info", TranslationServer.translate("%d archivos exportados en %s") % [paths.size(), d.get_file()])
 				fd.queue_free())
 			fd.canceled.connect(fd.queue_free)
 			fd.popup_centered(Vector2i(800, 520))
@@ -297,13 +339,28 @@ static func _execute(id: String, host: Node) -> void:
 					break
 		"insert_table", "table_add_row", "table_add_col", "table_delete_row", "table_delete_col":
 			_table_action(host, id)
+		"offset_path", "simplify_options", "smooth_options":
+			# el panel «Bézier y nodos», con la pestaña que toca
+			var geo := host.get_node_or_null("/root/GlobalEvents")
+			if geo:
+				geo.emit_safe("request_tool_panel", "bezier")
+			host.get_tree().call_group_flags(SceneTree.GROUP_CALL_DEFERRED, "path_geometry_box", "show_tab",
+				{"offset_path": "offset", "smooth_options": "smooth"}.get(id, "simplify"))
+		"trim_paths", "smart_fill":
+			var cvt := host.get_tree().get_first_node_in_group("_vectopen_canvas")
+			if cvt:
+				cvt.switch_tool("trim" if id == "trim_paths" else "smartfill")
+		"trim_ends":
+			var pmt := host.get_node_or_null("/root/PluginManager")
+			if pmt and pmt.api:
+				pmt.api.trim_ends(selection(host), load("res://script_gdscript/shapes/paths/path_settings.gd").value("trim_join"))
 		"simplify_path":
 			var pm7 := host.get_node_or_null("/root/PluginManager")
 			if pm7 and pm7.api:
 				var removed: int = pm7.api.simplify_path(selection(host), 1.0)
 				var ge7 := host.get_node_or_null("/root/GlobalEvents")
 				if ge7 and ge7.has_signal("user_notice"):
-					ge7.user_notice.emit("info", "Simplificado: %d nodos menos." % removed)
+					ge7.user_notice.emit("info", TranslationServer.translate("Simplificado: %d nodos menos.") % removed)
 		"make_mask":
 			# La figura de ARRIBA de la selección recorta al resto (como Ctrl+7
 			# en Illustrator).
@@ -335,7 +392,7 @@ static func _execute(id: String, host: Node) -> void:
 					var un := host.get_node_or_null("/root/UserNotices")
 					if un:
 						un.show_notice("success" if not pages.is_empty() else "error",
-							("Combinación hecha: %d página(s) «Catálogo»." % pages.size()) if not pages.is_empty() else "No se pudo combinar (¿el CSV tiene filas de datos?)")
+							(TranslationServer.translate("Combinación hecha: %d página(s) «Catálogo».") % pages.size()) if not pages.is_empty() else "No se pudo combinar (¿el CSV tiene filas de datos?)")
 					fd.queue_free())
 				fd.canceled.connect(fd.queue_free)
 				fd.popup_centered(Vector2i(820, 520))
@@ -361,6 +418,45 @@ static func _execute(id: String, host: Node) -> void:
 			if pmb and pmb.api and not parts.is_empty():
 				var gb = pmb.api.make_blend_chain(parts[0], {"steps": 5}, parts[1])
 				if gb: pmb.api.select([gb])
+		"make_repeat":
+			var pmq := host.get_node_or_null("/root/PluginManager")
+			var rq := repeat_parts(host)
+			if pmq and pmq.api and not rq.is_empty():
+				var gq = pmq.api.make_repeat(rq[0], {}, rq[1])
+				if gq:
+					pmq.api.select([gq])
+					var geq := host.get_node_or_null("/root/GlobalEvents")
+					if geq and geq.has_method("emit_safe"):
+						geq.emit_safe("request_tool_panel", "repeat")
+		"expand_repeat":
+			var pmx := host.get_node_or_null("/root/PluginManager")
+			for n in selection(host):
+				if pmx and pmx.api and _RepeatRef.repeat_of(n) != null:
+					pmx.api.expand_repeat(n)
+		"art_panel":
+			load("res://script_gdscript/ui/panels/patterns/pattern_panel.gd").reveal("art")
+		"art_random":
+			var ga := art_selected(host)
+			if ga and _ArtRef.params(ga).has("seed"):
+				_ArtRef.set_params(ga, {"seed": randi() % 100000})
+		"expand_art":
+			var ge2 := art_selected(host)
+			if ge2:
+				_ArtRef.expand(ge2)
+		"art_to_image":
+			var gi := art_selected(host)
+			var sp := _ArtRef.to_image(gi) if gi else null
+			var sm_i := host.get_node_or_null("/root/SelectionManager")
+			if sp and sm_i:
+				sm_i.set_selection([sp])
+		"release_repeat":
+			var pml := host.get_node_or_null("/root/PluginManager")
+			var loose: Array = []
+			for n in selection(host):
+				if pml and pml.api and is_instance_valid(n) and _RepeatRef.repeat_of(n) != null:
+					loose.append_array(pml.api.release_repeat(n))
+			if not loose.is_empty():
+				pml.api.select(loose)
 		"make_blend_3d":
 			var sel3d := selection(host)
 			if sel3d.size() == 1 and sel3d[0] is Node2D:
@@ -458,7 +554,7 @@ static func _execute(id: String, host: Node) -> void:
 					(n as Node2D).queue_redraw()
 			if ic and ic.has_method("refresh"):
 				ic.refresh()
-			_notify_info(host, "Envolvente (%s) activa: arrastra los nodos en el lienzo." % preset)
+			_notify_info(host, TranslationServer.translate("Envolvente (%s) activa: arrastra los nodos en el lienzo.") % preset)
 		"envelope_clear":
 			var _tfx_ec = load("res://script_gdscript/text/text_shape_fx.gd")
 			for n in selection(host):
@@ -481,7 +577,7 @@ static func _execute(id: String, host: Node) -> void:
 			if cnt_m > 0:
 				if ic and ic.has_method("refresh"):
 					ic.refresh()
-				_notify_info(host, "Material vectorial '%s' aplicado a %d objeto(s)." % [preset_m, cnt_m])
+				_notify_info(host, TranslationServer.translate("Material vectorial '%s' aplicado a %d objeto(s).") % [preset_m, cnt_m])
 		"mat_clear":
 			for n in selection(host):
 				if n is CanvasItem:
@@ -516,7 +612,7 @@ static func _execute(id: String, host: Node) -> void:
 					_TopoRef.set_mode(d, nxt)
 					n.set_meta(_TopoRef.META, d)
 					if n is Node2D: (n as Node2D).queue_redraw()
-					_notify_info(host, "Topología cambiada a modo: %s" % nxt)
+					_notify_info(host, TranslationServer.translate("Topología cambiada a modo: %s") % nxt)
 		"topology_toggle_symmetry":
 			for n in selection(host):
 				if _TopoRef.is_deformed(n):
@@ -551,12 +647,12 @@ static func _execute(id: String, host: Node) -> void:
 					for sg in sugs:
 						_CadSolverRef.add_constraint(sys, sg)
 					_CadSolverRef.solve(sys, nmap, String(a_n.name))
-					_notify_info(host, "CAD: %d restricción(es) detectada(s) y aplicada(s)." % sugs.size())
+					_notify_info(host, TranslationServer.translate("CAD: %d restricción(es) detectada(s) y aplicada(s).") % sugs.size())
 				elif id == "cad_distance":
 					var d0 := _CadSolverRef.node_center(a_n).distance_to(_CadSolverRef.node_center(b_n))
 					_CadSolverRef.add_constraint(sys, {"type": "distance", "a": String(a_n.name), "b": String(b_n.name), "value": snappedf(d0, 1.0)})
 					_CadSolverRef.solve(sys, nmap, String(a_n.name))
-					_notify_info(host, "CAD: cota de distancia (%.0f px) creada en el lienzo." % d0)
+					_notify_info(host, TranslationServer.translate("CAD: cota de distancia (%.0f px) creada en el lienzo.") % d0)
 				elif id == "cad_equal_size":
 					_CadSolverRef.add_constraint(sys, {"type": "equal_size", "a": String(a_n.name), "b": String(b_n.name), "ratio": 1.0})
 					_CadSolverRef.solve(sys, nmap, String(a_n.name))
@@ -571,7 +667,7 @@ static func _execute(id: String, host: Node) -> void:
 			var cont := _doc_root_for(host)
 			if cont != null:
 				var r_out := _ResponsiveRef.apply_preset(cont, preset_r)
-				_notify_info(host, "Diseño responsivo adaptado a %s (%d objetos, %d ocultos)." % [preset_r, int(r_out.get("adapted", 0)), int(r_out.get("hidden", 0))])
+				_notify_info(host, TranslationServer.translate("Diseño responsivo adaptado a %s (%d objetos, %d ocultos).") % [preset_r, int(r_out.get("adapted", 0)), int(r_out.get("hidden", 0))])
 		"expand_blend":
 			var pme := host.get_node_or_null("/root/PluginManager")
 			for n in selection(host):

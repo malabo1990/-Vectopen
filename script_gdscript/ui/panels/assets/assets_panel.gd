@@ -288,7 +288,7 @@ func _make_section(s: Dictionary, items: Array, searching: bool) -> Control:
 			tex = ImageTexture.create_from_image(img)
 		var idx := grid.add_item(String(it["name"]), tex)
 		grid.set_item_metadata(idx, it)
-		grid.set_item_tooltip(idx, "%s\nArrastra al artboard o a otra sección · doble clic: colocar" % it["name"])
+		grid.set_item_tooltip(idx, tr("%s\nArrastra al artboard o a otra sección · doble clic: colocar") % it["name"])
 	grid.set_meta("empty", items.is_empty())
 	if items.is_empty():
 		var idx2 := grid.add_item("Suelta aquí")
@@ -333,7 +333,7 @@ func add_selection(name: String = "", sub_id: String = "") -> Dictionary:
 				tops.append(top)
 	var it := Lib.add_from_nodes(current_cat, ab, tops, name, sub_id if sub_id != "" else current_sub)
 	refresh()
-	_status.text = ("✓ «%s» guardado en Recursos" % it["name"]) if not it.is_empty() else "No se pudo guardar"
+	_status.text = (tr("✓ «%s» guardado en Recursos") % it["name"]) if not it.is_empty() else "No se pudo guardar"
 	return it
 
 func place_item(it: Dictionary, at: Vector2 = Vector2.INF, linked: Variant = null) -> bool:
@@ -437,7 +437,7 @@ func _on_cat_menu(id: int) -> void:
 				Lib.rename_category(current_cat, t)
 				refresh())
 		2:
-			_confirm("¿Borrar la categoría «%s» y todos sus recursos?" % Lib.category(current_cat).get("name", ""), func() -> void:
+			_confirm(tr("¿Borrar la categoría «%s» y todos sus recursos?") % Lib.category(current_cat).get("name", ""), func() -> void:
 				Lib.remove_category(current_cat)
 				current_cat = ""
 				refresh())
@@ -481,7 +481,7 @@ func _on_sub_menu(id: int) -> void:
 			_move_cat_menu.position = _sub_menu.position
 			_move_cat_menu.popup()
 		3:
-			_confirm("¿Borrar la sección «%s» y sus %d recursos?" % [s["name"], (s["items"] as Array).size()], func() -> void:
+			_confirm(tr("¿Borrar la sección «%s» y sus %d recursos?") % [s["name"], (s["items"] as Array).size()], func() -> void:
 				Lib.remove_subcategory(_menu_sub_id)
 				refresh())
 
@@ -516,7 +516,7 @@ func _on_item_menu(id: int) -> void:
 				Lib.rename_asset(_menu_item_id, t)
 				refresh())
 		3:
-			_confirm("¿Borrar «%s»?" % it["name"], func() -> void:
+			_confirm(tr("¿Borrar «%s»?") % it["name"], func() -> void:
 				Lib.remove_asset(_menu_item_id)
 				refresh())
 

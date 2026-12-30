@@ -97,11 +97,26 @@ static func rings(n: Node2D) -> Array:
 				out.append(n.transform * VectorPath.closed_points(sc))
 	return out
 
+## Puntos de un trazado, recordados mientras no cambien sus nodos (la firma y
+## los pasos los piden varias veces por cambio).
+static var _curves := {}   # id de la curva → [huella, puntos]
+static func _curve_pts(c: Curve2D, closed: bool) -> PackedVector2Array:
+	if c == null:
+		return PackedVector2Array()
+	var key := hash([c.get("_data"), closed])
+	var had: Array = _curves.get(c.get_instance_id(), [])
+	if not had.is_empty() and had[0] == key:
+		return had[1]
+	var pts: PackedVector2Array = VectorPath.closed_points(c) if closed else _SG.curve_points(c)
+	if _curves.size() > 256:
+		_curves.clear()
+	_curves[c.get_instance_id()] = [key, pts]
+	return pts
+
 static func _raw_outline(n: Node2D) -> PackedVector2Array:
 	var pts := PackedVector2Array()
 	if n is VectorPath:
-		pts = VectorPath.closed_points((n as VectorPath).curve) if (n as VectorPath).closed \
-			else _SG.curve_points((n as VectorPath).curve)
+		pts = _curve_pts((n as VectorPath).curve, (n as VectorPath).closed)
 	elif n is Line2D:
 		pts = (n as Line2D).points   # trazo de pincel: abierto
 	elif _is_text(n):
@@ -253,6 +268,33 @@ static func _segment(p: PackedVector2Array, i0: int, i1: int, count: int) -> Pac
 	var full := resample(poly, count + 1, false)
 	full.remove_at(full.size() - 1)
 	return full
+
+## correspond() recordado: cambiar pasos, colores o mover una figura entera no
+## cambia qué punto va con cuál.
+static var _pairs := {}   # ids de A y B → [contorno A, contorno B, cerrado, puntos A, puntos B]
+static func _pair(A: Node, Bn: Node, ra: PackedVector2Array, rb: PackedVector2Array, closed: bool) -> Array:
+	var id := Vector2i(hash(A.get_instance_id()), hash(Bn.get_instance_id()))
+	var had: Array = _pairs.get(id, [])
+	if not had.is_empty() and had[2] == closed and not ra.is_empty() and not rb.is_empty():
+		var da := _shift_of(had[0], ra)
+		var db := _shift_of(had[1], rb)
+		if da != Vector2.INF and db != Vector2.INF and (closed or da.distance_squared_to(db) < 1e-6):
+			return [Transform2D(0.0, da) * (had[3] as PackedVector2Array), Transform2D(0.0, db) * (had[4] as PackedVector2Array)]
+	var out := correspond(ra, rb, closed)
+	if _pairs.size() > 128:
+		_pairs.clear()
+	_pairs[id] = [ra, rb, closed, out[0], out[1]]
+	return out
+
+## Cuánto se ha movido un contorno entero (INF: ha cambiado de forma).
+static func _shift_of(a: PackedVector2Array, b: PackedVector2Array) -> Vector2:
+	if a.size() != b.size():
+		return Vector2.INF
+	var d := b[0] - a[0]
+	for i in a.size():
+		if (a[i] + d).distance_squared_to(b[i]) > 1e-6:
+			return Vector2.INF
+	return d
 
 ## CORRESPONDENCIA de A y B: mismo nº de puntos. Con el MISMO número de
 ## esquinas, esquina con esquina (los pasos conservan las esquinas vivas: un
@@ -450,31 +492,36 @@ static func _star_shaped(p: PackedVector2Array, c: Vector2) -> bool:
 			return false
 	return absf(absf(total) - TAU) < 0.05
 
-## Contorno muestreado por ÁNGULO desde `c`: `count` rayos repartidos.
+## Contorno muestreado por ÁNGULO desde `c`: `count` rayos repartidos. Cada
+## tramo del contorno solo mira los rayos que caen en él (antes, cada rayo
+## recorría todo el contorno: 0,35 s con dos dibujos de 300 nodos).
 static func _polar(p: PackedVector2Array, c: Vector2, count: int) -> PackedVector2Array:
-	var out := PackedVector2Array()
 	var n := p.size()
-	var far := 0.0
-	for v in p:
-		far = maxf(far, v.distance_to(c))
-	far = far * 2.0 + 1.0
 	# sentido del contorno: los rayos en el mismo sentido que él
 	var dir_s := -1.0 if _area(p) < 0.0 else 1.0
+	var step := TAU / float(count)
+	var best := PackedFloat64Array()
+	best.resize(count)
+	best.fill(-1.0)
+	for i in n:
+		var a := p[i] - c
+		var b := p[(i + 1) % n] - c
+		var u0 := dir_s * a.angle() / step
+		var u1 := u0 + dir_s * wrapf(b.angle() - a.angle(), -PI, PI) / step
+		var s := b - a
+		for k in range(ceili(minf(u0, u1) - 1e-5), floori(maxf(u0, u1) + 1e-5) + 1):
+			var e := Vector2.from_angle(dir_s * step * float(k))
+			var den := e.cross(s)
+			var d := a.cross(s) / den if absf(den) > 1e-9 else maxf(a.length(), b.length())
+			var r := posmod(k, count)
+			if d > best[r]:
+				best[r] = d
+	var out := PackedVector2Array()
+	out.resize(count)
 	for k in count:
-		var ang := dir_s * TAU * float(k) / float(count)
-		var e := c + Vector2.from_angle(ang) * far
-		var hit := Vector2.INF
-		var best := -1.0
-		for i in n:
-			var h = Geometry2D.segment_intersects_segment(c, e, p[i], p[(i + 1) % n])
-			if h != null:
-				var d: float = c.distance_to(h)
-				if d > best:
-					best = d
-					hit = h
-		if hit == Vector2.INF:
+		if best[k] < 0.0:
 			return PackedVector2Array()
-		out.append(hit)
+		out[k] = c + Vector2.from_angle(dir_s * step * float(k)) * best[k]
 	return out
 
 ## Color intermedio: PERCEPTUAL (OKLab) por defecto: de rojo a verde pasa por
@@ -641,6 +688,12 @@ static func rebuild(g: Node2D) -> void:
 	if not is_instance_valid(g):
 		return
 	_rebuild(g)
+	if g.has_meta(&"_views"):   # las que ya no hacen falta
+		for v in g.get_meta(&"_views"):
+			if is_instance_valid(v):
+				g.remove_child(v)
+				v.queue_free()
+		g.remove_meta(&"_views")
 	if g.has_meta(&"_ln_vol"):   # ya no hace falta (sin pasos, otra cara…)
 		var c = g.get_meta(&"_ln_vol")
 		g.remove_meta(&"_ln_vol")
@@ -649,6 +702,7 @@ static func rebuild(g: Node2D) -> void:
 			c.queue_free()
 
 static func _rebuild(g: Node2D) -> void:
+	var views: Array = []
 	for c in g.get_children():
 		if c.has_meta(STEP_META):
 			if c.has_meta(&"_blend_shadow") and not g.has_meta(&"_shadow_reuse"):
@@ -667,8 +721,13 @@ static func _rebuild(g: Node2D) -> void:
 			if c.has_meta(_OB.TINT):   # volumen del texto en curva: se reutiliza
 				g.set_meta(&"_ln_vol", c)
 				continue
+			if c.has_meta(_View.DATA):   # todos los pasos en un objeto: se reutiliza
+				views.append(c)
+				continue
 			g.remove_child(c)
 			c.queue_free()
+	if not views.is_empty():
+		g.set_meta(&"_views", views)
 	# Cadena A → B → C …: intermedios entre cada par consecutivo de claves; la
 	# guía (si la hay) se reparte a lo largo de TODA la cadena.
 	var K := keys(g)
@@ -714,7 +773,7 @@ static func _rebuild(g: Node2D) -> void:
 				ra = _open_at(ra, rb[0] if rb.size() > 0 else Vector2.ZERO)
 			if _closed(Bn) and rb.size() >= 2:
 				rb = _open_at(rb, ra[0])
-		var cp := correspond(ra, rb, seg_closed)
+		var cp := _pair(A, Bn, ra, rb, seg_closed)
 		var pa: PackedVector2Array = cp[0]
 		var pb: PackedVector2Array = cp[1]
 		# agujeros por parejas (letras, anillos); los que sobran se encogen
@@ -842,100 +901,301 @@ static func _rebuild(g: Node2D) -> void:
 				hole_pairs.append([ha[h], ha[h], -1])   # de A: desaparece
 			else:
 				hole_pairs.append([hb[h], hb[h], 1])    # de B: aparece
+		var ctx := {"a": A, "b": Bn, "pa": pa, "pb": pb, "la": la_pts, "lb": lb_pts, "rot_scale": rot_scale, "holes": hole_pairs,
+			"spine": spine, "scum": scum, "si": si, "segs": segs, "p": P, "orient": orient, "ease": ease_mode, "closed": seg_closed,
+			"ca": ca, "cb": cb, "n": n, "perceptual": _perceptual}
+		if not as_line and _fits_view(ctx):
+			_view_steps(g, ctx)
+			continue
 		for i in n:
-			var lt := ease_t(float(i + 1) / float(n + 1), ease_mode)
-			var pts := _lerp_pts(pa, pb, lt)
-			if rot_scale:
-				var xf_t := Transform2D(lerp_angle(A.rotation, Bn.rotation, lt), A.scale.lerp(Bn.scale, lt), 0.0, A.position.lerp(Bn.position, lt))
-				pts = xf_t * _lerp_pts(la_pts, lb_pts, lt)
-			var c_now := ca.lerp(cb, lt)
-			var step_xf := Transform2D.IDENTITY
-			if spine.size() >= 2:
-				var at: Array = _at(spine, scum, (float(si) + lt) / float(segs))
-				var xf := Transform2D(0.0, at[0])
-				if orient:
-					xf = Transform2D((at[1] as Vector2).angle(), at[0])
-				step_xf = xf * Transform2D(0.0, -c_now)
-			else:
-				step_xf = _shape_xf(lt, ca, cb, c_now, P, orient)
-			pts = step_xf * pts
-			# agujeros del paso
-			var holes: Array = []
-			for hp in hole_pairs:
-				var hpts: PackedVector2Array
-				if int(hp[2]) == 0:
-					hpts = _lerp_pts(hp[0], hp[1], lt)
-				else:
-					var k_h := (1.0 - lt) if int(hp[2]) < 0 else lt
-					var hc := _centroid(hp[0])
-					# el agujero viaja con su figura (de A o de B) mientras se cierra / abre
-					var mv := (c_now - ca) if int(hp[2]) < 0 else (c_now - cb)
-					hpts = Transform2D(0.0, Vector2(k_h, k_h), 0.0, hc + mv) * (Transform2D(0.0, -hc) * (hp[0] as PackedVector2Array))
-					if k_h < 0.03:
-						continue
-				holes.append(step_xf * hpts)
-			pts = _tidy(pts, seg_closed)
-			var grad := seg_closed and (_has_grad(A) or _has_grad(Bn))
-			var s: Node2D
-			if as_line:
-				# Pincel → pincel: trazos de pincel con puntos, grosor y color
-				# interpolados y el mismo estilo de pincel que A.
-				var la := A as Line2D
-				var lb2 := Bn as Line2D
-				var ln := Line2D.new()
-				ln.points = pts
-				ln.width = lerpf(la.width, lb2.width, lt)
-				ln.default_color = mix_col(la.default_color, lb2.default_color, lt)
-				ln.width_curve = la.width_curve
-				ln.joint_mode = la.joint_mode
-				ln.begin_cap_mode = la.begin_cap_mode
-				ln.end_cap_mode = la.end_cap_mode
-				ln.modulate.a = lerpf(la.modulate.a, lb2.modulate.a, lt)
-				_apply_fx(ln, la, lb2, lt)
-				for mk in ["brush_style", "nib_angle", "brush_obj", "brush_texture", "brush_geo"]:
-					if la.has_meta(mk):
-						ln.set_meta(mk, la.get_meta(mk))
-				ln.name = "Paso %d-%d" % [si + 1, i + 1] if segs > 1 else "Paso %d" % (i + 1)
-				_mark_step(ln, si * 1000 + i)
-				g.add_child(ln)
-				g.move_child(ln, Bn.get_index())
-				if ln.has_meta("brush_style"):
-					load("res://script_gdscript/shapes/brush_stroke_render.gd").attach(ln)
+			if not as_line:
+				var s := _figure_step(ctx, i)
+				_mark_step(s, si * 1000 + i)
+				g.add_child(s)
+				g.move_child(s, Bn.get_index())   # justo debajo de la clave siguiente
 				continue
-			if grad:
-				# Con DEGRADADO: polígono (VectorShape, que sí lo dibuja) con el
-				# degradado interpolado entre las dos claves.
-				var pg := VectorPolygon.new()
-				pg.is_regular = false
-				pg.vertices = pts
-				_lerp_gradient(pg, A, Bn, lt)
-				s = pg
-			else:
-				var curve := Curve2D.new()
-				for v in pts:
-					curve.add_point(v)
-				var vp := VectorPath.new()
-				vp.curve = curve
-				vp.closed = seg_closed
-				if not holes.is_empty() and "subpaths" in vp:
-					var subs: Array[Curve2D] = []   # (tipado: un Array sin tipo no se asignaba)
-					for hpts2 in holes:
-						var hc2 := Curve2D.new()
-						for v2 in (hpts2 as PackedVector2Array):
-							hc2.add_point(v2)
-						subs.append(hc2)
-					vp.subpaths = subs
-				s = vp
-			s.name = "Paso %d-%d" % [si + 1, i + 1] if segs > 1 else "Paso %d" % (i + 1)
-			s.fill_color = mix_col(_get_col(A, "fill_color"), _get_col(Bn, "fill_color"), lt)
-			s.stroke_color = mix_col(_get_col(A, "stroke_color"), _get_col(Bn, "stroke_color"), lt)
-			s.stroke_width = lerpf(float(A.get("stroke_width") if "stroke_width" in A else 0.0), float(Bn.get("stroke_width") if "stroke_width" in Bn else 0.0), lt)
-			s.modulate.a = lerpf(A.modulate.a, Bn.modulate.a, lt)
-			_apply_fx(s, A, Bn, lt)
-			_mark_step(s, si * 1000 + i)
-			g.add_child(s)
-			g.move_child(s, Bn.get_index())   # justo debajo de la clave siguiente
+			# Pincel → pincel: trazos de pincel con puntos, grosor y color
+			# interpolados y el mismo estilo de pincel que A.
+			var lt := ease_t(float(i + 1) / float(n + 1), ease_mode)
+			var la := A as Line2D
+			var lb2 := Bn as Line2D
+			var ln := Line2D.new()
+			ln.points = _step_xf(ctx, lt) * _lerp_pts(pa, pb, lt)
+			ln.width = lerpf(la.width, lb2.width, lt)
+			ln.default_color = mix_col(la.default_color, lb2.default_color, lt)
+			ln.width_curve = la.width_curve
+			ln.joint_mode = la.joint_mode
+			ln.begin_cap_mode = la.begin_cap_mode
+			ln.end_cap_mode = la.end_cap_mode
+			ln.modulate.a = lerpf(la.modulate.a, lb2.modulate.a, lt)
+			_apply_fx(ln, la, lb2, lt)
+			for mk in ["brush_style", "nib_angle", "brush_obj", "brush_texture", "brush_geo"]:
+				if la.has_meta(mk):
+					ln.set_meta(mk, la.get_meta(mk))
+			ln.name = "Paso %d-%d" % [si + 1, i + 1] if segs > 1 else "Paso %d" % (i + 1)
+			_mark_step(ln, si * 1000 + i)
+			g.add_child(ln)
+			g.move_child(ln, Bn.get_index())
+			if ln.has_meta("brush_style"):
+				load("res://script_gdscript/shapes/brush_stroke_render.gd").attach(ln)
 	g.set_meta("_blend_sig", signature(g))
+
+# ── pasos de figuras ─────────────────────────────────────────────────────────
+## Colocación del paso en el momento `lt`: guía, curvatura y escala en el centro.
+static func _step_xf(c: Dictionary, lt: float) -> Transform2D:
+	var c_now: Vector2 = (c["ca"] as Vector2).lerp(c["cb"], lt)
+	if (c["spine"] as PackedVector2Array).size() >= 2:
+		var at: Array = _at(c["spine"], c["scum"], (float(c["si"]) + lt) / float(c["segs"]))
+		return Transform2D((at[1] as Vector2).angle() if c["orient"] else 0.0, at[0]) * Transform2D(0.0, -c_now)
+	return _shape_xf(lt, c["ca"], c["cb"], c_now, c["p"], c["orient"])
+
+## Paso `i` de una fusión de figuras o trazados, como figura normal.
+static func _figure_step(c: Dictionary, i: int) -> Node2D:
+	if not is_instance_valid(c["a"]) or not is_instance_valid(c["b"]):
+		return null
+	_perceptual = c["perceptual"]
+	var A: Node2D = c["a"]
+	var Bn: Node2D = c["b"]
+	var closed: bool = c["closed"]
+	var lt := ease_t(float(i + 1) / float(int(c["n"]) + 1), c["ease"])
+	var ca: Vector2 = c["ca"]
+	var cb: Vector2 = c["cb"]
+	var c_now := ca.lerp(cb, lt)
+	var pts: PackedVector2Array
+	if c["rot_scale"]:
+		pts = _mid_xf(A, Bn, lt) * _lerp_pts(c["la"], c["lb"], lt)
+	else:
+		pts = _lerp_pts(c["pa"], c["pb"], lt)
+	var step_xf := _step_xf(c, lt)
+	pts = _tidy(step_xf * pts, closed)
+	# agujeros del paso
+	var holes: Array = []
+	for hp in c["holes"]:
+		var hpts: PackedVector2Array
+		if int(hp[2]) == 0:
+			hpts = _lerp_pts(hp[0], hp[1], lt)
+		else:
+			var k_h := (1.0 - lt) if int(hp[2]) < 0 else lt
+			var hc := _centroid(hp[0])
+			# el agujero viaja con su figura (de A o de B) mientras se cierra / abre
+			var mv := (c_now - ca) if int(hp[2]) < 0 else (c_now - cb)
+			hpts = Transform2D(0.0, Vector2(k_h, k_h), 0.0, hc + mv) * (Transform2D(0.0, -hc) * (hp[0] as PackedVector2Array))
+			if k_h < 0.03:
+				continue
+		holes.append(step_xf * hpts)
+	var s: Node2D
+	if closed and (_has_grad(A) or _has_grad(Bn)):
+		# Con DEGRADADO: polígono (VectorShape, que sí lo dibuja) con el
+		# degradado interpolado entre las dos claves.
+		var pg := VectorPolygon.new()
+		pg.is_regular = false
+		pg.vertices = pts
+		_lerp_gradient(pg, A, Bn, lt)
+		s = pg
+	else:
+		var curve := Curve2D.new()
+		for v in pts:
+			curve.add_point(v)
+		var vp := VectorPath.new()
+		vp.curve = curve
+		vp.closed = closed
+		if not holes.is_empty() and "subpaths" in vp:
+			var subs: Array[Curve2D] = []   # (tipado: un Array sin tipo no se asignaba)
+			for hpts2 in holes:
+				var hc2 := Curve2D.new()
+				for v2 in (hpts2 as PackedVector2Array):
+					hc2.add_point(v2)
+				subs.append(hc2)
+			vp.subpaths = subs
+		s = vp
+	s.name = "Paso %d-%d" % [int(c["si"]) + 1, i + 1] if int(c["segs"]) > 1 else "Paso %d" % (i + 1)
+	s.fill_color = mix_col(_get_col(A, "fill_color"), _get_col(Bn, "fill_color"), lt)
+	s.stroke_color = mix_col(_get_col(A, "stroke_color"), _get_col(Bn, "stroke_color"), lt)
+	s.stroke_width = _mid_width(A, Bn, lt)
+	s.modulate.a = lerpf(A.modulate.a, Bn.modulate.a, lt)
+	_apply_fx(s, A, Bn, lt)
+	return s
+
+static func _mid_xf(a: Node2D, b: Node2D, t: float) -> Transform2D:
+	return Transform2D(lerp_angle(a.rotation, b.rotation, t), a.scale.lerp(b.scale, t), 0.0, a.position.lerp(b.position, t))
+
+static func _mid_width(a: Node2D, b: Node2D, t: float) -> float:
+	return lerpf(float(a.get("stroke_width") if "stroke_width" in a else 0.0), float(b.get("stroke_width") if "stroke_width" in b else 0.0), t)
+
+## ── muchos pasos: todos en un solo objeto (blend_steps_view.gd) ──
+const VIEW_FROM := 33        # pasos: hasta 32, una figura por paso, como siempre
+const VIEW_FROM_GRAD := 9    # con degradado cada figura cuesta diez veces más
+static var one_view := true   # falso: siempre una figura por paso (pruebas)
+const _View = preload("res://script_gdscript/shapes/blend_steps_view.gd")
+const _PG = preload("res://script_gdscript/shapes/path_gradient.gd")
+
+## ¿Los pasos son solo relleno y línea? (sin agujeros, efectos ni filtros)
+static func _fits_view(c: Dictionary) -> bool:
+	var A: Node2D = c["a"]
+	var Bn: Node2D = c["b"]
+	var grad: bool = c["closed"] and (_has_grad(A) or _has_grad(Bn))
+	if not one_view or int(c["n"]) < (VIEW_FROM_GRAD if grad else VIEW_FROM) or not (c["holes"] as Array).is_empty() or (c["pa"] as PackedVector2Array).size() < 2:
+		return false
+	for k in [A, Bn]:
+		if not _appearance_fx(k).is_empty() or not (k.get_meta("filters", []) as Array).is_empty():
+			return false
+	return true
+
+static func _view_steps(g: Node2D, c: Dictionary) -> void:
+	var A: Node2D = c["a"]
+	var Bn: Node2D = c["b"]
+	var n: int = c["n"]
+	var si: int = c["si"]
+	var closed: bool = c["closed"]
+	var view: Node2D = null
+	var old: Array = g.get_meta(&"_views", [])
+	for v in old:   # el de antes: se queda en su sitio
+		if is_instance_valid(v) and int(v.get_meta(STEP_META, -1)) == si * 1000:
+			view = v
+	old.erase(view)
+	if view == null:
+		view = _View.new()
+		view.name = "Pasos %d" % (si + 1) if int(c["segs"]) > 1 else "Pasos"
+		_mark_step(view, si * 1000)
+		g.add_child(view)
+	if view.get_index() != Bn.get_index() - 1:
+		g.move_child(view, Bn.get_index() - (1 if view.get_index() < Bn.get_index() else 0))
+	var had: Dictionary = view.data()
+	# contornos alrededor de su centro: mover una clave no los cambia
+	var rot_scale: bool = c["rot_scale"]
+	var la: PackedVector2Array = c["la"] if rot_scale else Transform2D(0.0, -(c["ca"] as Vector2)) * (c["pa"] as PackedVector2Array)
+	var lb: PackedVector2Array = c["lb"] if rot_scale else Transform2D(0.0, -(c["cb"] as Vector2)) * (c["pb"] as PackedVector2Array)
+	var grad := closed and (_has_grad(A) or _has_grad(Bn))
+	var fa := _get_col(A, "fill_color")
+	var fb := _get_col(Bn, "fill_color")
+	var sa := _get_col(A, "stroke_color")
+	var sb := _get_col(Bn, "stroke_color")
+	var with_fill := closed and (grad or fa.a > 0.0 or fb.a > 0.0)
+	var with_line := (_mid_width(A, Bn, 0.0) > 0.0 or _mid_width(A, Bn, 1.0) > 0.0) and (sa.a > 0.0 or sb.a > 0.0)
+	var geo: Dictionary = had.get("geo", {})
+	if geo.is_empty() or had["closed"] != closed or geo["line"] != with_line or had["with_fill"] != with_fill \
+			or not _same_pts(had["la"], la) or not _same_pts(had["lb"], lb):
+		geo = _View.geometry(la, lb, closed, with_fill, with_line)
+	else:
+		la = had["la"]
+		lb = had["lb"]
+	var t := PackedFloat32Array()
+	var width := PackedFloat32Array()
+	var alpha := PackedFloat32Array()
+	var xf: Array = []
+	for arr in [t, width, alpha]:
+		arr.resize(n)
+	xf.resize(n)
+	var ease_mode: String = c["ease"]
+	var plain: bool = not rot_scale and (c["spine"] as PackedVector2Array).size() < 2 \
+		and is_zero_approx(float(c["p"].get("bend", 0.0))) and is_equal_approx(float(c["p"].get("mid_scale", 100.0)), 100.0)
+	var turns := false
+	for i in n:
+		var lt := ease_t(float(i + 1) / float(n + 1), ease_mode)
+		t[i] = lt
+		width[i] = _mid_width(A, Bn, lt)
+		alpha[i] = lerpf(A.modulate.a, Bn.modulate.a, lt)
+		var c_now: Vector2 = (c["ca"] as Vector2).lerp(c["cb"], lt)
+		if plain:
+			xf[i] = Transform2D(0.0, c_now)
+		else:
+			xf[i] = _step_xf(c, lt) * (_mid_xf(A, Bn, lt) if rot_scale else Transform2D(0.0, c_now))
+			turns = turns or absf((xf[i] as Transform2D).x.y) > 1e-6 or absf((xf[i] as Transform2D).y.x) > 1e-6
+	var d := {"geo": geo, "la": la, "lb": lb, "closed": closed, "with_fill": with_fill, "t": t, "xf": xf, "width": width, "alpha": alpha,
+		"make": _figure_step_of.bind(c, si)}
+	var ckey := hash([fa, fb, sa, sb, t, _perceptual])
+	if had.get("ckey") == ckey:
+		d["fill"] = had["fill"]
+		d["line"] = had["line"]
+	else:
+		d["fill"] = _mix_row(fa, fb, t)
+		d["line"] = _mix_row(sa, sb, t)
+	d["ckey"] = ckey
+	if grad:
+		_view_gradient(d, had, A, Bn, turns)
+	view.set_data(d)
+
+## Paso `i` pedido por el objeto único que está en `g`. En una copia de la
+## fusión, los datos hablan de las claves del original: se toman las suyas.
+static func _figure_step_of(i: int, g: Node, c: Dictionary, si: int) -> Node2D:
+	if not is_instance_valid(c["a"]) or (g != null and (c["a"] as Node).get_parent() != g):
+		var K := keys(g) if g is Node2D else []
+		if si + 1 >= K.size():
+			return null
+		c["a"] = K[si]
+		c["b"] = K[si + 1]
+	return _figure_step(c, i)
+
+## Los mismos contornos, salvo el redondeo de restar otro centro.
+static func _same_pts(a: PackedVector2Array, b: PackedVector2Array) -> bool:
+	if a.size() != b.size():
+		return false
+	for i in a.size():
+		if a[i].distance_squared_to(b[i]) > 1e-5:
+			return false
+	return true
+
+static func _mix_row(a: Color, b: Color, t: PackedFloat32Array) -> PackedColorArray:
+	var out := PackedColorArray()
+	out.resize(t.size())
+	if a == b:
+		out.fill(a)
+		return out
+	for i in t.size():
+		out[i] = mix_col(a, b, t[i])
+	return out
+
+const RAMP_W := 256
+const RAMP_ROWS := 33
+
+## Degradado de todos los pasos: una imagen con la mezcla de colores (de A
+## arriba a B abajo) y, por paso, su tipo, sus puntos y la caja de la forma.
+static func _view_gradient(d: Dictionary, had: Dictionary, A: Node2D, Bn: Node2D, turns: bool) -> void:
+	var ga := _grad_of(A)
+	var gb := _grad_of(Bn)
+	var rkey := hash([ga.offsets, ga.colors, ga.interpolation_mode, gb.offsets, gb.colors, gb.interpolation_mode, _perceptual])
+	if had.get("rkey") == rkey:
+		d["ramp"] = had["ramp"]
+	else:
+		var dst := VectorPolygon.new()
+		var img := Image.create(RAMP_W, RAMP_ROWS, false, Image.FORMAT_RGBA8)
+		for r in RAMP_ROWS:
+			_lerp_gradient(dst, A, Bn, float(r) / float(RAMP_ROWS - 1))
+			for x in RAMP_W:
+				img.set_pixel(x, r, dst.fill_gradient.sample(float(x) / float(RAMP_W - 1)))
+		dst.free()
+		d["ramp"] = ImageTexture.create_from_image(img)
+	d["rkey"] = rkey
+	var t: PackedFloat32Array = d["t"]
+	var types := PackedInt32Array()
+	var gends: Array = []
+	for lt in t:
+		var gm := _grad_place(A, Bn, lt)
+		var ends_at := _PG.ends_of(gm[0], gm[1], gm[2], gm[3])
+		types.append(gm[0])
+		gends.append(Vector4(ends_at[0].x, ends_at[0].y, ends_at[1].x, ends_at[1].y))
+	d["gtype"] = types
+	d["gends"] = gends
+	# caja de cada paso: sin giros, la de la mezcla (se mira en 33 momentos)
+	var boxes: Array = []
+	if turns:
+		for i in t.size():
+			boxes.append(_bounds_of((d["xf"][i] as Transform2D) * _View.mixed(d["geo"], t[i])))
+	else:
+		var geo: Dictionary = d["geo"]
+		if not geo.has("boxes"):
+			var bs: Array = []
+			for k in 33:
+				bs.append(_bounds_of(_View.mixed(geo, float(k) / 32.0)))
+			geo["boxes"] = bs
+		for i in t.size():
+			var f := clampf(t[i], 0.0, 1.0) * 32.0
+			var k := mini(int(f), 31)
+			var b0: Rect2 = geo["boxes"][k]
+			var b1: Rect2 = geo["boxes"][k + 1]
+			var x: Transform2D = d["xf"][i]
+			boxes.append(x * Rect2(b0.position.lerp(b1.position, f - k), b0.size.lerp(b1.size, f - k)))
+	d["boxes"] = boxes
 
 ## Interpolación de transformación / 3D falso desde UN solo objeto A (sin objeto B
 ## y sin crear capas visibles en Capas). Soporta texto, figuras, trazados y líneas.
@@ -1557,21 +1817,33 @@ static func _lerp_gradient(dst: Node, a: Node, b: Node, t: float) -> void:
 		cols.append(mix_col(ga.sample(o), gb.sample(o), t))
 	out.colors = cols
 	dst.fill_gradient = out
-	var src_t: Node = a if (_has_grad(a) and (t < 0.5 or not _has_grad(b))) else b
-	dst.fill_gradient_type = int(src_t.get("fill_gradient_type")) if "fill_gradient_type" in src_t else 0
-	var aa: float = float(a.get("fill_gradient_angle")) if _has_grad(a) else float(b.get("fill_gradient_angle"))
-	var ab: float = float(b.get("fill_gradient_angle")) if _has_grad(b) else aa
-	dst.fill_gradient_angle = lerp_angle(aa, ab, t)
-	var p0a: Vector2 = a.get("fill_gradient_p0") if _has_grad(a) else Vector2(-1, -1)
-	var p0b: Vector2 = b.get("fill_gradient_p0") if _has_grad(b) else Vector2(-1, -1)
-	var p1a: Vector2 = a.get("fill_gradient_p1") if _has_grad(a) else Vector2(-1, -1)
-	var p1b: Vector2 = b.get("fill_gradient_p1") if _has_grad(b) else Vector2(-1, -1)
-	if p0a != Vector2(-1, -1) and p0b != Vector2(-1, -1):
-		dst.fill_gradient_p0 = p0a.lerp(p0b, t)
-		dst.fill_gradient_p1 = p1a.lerp(p1b, t)
-	elif p0a != Vector2(-1, -1) or p0b != Vector2(-1, -1):
-		dst.fill_gradient_p0 = p0a if p0a != Vector2(-1, -1) else p0b
-		dst.fill_gradient_p1 = p1a if p1a != Vector2(-1, -1) else p1b
+	var gm := _grad_place(a, b, t)
+	dst.fill_gradient_type = gm[0]
+	dst.fill_gradient_angle = gm[1]
+	if gm[2] != Vector2(-1, -1):
+		dst.fill_gradient_p0 = gm[2]
+		dst.fill_gradient_p1 = gm[3]
+
+## Tipo, ángulo y puntos del degradado en el paso `t`.
+static func _grad_place(a: Node, b: Node, t: float) -> Array:
+	var has_a := _has_grad(a)
+	var has_b := _has_grad(b)
+	var src_t: Node = a if (has_a and (t < 0.5 or not has_b)) else b
+	var aa: float = float(a.get("fill_gradient_angle")) if has_a else float(b.get("fill_gradient_angle"))
+	var ab: float = float(b.get("fill_gradient_angle")) if has_b else aa
+	var none := Vector2(-1, -1)
+	var p0a: Vector2 = a.get("fill_gradient_p0") if has_a else none
+	var p0b: Vector2 = b.get("fill_gradient_p0") if has_b else none
+	var p1a: Vector2 = a.get("fill_gradient_p1") if has_a else none
+	var p1b: Vector2 = b.get("fill_gradient_p1") if has_b else none
+	var out := [int(src_t.get("fill_gradient_type")) if "fill_gradient_type" in src_t else 0, lerp_angle(aa, ab, t), none, none]
+	if p0a != none and p0b != none:
+		out[2] = p0a.lerp(p0b, t)
+		out[3] = p1a.lerp(p1b, t)
+	elif p0a != none or p0b != none:
+		out[2] = p0a if p0a != none else p0b
+		out[3] = p1a if p1a != none else p1b
+	return out
 
 static func _get_col(n: Node, k: String) -> Color:
 	return n.get(k) if k in n and n.get(k) is Color else Color(0, 0, 0, 0)
@@ -1720,6 +1992,7 @@ static func set_params(g: Node2D, opts: Dictionary) -> void:
 ## «Expandir»: los intermedios pasan a ser figuras normales; el grupo queda
 ## como grupo corriente.
 static func expand(g: Node2D) -> void:
+	loosen(g)
 	var p: Dictionary = (g.get_meta(META) as Dictionary).duplicate()
 	var marks: Array = []
 	for c in g.get_children():
@@ -1763,7 +2036,8 @@ static func expand(g: Node2D) -> void:
 			if is_instance_valid(mk[0]):
 				mk[0].remove_meta(mk[1])
 		g.remove_meta(META)
-		g.remove_from_group(GROUP), func() -> void:
+		g.remove_from_group(GROUP)
+		layers_changed(), func() -> void:
 		for o in own:
 			var at: int = o[1][0].get_index()
 			for ln in o[1]:
@@ -1774,7 +2048,34 @@ static func expand(g: Node2D) -> void:
 			if is_instance_valid(mk[0]):
 				mk[0].set_meta(mk[1], mk[2])
 		g.set_meta(META, p.duplicate())
-		g.add_to_group(GROUP))
+		g.add_to_group(GROUP)
+		layers_changed())
+
+## Los pasos que van juntos en un objeto pasan a ser una figura cada uno.
+static func loosen(g: Node) -> void:
+	for v in g.get_children():
+		if not v.has_meta(_View.DATA):
+			continue
+		var at: int = v.get_index()
+		var base := int(v.get_meta(STEP_META, 0))
+		var internal := v.has_meta(&"_vectopen_internal")
+		g.remove_child(v)
+		for i in v.step_count():
+			var s: Node2D = v.step_node(i)
+			if s == null:
+				continue
+			if internal:
+				_mark_step(s, base + i)
+			g.add_child(s)
+			g.move_child(s, at)
+			at += 1
+		v.queue_free()
+
+## Los pasos dejan de ser internos (o vuelven a serlo): Capas los relee.
+static func layers_changed() -> void:
+	var st := Engine.get_main_loop() as SceneTree
+	if st:
+		st.call_group(&"_vectopen_layers_panel", "structure_changed")
 
 ## «Invertir orden»: la cadena va al revés (C → B → A); el apilado de las
 ## claves se respeta.

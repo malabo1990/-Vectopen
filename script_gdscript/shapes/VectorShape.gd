@@ -245,6 +245,7 @@ func set_gradient_points(p0_norm: Vector2, p1_norm: Vector2) -> void:
 	queue_redraw()
 
 var _grad_tex: Texture2D = null
+const _PathGrad = preload("res://script_gdscript/shapes/path_gradient.gd")
 
 var is_selected: bool = false
 @export var effects: Array = []:
@@ -1342,63 +1343,13 @@ func _ensure_grad_tex(box: Vector2 = Vector2.ZERO) -> Texture2D:
 func _generate_procedural_texture(type: int) -> ImageTexture:
 	if not is_instance_valid(fill_gradient) or fill_gradient.get_point_count() == 0:
 		return null
-	var res := 128 if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) else 256
-	var img := Image.create(res, res, false, Image.FORMAT_RGBA8)
-	var p0 := get_gradient_p0_norm()
-	var p1 := get_gradient_p1_norm()
-
-	var bb_w := 1.0
-	var bb_h := 1.0
+	var box := Vector2.ONE
 	var verts = get("vertices")
 	if verts is PackedVector2Array and verts.size() > 0:
-		var bb := _points_bounds(verts)
-		bb_w = maxf(bb.size.x, 1.0)
-		bb_h = maxf(bb.size.y, 1.0)
-	else:
-		var sz = get("size")
-		if sz is Vector2:
-			bb_w = maxf(sz.x, 1.0)
-			bb_h = maxf(sz.y, 1.0)
-
-	var p0_px := Vector2(p0.x * bb_w, p0.y * bb_h)
-	var p1_px := Vector2(p1.x * bb_w, p1.y * bb_h)
-	var radius_px := maxf(p0_px.distance_to(p1_px), 0.001)
-	var dir_px := (p1_px - p0_px) / radius_px
-	var ang := dir_px.angle()
-	var cos_a := cos(-ang)
-	var sin_a := sin(-ang)
-
-	for y in range(res):
-		var py := (float(y) / float(res - 1)) * bb_h
-		var dy_px := py - p0_px.y
-		for x in range(res):
-			var px := (float(x) / float(res - 1)) * bb_w
-			var dx_px := px - p0_px.x
-			var diff_px := Vector2(dx_px, dy_px)
-
-			var t: float = 0.0
-			if type == 1: # Círculo euclidiano perfecto (NUNCA elipse)
-				var dist_px := diff_px.length()
-				t = clampf(dist_px / radius_px, 0.0, 1.0)
-			elif type == 3: # Diamante / Rombo
-				var rot_diff := Vector2(diff_px.x * cos_a - diff_px.y * sin_a, diff_px.x * sin_a + diff_px.y * cos_a)
-				var d := absf(rot_diff.x) + absf(rot_diff.y)
-				t = clampf(d / radius_px, 0.0, 1.0)
-			elif type == 4: # Cuadrado / Box (Cubino)
-				var rot_diff := Vector2(diff_px.x * cos_a - diff_px.y * sin_a, diff_px.x * sin_a + diff_px.y * cos_a)
-				var d := maxf(absf(rot_diff.x), absf(rot_diff.y))
-				t = clampf(d / radius_px, 0.0, 1.0)
-			elif type == 5: # Espiral de Arquímedes
-				var r := diff_px.length()
-				var angle := diff_px.angle() - ang
-				var norm_angle := fposmod(angle / TAU, 1.0)
-				t = fposmod(norm_angle + (r / radius_px) * 2.0, 1.0)
-			elif type == 6: # Reflexionado (Espejo simétrico a ambos lados de P0)
-				var rot_diff := Vector2(diff_px.x * cos_a - diff_px.y * sin_a, diff_px.x * sin_a + diff_px.y * cos_a)
-				t = clampf(absf(rot_diff.x) / radius_px, 0.0, 1.0)
-
-			img.set_pixel(x, y, fill_gradient.sample(t))
-	return ImageTexture.create_from_image(img)
+		box = _points_bounds(verts).size
+	elif get("size") is Vector2:
+		box = get("size")
+	return _PathGrad.procedural(fill_gradient, type, get_gradient_p0_norm(), get_gradient_p1_norm(), box)
 
 func _gradient_uvs(points: PackedVector2Array) -> PackedVector2Array:
 	var bb := _points_bounds(points)

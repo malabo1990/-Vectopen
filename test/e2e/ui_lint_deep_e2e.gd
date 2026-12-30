@@ -94,6 +94,7 @@ func _text_of(c: Control) -> String:
 	return ""
 
 func _lint(state: String) -> void:
+	root.get_node("PerformanceManager").set_idle_render(false)   # en reposo no llega ningún dibujo
 	await RenderingServer.frame_post_draw
 	_img = root.get_texture().get_image()
 	var vp := Rect2(Vector2.ZERO, root.get_visible_rect().size)

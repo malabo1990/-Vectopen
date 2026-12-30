@@ -80,6 +80,7 @@ const BOLD_EMBOLDEN := 0.3
 const ITALIC_SHEAR := 0.22
 
 var _last_zoom := -1.0
+var _raster_owed := false   # cambio de nitidez pendiente para cuando se vea
 var _last_eff := -1
 var _world_size := Vector2.ZERO
 var _last_text := ""
@@ -479,14 +480,32 @@ func _process(_delta: float) -> void:
 	var z := _canvas_zoom()
 	if z <= 0.0:
 		return
-	if absf(z - _last_zoom) < 0.005:
+	if absf(z - _last_zoom) < 0.005 and not (_raster_owed and self_modulate.a > 0.0):
 		_sync_layout_if_content_changed()
 		# el editor nativo puede crearse después (o recrearse): repaso barato
 		if Engine.get_process_frames() % 20 == 0:
 			_sync_vrt_oversampling()
 		return
+	if not _zoom_turn():
+		return   # le toca en el siguiente fotograma
 	_apply_zoom(z)
 	_sync_vrt_oversampling()
+
+## POR TURNOS: doce párrafos cambiaban de nitidez en el mismo fotograma (60 ms
+## de parada). Se reparten por número de letras; cada fotograma, al menos uno.
+const TURN_CHARS := 1200
+static var _turn_frame := -1
+static var _turn_used := 0
+
+func _zoom_turn() -> bool:
+	var f := Engine.get_process_frames()
+	if f != _turn_frame:
+		_turn_frame = f
+		_turn_used = 0
+	if _turn_used > 0 and _turn_used + text.length() > TURN_CHARS:
+		return false
+	_turn_used += text.length() + 1
+	return true
 
 ## Nitidez con ZOOM del editor nativo (VectorRichText): sin MSDF cada letra
 ## se rasteriza a tamaño × oversampling. Se le pasa la escala real en
@@ -612,6 +631,10 @@ func _apply_zoom(z: float) -> void:
 	# THROTTLE: no re-raster si el eff casi no cambió (energía/velocidad).
 	if not fixed_regime and _last_eff >= 0 and _last_eff != OVERLAY_ONLY_RASTER \
 			and absf(float(eff - _last_eff)) / maxf(1.0, eff) < RASTER_THROTTLE:
+		return
+	# Invisible (lo dibuja el editor nativo): no gastar en letras que no se ven
+	_raster_owed = _last_eff >= 0 and self_modulate.a <= 0.0
+	if _raster_owed:
 		return
 	_last_eff = eff
 	_update_tracking_spacing(eff)

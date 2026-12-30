@@ -52,13 +52,15 @@ const STYLES_INFO := [
 
 func _ready() -> void:
 	add_to_group("brush_panel")
-	custom_minimum_size = Vector2(310, 0)
+	custom_minimum_size = Vector2(370, 0)   # los tres interruptores de «Figura» en una fila
 	ToolPanelDock.normalize_fonts(self)
 	_build_ui()
 	_connect_events()
 	_connect_theme()
 	_apply_theme()
 	_sync_from_tool()
+	resized.connect(_fit_grids)
+	_fit_grids()
 	get_viewport().size_changed.connect(func() -> void: _keep_on_screen.call_deferred())
 
 # ── Conexión con Eventos y Tema ───────────────────────────────────────────────
@@ -112,15 +114,14 @@ func _build_ui() -> void:
 	add_child(_scroll)
 	var margin := MarginContainer.new()
 	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for k in ["margin_left", "margin_right"]:
-		margin.add_theme_constant_override(k, 12)
-	margin.add_theme_constant_override("margin_top", 10)
-	margin.add_theme_constant_override("margin_bottom", 10)
+	for k in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
+		margin.add_theme_constant_override(k, TPS.PAD)
 	_scroll.add_child(margin)
+	margin.minimum_size_changed.connect(func() -> void: _keep_on_screen.call_deferred())
 
 	var root_vbox := VBoxContainer.new()
 	root_vbox.name = "Content"
-	root_vbox.add_theme_constant_override("separation", 9)
+	root_vbox.add_theme_constant_override("separation", TPS.SECTION_GAP)
 	margin.add_child(root_vbox)
 
 	_header_title = Label.new()
@@ -128,14 +129,135 @@ func _build_ui() -> void:
 	_header_title.add_theme_font_size_override("font_size", 13)
 	root_vbox.add_child(_header_title)
 
-	# 0. Borrador VECTORIAL (antes, botón suelto en la barra de herramientas)
-	var sec_erase := _section(root_vbox, "Borrador")
-	sec_erase.add_child(_PanelToolButtons.row([
-		["vector_eraser", "tool_eraser", "Borrador vectorial", "Borrador vectorial: arrastra para borrar zonas de las figuras ([ y ] cambian el grosor)"]]))
+	# 1. Estilo (dos columnas: nombre + muestra real del trazo) y dureza. En el
+	# hueco que queda, el Borrador VECTORIAL (antes, un apartado para él solo)
+	var sec_style := _section(root_vbox, "Estilo")
+	var grid := GridContainer.new()
+	grid.name = "BrushStyles"
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", TPS.ROW_GAP)
+	grid.add_theme_constant_override("v_separation", 2)
+	sec_style.add_child(grid)
+	_style_buttons.clear()
+	for info in STYLES_INFO:
+		var btn := Button.new()
+		btn.name = "Style_" + String(info["id"])
+		btn.text = tr(String(info["name"]))
+		btn.tooltip_text = tr(String(info["desc"]))
+		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		btn.custom_minimum_size = Vector2(0, TPS.ROW_H)
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.toggle_mode = true
+		btn.add_theme_font_size_override("font_size", 11)
+		var glyph := _BrushGlyph.new(String(info["id"]))
+		glyph.name = "Sample"
+		glyph.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		glyph.anchor_left = 0.56
+		glyph.anchor_right = 1.0
+		glyph.anchor_bottom = 1.0
+		glyph.offset_right = -6
+		glyph.offset_top = 4
+		glyph.offset_bottom = -4
+		btn.add_child(glyph)
+		var s_id: String = info["id"]
+		btn.pressed.connect(func(): _select_style(s_id))
+		grid.add_child(btn)
+		_style_buttons[s_id] = btn
 
-	# 0 b. RELLENO VECTORIAL: dibujar con el pincel y quedarse con una figura
+	_style_grid = grid
+	_eraser_row = _PanelToolButtons.row([
+		["vector_eraser", "tool_eraser", "Borrador vectorial", "Borrador vectorial: arrastra para borrar zonas de las figuras ([ y ] cambian el grosor)"]])
+	grid.add_child(_eraser_row)
+
+	# 1 b. Dureza del lápiz (solo con el lápiz): 2H … 8B
+	_grade_row = HBoxContainer.new()
+	_grade_row.name = "PencilGrades"
+	_grade_row.add_theme_constant_override("separation", 3)
+	sec_style.add_child(_grade_row)
+	var lg := Label.new()
+	lg.text = tr("Dureza")
+	lg.add_theme_font_size_override("font_size", 11)
+	lg.tooltip_text = tr("H: mina dura, gris claro y fino · B: blanda, oscura y cubre más")
+	lg.mouse_filter = Control.MOUSE_FILTER_STOP
+	_grade_row.add_child(lg)
+	_row_labels.append(lg)
+	_grade_buttons.clear()
+	for gr in BrushStrokeRenderScript.GRADE_ORDER:
+		var gb := Button.new()
+		gb.name = "Grade_" + gr
+		gb.text = gr
+		gb.toggle_mode = true
+		gb.focus_mode = Control.FOCUS_NONE
+		gb.custom_minimum_size = Vector2(22, 22)
+		gb.clip_text = true   # las ocho durezas caben en una fila también en Modern
+		gb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		gb.add_theme_font_size_override("font_size", 10)
+		var g_id: String = gr
+		gb.pressed.connect(func() -> void: _select_grade(g_id))
+		_grade_row.add_child(gb)
+		_grade_buttons[gr] = gb
+
+	# 2. Figura (solo con el estilo Objeto)
+	var sec_obj := _section(root_vbox, "Figura")
+	_object_card = sec_obj.get_parent() as PanelContainer
+	# hasta saber el estilo, ocultas (abierto sin la herramienta salían las dos)
+	_object_card.visible = false
+	_grade_row.visible = false
+	_build_object_ui(sec_obj)
+
+	# 3. Trazo: grosor y opacidad en una fila; suavizado debajo
+	var sec_stroke := _section(root_vbox, "Trazo")
+	var fields := GridContainer.new()
+	fields.name = "Fields"
+	fields.columns = 4
+	_field_grids.append(fields)
+	fields.add_theme_constant_override("h_separation", 6)
+	fields.add_theme_constant_override("v_separation", 6)
+	sec_stroke.add_child(fields)
+	_spin_size = NumericField.new("", " px", 0.005, 100.0, 0.5)
+	_spin_size.name = "FieldSize"
+	_spin_size.decimals = 1
+	_spin_size.adaptive_step = true   # antes no bajaba de 0,5
+	_spin_size.value = 4.0
+	_spin_size.value_changed.connect(_on_size_spin_changed)
+	_field_pair(fields, "Grosor", _spin_size)
+	_spin_opacity = NumericField.new("", " %", 5.0, 100.0, 1.0)
+	_spin_opacity.name = "FieldOpacity"
+	_spin_opacity.decimals = 0
+	_spin_opacity.value = 100.0
+	_spin_opacity.value_changed.connect(_on_opacity_spin_changed)
+	_field_pair(fields, "Opacidad", _spin_opacity)
+
+	var smooth_row := HBoxContainer.new()
+	smooth_row.add_theme_constant_override("separation", 6)
+	sec_stroke.add_child(smooth_row)
+	var lbl_smooth := Label.new()
+	lbl_smooth.text = tr("Suavizado")
+	lbl_smooth.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl_smooth.add_theme_font_size_override("font_size", 11)
+	smooth_row.add_child(lbl_smooth)
+	_row_labels.append(lbl_smooth)
+	_opt_smoothing = OptionButton.new()
+	_opt_smoothing.add_item(tr("Rápido (Boceto)"), 0)
+	_opt_smoothing.add_item(tr("Equilibrado"), 1)
+	_opt_smoothing.add_item(tr("Alto (Preciso)"), 2)
+	_opt_smoothing.add_item(tr("Ultra Suave"), 3)
+	_opt_smoothing.select(1)
+	_opt_smoothing.custom_minimum_size = Vector2(120, 24)
+	_opt_smoothing.focus_mode = Control.FOCUS_NONE
+	_opt_smoothing.item_selected.connect(_on_smoothing_selected)
+	smooth_row.add_child(_opt_smoothing)
+
+	# 4. Presión del lápiz (su fila de título lleva el medidor)
+	_build_pressure_ui(_section(root_vbox, ""))
+
+	# 5. Al dibujar: qué pasa al soltar cada trazo.
+	# Unión inteligente (el mismo ajuste que en «Bézier y nodos»)
+	var sec_fill := _section(root_vbox, "Al dibujar")
+	sec_fill.add_child(load("res://script_gdscript/ui/components/smart_join_options.gd").new())
+	# RELLENO VECTORIAL: dibujar con el pincel y quedarse con una figura
 	# rellena (SVG) en vez de un trazo (pedido del usuario)
-	var sec_fill := _section(root_vbox, "Relleno vectorial")
 	var chk_fill := CheckBox.new()
 	chk_fill.name = "AutoFill"
 	chk_fill.text = tr("Al terminar, convertir en relleno (SVG)")
@@ -154,8 +276,10 @@ func _build_ui() -> void:
 	conv_row.name = "ConvertRow"
 	conv_row.add_theme_constant_override("separation", 6)
 	sec_fill.add_child(conv_row)
+	TPS.fit_text(chk_fill)
+	chk_fill.clip_text = true
 	chk_fill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	chk_fill.text = tr("Al terminar, convertir en SVG")
+	chk_fill.text = tr("Convertir en SVG")
 	conv_row.add_child(chk_fill)
 	var to_fill := Button.new()
 	to_fill.name = "ToFill"
@@ -177,8 +301,9 @@ func _build_ui() -> void:
 		if not out.is_empty():
 			sm.set_selection(out))
 	conv_row.add_child(to_fill)
+	_action_buttons.append(to_fill)
 
-	# 0 c. RELLENO PROPIO (sin convertir en curva): el área del trazo se pinta
+	# RELLENO PROPIO (sin convertir en curva): el área del trazo se pinta
 	# detrás con el color de relleno; el trazo sigue siendo pincel
 	var fill_row := HBoxContainer.new()
 	fill_row.name = "BrushFillRow"
@@ -191,6 +316,7 @@ func _build_ui() -> void:
 	chk_new.focus_mode = Control.FOCUS_NONE
 	chk_new.add_theme_font_size_override("font_size", 11)
 	chk_new.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	TPS.fit_text(chk_new)
 	chk_new.button_pressed = BrushTool.fill_new
 	chk_new.toggled.connect(func(on: bool) -> void:
 		BrushTool.fill_new = on
@@ -247,119 +373,7 @@ func _build_ui() -> void:
 			ic.apply("fill_color", Color.TRANSPARENT))
 	fill_row.add_child(no_fill)   # una sola fila: el panel no crece
 
-	# 1. Estilo (dos columnas: nombre + muestra real del trazo) y dureza
-	var sec_style := _section(root_vbox, "Estilo")
-	var grid := GridContainer.new()
-	grid.name = "BrushStyles"
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 5)
-	grid.add_theme_constant_override("v_separation", 5)
-	sec_style.add_child(grid)
-	_style_buttons.clear()
-	for info in STYLES_INFO:
-		var btn := Button.new()
-		btn.name = "Style_" + String(info["id"])
-		btn.text = tr(String(info["name"]))
-		btn.tooltip_text = tr(String(info["desc"]))
-		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		btn.custom_minimum_size = Vector2(0, 28)
-		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.focus_mode = Control.FOCUS_NONE
-		btn.toggle_mode = true
-		btn.add_theme_font_size_override("font_size", 11)
-		var glyph := _BrushGlyph.new(String(info["id"]))
-		glyph.name = "Sample"
-		glyph.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		glyph.anchor_left = 0.56
-		glyph.anchor_right = 1.0
-		glyph.anchor_bottom = 1.0
-		glyph.offset_right = -6
-		glyph.offset_top = 4
-		glyph.offset_bottom = -4
-		btn.add_child(glyph)
-		var s_id: String = info["id"]
-		btn.pressed.connect(func(): _select_style(s_id))
-		grid.add_child(btn)
-		_style_buttons[s_id] = btn
-
-	# 1 b. Dureza del lápiz (solo con el lápiz): 2H … 8B
-	_grade_row = HBoxContainer.new()
-	_grade_row.name = "PencilGrades"
-	_grade_row.add_theme_constant_override("separation", 3)
-	sec_style.add_child(_grade_row)
-	var lg := Label.new()
-	lg.text = tr("Dureza")
-	lg.add_theme_font_size_override("font_size", 11)
-	lg.tooltip_text = tr("H: mina dura, gris claro y fino · B: blanda, oscura y cubre más")
-	lg.mouse_filter = Control.MOUSE_FILTER_STOP
-	_grade_row.add_child(lg)
-	_row_labels.append(lg)
-	_grade_buttons.clear()
-	for gr in BrushStrokeRenderScript.GRADE_ORDER:
-		var gb := Button.new()
-		gb.name = "Grade_" + gr
-		gb.text = gr
-		gb.toggle_mode = true
-		gb.focus_mode = Control.FOCUS_NONE
-		gb.custom_minimum_size = Vector2(28, 22)
-		gb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		gb.add_theme_font_size_override("font_size", 10)
-		var g_id: String = gr
-		gb.pressed.connect(func() -> void: _select_grade(g_id))
-		_grade_row.add_child(gb)
-		_grade_buttons[gr] = gb
-
-	# 2. Figura (solo con el estilo Objeto)
-	var sec_obj := _section(root_vbox, "Figura")
-	_object_card = sec_obj.get_parent() as PanelContainer
-	_build_object_ui(sec_obj)
-
-	# 3. Trazo: grosor y opacidad en una fila; suavizado debajo
-	var sec_stroke := _section(root_vbox, "Trazo")
-	var fields := GridContainer.new()
-	fields.name = "Fields"
-	fields.columns = 4
-	fields.add_theme_constant_override("h_separation", 6)
-	fields.add_theme_constant_override("v_separation", 6)
-	sec_stroke.add_child(fields)
-	_spin_size = NumericField.new("", " px", 0.005, 100.0, 0.5)
-	_spin_size.name = "FieldSize"
-	_spin_size.decimals = 1
-	_spin_size.adaptive_step = true   # antes no bajaba de 0,5
-	_spin_size.value = 4.0
-	_spin_size.value_changed.connect(_on_size_spin_changed)
-	_field_pair(fields, "Grosor", _spin_size)
-	_spin_opacity = NumericField.new("", " %", 5.0, 100.0, 1.0)
-	_spin_opacity.name = "FieldOpacity"
-	_spin_opacity.decimals = 0
-	_spin_opacity.value = 100.0
-	_spin_opacity.value_changed.connect(_on_opacity_spin_changed)
-	_field_pair(fields, "Opacidad", _spin_opacity)
-
-	var smooth_row := HBoxContainer.new()
-	smooth_row.add_theme_constant_override("separation", 6)
-	sec_stroke.add_child(smooth_row)
-	var lbl_smooth := Label.new()
-	lbl_smooth.text = tr("Suavizado")
-	lbl_smooth.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lbl_smooth.add_theme_font_size_override("font_size", 11)
-	smooth_row.add_child(lbl_smooth)
-	_row_labels.append(lbl_smooth)
-	_opt_smoothing = OptionButton.new()
-	_opt_smoothing.add_item(tr("Rápido (Boceto)"), 0)
-	_opt_smoothing.add_item(tr("Equilibrado"), 1)
-	_opt_smoothing.add_item(tr("Alto (Preciso)"), 2)
-	_opt_smoothing.add_item(tr("Ultra Suave"), 3)
-	_opt_smoothing.select(1)
-	_opt_smoothing.custom_minimum_size = Vector2(150, 24)
-	_opt_smoothing.focus_mode = Control.FOCUS_NONE
-	_opt_smoothing.item_selected.connect(_on_smoothing_selected)
-	smooth_row.add_child(_opt_smoothing)
-
-	# 4. Presión del lápiz (su fila de título lleva el medidor)
-	_build_pressure_ui(_section(root_vbox, ""))
-
-	# 5. Mis pinceles (pinceles personalizados guardados)
+	# 6. Mis pinceles (pinceles personalizados guardados)
 	_build_presets_ui(_section(root_vbox, "Mis pinceles"))
 
 	_hint_label = Label.new()
@@ -370,6 +384,7 @@ func _build_ui() -> void:
 	_keep_on_screen.call_deferred()
 
 var _scroll: ScrollContainer
+const PanelFit := preload("res://script_gdscript/ui/components/panel_fit.gd")
 var _last_fit_y := -99999.0
 var _grade_row: HBoxContainer
 var _grade_buttons: Dictionary = {}
@@ -487,7 +502,7 @@ func _section(parent: Control, title: String) -> VBoxContainer:
 	parent.add_child(card)
 	_cards.append(card)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 6)
+	v.add_theme_constant_override("separation", TPS.ROW_GAP)
 	card.add_child(v)
 	if title != "":
 		var l := Label.new()
@@ -504,7 +519,7 @@ var _obj_rotate: CheckBox
 var _obj_random: CheckBox
 var _obj_each: CheckBox
 var _obj_pattern: CheckBox
-var _obj_pieces_grid: GridContainer
+var _obj_pieces_grid: HFlowContainer
 var _obj_pieces: Dictionary = {}   # "start_piece" / "corner_piece" / "end_piece" → NumericField
 
 ## Opciones del pincel de objeto (solo con ese estilo): qué figura se
@@ -515,9 +530,9 @@ func _build_object_ui(parent: VBoxContainer) -> void:
 	_object_box.name = "ObjectBrush"
 	_object_box.add_theme_constant_override("separation", 5)
 	parent.add_child(_object_box)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 3)
-	_object_box.add_child(row)
+	# Filas que bajan de línea: en el inspector de Modern (280 px) los botones
+	# de la derecha quedaban fuera de la vista.
+	var row := _flow_row(_object_box, 3)
 	for spec in [["ObjFromSelection", "Selección", "Usa las figuras seleccionadas como pincel"],
 			["ObjStar", "Estrella", ""], ["ObjLeaf", "Hoja", ""], ["ObjDot", "Punto", ""]]:
 		var b := Button.new()
@@ -535,6 +550,7 @@ func _build_object_ui(parent: VBoxContainer) -> void:
 		_action_buttons.append(b)
 	var grid := GridContainer.new()
 	grid.columns = 4
+	_field_grids.append(grid)
 	grid.add_theme_constant_override("h_separation", 6)
 	grid.add_theme_constant_override("v_separation", 6)
 	_object_box.add_child(grid)
@@ -552,9 +568,7 @@ func _build_object_ui(parent: VBoxContainer) -> void:
 	_obj_scatter.tooltip_text = tr("Desplazamiento lateral al azar, en % del tamaño")
 	_obj_scatter.value_changed.connect(func(v: float) -> void: _set_obj("scatter", v / 100.0))
 	_field_pair(grid, "Dispersión", _obj_scatter)
-	var checks := HBoxContainer.new()
-	checks.add_theme_constant_override("separation", 6)
-	_object_box.add_child(checks)
+	var checks := _flow_row(_object_box, 6)
 	_obj_rotate = CheckBox.new()
 	_obj_rotate.name = "ObjRotate"
 	_obj_rotate.text = tr("Girar con el trazo")
@@ -585,15 +599,13 @@ func _build_object_ui(parent: VBoxContainer) -> void:
 		if is_instance_valid(_obj_pieces_grid):
 			_obj_pieces_grid.visible = on)
 	_checks.append(_obj_pattern)
+	TPS.fit_text(_obj_pattern)
 	_object_box.add_child(_obj_pattern)
 	# Piezas propias del patrón (como el pincel de motivo de Illustrator): nº
 	# de figura de la selección («Una a una») para el inicio, las esquinas y
 	# el final; 0 = ninguna (todo el trazo repite el lateral).
-	_obj_pieces_grid = GridContainer.new()
+	_obj_pieces_grid = _flow_row(_object_box, 6)
 	_obj_pieces_grid.name = "ObjPieces"
-	_obj_pieces_grid.columns = 6
-	_obj_pieces_grid.add_theme_constant_override("h_separation", 4)
-	_object_box.add_child(_obj_pieces_grid)
 	for spec in [["start_piece", "Inicio", "Figura del principio del trazo"],
 			["corner_piece", "Esquina", "Figura que va en cada esquina (giro brusco) del trazo"],
 			["end_piece", "Final", "Figura del final del trazo"]]:
@@ -603,9 +615,13 @@ func _build_object_ui(parent: VBoxContainer) -> void:
 		nf.decimals = 0
 		nf.value = 0.0
 		nf.tooltip_text = tr(spec[2]) + "\n" + tr("Nº de figura de la selección (en orden, con «Una a una»); 0 = ninguna")
-		nf.custom_minimum_size = Vector2(38, 22)
 		nf.value_changed.connect(func(v: float) -> void: _set_obj(key, int(v) - 1))
-		_field_pair(_obj_pieces_grid, spec[1], nf)
+		var pair := HBoxContainer.new()
+		pair.add_theme_constant_override("separation", 4)
+		pair.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_obj_pieces_grid.add_child(pair)
+		_field_pair(pair, spec[1], nf)
+		nf.custom_minimum_size = Vector2(44, 24)
 		_obj_pieces[key] = nf
 
 func _set_obj(key: String, value) -> void:
@@ -635,13 +651,44 @@ func _on_object_source(id: String) -> void:
 	if tool.brush_style != "object":
 		_select_style("object")
 
-func _field_pair(grid: GridContainer, text: String, field: NumericField) -> void:
+## Rejillas «etiqueta casilla · etiqueta casilla». En el inspector de Modern no
+## caben dos pares por fila y las etiquetas quedaban en «Ab…»: un par por fila.
+var _field_grids: Array[GridContainer] = []
+
+var _style_grid: GridContainer
+var _eraser_row: Control
+func _fit_grids() -> void:
+	# el Borrador vectorial llena el hueco de la rejilla; en un lateral estrecho
+	# su nombre no cabe entero ahí y baja a una fila propia
+	if is_instance_valid(_eraser_row) and is_instance_valid(_style_grid):
+		var home: Node = _style_grid if size.x >= 300.0 else _style_grid.get_parent()
+		if _eraser_row.get_parent() != home:
+			_eraser_row.reparent(home)
+			if home != _style_grid:
+				home.move_child(_eraser_row, _style_grid.get_index() + 1)
+	for id in _style_buttons:   # y la muestra deja más sitio al nombre
+		var sample := (_style_buttons[id] as Button).get_node_or_null("Sample") as Control
+		if sample:
+			sample.anchor_left = 0.56 if size.x >= 300.0 else 0.65
+	for g in _field_grids:
+		if is_instance_valid(g):
+			g.columns = 4 if size.x >= 300.0 else 2
+
+## Fila que baja de línea cuando no cabe.
+func _flow_row(parent: Control, sep: int) -> HFlowContainer:
+	var r := HFlowContainer.new()
+	r.add_theme_constant_override("h_separation", sep)
+	r.add_theme_constant_override("v_separation", 4)
+	parent.add_child(r)
+	return r
+
+func _field_pair(grid: Container, text: String, field: NumericField) -> void:
 	var l := Label.new()
 	l.text = tr(text)
 	l.add_theme_font_size_override("font_size", 11)
 	grid.add_child(l)
 	_row_labels.append(l)
-	field.custom_minimum_size = Vector2(76, 24)
+	field.custom_minimum_size = Vector2(60, 24)
 	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.add_child(field)
 
@@ -673,15 +720,20 @@ func _build_pressure_ui(parent: VBoxContainer) -> void:
 	_chk_pressure.text = tr("Grosor según la presión")
 	_chk_pressure.focus_mode = Control.FOCUS_NONE
 	_chk_pressure.add_theme_font_size_override("font_size", 11)
-	_chk_pressure.toggled.connect(func(on: bool) -> void: _set_pressure("pressure_size_enabled", on))
+	_chk_pressure.toggled.connect(func(on: bool) -> void:
+		_set_pressure("pressure_size_enabled", on)
+		_show_pressure_rows(on))
+	TPS.fit_text(_chk_pressure)
 	parent.add_child(_chk_pressure)
 
 	var g := GridContainer.new()
 	g.name = "PressureFields"
 	g.columns = 4
+	_field_grids.append(g)
 	g.add_theme_constant_override("h_separation", 6)
 	g.add_theme_constant_override("v_separation", 6)
 	parent.add_child(g)
+	_pressure_rows = [g]
 	_spin_pmin = NumericField.new("", " %", 0.0, 100.0, 1.0)
 	_spin_pmin.name = "FieldPressureMin"
 	_spin_pmin.decimals = 0
@@ -698,6 +750,7 @@ func _build_pressure_ui(parent: VBoxContainer) -> void:
 	var r2 := HBoxContainer.new()
 	r2.add_theme_constant_override("separation", 6)
 	parent.add_child(r2)
+	_pressure_rows.append(r2)
 	var lc := Label.new()
 	lc.text = tr("Curva")
 	lc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -707,7 +760,7 @@ func _build_pressure_ui(parent: VBoxContainer) -> void:
 	_opt_pcurve = OptionButton.new()
 	for c in _CURVES:
 		_opt_pcurve.add_item(tr(c[0]))
-	_opt_pcurve.custom_minimum_size = Vector2(150, 24)
+	_opt_pcurve.custom_minimum_size = Vector2(120, 24)
 	_opt_pcurve.focus_mode = Control.FOCUS_NONE
 	_opt_pcurve.tooltip_text = tr("Suave: poca fuerza ya engorda · Firme: hay que apretar más")
 	_opt_pcurve.item_selected.connect(func(i: int) -> void: _set_pressure("pressure_gamma", float(_CURVES[i][1])))
@@ -719,47 +772,20 @@ func _build_pressure_ui(parent: VBoxContainer) -> void:
 	_chk_speed.focus_mode = Control.FOCUS_NONE
 	_chk_speed.add_theme_font_size_override("font_size", 11)
 	_chk_speed.toggled.connect(func(on: bool) -> void: _set_pressure("speed_pressure", on))
+	TPS.fit_text(_chk_speed)
 	parent.add_child(_chk_speed)
 	set_process(true)
 
-## Que el panel quepa siempre en la ventana: si sobresale por abajo (o por
-## arriba) se sube, y si es más alto que la ventana se limita y se desplaza
-## por dentro. Antes la parte de abajo quedaba tapada por el borde.
 func _keep_on_screen() -> void:
-	if not is_inside_tree() or not visible or _scroll == null:
-		return
-	var vp := get_viewport_rect().size
-	var content := _scroll.get_child(0) as Control
-	var want := content.get_combined_minimum_size().y if content else size.y
-	if _is_docked():
-		# acoplado: se desplaza el inspector; una barra propia lo ensanchaba
-		# y sobresalía por la derecha
-		_scroll.custom_minimum_size.y = want
-		return
-	var room := vp.y - 16.0
-	# Espacio REAL: desde donde lo coloca su contenedor (bajo la barra de
-	# arriba) hasta el borde inferior. Con la ventana entera, el gestor lo
-	# volvía a bajar y sobresalía por abajo (1024×600 al 85 %).
-	var frame_pad := maxf(size.y - _scroll.size.y, 0.0)
-	var below := vp.y - 8.0 - global_position.y - frame_pad
-	if below >= 240.0:
-		room = minf(room, below + 4.0)
-	_scroll.custom_minimum_size.y = minf(want, room - 4.0)
-	reset_size()
-	var r := get_global_rect()
-	var dy := 0.0
-	if r.end.y > vp.y - 8.0:
-		dy = vp.y - 8.0 - r.end.y
-	if r.position.y + dy < 8.0:
-		dy = 8.0 - r.position.y
-	if dy != 0.0:
-		global_position.y += dy
-	_last_fit_y = global_position.y
+	PanelFit.fit(self, _scroll)
+	if is_inside_tree():
+		_last_fit_y = global_position.y
 
-## Acoplado en el inspector (Modern): lo coloca y desplaza su contenedor.
-func _is_docked() -> bool:
-	var p := get_parent()
-	return p != null and p.get_parent() is ToolPanelDock
+## Sin «Grosor según la presión», sus ajustes no hacen nada: no se enseñan.
+var _pressure_rows: Array = []
+func _show_pressure_rows(on: bool) -> void:
+	for r in _pressure_rows:
+		(r as Control).visible = on
 
 func _set_pressure(prop: String, v: Variant) -> void:
 	if _syncing:
@@ -773,6 +799,7 @@ func _sync_pressure_ui(tool) -> void:
 	if not is_instance_valid(_chk_pressure) or tool == null:
 		return
 	_chk_pressure.button_pressed = tool.pressure_size_enabled
+	_show_pressure_rows(tool.pressure_size_enabled)
 	_spin_pmin.set_value_silent(round(tool.pressure_min * 100.0))
 	var best := 0
 	for i in _CURVES.size():
@@ -788,7 +815,7 @@ func _process(_dt: float) -> void:
 		return
 	# Su contenedor lo ha movido en vertical (p. ej. bajo la barra de Smart):
 	# recalcular el alto para que no sobresalga por abajo.
-	if absf(global_position.y - _last_fit_y) > 1.0 and not _is_docked():
+	if absf(global_position.y - _last_fit_y) > 1.0 and not PanelFit.is_docked(self):
 		_keep_on_screen()
 	var tool = _get_brush_tool()
 	if tool == null:
@@ -892,6 +919,11 @@ func _apply_theme() -> void:
 	TPS.apply_frame(self)
 	for g in _grade_buttons:
 		TPS.style_toggle(_grade_buttons[g], (_grade_buttons[g] as Button).button_pressed)
+		for st in ["normal", "hover", "pressed", "hover_pressed"]:
+			var gsb := (_grade_buttons[g] as Button).get_theme_stylebox(st)
+			if gsb is StyleBoxFlat:
+				gsb.content_margin_left = 2
+				gsb.content_margin_right = 2
 	TPS.style_title(_header_title)
 	TPS.style_muted(_hint_label)
 	for l in _section_labels:
@@ -902,6 +934,9 @@ func _apply_theme() -> void:
 		TPS.style_muted(l)
 	for sp in _separators:
 		TPS.style_separator(sp)
+	# medidor de presión: el del tema no se distinguía del panel en oscuro
+	_pressure_bar.add_theme_stylebox_override("background", ProUIStyle.flat(ProUIStyle.col("BORDER_STRONG"), 3))
+	_pressure_bar.add_theme_stylebox_override("fill", ProUIStyle.flat(ProUIStyle.col("ICON_PRIMARY"), 3))
 	for s_id in _style_buttons:
 		var btn: Button = _style_buttons[s_id]
 		TPS.style_toggle(btn, btn.button_pressed)

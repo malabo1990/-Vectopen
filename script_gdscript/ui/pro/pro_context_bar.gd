@@ -42,6 +42,8 @@ const TOOL_LABELS := {
 	"text": "Texto",
 	"knife": "Cuchillo",
 	"scissors": "Tijeras",
+	"trim": "Recortar",
+	"smartfill": "Relleno inteligente",
 	"eraser": "Borrador",
 	"gradient": "Degradado",
 	"eyedropper": "Cuentagotas",
@@ -167,7 +169,7 @@ func _update_responsive() -> void:
 				l.visible = false
 
 func _is_node_or_pen() -> bool:
-	return _active_tool in ["pen", "bezier", "nodeselection", "node", "knife", "scissors"]
+	return _active_tool in ["pen", "bezier", "nodeselection", "node", "knife", "scissors", "trim"]
 
 # ── Controles contextuales: Pluma / Nodos (estilo Affinity / Illustrator) ───
 func _build_node_pen_controls() -> void:

@@ -190,6 +190,7 @@ func _run() -> void:
 					mb.button_index = MOUSE_BUTTON_RIGHT
 					mb.pressed = pressed
 					mb.button_mask = MOUSE_BUTTON_MASK_RIGHT if pressed else 0
+					mb.alt_pressed = true   # sin Alt sale la tarjeta rápida; con Alt, el menú completo
 					root.push_input(mb)
 					await process_frame
 				await frames(8)

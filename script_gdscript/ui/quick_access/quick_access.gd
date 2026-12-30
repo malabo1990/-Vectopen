@@ -18,17 +18,25 @@ extends RefCounted
 
 const CMA = preload("res://script_gdscript/ui/context_menu_actions.gd")
 const _BlendRef = preload("res://script_gdscript/shapes/blend.gd")
+const _RepeatRef = preload("res://script_gdscript/shapes/repeat.gd")
+const _ArtRef = preload("res://script_gdscript/shapes/art_object.gd")
 const _AttachedText = preload("res://script_gdscript/text/attached_text_editor.gd")
 const ICON_DIR := "res://icon/UI/menu/"
 
-## Nombre corto (cabe en la tarjeta) e icono de cada acción.
+## Nombre corto (cabe en la tarjeta) e icono de cada acción. Son CLAVES de
+## translations/vectopen.csv: un paréntesis como «(capa)» distingue dos sentidos
+## de la misma palabra («Exterior» era «Outdoor» en inglés) y no se ve: la
+## columna «es» trae el texto corto.
 const LABELS := {
 	"copy": "Copiar", "cut": "Cortar", "paste": "Pegar", "duplicate": "Duplicar", "delete": "Eliminar",
-	"bring_to_front": "Al frente", "send_backward": "Atrás", "send_to_back": "Al fondo",
+	"bring_to_front": "Al frente", "send_backward": "Atrás (capa)", "send_to_back": "Al fondo",
 	"flip_h": "Voltear H", "flip_v": "Voltear V", "rotate_cw": "Girar 90°",
 	"group": "Agrupar", "ungroup": "Desagrupar", "to_bezier": "A Bézier",
-	"invert_fill_stroke": "Invertir", "outline_stroke": "Contornear",
+	"invert_fill_stroke": "Invertir (relleno y trazo)", "outline_stroke": "Contornear",
 	"make_blend_3d": "3D falso", "make_blend": "Fusión", "expand_blend": "Expandir fusión", "release_blend": "Quitar fusión",
+	"offset_path": "Desplazar trazado…", "trim_paths": "Recortar trazados", "smart_fill": "Relleno inteligente", "smooth_options": "Suavizar trazado…",
+	"make_repeat": "Repetir", "expand_repeat": "Expandir repetición", "release_repeat": "Quitar repetición",
+	"art_panel": "Arte procedural…", "art_random": "Otra semilla al azar", "expand_art": "Convertir en trazados", "art_to_image": "Convertir en imagen",
 	"text_to_curves": "A curvas", "align_text_left": "Texto izq.", "align_text_center": "Centrar texto",
 	"align_text_right": "Texto der.", "universal_text_on_path": "Texto en trazado", "text_on_path": "Texto en trazado",
 	"text_in_shape": "Texto dentro de la forma", "edit_attached_text": "Editar texto  ·  doble clic",
@@ -44,9 +52,9 @@ const LABELS := {
 	"ruler_settings": "Configurar reglas…",
 	"make_symbol": "Símbolo", "undo": "Deshacer", "edit_shape": "Editar forma",
 	"qa_stroke_solid": "Sólido", "qa_stroke_dashed": "Discontinuo", "qa_stroke_dotted": "Punteado",
-	"qa_align_inside": "Interior", "qa_align_center": "Centrado", "qa_align_outside": "Exterior",
+	"qa_align_inside": "Interior (trazo)", "qa_align_center": "Centrado", "qa_align_outside": "Exterior (trazo)",
 	"qa_corner_reset": "Esquinas rectas",
-	"qa_node_sharp": "Esquina", "qa_node_smooth": "Suave", "qa_node_symmetric": "Simétrico",
+	"qa_node_sharp": "Esquina", "qa_node_smooth": "Suave (nodo)", "qa_node_symmetric": "Simétrico",
 	"qa_node_retract": "Retraer", "qa_node_delete": "Borrar nodo", "qa_node_split": "Cortar aquí",
 	"qa_node_join": "Unir", "qa_seg_add": "Añadir nodo", "qa_seg_line": "Tramo recto",
 	"qa_seg_curve": "Tramo curvo", "qa_seg_split": "Cortar aquí", "qa_handle_retract": "Quitar tirador",
@@ -62,10 +70,11 @@ const LABELS := {
 	"qa_panel_align": "Panel Alinear", "qa_panel_transform": "Panel Disposición", "qa_panel_fill": "Panel Color y relleno",
 	"qa_corner_round": "Esquina redonda", "qa_corner_inverted": "Redondeado inverso", "qa_corner_chamfer": "Chaflán",
 	"qa_corner_notch": "Muesca", "qa_corner_zigzag": "Zigzag", "qa_corner_sawtooth": "Dientes de sierra",
-	"toggle_lock": "Bloquear", "toggle_visibility": "Ocultar", "rotate_ccw": "Girar −90°", "bring_forward": "Adelante",
+	"toggle_lock": "Bloquear", "toggle_visibility": "Ocultar", "rotate_ccw": "Girar −90°", "bring_forward": "Adelante (capa)",
 }
 const ICONS := {
-	"release_blend": "res://icon/UI/menu/release_layout.svg",
+	"release_blend": "res://icon/UI/menu/release_layout.svg", "release_repeat": "res://icon/UI/menu/release_layout.svg", "expand_repeat": "res://icon/UI/menu/expand_blend.svg",
+	"art_panel": "res://icon/UI/pattern.svg", "art_random": "res://icon/UI/menu/art_random.svg", "expand_art": "res://icon/UI/menu/expand_blend.svg", "art_to_image": "res://icon/UI/media-image.svg",
 	"qa_select_all": "res://icon/UI/frame-select.svg", "qa_fit": "res://icon/UI/zoom-in.svg",
 	"qa_tool_rectangle": "res://icon/UI/square.svg", "qa_tool_ellipse": "res://icon/UI/quick/ellipse.svg",
 	"edit_attached_text": "res://icon/UI/text-square.svg", "qa_tool_text": "res://icon/UI/text-square.svg", "qa_tool_brush": "res://icon/UI/draw.svg",
@@ -122,7 +131,7 @@ static func icon_texture(id: String) -> Texture2D:
 ## Título de cada contexto.
 const TITLES := {
 	"page": "Página", "outside": "Lienzo", "shape": "Figura", "text": "Texto", "image": "Imagen",
-	"group": "Grupo", "blend": "Fusión 3D", "brush": "Trazo de pincel", "path_text": "Texto en trazado", "multi": "Varios objetos",
+	"group": "Grupo", "repeat": "Repetición", "art": "Arte procedural", "blend": "Fusión 3D", "brush": "Trazo de pincel", "path_text": "Texto en trazado", "multi": "Varios objetos",
 	"stroke": "Trazo", "corner": "Esquina",
 	"node": "Nodo", "segment": "Tramo", "handle": "Tirador", "path": "Trazado",
 }
@@ -161,9 +170,16 @@ static func resolve(canvas: Node, gm: Vector2) -> Dictionary:
 	if hit:
 		if not sel.has(hit) and sm and sm.has_method("select"):
 			sm.select(hit)
+			var page := _artboard_at(canvas, gm)   # como el clic normal: la página se suelta
+			if page and page.get("is_selected") == true:
+				page.is_selected = false
 		var kind := CMA.selected_kind(canvas)
 		if _BlendRef.blend_of(hit) != null:
 			kind = "blend"
+		elif _RepeatRef.is_repeat(hit):
+			kind = "repeat"
+		elif _ArtRef.is_art(hit):
+			kind = "art"
 		elif _AttachedText.kind_of(hit) == "linked":
 			kind = "path_text"
 		var out := {"kind": kind, "target": hit, "count": 1, "name": String(hit.name).replace(" (en trazado)", "") if kind == "path_text" else String(hit.name)}
@@ -467,6 +483,10 @@ static func actions_for(ctx: Dictionary, host: Node) -> Array:
 			ids += ["qa_panel_transform", "qa_panel_align"]
 		"blend":
 			ids = ["duplicate", "copy", "delete", "flip_h", "bring_to_front", "send_backward", "release_blend", "expand_blend"]
+		"repeat":
+			ids = ["duplicate", "copy", "delete", "flip_h", "bring_to_front", "send_backward", "release_repeat", "expand_repeat"]
+		"art":
+			ids = ["art_random", "art_panel", "expand_art", "art_to_image", "duplicate", "copy", "delete", "toggle_lock", "bring_to_front", "send_backward", "send_to_back"]
 		"stroke":
 			ids = ["qa_stroke_solid", "qa_stroke_dashed", "qa_stroke_dotted", "qa_stroke_double",
 				"qa_align_inside", "qa_align_center", "qa_align_outside", "outline_stroke", "invert_fill_stroke", "qa_panel_stroke"]
@@ -495,6 +515,12 @@ static func actions_for(ctx: Dictionary, host: Node) -> Array:
 				ids.append("text_on_path")
 			if not CMA.text_in_shape_pair(host).is_empty():
 				ids.append("text_in_shape")
+	if String(ctx.get("kind", "")) in ["shape", "text", "image", "group", "brush", "multi"] and not CMA.repeat_parts(host).is_empty():
+		ids.append("make_repeat")
+	if String(ctx.get("kind", "")) in ["shape", "brush", "stroke", "multi"]:
+		ids += ["offset_path", "trim_paths", "smart_fill"]
+		if CMA.can_smooth(host):
+			ids.append("smooth_options")
 	# Una figura booleana sola: aplanar o volver a sus piezas
 	var bc := host.get_node_or_null("/root/BooleanCore")
 	if bc and is_instance_valid(ctx.get("target")) and bc.is_boolean(ctx["target"]):
@@ -522,7 +548,8 @@ const _COMBINE_IDS := ["boolean_union", "boolean_subtract", "boolean_intersect",
 	"boolean_flatten", "boolean_release", "make_blend", "make_mask"]
 ## Rótulo de cada fila de la tarjeta.
 const GROUP_TITLES := {"edit": "Editar", "align": "Alinear", "create": "Crear", "brush": "Pincel", "style": "Estilo",
-	"arrange": "Ordenar", "combine": "Combinar", "text": "Texto", "rulers": "Reglas", "more": "Más", "nodes": "Nodos"}
+	"arrange": "Ordenar", "combine": "Combinar", "text": "Texto", "rulers": "Reglas", "more": "Más", "nodes": "Nodos", "path": "Trazado"}
+const _PATH_IDS := ["to_bezier", "outline_stroke", "offset_path", "trim_paths", "smooth_options", "smart_fill"]
 
 const _EDIT_IDS := ["copy", "cut", "paste", "duplicate", "delete", "qa_select_all", "qa_fit", "toggle_lock", "toggle_visibility"]
 const _ARRANGE_IDS := ["flip_h", "flip_v", "rotate_cw", "rotate_ccw", "bring_to_front", "bring_forward",
@@ -538,6 +565,8 @@ static func group_of(s: String) -> String:
 		return "text"
 	if s in _COMBINE_IDS:
 		return "combine"
+	if s in _PATH_IDS:
+		return "path"
 	if s.begins_with("qa_node") or s.begins_with("qa_seg_") or s.begins_with("qa_handle_") or s.begins_with("qa_path_") or s == "qa_tool_move":
 		return "nodes"
 	if (s.begins_with("align_") and not s.begins_with("align_text_")) or s.begins_with("dist_"):
@@ -549,7 +578,7 @@ static func group_of(s: String) -> String:
 	if s.begins_with("qa_stroke_") or s in ["qa_align_inside", "qa_align_center", "qa_align_outside", "qa_text_italic"] \
 			or s.begins_with("align_text_") or s.begins_with("qa_corner_"):
 		return "style"
-	if s in _ARRANGE_IDS:
+	if s in _ARRANGE_IDS or s == "make_repeat":   # en «Más» quedaba sola en otra fila
 		return "arrange"
 	return "more"
 
@@ -628,6 +657,20 @@ static func params_for(ctx: Dictionary, host: Node) -> Array:
 			cands = ["layout_gap", "layout_padding", "opacity"]
 		"blend":
 			cands = ["blend_steps", "blend_spacing", "opacity"]
+		"repeat":
+			cands = ["repeat_mode"]
+			var rp := _RepeatRef.params(t)
+			for k in _RepeatRef.FIELDS:   # las medidas del modo (el resto, en su panel)
+				if String(rp["mode"]) in _RepeatRef.FIELDS[k][5] and _RepeatRef.FIELDS[k][5] != _RepeatRef.MODES \
+						and not (k in ["count", "spacing"] and String(rp["mode"]) == "path" and (k == "spacing") != (String(rp["path_mode"]) == "distance")):
+					cands.append("repeat_" + k)
+			cands.append("opacity")
+		"art":   # lo que cambia algo en ese generador (los colores, en su panel)
+			var ap := _ArtRef.params(t)
+			for c in _ArtRef.Engine_.controls(String(ap["type"]), ap):
+				if not c.has("options"):
+					cands.append("art_" + String(c["key"]))
+			cands.append("opacity")
 		"brush":
 			cands = ["brush_style", "brush_geo", "brush_texture", "stroke_width", "opacity", "brush_nib_angle"]
 		"stroke":
@@ -728,7 +771,7 @@ const _EXTRA_SPECS := {
 	"stroke_dash_len": ["Guion", "num", 0.5, 500, 0.5, " px", 1.0],
 	"stroke_dash_gap": ["Hueco", "num", 0, 500, 0.5, " px", 1.0],
 	"font_family": ["Tipografía", "option", []],   # lista dinámica: font_items()
-	"font_weight": ["Peso", "option", [[100, "Fina"], [300, "Light"], [400, "Regular"], [500, "Medium"], [600, "Semibold"], [700, "Bold"], [800, "Extrabold"], [900, "Black"]]],
+	"font_weight": ["Peso", "option", [[100, "Fina"], [300, "Light (letra)"], [400, "Regular"], [500, "Medium"], [600, "Semibold"], [700, "Bold"], [800, "Extrabold"], [900, "Black"]]],
 	"stroke_style": ["Tipo de trazo", "option", [[0, "Sólido"], [1, "Guiones"], [2, "Puntos"], [4, "Doble"]]],
 	"stroke_join": ["Unión", "option", [[0, "Inglete"], [1, "Redonda"], [2, "Bisel"]]],
 	"stroke_caps": ["Extremos", "option", [[0, "Plano"], [1, "Redondo"], [2, "Cuadrado"]]],
@@ -745,7 +788,7 @@ const _SHORT := {
 	"start_angle_deg": "Inicio", "end_angle_deg": "Fin", "lamp_energy": "Intens.",
 	"lamp_radius": "Alcance", "lamp_cone": "Apertura", "lamp_angle": "Direc.",
 	"layout_padding": "Margen", "table_font_size": "Letra", "table_row_h": "Fila",
-	"extrude_depth": "Fondo", "camera_fov": "Visión", "drop_curvature": "Curva",
+	"extrude_depth": "Fondo (3D)", "camera_fov": "Visión", "drop_curvature": "Curva",
 	"corner_tl": "Esta", "corner_tr": "Esta", "corner_br": "Esta", "corner_bl": "Esta",
 	"path_text_align": "Lugar", "path_text_overflow": "Si no cabe", "path_text_size": "Tamaño", "path_text_shift": "Distancia", "path_text_valign": "Posición",
 	"opacity": "Opacidad", "font_family": "Letra", "brush_nib_angle": "Plumilla",
@@ -756,6 +799,14 @@ static var _specs_cache: Dictionary = {}
 static func spec(prop: String) -> Array:
 	if _EXTRA_SPECS.has(prop):
 		return _EXTRA_SPECS[prop]
+	if prop == "repeat_mode":
+		return ["Repetir", "option", _RepeatRef.MODES.map(func(m) -> Array: return [m, _RepeatRef.MODE_LABELS[m]])]
+	if _RepeatRef.handles(prop) and _RepeatRef.FIELDS.has(prop.trim_prefix("repeat_")):
+		var f: Array = _RepeatRef.FIELDS[prop.trim_prefix("repeat_")]
+		return [f[0], "num", f[1], f[2], f[3], f[4], 1.0]
+	if _ArtRef.handles(prop):
+		var a: Array = _ArtRef.Engine_.PARAMS[prop.trim_prefix("art_")]
+		return [a[0], "num", a[1], a[2], a[3], a[4], 1.0]
 	if _specs_cache.is_empty():
 		var sc = load("res://script_gdscript/ui/components/inspector_extra_props.gd")
 		_specs_cache = sc.SPECS if sc else {"_": []}
@@ -888,7 +939,7 @@ static func canvas_color() -> Color:
 	return RenderingServer.get_default_clear_color()
 
 static func set_canvas_color(c: Color, save := true) -> void:
-	RenderingServer.set_default_clear_color(c)
+	_paint_canvas(c)
 	if save:
 		var cf := ConfigFile.new()
 		cf.load(CANVAS_CFG)
@@ -899,7 +950,14 @@ static func set_canvas_color(c: Color, save := true) -> void:
 static func apply_saved_canvas_color() -> void:
 	var cf := ConfigFile.new()
 	if cf.load(CANVAS_CFG) == OK and cf.has_section_key("canvas", "color"):
-		RenderingServer.set_default_clear_color(cf.get_value("canvas", "color"))
+		_paint_canvas(cf.get_value("canvas", "color"))
+
+## El nombre de cada página se aclara u oscurece según el fondo.
+static func _paint_canvas(c: Color) -> void:
+	RenderingServer.set_default_clear_color(c)
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree:
+		tree.call_group(&"canvas_color_changed", &"_on_theme_title")
 
 ## Valor rápido: propiedad del inspector sobre la selección (un paso de
 ## deshacer, como cambiarlo en el inspector).

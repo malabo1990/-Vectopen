@@ -54,6 +54,8 @@ func _ready() -> void:
 	if langs.is_empty():
 		_status.text = tr("No hay diccionarios instalados (Hunspell). Copia archivos .dic / .aff en user://dictionaries.")
 	add_child(_status)
+	# vacío no ocupa: dejaba un hueco bajo «Revisar»
+	_status.visible = _status.text != ""
 	_list = VBoxContainer.new()
 	_list.name = "SpellList"
 	_list.add_theme_constant_override("separation", 4)
@@ -62,6 +64,10 @@ func _ready() -> void:
 static func _lang_name(code: String) -> String:
 	var n := TranslationServer.get_language_name(code)
 	return "%s (%s)" % [n, code] if n != "" else code
+
+func _say(text: String) -> void:
+	_status.text = text
+	_status.visible = text != ""
 
 func _ic() -> Node:
 	return get_node_or_null("/root/InspectorCore")
@@ -91,7 +97,7 @@ func review() -> void:
 		c.queue_free()
 	var texts := _texts()
 	if texts.is_empty():
-		_status.text = tr("Selecciona un texto para revisarlo.")
+		_say(tr("Selecciona un texto para revisarlo."))
 		return
 	var shown := 0
 	var total := 0
@@ -112,9 +118,9 @@ func review() -> void:
 				_add_row(s, sp, w)
 				shown += 1
 	if total == 0:
-		_status.text = tr("Sin faltas de ortografía.") if no_dict == "" else tr("No hay diccionario para «%s».") % no_dict
+		_say(tr("Sin faltas de ortografía.") if no_dict == "" else tr("No hay diccionario para «%s».") % no_dict)
 	else:
-		_status.text = (tr("%d palabras por revisar") % total) + ("" if total <= shown else " · " + tr("se muestran %d") % shown)
+		_say((tr("%d palabras por revisar") % total) + ("" if total <= shown else " · " + tr("se muestran %d") % shown))
 
 func _add_row(shape: Node, sp, word: String) -> void:
 	var box := VBoxContainer.new()

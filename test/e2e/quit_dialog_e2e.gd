@@ -75,6 +75,7 @@ func _run() -> void:
 		var red_bg: Color = sbd.bg_color
 		check("%s: No guardar rojo macizo legible (%.1f)" % [theme, contrast(red_bg, bd.get_theme_color("font_color"))],
 			red_bg.r > red_bg.g * 1.5 and contrast(red_bg, bd.get_theme_color("font_color")) >= 4.5)
+		root.get_node("PerformanceManager").set_idle_render(false)   # en reposo no llega ningún dibujo
 		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_png(OUT.path_join("%s.png" % theme))
 		var ev := InputEventKey.new()

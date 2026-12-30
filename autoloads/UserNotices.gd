@@ -66,6 +66,7 @@ func show_notice(level: String, message: String, action: Callable = Callable(), 
 	if level == "error" and not message.begins_with(tr("Se ha producido un error interno")):
 		load("res://script_gdscript/system/bug_report.gd").capture_feature(
 			feature if feature != "" else "Aviso de error", "aviso al usuario", message, {}, false)
+	message = tr(message)   # los avisos fijos se escriben en español y se traducen aquí
 	history.append([level, message])
 	if history.size() > 50:
 		history.pop_front()

@@ -215,9 +215,12 @@ func _build() -> void:
 	for row in ROWS:
 		var rl := Label.new()
 		rl.text = tr(String(row[0]))
-		rl.custom_minimum_size = Vector2(66, 0)
+		rl.custom_minimum_size = Vector2(60, 0)
 		rl.add_theme_font_size_override("font_size", 10)
 		rl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		rl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		rl.tooltip_text = rl.text   # en idiomas de palabras largas se recorta
+		rl.mouse_filter = Control.MOUSE_FILTER_STOP
 		_tools_grid.add_child(rl)
 		_row_labels.append(rl)
 		var frame := PanelContainer.new()
@@ -246,7 +249,7 @@ func _build() -> void:
 	vb.add_child(_info)
 
 	# Reglas activas (plegable; con desplazamiento si hay muchas)
-	_rules_head = _fold_button(tr("Reglas"), true)
+	_rules_head = _fold_button(tr("Reglas activas"), true)
 	vb.add_child(_rules_head)
 	_rules_box = VBoxContainer.new()
 	vb.add_child(_rules_box)
@@ -316,7 +319,9 @@ func _build() -> void:
 			["rotation", "Rotación °"], ["corner_radius", "Esquinas"], ["sides", "Lados"], ["stroke_width", "Trazo"],
 			["fx:Offset Path:distance", "Efecto · desplazar"], ["fx:Round Corners:radius", "Efecto · esquinas"],
 			["fx:Arc:bend", "Efecto · arco"], ["mat:metallic", "Material · metal"], ["mat:bevel_strength", "Material · bisel"],
-			["blend:steps", "Fusión · pasos"]]:
+			["blend:steps", "Fusión · pasos"], ["repeat:count", "Repetir · copias"], ["repeat:cols", "Repetir · columnas"],
+			["repeat:rows", "Repetir · filas"], ["repeat:gap_x", "Repetir · separación X"], ["repeat:gap_y", "Repetir · separación Y"],
+			["repeat:radius", "Repetir · radio"], ["repeat:spacing", "Repetir · distancia"]]:
 		_bind_prop.add_item(tr(String(bp[1])))
 		_bind_prop.set_item_metadata(_bind_prop.item_count - 1, String(bp[0]))
 	_bind_expr = LineEdit.new()
@@ -362,7 +367,7 @@ func _seg_button(kind: String, tip: String, vis: String) -> Button:
 	else:
 		b.text = tr(vis)
 		b.custom_minimum_size = Vector2(0, 24)
-		b.add_theme_font_size_override("font_size", 11)
+		b.add_theme_font_size_override("font_size", 10)
 	b.pressed.connect(func() -> void: _apply_constraint(kind))
 	_seg_btns.append(b)
 	return b
@@ -829,7 +834,7 @@ func sync() -> void:
 				_con_list.add_child(row_b)
 	_con_empty.visible = n_rules == 0
 	_rules_scroll.visible = n_rules > 0
-	_rules_head.set_meta("base", tr("Reglas") + (" (%d)" % n_rules if n_rules > 0 else ""))
+	_rules_head.set_meta("base", tr("Reglas activas") + (" (%d)" % n_rules if n_rules > 0 else ""))
 	_rules_head.text = ("▾ " if _rules_head.button_pressed else "▸ ") + String(_rules_head.get_meta("base"))
 	var n_vars := _var_list.get_child_count()
 	_vars_head.set_meta("base", tr("Fórmulas") + (" (%d)" % n_vars if n_vars > 0 else ""))
@@ -934,12 +939,12 @@ func _apply_theme() -> void:
 	for sb2 in _seg_btns:
 		var bb := sb2 as Button
 		var empty := StyleBoxEmpty.new()
-		empty.content_margin_left = 7
-		empty.content_margin_right = 7
+		empty.content_margin_left = 5
+		empty.content_margin_right = 5
 		for st in ["normal", "disabled", "focus"]:
 			bb.add_theme_stylebox_override(st, empty)
 		for st2 in ["hover", "pressed", "hover_pressed"]:
-			var hsb := ProUIStyle.flat(ProUIStyle.col("BUTTON_HOVER" if st2 == "hover" else "BUTTON_PRESSED"), 5, Color.TRANSPARENT, 7, 0)
+			var hsb := ProUIStyle.flat(ProUIStyle.col("BUTTON_HOVER" if st2 == "hover" else "BUTTON_PRESSED"), 5, Color.TRANSPARENT, 5, 0)
 			bb.add_theme_stylebox_override(st2, hsb)
 		for k in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
 			bb.add_theme_color_override(k, txt)

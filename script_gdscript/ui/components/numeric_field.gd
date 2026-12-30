@@ -220,7 +220,9 @@ func _refresh_display() -> void:
 	if is_equal_approx(value, roundf(value)):
 		_line_edit.text = "%d" % int(roundf(value))
 	else:
-		_line_edit.text = (("%." + str(dec) + "f") % value).rstrip("0").rstrip(".")
+		var t := ("%." + str(dec) + "f") % value
+		# solo ceros DECIMALES: sin decimales, 40,5 salía como «4»
+		_line_edit.text = t.rstrip("0").rstrip(".") if t.contains(".") else t
 
 func _enter_edit() -> void:
 	if not enabled or _is_editing:

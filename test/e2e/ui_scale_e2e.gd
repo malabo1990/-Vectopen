@@ -162,6 +162,7 @@ func _run() -> void:
 	for sc in [0.8, 1.0, 1.5, 2.0]:
 		svc.set_scale(sc, false)
 		await frames(12)
+		root.get_node("PerformanceManager").set_idle_render(false)   # en reposo no llega ningún dibujo
 		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_png(OUT.path_join("escala_%d.png" % int(sc * 100)))
 	svc.set_scale(1.5, false)
@@ -212,6 +213,7 @@ func _run() -> void:
 	var vr := root.get_visible_rect()
 	var fits := panel != null and panel.is_visible_in_tree() and vr.encloses(panel.get_global_rect().grow(-1))
 	check("ventana 1024×600 al 85 %: el panel del pincel cabe (%s en %s)" % [str(panel.get_global_rect() if panel else Rect2()), str(vr)], fits)
+	root.get_node("PerformanceManager").set_idle_render(false)   # en reposo no llega ningún dibujo
 	await RenderingServer.frame_post_draw
 	root.get_texture().get_image().save_png(OUT.path_join("pequena_1024x600.png"))
 	svc.set_scale(0.0, false)

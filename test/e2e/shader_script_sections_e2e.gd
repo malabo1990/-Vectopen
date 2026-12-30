@@ -79,6 +79,7 @@ func _run() -> void:
 		for sec in [sh, sc]:
 			var cont: Control = sec.find_child("ShaderContent" if sec == sh else "ScriptContent", true, false)
 			check(cont.get_combined_minimum_size().x <= sec.get_parent_control().size.x + 1, "%s: %s cabe a lo ancho del panel (%.0f px)" % [mode, sec.name, cont.get_combined_minimum_size().x])
+		root.get_node("PerformanceManager").set_idle_render(false)   # en reposo no llega ningún dibujo
 		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_png("user://sections_%s.png" % mode)
 		for id in ["shader", "script"]:

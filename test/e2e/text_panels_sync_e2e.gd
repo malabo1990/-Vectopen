@@ -96,7 +96,7 @@ func _run() -> void:
 	hm.clear()
 	var lead0 := float(ic._read(para, "line_spacing"))
 	s_lead.drag_started.emit()
-	for v in [4.0, 8.0, 12.0]:
+	for v in [6.0, 8.0, 12.0]:   # empieza en 4, el valor de fábrica
 		s_lead.value = v
 		await _frames(1)
 		_check(is_equal_approx(float(para.get_meta("line_spacing", 0.0)), v), "interlineado EN VIVO al arrastrar: %s" % v)

@@ -114,7 +114,7 @@ func _run() -> void:
 	if panel:
 		panel.dest_dir = ProjectSettings.globalize_path(OUT)
 		var pdf_path: String = await panel.export_pages_pdf()
-		var raw := FileAccess.get_file_as_bytes(pdf_path).get_string_from_ascii() if pdf_path != "" else ""
+		var raw: String = K.pdf_text(pdf_path) if pdf_path != "" else ""
 		var n_pages := RegEx.create_from_string("/Type /Page[^s]").search_all(raw).size()
 		K.check("un PDF con 2 páginas", n_pages == 2, "%d páginas · %s" % [n_pages, pdf_path.get_file()])
 		K.check("páginas A4 (595 × 842 pt)", raw.contains("/MediaBox [0 0 595.5 842.25]") or raw.contains("/MediaBox [0 0 595 842]") or RegEx.create_from_string("/MediaBox \\[0 0 59[45](\\.\\d+)? 84[12](\\.\\d+)?\\]").search(raw) != null,

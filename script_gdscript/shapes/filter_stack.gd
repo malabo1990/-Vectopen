@@ -1,6 +1,6 @@
 # =============================================================================
 # RUTA: res://script_gdscript/shapes/filter_stack.gd
-# 32 FILTROS DE IMAGEN MÁS (2026-12-11), como los de G'MIC / Photoshop / GIMP:
+# 33 FILTROS DE IMAGEN MÁS (2026-12-11), como los de G'MIC / Photoshop / GIMP:
 # color, estilo, detalle y distorsión. Van en el MISMO pase del shader de
 # filtros (shaders/filter_fx.gdshader): una pila de hasta 8, en el orden de la
 # lista, sin pases ni texturas extra. Un filtro que no está, no cuesta nada.
@@ -99,6 +99,17 @@ const DEFS := {
 		"def": {"spacing": 6.0, "strength": 100.0, "ink": Color(0.08, 0.08, 0.1, 1), "paper": Color(0.98, 0.96, 0.9, 1)},
 		"specs": [["spacing", "Spacing", 2, 40, 0.5, "px"], ["strength", "Strength", 0, 100, 1, "%"], ["ink", "Ink", "color"], ["paper", "Paper", "color"]],
 		"pa": ["spacing", "strength"], "pb": "ink", "pc": "paper"},
+	# Un patrón (patterns.gd) fundido con la foto. La textura del mosaico la
+	# pone filter_fx.gd. «opts»: valores con nombre → su número en el shader.
+	"pattern": {"code": 33, "cat": "style", "label": "Blended Pattern", "es": "Patrón fundido",
+		"def": {"id": "lib:dots", "mode": "multiply", "amount": 100.0, "scale": 100.0, "angle": 0.0, "off_x": 0.0, "off_y": 0.0,
+			"relief": 0.0, "keep": 0.0, "zone": "all", "color": Color(0.8, 0.2, 0.2, 1), "range": 50.0},
+		"opts": {"mode": ["normal", "multiply", "screen", "overlay", "soft_light", "darken", "lighten", "color", "difference"],
+			"zone": ["all", "highlights", "shadows", "color"]},
+		"specs": [["id", "Pattern", "pattern"], ["mode", "Blend", "option"], ["amount", "Amount", 0, 100, 1, "%"], ["scale", "Scale", 1, 5000, 1, "%"],
+			["angle", "Angle", -360, 360, 1, "°"], ["relief", "Follow relief", -100, 100, 1, "%"], ["keep", "Keep light and shadow", 0, 100, 1, "%"],
+			["zone", "Where", "option"], ["color", "Zone color", "color"], ["range", "Range", 1, 100, 1, "%"]],
+		"pa": ["mode", "amount", "relief", "keep"], "pb": "color", "pc": ["zone", "range"]},
 	# ── DETALLE (leen los píxeles vecinos) ───────────────────────────────────
 	"sharpen": {"code": 18, "cat": "detail", "label": "Sharpen", "es": "Enfocar",
 		"def": {"amount": 100.0, "radius": 1.0},
@@ -151,6 +162,17 @@ const DEFS := {
 		"pa": ["segments", "angle"]},
 }
 
+## Nombre de cada valor con nombre (inglés, español).
+const OPT_NAMES := {
+	"normal": ["Normal", "Normal"], "multiply": ["Multiply", "Multiplicar"], "screen": ["Screen", "Pantalla"], "overlay": ["Overlay", "Superponer"],
+	"soft_light": ["Soft light", "Luz suave"], "darken": ["Darken", "Oscurecer"], "lighten": ["Lighten", "Aclarar"],
+	"difference": ["Difference", "Diferencia"],
+	"mode/color": ["Color", "Color"],
+	"all": ["Whole image", "Toda la imagen"], "highlights": ["Light areas", "Zonas claras"], "shadows": ["Dark areas", "Zonas oscuras"], "zone/color": ["One color", "Un color"],
+}
+static func opt_name(key: String, v: String) -> Array:
+	return OPT_NAMES.get(key + "/" + v, OPT_NAMES.get(v, [v, v]))
+
 ## Textos del panel (además de los de filters_panel.gd).
 const ES := {
 	"Brightness": "Brillo", "Contrast": "Contraste", "Exposure": "Exposición", "Gamma": "Gamma", "Hue": "Tono",
@@ -160,6 +182,8 @@ const ES := {
 	"Paper": "Papel", "Radius": "Radio", "Lines": "Líneas", "Background": "Fondo", "Brush": "Pincel", "Outline": "Contorno",
 	"Length": "Longitud", "Amplitude": "Amplitud", "Wavelength": "Longitud de onda", "Segments": "Segmentos",
 	"Color": "Color", "Style": "Estilo", "Detail": "Detalle", "Distortion": "Distorsión", "Effects": "Efectos",
+	"Pattern": "Patrón", "Blend": "Modo de fusión", "Scale": "Escala", "Follow relief": "Seguir el relieve",
+	"Keep light and shadow": "Respetar luces y sombras", "Where": "Dónde", "Zone color": "Color de la zona", "Range": "Alcance",
 }
 
 static func has(t: String) -> bool:
@@ -181,7 +205,12 @@ static func _v4(f: Dictionary, d: Dictionary, spec) -> Vector4:
 	var out := Vector4.ZERO
 	if spec is Array:
 		for i in mini(4, (spec as Array).size()):
-			out[i] = float(f.get(String(spec[i]), d["def"].get(String(spec[i]), 0.0)))
+			var k := String(spec[i])
+			var v = f.get(k, d["def"].get(k, 0.0))
+			if d.has("opts") and d["opts"].has(k):
+				out[i] = maxi(0, (d["opts"][k] as Array).find(String(v)))
+			else:
+				out[i] = float(v)
 	return out
 
 ## Pila del shader a partir de los filtros activos, en su orden (máx. 16).

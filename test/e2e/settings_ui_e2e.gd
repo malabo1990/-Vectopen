@@ -25,7 +25,9 @@ func frames(n: int = 2) -> void:
 		await process_frame
 
 func shot(name: String) -> void:
-	await RenderingServer.frame_post_draw
+	# Esperar «frame_post_draw» se colgaba: en reposo Vectopen no dibuja.
+	await process_frame
+	RenderingServer.force_draw()
 	root.get_texture().get_image().save_png(OUT.path_join(name))
 
 func _run() -> void:

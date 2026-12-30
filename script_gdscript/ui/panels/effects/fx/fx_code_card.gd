@@ -179,6 +179,20 @@ func _update_enabled() -> void:
 	var rel = _controls.get("relief")
 	if rel:
 		rel.modulate.a = 0.45 if bool(_values.get("link", false)) else 1.0
+	if effect_name == "Offset Path":   # cada fila, solo cuando sirve de algo
+		_row_on("miter", int(_values.get("join", 1)) == 0)
+		_row_on("side", _open_target)
+		_row_on("cap", _open_target and int(_values.get("side", 0)) == 0)
+
+func _row_on(key: String, on: bool) -> void:
+	if _controls.has(key):
+		(_controls[key] as Control).get_parent().visible = on
+
+## Filas que solo cuentan en líneas abiertas (lado, remates).
+var _open_target := false
+func set_open_target(open: bool) -> void:
+	_open_target = open
+	_update_enabled()
 
 func _show(keys: Array) -> void:
 	var was := is_updating_ui

@@ -397,7 +397,7 @@ func _build() -> void:
 		var b := Button.new()
 		b.focus_mode = Control.FOCUS_NONE
 		b.tooltip_text = info["tip"]
-		b.tooltip_text = "%s — %s" % [info["label"], info["tip"]]
+		b.tooltip_text = "%s — %s" % [tr(String(info["label"])), tr(String(info["tip"]))]
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.custom_minimum_size = Vector2(0, 34)
 		var ic := ShapeIcon.new(kind_icon(k))

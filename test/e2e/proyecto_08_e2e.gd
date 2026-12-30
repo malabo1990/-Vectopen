@@ -146,7 +146,7 @@ func _run() -> void:
 		check("PNG: el eje Y termina en punta", tip)
 	var pdf := ProjectSettings.globalize_path(OUT.path_join("infografia.pdf"))
 	ok = await api.export(pdf, ab)
-	var pt := FileAccess.get_file_as_bytes(pdf).get_string_from_ascii() if ok else ""
+	var pt: String = load("res://test/e2e/lib/campaign_kit.gd").pdf_text(pdf) if ok else ""
 	check("PDF: la rejilla sale discontinua", pt.count("] 0 d") + pt.count("] 0.0 d") >= 4 or pt.count(" d ") >= 4)
 	# Las puntas de flecha también en SVG/PDF (triángulo relleno junto al final del eje).
 	var arrow_svg := false

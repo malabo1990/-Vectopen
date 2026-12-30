@@ -111,7 +111,8 @@ func _run() -> void:
 	sm = K.sm
 	ab = canvas.get_node("manager_script").get_active_artboard()
 	canvas.camera.zoom = Vector2.ONE
-	canvas.camera.position = ab.to_global(ab.artboard_size * 0.5)
+	# el dibujo, a la izquierda: el panel de la fusión tapaba su extremo B
+	canvas.camera.position = ab.to_global(ab.artboard_size * 0.5) + Vector2(200, 0)
 	canvas.switch_tool("move")
 	await K.frames(10)
 

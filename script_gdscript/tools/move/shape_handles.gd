@@ -375,7 +375,7 @@ func update(gm: Vector2) -> bool:
 				var tw := clampf(roundf(rad_to_deg(wrapf(loc.angle() - base_a, -PI, PI))), -180.0, 180.0)
 				if absf(tw - st.twist) >= 0.5:
 					st.twist = tw
-					_hud_text = "Interior: %d%% · Torsión: %d°" % [int(roundf(st.inner_radius_ratio * 100.0)), int(tw)]
+					_hud_text = TranslationServer.translate("Interior: %d%% · Torsión: %d°") % [int(roundf(st.inner_radius_ratio * 100.0)), int(tw)]
 					changed = true
 		elif drag == "bulge":
 			var step_a := TAU / float(maxi(3, st.points_count) * 2)

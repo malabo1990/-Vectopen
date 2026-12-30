@@ -1,8 +1,8 @@
 # PENDIENTE — Lo que queda por hacer
 
 **Proyecto:** Vectopen (Godot 4.7, GDScript)
-**Fecha:** 2026-12-24 · versión publicada: **0.3.2** · siguiente:
-**0.3.3** (borrador de notas en `docs/releases/0.3.3.md`; no se
+**Fecha:** 2026-12-30 · versión publicada: **0.3.3** · siguiente:
+**0.3.4** (cada arreglo nuevo se apunta en `docs/releases/0.3.4.md`; no se
 publica sin el visto bueno del usuario). Las secciones 1 y 2 son de noviembre
 y no se han repasado punto por punto.
 
@@ -14,6 +14,13 @@ Reglas: `CLAUDE.md` (no editar `.tscn` a mano…) y `docs/design/UI_DESIGN.md`
 (regla 5: **cero azul** en botones activos; lo activo como las pestañas de
 Capas: gris elevado y borde fino). Pruebas e2e en la Huion (`--screen 1`);
 suite unitaria y `test/run_debugger_check.sh` (0 avisos) antes de cada commit.
+
+**Android, encontrado al publicar la 0.3.3 (ya pasaba en la 0.3.2):** si el
+sistema recrea la ventana mientras Vectopen aún carga (primeros ~8 s; visto en
+el emulador recién encendido y con el equipo ocupado), Godot destruye el motor
+a medias y la app se cierra (`EGL_BAD_SURFACE` → `Destroying Godot Engine` →
+`SIGSEGV` en `GLThread`). Con el equipo libre abrió bien 5 de 5 veces. Ideas: declarar más
+`configChanges` en el manifiesto y acortar la carga inicial.
 
 ---
 

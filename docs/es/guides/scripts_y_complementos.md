@@ -76,6 +76,8 @@ func _enable() -> void:
 	var b := Button.new()
 	b.text = "Mi ajuste"
 	add_panel(b)                       # aparece en su ficha
+	# add_3d_creator("Robot", "Añade un robot", "", crear)   botón en Crear, del panel 3D
+	# add_3d_panel(tarjeta)            tarjeta en el panel 3D; con sync_model(m) -> bool
 
 func centrar() -> void:               # corre como UN paso de deshacer
 	for s in api.selection():

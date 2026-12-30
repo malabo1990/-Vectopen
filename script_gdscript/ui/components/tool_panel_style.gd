@@ -56,11 +56,21 @@ static func style_section_label(l: Label) -> void:
 		return
 	l.uppercase = false
 	var t := l.text.strip_edges()
-	if t.length() > 1 and t == t.to_upper():
+	if t.length() > 1 and t == t.to_upper() and not _keeps_caps(t):
 		l.text = t.substr(0, 1) + t.substr(1).to_lower()   # «ESTRUCTURA» → «Estructura»
 	if l.get_theme_font_size("font_size") != SECTION_FONT or not l.has_theme_font_size_override("font_size"):
 		l.add_theme_font_size_override("font_size", SECTION_FONT)
 	ProUIStyle.set_color(l, "font_color", ProUIStyle.col("PANEL_TEXT"))
+
+## «3D 人物», «CAD 约束»: en chino y japonés no hay mayúsculas, así que las siglas
+## que lleve son siglas (salía «3d 人物»).
+static func _keeps_caps(t: String) -> bool:
+	if t[0].is_valid_int():
+		return true
+	for i in t.length():
+		if t.unicode_at(i) >= 0x2E80:
+			return true
+	return false
 
 ## Texto secundario (estado, ayuda): color atenuado del tema, no «modulate».
 static func style_muted(l: Label) -> void:
@@ -92,6 +102,45 @@ static func style_card(pc: PanelContainer) -> void:
 	sb.content_margin_bottom = 4
 	pc.add_theme_stylebox_override("panel", sb)
 	ProUIStyle.mark_styled(pc, "card", "panel")
+
+## Medidas de los paneles COMPACTOS (Bézier, Pincel, Texto, Relleno inteligente).
+const PAD := 10          # margen del panel
+const SECTION_GAP := 2   # entre apartados (style_card ya pone 8 arriba y 4 abajo)
+const ROW_GAP := 4       # entre filas
+const ROW_H := 26        # botones y campos
+
+## Botón con el icono ARRIBA y el nombre debajo: en un tercio del panel caben
+## palabras que al lado del icono salían cortadas («Reorganiz…»).
+static func tile(b: Button) -> void:
+	b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b.expand_icon = false
+	b.custom_minimum_size = Vector2(0, 42)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.add_theme_constant_override("h_separation", 3)
+	b.clip_text = true
+	fit_text(b)
+	for st in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+		if b.has_theme_stylebox_override(st):
+			var sb := b.get_theme_stylebox(st)
+			sb.content_margin_left = 2
+			sb.content_margin_right = 2
+			sb.content_margin_top = 5
+			sb.content_margin_bottom = 3
+
+## Texto de ayuda de varias líneas, con las líneas juntas (la letra de Modern
+## las separaba casi el doble).
+static func hint(l: Label) -> void:
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.add_theme_font_size_override("font_size", 10)
+	l.add_theme_constant_override("line_spacing", 0)
+
+## Un panel flotante que ha perdido filas encoge con ellas (se quedaba con el
+## alto de antes y un hueco vacío abajo).
+static func shrink(panel: Control) -> void:
+	if is_instance_valid(panel) and panel.is_inside_tree() and not (panel.get_parent() is Container):
+		panel.set_deferred("size", Vector2(panel.size.x, 0))
 
 ## Mismos controles en todos los paneles: interruptores (CheckButton) de la
 ## app, casillas y desplegables con el estilo de Capas.
@@ -140,8 +189,9 @@ static func _switch_tex(on: bool, out: Vector2i = Vector2i(30, 18)) -> Texture2D
 	return tex
 
 static func style_switch(cb: CheckButton) -> void:
-	cb.add_theme_icon_override("checked", _switch_tex(true))
-	cb.add_theme_icon_override("unchecked", _switch_tex(false))
+	for suf in ["", "_mirrored"]:   # «_mirrored» = árabe: sin él salía el icono de Godot
+		cb.add_theme_icon_override("checked" + suf, _switch_tex(true))
+		cb.add_theme_icon_override("unchecked" + suf, _switch_tex(false))
 	cb.focus_mode = Control.FOCUS_NONE
 	for st in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
 		cb.add_theme_stylebox_override(st, StyleBoxEmpty.new())
@@ -170,6 +220,13 @@ static func _follow_icon_scale(panel: Control) -> void:
 		if pn and pn.is_inside_tree():
 			pn.call_deferred("_apply_theme"))
 
+## Botón que se recorta («Supprimer la co…») en vez de ensanchar el panel: en el
+## inspector de Modern (280 px) los idiomas de palabras largas se salían.
+static func fit_text(b: Button) -> void:
+	b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	if b.tooltip_text == "":
+		b.tooltip_text = b.text
+
 ## Devuelve false si ya estaba así y no hubo que tocar nada.
 static func style_action(b: Button, icon_path: String = "") -> bool:
 	if not is_instance_valid(b):
@@ -196,6 +253,21 @@ static func style_action(b: Button, icon_path: String = "") -> bool:
 	b.add_theme_color_override("font_disabled_color", ProUIStyle.col("TEXT_DISABLED"))
 	ProUIStyle.mark_styled(b, kind)
 	return true
+
+## Botón que se queda pulsado (herramienta o pestaña): como los de acción,
+## activo en gris elevado, y con los márgenes justos (en el lateral estrecho
+## «Recortar» o «Simplificar» no cabían en varios idiomas).
+static func style_tool(b: Button) -> void:
+	if ProUIStyle.is_styled(b, "tool"):
+		return
+	for st in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+		var bg: String = {"normal": "BUTTON_BG", "disabled": "BUTTON_BG", "hover": "BUTTON_HOVER"}.get(st, "SURFACE_RAISED")
+		b.add_theme_stylebox_override(st, ProUIStyle.flat(ProUIStyle.col(bg), 6,
+			ProUIStyle.col("BORDER" if st in ["normal", "disabled"] else "BORDER_STRONG"), 3, 4))
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	for k in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
+		b.add_theme_color_override(k, ProUIStyle.col("BUTTON_TEXT"))
+	ProUIStyle.mark_styled(b, "tool")
 
 ## Interruptor (uno de un grupo): activo = gris elevado con borde fino, como Capas.
 static func style_toggle(b: Button, active: bool) -> void:

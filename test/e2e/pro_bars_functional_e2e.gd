@@ -161,12 +161,18 @@ func _run() -> void:
 			"in_studio=%s x=%s mid=%s" % [in_studio, poly.get_global_rect().position.x if poly else -1, vp_mid])
 		if poly:
 			var x_expanded := poly.get_global_rect().position.x
-			aum.set_left_dock_width(52.0)
-			await K.frames(6)
+			# con el botón de verdad: solo cambiar el ancho deja el contenido de Capas a la vista
+			var btn_capas := root.find_children("*", "BaseButton", true, false).filter(func(b) -> bool:
+				return (b as Control).tooltip_text == "Mostrar / ocultar el panel Capas · Páginas · Recursos" and "target_node" in b)
+			if not btn_capas.is_empty():
+				(btn_capas[0] as BaseButton).pressed.emit()
+			await K.frames(12)
 			var x_collapsed := poly.get_global_rect().position.x
 			K.check("Pro: al ocultar Capas el panel de herramienta se mueve a la izquierda", x_collapsed < x_expanded - 100.0, "%s -> %s" % [x_expanded, x_collapsed])
-			aum.set_left_dock_width(-1.0)
-			await K.frames(6)
+			if not btn_capas.is_empty():
+				(btn_capas[0] as BaseButton).pressed.emit()
+			await K.frames(12)
+			K.check("Pro: al volver a mostrar Capas, el panel vuelve a su sitio", absf(poly.get_global_rect().position.x - x_expanded) < 4.0, "%s" % poly.get_global_rect().position.x)
 			poly.visible = false
 
 	# 9. Vista previa en Pro aparece debajo de la regla horizontal (sin ser tapada)

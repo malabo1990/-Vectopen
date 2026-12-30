@@ -26,6 +26,7 @@ func frames(n: int = 2) -> void:
 		await process_frame
 
 func shot(name: String, panel: Control) -> void:
+	root.get_node("PerformanceManager").set_idle_render(false)   # en reposo no llega ningún dibujo
 	await RenderingServer.frame_post_draw
 	var img := root.get_texture().get_image()
 	var r := Rect2i(panel.get_global_rect().grow(12)).intersection(Rect2i(Vector2i.ZERO, img.get_size()))

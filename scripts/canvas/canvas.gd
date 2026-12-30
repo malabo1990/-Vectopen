@@ -130,6 +130,12 @@ func _ready() -> void:
 	if old_os:
 		old_os.queue_free()
 	add_child.call_deferred(load("res://script_gdscript/canvas/object_snapshots.gd").new())
+	# Relleno inteligente: las zonas siguen a la línea que se arrastra
+	var old_sf := get_node_or_null("SmartFillFollow")
+	if old_sf:
+		old_sf.queue_free()
+	add_child.call_deferred(load("res://script_gdscript/canvas/smart_fill_follow.gd").new())
+	add_child.call_deferred(load("res://script_gdscript/canvas/blend_follow.gd").new())
 	_drag_cursor = load("res://script_gdscript/tools/move/drag_cursor.gd").new()
 	_drag_cursor.canvas = self
 	get_tree().root.add_child.call_deferred(_drag_cursor)
@@ -317,6 +323,9 @@ func switch_tool(tool_type: String) -> void:
 		"mesh":
 			# Degradado de malla: puntos de color sobre la figura seleccionada
 			change_tool(_new_tool(load("res://script_gdscript/tools/MeshFillTool.gd")))
+		"smartfill":
+			# Relleno inteligente: pinta zonas cerradas por líneas
+			change_tool(_new_tool(load("res://script_gdscript/tools/smart_fill_tool.gd")))
 		"blend":
 			# Fusión (Blend): clic en A y en B
 			change_tool(_new_tool(load("res://script_gdscript/tools/BlendTool.gd")))
@@ -331,6 +340,9 @@ func switch_tool(tool_type: String) -> void:
 			pe.name = "PathEdit_" + pm
 			pe.canvas = self
 			change_tool(pe)
+		"trim":
+			# Recortar: quita tramos entre cruces de trazados
+			change_tool(_new_tool(load("res://script_gdscript/tools/trim_tool.gd")))
 		"shape_builder", "shapebuilder":
 			var sb_script = preload("res://script_gdscript/tools/ShapeBuilderTool.gd")
 			if sb_script: change_tool(_new_tool(sb_script))
@@ -393,7 +405,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.tilt != Vector2.ZERO and current_tool:
 			current_tool.set_meta("pen_tilt", event.tilt)
 
-		if event.pen_inverted:
+		# A medio trazo NO se cambia de lápiz a goma: el lápiz no se da la vuelta
+		# sin levantarse, y un movimiento suelto marcado como «invertido» (sin
+		# presión) borraba la línea que se estaba dibujando.
+		if current_tool and "is_drawing" in current_tool and current_tool.is_drawing:
+			pass
+		elif event.pen_inverted:
 			if not _eraser_active:
 				_eraser_active = true
 				_tool_before_eraser = current_tool

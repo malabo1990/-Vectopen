@@ -154,6 +154,9 @@ var _line_click_ratio: float = 0.5
 const GRAD_HIT_PX: float = 18.0
 
 func _ready() -> void:
+	# texto de las etiquetas a píxel exacto: con el filtro suave se perdía la fila
+	# de arriba de los números («800 × 300» con dos objetos)
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	# Las luces 2D del documento no deben teñir la caja ni sus tiradores
 	# (antes, con una luz cerca, el azul se veía cian).
 	light_mask = 0
@@ -413,12 +416,15 @@ func _draw_dimension_pill(inv: float) -> void:
 	var below: float = _AXIS_LEN_PX + _PILL_GAP_PX   # clear of the green Y arrow
 	draw_set_transform(Vector2(size.x * 0.5, size.y), -rotation, Vector2(sx, sy))
 	var r := Rect2(Vector2(-pill_size.x * 0.5, below), pill_size)
+	# a píxel entero de pantalla: el texto sale nítido
+	var at := get_global_transform_with_canvas() * Vector2(size.x * 0.5, size.y) + r.position
+	r.position += at.round() - at
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = _OUTLINE_COLOR
 	sb.set_corner_radius_all(4)
 	sb.anti_aliasing = true
 	draw_style_box(sb, r)
-	var baseline := r.position + Vector2(pad.x, pad.y + font.get_ascent(_PILL_FONT_PX))
+	var baseline := r.position + Vector2(pad.x, roundf(pad.y + font.get_ascent(_PILL_FONT_PX)))
 	draw_string(font, baseline, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, _PILL_FONT_PX, Color.WHITE)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
@@ -831,6 +837,8 @@ func set_target(new_target: Node2D) -> void:
 	target_node = new_target
 
 func _sincronizar_dimensiones_en_canvas() -> void:
+	if not is_inside_tree():   # al cerrar o cambiar de escena con un campo a medio escribir
+		return
 	# El bounding box solo tiene sentido dibujado dentro de un CanvasItem (canvas).
 	# Instancias filtradas / zombis (pool, restos de test) tienen un padre Node
 	# pelado → global_rotation/to_local revientan. Salimos antes.
@@ -881,7 +889,7 @@ func _sincronizar_dimensiones_en_canvas() -> void:
 			_show_position_fields_for(shape)
 		else:
 			_hide_position_fields()
-		if shape is VectorShape:
+		if shape is VectorShape or (shape is VectorPath and shape.closed):
 			_grad_target = shape
 		elif shape is Line2D:
 			_grad_target = BrushStrokeRender.attach(shape)
@@ -1033,6 +1041,11 @@ func _on_drag_panel_gui_input(event: InputEvent) -> void:
 	# Tiradores directos en lienzo de Fusión (Blend / 3D Falso).
 	if event is InputEventMouse and move_tool_reference.has_method("_blend_handle_input"):
 		if move_tool_reference._blend_handle_input(event, gm):
+			accept_event()
+			return
+	# Tiradores de «Repetir» (separación, radio, eje, zona).
+	if event is InputEventMouse and move_tool_reference.has_method("_repeat_handle_input"):
+		if move_tool_reference._repeat_handle_input(event, gm):
 			accept_event()
 			return
 	# Tiradores directos avanzados: Envolvente, Topología, Cotas CAD y Texto en Trazado (Path).
@@ -1456,7 +1469,7 @@ func _local_rect_cloned(node: Node2D) -> Rect2:
 	if node is Path2D:
 		var curve: Curve2D = (node as Path2D).curve
 		if curve == null or curve.get_baked_points().size() == 0: return Rect2(Vector2(-10, -10), Vector2(20, 20))
-		return preload("res://script_gdscript/utils/curve_bounds.gd").local_rect(curve).grow(_stroke_pad(node, false))
+		return preload("res://script_gdscript/utils/curve_bounds.gd").path_local_rect(node, curve).grow(_stroke_pad(node, false))
 	if node is Polygon2D:
 		var poly = node as Polygon2D
 		if poly.polygon.size() > 0:
@@ -1583,7 +1596,7 @@ func ensure_shape_gradient_fill() -> void:
 			queue_redraw()
 			_notify_gradient_changed()
 		return
-	if is_instance_valid(_grad_target) and _grad_target is VectorShape and not _grad_target.has_gradient_fill():
+	if is_instance_valid(_grad_target) and (_grad_target is VectorShape or _grad_target is VectorPath) and not _grad_target.has_gradient_fill():
 		var g := Gradient.new()
 		var base_col: Color = _grad_target.fill_color if _grad_target.fill_color.a > 0.0 else Color(0.2, 0.5, 0.9, 1.0)
 		g.set_color(0, base_col)

@@ -15,7 +15,11 @@ const CurveFit = preload("res://script_gdscript/shapes/curve_fit.gd")
 const BrushRender = preload("res://script_gdscript/shapes/brush_stroke_render.gd")
 const STYLE_KEYS := ["fill_color", "stroke_color", "stroke_width", "stroke_join", "stroke_style",
 	"stroke_dash_len", "stroke_dash_gap", "fill_gradient", "fill_gradient_type", "fill_gradient_angle",
-	"stroke_gradient", "stroke_align"]
+	"fill_gradient_p0", "fill_gradient_p1",
+	"stroke_gradient", "stroke_gradient_type", "stroke_gradient_angle", "stroke_align",
+	"stroke_cap_start", "stroke_cap_end", "stroke_miter_limit", "stroke_dash_offset", "stroke_dash_pattern",
+	"stroke_behind_fill", "fill_rule"]
+const STYLE_METAS := [&"fill_pattern", &"stroke_pattern", &"casts_shadow", &"filters"]
 
 ## ¿Se puede editar como trazado? (figuras, trazados Bézier y trazos de Pincel Line2D)
 static func editable(n: Node) -> bool:
@@ -86,7 +90,8 @@ static func make_piece(src: Node2D, piece_data: Variant, closed: bool) -> Node2D
 			var out_par: Vector2 = xf_to_parent.basis_xform(src_cv.get_point_out(i))
 			out_cv.add_point(p_par - c, in_par, out_par)
 		path.curve = out_cv
-		path.closed = closed and out_cv.point_count >= 3
+		# con dos nodos también se cierra si hay curva (una lente, un lazo)
+		path.closed = closed and (n >= 3 or n == 2 and (out_cv.get_point_out(0) != Vector2.ZERO or out_cv.get_point_out(1) != Vector2.ZERO))
 		path.position = c
 	else:
 		var global_pts := piece_data as PackedVector2Array
@@ -106,6 +111,12 @@ static func make_piece(src: Node2D, piece_data: Variant, closed: bool) -> Node2D
 	for k in STYLE_KEYS:
 		if k in src and k in path:
 			path.set(k, src.get(k))
+	path.modulate = src.modulate   # la opacidad del objeto
+	path.z_index = src.z_index
+	for m in STYLE_METAS:
+		if src.has_meta(m):
+			var v: Variant = src.get_meta(m)
+			path.set_meta(m, v.duplicate(true) if v is Dictionary or v is Array else v)
 	if not closed and "fill_color" in path:
 		path.fill_color = Color(0, 0, 0, 0)
 	var keep: Array = []
@@ -138,13 +149,18 @@ static func _make_brush_piece(src: Line2D, global_pts: PackedVector2Array, close
 	l.gradient = src.gradient
 	l.modulate = src.modulate
 	l.z_index = src.z_index
-	if src.width_curve != null:
-		l.width_curve = _slice_width_curve(src, global_pts)
 	for m in src.get_meta_list():
 		var ms := String(m)
 		if ms == "brush_nodes":
 			continue
 		l.set_meta(m, src.get_meta(m))
+	if src.width_curve != null:
+		l.width_curve = _slice_width_curve(src, global_pts)
+		if l.has_meta("stroke_profile"):   # se guarda en el archivo: el de su tramo
+			var prof := PackedVector2Array()
+			for i in l.width_curve.point_count:
+				prof.append(l.width_curve.get_point_position(i))
+			l.set_meta("stroke_profile", prof)
 	l.name = String(src.name)
 	BrushRender.attach(l)
 	return l

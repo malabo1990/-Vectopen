@@ -136,6 +136,10 @@ func _handle_key_shortcuts(keycode: int, shift_pressed: bool = false) -> bool:
 
 const TextGradient = preload("res://script_gdscript/text/text_gradient.gd")
 
+## Figura o trazado (o null: contenedor sin fondo) con relleno degradado.
+static func _with_gradient(n) -> bool:
+	return n != null and n.has_method("has_gradient_fill") and n.has_gradient_fill()
+
 func _toggle_gradient_mode() -> void:
 	is_gradient_mode = !is_gradient_mode
 	Input.set_default_cursor_shape(Input.CURSOR_CROSS if is_gradient_mode else Input.CURSOR_ARROW)
@@ -163,13 +167,13 @@ func _toggle_gradient_mode() -> void:
 			# ColorCore: antes se escribía aquí primero, el historial no veía
 			# ningún cambio y Ctrl+Z no lo quitaba (2026-12-23).
 			var is_lay: bool = is_instance_valid(s) and _LayoutStroke.is_layout(s)
-			if is_instance_valid(s) and (s is VectorShape or is_lay):
+			if is_instance_valid(s) and (s is VectorShape or is_lay or (s is VectorPath and s.closed)):
 				var own = _LayoutStroke.background(s) if is_lay else s
 				var ml_g := Engine.get_main_loop() as SceneTree
 				var cc_g := ml_g.root.get_node_or_null("ColorCore") if ml_g and ml_g.root else null
 				if cc_g == null:
 					continue
-				if own is VectorShape and own.has_gradient_fill():
+				if _with_gradient(own):
 					cc_g.set_paint(cc_g.make_linear(own.fill_gradient, own.fill_gradient_angle, own.get_gradient_p0_norm(), own.get_gradient_p1_norm()) \
 						if own.fill_gradient_type == 0 else InspectorCore._read(s, "fill_paint"), "fill")
 				else:
@@ -182,15 +186,15 @@ func _toggle_gradient_mode() -> void:
 					var p_new: Dictionary = cc_g.make_linear(g, 0.0, Vector2(0.1, 0.5), Vector2(0.9, 0.5))
 					cc_g.set_paint(p_new, "fill")
 					own = _LayoutStroke.background(s) if is_lay else s
-					if not (own is VectorShape and own.has_gradient_fill()):
+					if not (_with_gradient(own)):
 						InspectorCore._write(s, "fill_paint", p_new)   # herramienta sin la selección global
 						own = _LayoutStroke.background(s) if is_lay else s
 					_update_bounding_box()
 					if GlobalEvents.has_signal("object_style_changed"):
 						GlobalEvents.object_style_changed.emit()
-					if own is VectorShape and own.has_gradient_fill() and GlobalEvents.has_signal("gradient_changed"):
+					if _with_gradient(own) and GlobalEvents.has_signal("gradient_changed"):
 						GlobalEvents.gradient_changed.emit(own.fill_gradient)
-				if own is VectorShape and own.has_gradient_fill() and GlobalEvents.has_signal("gradient_stop_selected") and own.fill_gradient.get_point_count() > 0:
+				if _with_gradient(own) and GlobalEvents.has_signal("gradient_stop_selected") and own.fill_gradient.get_point_count() > 0:
 					GlobalEvents.gradient_stop_selected.emit(own.fill_gradient.get_color(0), 0)
 	if is_instance_valid(_bounding_box):
 		_bounding_box.is_gradient_tool_active = is_gradient_mode

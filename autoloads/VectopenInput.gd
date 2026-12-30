@@ -19,6 +19,7 @@ const DEFAULTS: Dictionary = {
 	"tool_artboard": [{"key": KEY_A}],
 	"tool_hand": [{"key": KEY_W}],
 	"tool_width": [{"key": KEY_W, "shift": true}],   # herramienta de ancho (como Illustrator)
+	"tool_smartfill": [{"key": KEY_K}],              # Relleno inteligente (el «cubo», como Illustrator)
 	# --- Canvas / Vista ---
 	"canvas_zoom_in": [{"key": KEY_EQUAL, "ctrl": true}],
 	"canvas_zoom_out": [{"key": KEY_MINUS, "ctrl": true}],
@@ -70,7 +71,7 @@ const SCHEMES := {
 		"tool_ellipse": [{"key": KEY_E}, {"key": KEY_F5}], "tool_star": [{"key": KEY_ASTERISK}],
 		"tool_bezier": [{"key": KEY_B}, {"key": KEY_F6}], "tool_brush": [{"key": KEY_C}],
 		"tool_text": [{"key": KEY_T}, {"key": KEY_F8}], "tool_paragraph": [], "tool_artboard": [{"key": KEY_P, "shift": true}],
-		"tool_hand": [], "canvas_zoom_in": [{"key": KEY_PLUS}, {"key": KEY_EQUAL}],
+		"tool_hand": [], "tool_smartfill": [{"key": KEY_U}], "canvas_zoom_in": [{"key": KEY_PLUS}, {"key": KEY_EQUAL}],
 		"canvas_zoom_out": [{"key": KEY_MINUS}], "canvas_reset_zoom": [{"key": KEY_1}],
 		"redo": [{"key": KEY_Z, "shift": true, "ctrl": true}, {"key": KEY_Y, "ctrl": true}],
 		"text_to_curves": [{"key": KEY_C, "shift": true, "ctrl": true}],
@@ -109,7 +110,7 @@ const TOOL_ACTIONS := {
 	"tool_select": "select", "tool_rectangle": "rectangle", "tool_ellipse": "ellipse",
 	"tool_star": "star", "tool_bezier": "bezier", "tool_brush": "brush", "tool_text": "text",
 	"tool_paragraph": "paragraph", "tool_artboard": "artboard", "tool_hand": "hand",
-	"tool_width": "width",
+	"tool_width": "width", "tool_smartfill": "smartfill",
 }
 
 ## Teclas de BORRAR en TODOS los contextos (lienzo, nodos, capas, páginas,

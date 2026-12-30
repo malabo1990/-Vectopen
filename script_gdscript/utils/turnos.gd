@@ -68,6 +68,8 @@ static func _wait(tree: SceneTree) -> void:
 ## Lo elegido y todo lo que lo contiene.
 static func _selected(tree: SceneTree) -> Dictionary:
 	var out := {}
+	if tree.root == null:   # cerrando la app
+		return out
 	var sm := tree.root.get_node_or_null("SelectionManager")
 	if sm:
 		for n in sm.get_selected():

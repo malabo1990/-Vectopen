@@ -276,6 +276,8 @@ func _rebuild_column_popup() -> void:
 	var shape_ok := not sel.is_empty() and sel.all(func(n) -> bool: return shape_fx_supported(n))
 	var any_open := sel.any(func(n) -> bool: return PathFx.is_open_stroke(n))
 	var ic_col: Color = ProUIStyle.col("ICON_PRIMARY")
+	# por qué está en gris (el mismo motivo que en el menú clásico)
+	var no_shape: String = "" if shape_ok else ui.t("Only for shapes, paths, brush strokes, texts and groups")
 
 	var hbox := HBoxContainer.new()
 	# columnas separadas por aire, sin líneas (diseño limpio, 2026-12-14)
@@ -288,7 +290,7 @@ func _rebuild_column_popup() -> void:
 		var idx := PathFx.ORDER.find(nm)
 		if idx >= 0:
 			var dis := not shape_ok
-			_add_col_btn(col1, ui.t(nm), FxIcons.icon(nm, ic_col, 15), SHAPE_ID0 + idx, dis, "")
+			_add_col_btn(col1, ui.t(nm), FxIcons.icon(nm, ic_col, 15), SHAPE_ID0 + idx, dis, no_shape)
 	var env_on := ContextMenuActions.is_enveloped_selected(self)
 	var ic_env: Texture2D = ProUIStyle.icon("res://icon/UI/menu/envelope_flag.svg", ic_col, 15) if ResourceLoader.exists("res://icon/UI/menu/envelope_flag.svg") else null
 	_add_col_btn(col1, tr("Quitar envolvente") if env_on else tr("Envolvente (Malla)"), ic_env, ENVELOPE_ID, not shape_ok, tr("Deforma cualquier forma o texto con una malla interactiva en lienzo"))
@@ -303,7 +305,8 @@ func _rebuild_column_popup() -> void:
 		if idx2 >= 0:
 			var closed_only: bool = nm2 in PathFx.CLOSED_ONLY
 			var dis2 := (not shape_ok) or (closed_only and any_open)
-			_add_col_btn(col2, ui.t(nm2), FxIcons.icon(nm2, ic_col, 15), SHAPE_ID0 + idx2, dis2, "")
+			var why2: String = ui.t("Only for closed shapes (it fills the inside)") if dis2 and shape_ok else no_shape
+			_add_col_btn(col2, ui.t(nm2), FxIcons.icon(nm2, ic_col, 15), SHAPE_ID0 + idx2, dis2, why2)
 
 	# Columna 3: Apariencia y Objetos (Sombras, 3D, Bisel, Fusiones)
 	var col3 := _make_fx_col(hbox, tr("APARIENCIA Y OBJETOS"))
@@ -343,6 +346,7 @@ func _add_col_btn(parent: Control, text: String, icon_tex: Texture2D, action_id:
 	b.text = text
 	b.icon = icon_tex
 	b.disabled = disabled
+	b.set_meta("fx_id", action_id)
 	if tip != "":
 		b.tooltip_text = tip
 	b.flat = true
@@ -697,6 +701,8 @@ func _rebuild_or_update_ui(fx_list: Array) -> void:
 				needs_rebuild = true
 				break
 
+	var core = _get_inspector_core()
+	var open_target: bool = core != null and (core.selection() as Array).any(func(n) -> bool: return PathFx.has_open_strokes(n))
 	if needs_rebuild:
 		_clear_effects_list()
 		for fx in fx_list:
@@ -721,6 +727,8 @@ func _rebuild_or_update_ui(fx_list: Array) -> void:
 				instance.expand_requested.connect(_on_expand_requested)
 			_effects_list.add_child(instance)
 			instance.set_params(fx)
+			if instance.has_method("set_open_target"):
+				instance.set_open_target(open_target)
 			_dress_icon(instance, type_name)
 			if header_add:
 				_compact_card.call_deferred(instance)
@@ -729,6 +737,8 @@ func _rebuild_or_update_ui(fx_list: Array) -> void:
 			var child = children[i]
 			if child is EffectFxBase:
 				child.set_params(fx_list[i])
+				if child.has_method("set_open_target"):
+					child.set_open_target(open_target)
 
 	_is_syncing = false
 

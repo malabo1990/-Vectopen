@@ -83,7 +83,7 @@ func _run() -> void:
 			if absf(c.r - 0.96) + absf(c.g - 0.96) + absf(c.b - 0.97) > 0.08:
 				fig += 1
 	K.check("se ve la figura (cuerpo entero en el recuadro)", fig > 400, str(fig))
-	K.check("por defecto, la figura HUMANA (modelo CC0 con esqueleto)", String(m.mannequin.get("style", "")) == "human" and not m._current_imported_scene.find_children("*", "Skeleton3D", true, false).is_empty())
+	K.check("por defecto, la PERSONA (person3d.gd, con esqueleto)", load("res://script_gdscript/shapes/person3d.gd").is_person(m.mannequin) and not m._current_imported_scene.find_children("*", "Skeleton3D", true, false).is_empty())
 	await K.shot("de_pie")
 	await press(panel, "Pose_walk")
 	K.check("pose «Caminar»", is_equal_approx(m.mannequin["pose"]["hip_l"][0], -25.0))
@@ -121,7 +121,7 @@ func _run() -> void:
 	await K.shot("articulado")
 	await create_timer(1.0).timeout
 	await K.shot("articulado_1s")
-	await press(panel, "Style_human")
+	await press(panel, "Style_figure")
 	# rendimiento: girar una articulación
 	root.get_node("PerformanceManager").set_idle_render(false)
 	Engine.max_fps = 0

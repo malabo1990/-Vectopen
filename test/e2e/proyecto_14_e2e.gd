@@ -148,7 +148,7 @@ func _run() -> void:
 		var svg := FileAccess.get_file_as_string(ex["svg"])
 		K.check("SVG con recortes (clipPath ≥ 3)", svg.count("<clipPath") >= 3, str(svg.count("<clipPath")))
 	if ex.has("pdf"):
-		var pdf := FileAccess.get_file_as_bytes(ex["pdf"]).get_string_from_ascii()
+		var pdf: String = load("res://test/e2e/lib/campaign_kit.gd").pdf_text(ex["pdf"])
 		K.check("PDF con trazados de recorte (W n)", pdf.contains(" W n") or pdf.contains("W\nn") or pdf.contains(" W*"), "")
 	var abs: Array = await K.save_reload("retrato")
 	for a in abs:

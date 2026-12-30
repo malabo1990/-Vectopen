@@ -619,17 +619,21 @@ func _draw_corner_guides(w: float, h: float, inv: float) -> void:
 	draw_line(Vector2(w + go, h),    Vector2(w + go + gl, h),  COLOR_GUIDE_LINES, lw)
 	draw_line(Vector2(w, h + go),    Vector2(w, h + go + gl),  COLOR_GUIDE_LINES, lw)
 
+## Se dibuja en píxeles de pantalla (escala `inv`): con la letra agrandada y
+## luego encogida por el zoom, las cifras salían aplastadas.
 func _draw_dimension_pill(w: float, h: float, inv: float) -> void:
 	var font      := ThemeDB.fallback_font
-	var font_size := int(round(11.0 * inv))
+	var font_size := 11
 	var label     := "%d × %d" % [w, h]
-	var text_size := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
-	var padding   := Vector2(10, 4) * inv
-	var pill_size := text_size + padding * 2
-	var pill_pos  := Vector2((w - pill_size.x) / 2.0, h + 14.0 * inv)
+	var text_size := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).ceil()
+	var padding   := Vector2(10, 4)
+	var pill_size := text_size + padding * 2.0
+	draw_set_transform(Vector2(w / 2.0, h + 14.0 * inv), 0.0, Vector2(inv, inv))
+	var pill_pos  := Vector2(-roundf(pill_size.x / 2.0), 0.0)
 	draw_rect(Rect2(pill_pos, pill_size), COLOR_PILL_BG, true)
-	draw_string(font, pill_pos + padding + Vector2(0, font.get_ascent(font_size) - 1),
-		label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(0.88, 0.89, 0.91))
+	draw_string(font, pill_pos + padding + Vector2(0, roundf(font.get_ascent(font_size))),
+		label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(0.95, 0.95, 0.97))
+	draw_set_transform(Vector2.ZERO)
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Exportación (llamado por ImportExportManager — antes NO EXISTÍA, causaba
@@ -658,8 +662,13 @@ static func _vexp():   # exportador bajo demanda (no se compila al arrancar)
 ## (coordenadas del artboard) — exportar un elemento suelto.
 func render_to_image(img_scale: float = 1.0, transparent: bool = false, only: Array = [], crop: Rect2 = Rect2()) -> Image:
 	var area := crop if crop.has_area() else Rect2(Vector2.ZERO, artboard_size)
+	var ER = load("res://script_gdscript/system/export_raster.gd")
 	var sub_viewport := SubViewport.new()
-	sub_viewport.size = Vector2i((area.size * img_scale).round()).max(Vector2i.ONE)
+	var out_size := Vector2i((area.size * img_scale).round()).max(Vector2i.ONE)
+	var ss: int = ER.oversample(out_size)
+	img_scale *= ss
+	sub_viewport.size = out_size * ss
+	ER.smooth(sub_viewport)
 	sub_viewport.transparent_bg = transparent
 	sub_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 
@@ -677,7 +686,6 @@ func render_to_image(img_scale: float = 1.0, transparent: bool = false, only: Ar
 		artboard_copy.add_child(bg)
 	var Ser = load("res://scripts/canvas/canvas_serializer.gd")
 	var elements: Array = []
-	var ER = load("res://script_gdscript/system/export_raster.gd")
 	if not only.is_empty():
 		for n in only:   # también objetos dentro de grupos (antes salían vacíos)
 			if is_instance_valid(n) and is_ancestor_of(n):
@@ -711,13 +719,15 @@ func render_to_image(img_scale: float = 1.0, transparent: bool = false, only: Ar
 
 		if transparent and DisplayServer.get_name() != "headless":
 			# color sin multiplicar por el alfa (si no, bordes y sombras oscuros)
-			var straight: Array = await ER.straight_images(sub_viewport, [sub_viewport], get_tree())
+			var straight: Array = await ER.straight_images(sub_viewport, [sub_viewport], get_tree(), ss)
 			if is_instance_valid(sub_viewport):
 				sub_viewport.queue_free()
 			return straight[0] if not straight.is_empty() and straight[0] else Image.new()
 
 	var image: Image = sub_viewport.get_texture().get_image()
 	sub_viewport.queue_free()
+	if ss > 1 and image and not image.is_empty():
+		image.shrink_x2()
 	return image
 
 func export_to_png(path: String, png_scale: float = 1.0, transparent: bool = false) -> Error:
@@ -1066,12 +1076,12 @@ func _on_artboard_renamed() -> void:
 	if label:
 		label.text = String(name)
 
-## Título legible sobre el fondo del lienzo: gris oscuro en tema claro
-## (antes blanco sobre #f7f7f7 = invisible), claro en el oscuro.
+## Título legible sobre el fondo REAL del lienzo (no el del tema: con tema claro
+## el lienzo sigue siendo gris oscuro y el nombre no se leía). El color del
+## lienzo se puede cambiar en la tarjeta rápida: vuelve a llamar por el grupo.
 func _tint_title(label: Label) -> void:
-	var tm := get_node_or_null("/root/ThemeManager")
-	var dark: bool = tm != null and tm.has_method("is_dark") and tm.is_dark()
-	label.add_theme_color_override("font_color", Color(0.9, 0.9, 0.92) if dark else Color(0.28, 0.29, 0.33))
+	var dark := RenderingServer.get_default_clear_color().get_luminance() < 0.5
+	label.add_theme_color_override("font_color", Color(0.94, 0.94, 0.96) if dark else Color(0.16, 0.17, 0.2))
 
 func _on_theme_title(_m: String = "") -> void:
 	var label := get_node_or_null("ArtboardTitle") as Label
@@ -1090,6 +1100,7 @@ func _verificar_y_crear_titulo() -> void:
 		label.set_script(_get_title_script())
 
 	# El nombre REAL de la mesa (antes siempre «Artboard»), y al renombrarla.
+	add_to_group(&"canvas_color_changed")
 	label.text = String(name)
 	if not renamed.is_connected(_on_artboard_renamed):
 		renamed.connect(_on_artboard_renamed)

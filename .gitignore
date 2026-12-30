@@ -60,3 +60,6 @@ rust/*/target/
 
 # Paquetes de versión (tools/package_release.sh)
 dist/
+
+# Python
+__pycache__/

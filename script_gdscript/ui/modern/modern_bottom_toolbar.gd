@@ -22,7 +22,7 @@ var _text_popup: PopupMenu = null
 ## Herramientas de dibujo que cuelgan del botón "shapes".
 const SHAPE_TOOLS := ["pentagon", "triangle", "star", "star4", "star5", "rectangle", "ellipse", "waterdrop"]
 ## Panel de opciones que cada botón muestra en el lateral ("" = ninguno).
-const TOOL_PANEL := {"shapes": "polygon", "bezier": "bezier", "nodeselection": "bezier", "brush": "brush", "light": "light", "blend": "blend", "mesh": "mesh", "cad": "cad", "artboard": "artboard",
+const TOOL_PANEL := {"shapes": "polygon", "bezier": "bezier", "nodeselection": "bezier", "brush": "brush", "light": "light", "blend": "blend", "mesh": "mesh", "smartfill": "smartfill", "cad": "cad", "artboard": "artboard",
 	"text": "text", "paragraph": "text"}
 
 static func _button_of(tool_id: String) -> String:
@@ -107,6 +107,7 @@ func _build_ui() -> void:
 		# ancho variable en cualquier punto del trazo (trazados, figuras, pinceles)
 		{"name": "width", "label": "⟷", "tooltip": "Ancho del trazo (Mayús+W)", "icon": "res://icon/UI/stroke-width-tool.svg"},
 		{"name": "light", "label": "☀", "tooltip": "Luz (iluminación 2D)", "icon": "res://icon/UI/light-sun.svg"},
+		{"name": "smartfill", "label": "◪", "tooltip": "Relleno inteligente (K)", "icon": "res://icon/UI/fill-color.svg"},
 		{"name": "mesh", "label": "▦", "tooltip": "Degradado de malla", "icon": "res://icon/UI/mesh-gradient.svg"},
 		{"name": "fx", "label": "✦", "tooltip": "Efectos en el lienzo (sombra, brillo, contorno, desenfoque)", "icon": "res://icon/UI/fx-director.svg"},
 		# Fusión → panel Efectos (con 2+ objetos); Cuchillo y Tijeras → panel

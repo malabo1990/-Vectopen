@@ -19,10 +19,11 @@ const _StrokeGeom = preload("res://script_gdscript/shapes/stroke_geom.gd")
 const _FlatFill = preload("res://script_gdscript/shapes/flat_fill.gd")
 const _EnvWarp = preload("res://script_gdscript/shapes/envelope_warp.gd")
 const _TopoDef = preload("res://script_gdscript/shapes/topology_deform.gd")
+const PathOffset = preload("res://script_gdscript/shapes/paths/path_offset.gd")
 
 ## tipo (nombre guardado) → valores por defecto
 const KINDS := {
-	"Offset Path": {"distance": 10.0, "join": 1, "miter": 4.0},
+	"Offset Path": {"distance": 10.0, "join": 1, "miter": 4.0, "side": 0, "cap": 0},
 	"Round Corners": {"radius": 20.0},
 	"Mirror": {"axis": 0, "gap": 10.0, "keep": true},
 	"Radial Repeat": {"copies": 6, "radius": 60.0, "angle": 0.0, "rotate": true},
@@ -49,7 +50,8 @@ const ORDER := ["Offset Path", "Round Corners", "Mirror", "Radial Repeat", "Grid
 ## Filas de la tarjeta (mismo formato que fx_code_card.SPECS)
 const SPECS := {
 	"Offset Path": [["distance", "Distance", -500, 500, 0.5, "px"],
-		["join", "Join", "option", ["Miter", "Round", "Bevel"]], ["miter", "Miter limit", 1, 20, 0.5, ""]],
+		["join", "Join", "option", ["Miter", "Round", "Bevel"]], ["miter", "Miter limit", 1, 20, 0.5, ""],
+		["side", "Side", "option", ["Both sides", "Left", "Right"]], ["cap", "Ends", "option", ["Round ends", "Flat ends", "Square ends"]]],
 	"Round Corners": [["radius", "Radius", 0, 1000, 0.5, "px"]],
 	"Mirror": [["axis", "Axis", "option", ["Vertical", "Horizontal", "Both"]],
 		["gap", "Gap", -1000, 1000, 1, "px"], ["keep", "Keep original", "bool"]],
@@ -79,11 +81,18 @@ const SPECS := {
 ## Efectos que solo tienen sentido en contornos CERRADOS (rellenan el interior).
 const CLOSED_ONLY := ["Hatch"]
 
+## Parámetros que solo cuentan en líneas abiertas.
+const OPEN_ONLY_KEYS := {"Offset Path": ["side", "cap"]}
+
 ## ¿Es un trazo ABIERTO? (pincel o trazado sin cerrar)
 static func is_open_stroke(n: Node) -> bool:
 	if n is Line2D:
 		return true
 	return n is Path2D and "closed" in n and not bool(n.get("closed"))
+
+## Él, o alguno de los de dentro si es un grupo.
+static func has_open_strokes(n: Node) -> bool:
+	return is_open_stroke(n) or is_group(n) and n.get_children().any(has_open_strokes)
 
 static func is_shape_fx(t: String) -> bool:
 	return KINDS.has(t)
@@ -113,6 +122,7 @@ static func apply(rings: Array, closed: bool, fx_list: Array) -> Array:
 	for r in rings:
 		if r is PackedVector2Array and r.size() >= 2:
 			cur.append(r)
+	_copies = cur.size() < 2 or _nonzero   # un solo contorno: lo que salga encima son copias
 	var ref0 := _ref
 	var refs: Array = _ref_chain(fx_list, _ref) if _ref.has_area() else []
 	for i in fx_list.size():
@@ -155,7 +165,7 @@ static func _apply_one(rings: Array, closed: bool, fx: Dictionary) -> Array:
 	var c := _ref_bounds(rings).get_center()
 	match t:
 		"Offset Path":
-			return _offset(rings, closed, _num(fx, "distance", t), int(_num(fx, "join", t)), _num(fx, "miter", t))
+			return _offset(rings, closed, fx)
 		"Round Corners":
 			var r := _num(fx, "radius", t)
 			if r <= 0.0:
@@ -326,28 +336,30 @@ static func _densify(ring: PackedVector2Array, closed: bool, max_len: float) -> 
 		out.append(ring[n - 1])
 	return out
 
-static func _offset(rings: Array, closed: bool, d: float, join: int, _miter: float) -> Array:
+static func _offset(rings: Array, closed: bool, fx: Dictionary) -> Array:
+	var t := "Offset Path"
+	var d := _num(fx, "distance", t)
 	if is_zero_approx(d):
 		return rings
-	var jt: int = [Geometry2D.JOIN_MITER, Geometry2D.JOIN_ROUND, Geometry2D.JOIN_SQUARE][clampi(join, 0, 2)]
+	var join := clampi(int(_num(fx, "join", t)), 0, 2)
+	var miter := _num(fx, "miter", t)
+	if closed:
+		var got := PathOffset.region(rings, d, join, miter, _copies)
+		_copies = false
+		return got
+	var side := int(_num(fx, "side", t))
 	var out: Array = []
 	for ring in rings:
-		if closed and ring.size() >= 3:
-			# Godot: polígonos en sentido horario se tratan como huecos → normalizar
-			var src: PackedVector2Array = ring
-			if Geometry2D.is_polygon_clockwise(src):
-				src = src.duplicate()
-				src.reverse()
-			for p in Geometry2D.offset_polygon(src, d, jt):
-				if not Geometry2D.is_polygon_clockwise(p):
-					out.append(p)
-		else:
-			# abierto: el contorno del trazo a ±d (como «Desplazar trazado» de
-			# Illustrator sobre una línea): una figura cerrada
-			for p in Geometry2D.offset_polyline(ring, absf(d), jt, Geometry2D.END_ROUND):
-				if not Geometry2D.is_polygon_clockwise(p):
-					out.append(p)
-	return _union(out)
+		out.append_array(PathOffset.ribbon(ring, d, join, miter, int(_num(fx, "cap", t))) if side == 0
+			else PathOffset.parallel(ring, d * (1.0 if side == 2 else -1.0), join, miter))
+	if side == 0 and rings.size() > 1 and out.size() <= PathOffset.MANY:
+		var ps := PathOffset.PolySet
+		out = ps.rings(ps.union(ps.from_rings(out)))
+	return out
+
+## Mientras se aplica: ¿los contornos son copias (y no huecos unos de otros)?
+static var _copies := false
+static var _nonzero := false
 
 ## Une las piezas que se solapan (desplazar copias pegadas da una sola figura,
 ## como en Illustrator). Con muchas piezas se deja tal cual (coste).
@@ -759,9 +771,11 @@ static func rings_of(node: Node, base: Array, closed: bool, slot: String = "d") 
 		node.set_meta(mk, key)
 		node.set_meta("_pfx_rings_" + slot, shared)
 		return shared
+	_nonzero = "fill_rule" in node and int(node.get("fill_rule")) == 1
 	var rings := apply(base, closed, fxs) if not fxs.is_empty() else base
 	if not chain.is_empty():
 		rings = apply_chain(node, rings, closed or _own_offset(fxs), chain)
+	_nonzero = false
 	if has_env:
 		var eb := _bounds(rings)
 		var env_grid: Dictionary = node.get_meta(_EnvWarp.META)
@@ -811,14 +825,48 @@ static func local_bounds(node: Node) -> Rect2:
 
 ## ¿`lp` (local) cae dentro de la forma efectiva (o cerca de su borde)?
 static func hit(node: Node, lp: Vector2, tol: float) -> bool:
-	for ring in effective_geometry(node):
-		if ring.size() >= 3 and Geometry2D.is_point_in_polygon(lp, ring):
+	var geo := effective_geometry(node)
+	for group in _groups(node, geo):
+		if group[0].size() >= 3 and Geometry2D.is_point_in_polygon(lp, group[0]) \
+				and not group.slice(1).any(func(h: PackedVector2Array) -> bool: return Geometry2D.is_point_in_polygon(lp, h)):
 			return true
+	for ring in geo:
 		var n: int = ring.size()
 		for i in n - 1:
 			if Geometry2D.get_closest_point_to_segment(lp, ring[i], ring[i + 1]).distance_to(lp) <= tol:
 				return true
 	return false
+
+## ¿Los contornos de dentro son HUECOS? En los trazados compuestos par-impar y
+## tras «Desplazar» (que ya devuelve la figura limpia, con sus huecos).
+static func even_odd(node: Node) -> bool:
+	if "subpaths" in node and not (node.get("subpaths") as Array).is_empty() and int(node.get("fill_rule")) == 0:
+		return true
+	if _has_offset(active(node.get("effects") if "effects" in node else [])):
+		return true
+	return group_chain(node).any(func(e: Array) -> bool: return _has_offset(e[1]))
+
+## Contornos → [[contorno, hueco…]…], guardado mientras sean los mismos.
+static func _groups(node: Node, rings: Array) -> Array:
+	if rings.size() < 2 or rings.size() > 400 or not even_odd(node):
+		return rings.map(func(r: PackedVector2Array) -> Array: return [r])
+	var had = node.get_meta("_pfx_nest") if node.has_meta("_pfx_nest") else null
+	if had is Array and is_same(had[0], rings):
+		return had[1]
+	var out := PathOffset.nest(rings)
+	node.set_meta("_pfx_nest", [rings, out, []])
+	return out
+
+## Polígonos simples que rellenan la figura, sin tapar los huecos.
+static func _fill_polys(node: Node, rings: Array) -> Array:
+	var groups := _groups(node, rings)
+	if not groups.any(func(g: Array) -> bool: return g.size() > 1):
+		return rings
+	var kept: Array = node.get_meta("_pfx_nest")
+	if kept[2].is_empty():
+		for g in groups:
+			kept[2].append_array(_StrokeGeom.evenodd_fill(g) if g.size() > 1 else g)
+	return kept[2]
 
 ## Dibuja `node` con sus efectos de forma: relleno, borde y efectos de
 ## apariencia sobre la forma resultante. false si no tiene efectos de forma.
@@ -852,10 +900,13 @@ static func draw_node(node: CanvasItem, base: Array, closed: bool) -> bool:
 			stroke_rings = apply(base, closed, pre_fx) if not pre_fx.is_empty() else base
 			node.set_meta("_pfx_pre_k", pk)
 			node.set_meta("_pfx_pre", stroke_rings)
-	for r in rings:
-		if out_closed and r.size() >= 3:
+	for r in _fill_polys(node, rings) if out_closed else []:
+		if r.size() >= 3:
 			if node.has_method("draw_fill") and node.has_method("has_gradient_fill"):
 				node.draw_fill(r)
+			elif node.has_method("has_gradient_fill") and node.has_gradient_fill():   # trazado Bézier
+				for poly in _FlatFill.triangulable_polys(r):
+					node.draw_colored_polygon(poly, Color.WHITE, node._gradient_uvs(poly), node._ensure_grad_tex())
 			elif fill_col.a > 0.0:
 				for poly in _FlatFill.triangulable_polys(r):
 					_FlatFill.draw(node, poly, fill_col)
@@ -913,11 +964,13 @@ static func _offset_closes(node: Node) -> bool:
 			return true
 	return false
 
+## ¿Convierte una línea abierta en figura cerrada? (a los dos lados, sí; una
+## paralela a un lado sigue siendo una línea)
 static func _own_offset(fxs: Array) -> bool:
-	for fx in fxs:
-		if String(fx.get("type", "")) == "Offset Path":
-			return true
-	return false
+	return fxs.any(func(fx) -> bool: return String(fx.get("type", "")) == "Offset Path" and int(fx.get("side", 0)) == 0)
+
+static func _has_offset(fxs: Array) -> bool:
+	return fxs.any(func(fx) -> bool: return String(fx.get("type", "")) == "Offset Path")
 
 # ── GRUPOS ───────────────────────────────────────────────────────────────────
 # Un grupo con efectos de forma (meta "effects" del grupo) los aplica a TODO

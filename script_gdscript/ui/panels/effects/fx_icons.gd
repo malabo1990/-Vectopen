@@ -31,6 +31,7 @@ const SVG := {
 	# ── Herramientas de edición de trazados ──
 	"tool_knife": '<path d="M14.5 5.2L18.8 9.5L11.2 17.1C9.4 18.9 6.2 19.4 3.5 19.5L14.5 5.2Z"/><path d="M14.5 5.2L17.2 2.5a1.5 1.5 0 0 1 2.1 0l2.2 2.2a1.5 1.5 0 0 1 0 2.1L18.8 9.5"/><path d="M10.5 20.8h10.5" stroke-dasharray="2.4 2.2"/>',
 	"tool_scissors": '<circle cx="6.2" cy="7.2" r="2.7"/><circle cx="6.2" cy="16.8" r="2.7"/><path d="M8.5 8.8L20 16.5M8.5 15.2L20 7.5"/><circle cx="12.4" cy="12" r="0.9" fill="#FFFFFF" stroke="none"/>',
+	"tool_trim": '<path d="M12.5 3.5v17M3.5 12h9"/><path d="M15.5 12h5.5" stroke-dasharray="2.2 2.2"/><circle cx="12.5" cy="12" r="1.7" fill="#FFFFFF" stroke="none"/>',
 	"tool_eraser": '<path d="M15 4l5 5-9.5 9.5H6L3.5 16z"/><path d="M10 9l5 5M6 18.5h14"/>',
 	"tool_table": '<rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><path d="M3.5 9.5h17M3.5 14.5h17M9.5 9.5v10M15 9.5v10"/>',
 	"tool_blend": '<circle cx="6" cy="12" r="3"/><circle cx="18" cy="12" r="3"/><circle cx="10" cy="12" r="2.6" stroke-opacity="0.65"/><circle cx="14" cy="12" r="2.6" stroke-opacity="0.45"/>',

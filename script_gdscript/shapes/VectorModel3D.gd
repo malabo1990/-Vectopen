@@ -447,7 +447,7 @@ func set_joint(j: String, rot: Vector3) -> void:
 	pose[j] = [rot.x, rot.y, rot.z]
 	mannequin["pose"] = pose
 	var holder := _current_imported_scene as Node3D
-	if String(mannequin.get("style", "wood")) == "human" and holder:
+	if String(mannequin.get("style", "wood")) != "wood" and holder:
 		# figura humana: se recalcula la pose del esqueleto (sin rehacerla)
 		var sks := holder.find_children("*", "Skeleton3D", true, false)
 		if not sks.is_empty():
@@ -465,7 +465,7 @@ func _rebuild_mannequin() -> void:
 	if not is_mannequin() or not is_instance_valid(_model_container):
 		return
 	var M = load("res://script_gdscript/shapes/mannequin3d.gd")
-	var human: bool = String(mannequin.get("style", "wood")) == "human"
+	var human: bool = M.has_bones(mannequin)
 	var fig: Node3D = M.build_human(mannequin, M.material(mannequin_color)) if human else null
 	if fig == null:
 		human = false
@@ -621,7 +621,7 @@ func _apply_ground() -> void:
 			depth_w = maxf(depth_w, maxf(bb.size.x, maxf(bb.size.y, bb.size.z)))
 	_ground_gap = maxf(depth_w * _model_base_scale * 0.5, 0.3) + 0.05
 	_place_ground()
-	_light.shadow_enabled = true   # (la suavidad la pone «Suavidad sombra»)
+	_light.shadow_enabled = not _one_pass_light()   # (la suavidad la pone «Suavidad sombra»)
 
 var _ground_gap := 0.4
 
@@ -971,19 +971,33 @@ func _settle_initial_display() -> void:
 ## vez (solo afecta a los visores 3D; el 2D no usa estas sombras).
 static var _soft_shadows_set := false
 
+## OpenGL (equipos sin Vulkan, Android) pinta la luz CON sombra en otra pasada
+## y suma las dos ya convertidas a color de pantalla: todo salía casi blanco.
+## Sin sombra propia va en una sola pasada, y se ve igual que con Vulkan.
+static func _one_pass_light() -> bool:
+	return RenderingServer.get_current_rendering_method() == "gl_compatibility"
+
+static func _light_mode() -> bool:
+	var pm := (Engine.get_main_loop() as SceneTree).root.get_node_or_null("PerformanceManager")
+	return pm != null and pm.light_mode
+
+static func _msaa() -> Viewport.MSAA:
+	return Viewport.MSAA_2X if _light_mode() else Viewport.MSAA_4X
+
 func _setup_3d_pipeline() -> void:
 	if is_instance_valid(_viewport):
 		return
 	if not _soft_shadows_set:
 		_soft_shadows_set = true
-		RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_ULTRA)
-		RenderingServer.directional_shadow_atlas_set_size(4096, true)
+		var small := _light_mode()
+		RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_LOW if small else RenderingServer.SHADOW_QUALITY_SOFT_ULTRA)
+		RenderingServer.directional_shadow_atlas_set_size(2048 if small else 4096, true)
 
 	_viewport = SubViewport.new()
 	_viewport.name = "SubViewport3D"
 	_viewport.transparent_bg = true
 	_viewport.own_world_3d = true
-	_viewport.msaa_3d = Viewport.MSAA_4X
+	_viewport.msaa_3d = _msaa()
 	_viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
 	_viewport.use_debanding = true
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
@@ -1028,6 +1042,9 @@ func _setup_3d_pipeline() -> void:
 	_env.background_mode = Environment.BG_CLEAR_COLOR
 	var sky := Sky.new()
 	sky.sky_material = ProceduralSkyMaterial.new()
+	# es un degradado: con 64 px se refleja igual que con 256, gasta 17 MB de
+	# vídeo menos por modelo y se calcula 16 veces antes
+	sky.radiance_size = Sky.RADIANCE_SIZE_64
 	_env.sky = sky
 	# ambiente por COLOR (instantáneo); el cielo solo para reflejos: su luz
 	# ambiental se calcula en varios fotogramas y llegaba tarde a la imagen
@@ -1076,6 +1093,8 @@ var _resize_settle_token: int = 0
 ## y tope de 4096 px por lado.
 const MAX_RENDER_PX := 4096.0
 var _render_scale := 1.0
+var _zoom_seen := -1.0
+static var _next_turn := 0   # fotograma en que le toca al siguiente modelo
 var _scale_check_t := 0.0
 
 func _desired_render_scale() -> float:
@@ -1098,11 +1117,31 @@ func _process(dt: float) -> void:
 	if _scale_check_t < 0.2:
 		return
 	_scale_check_t = 0.0
+	# con el zoom en marcha vale la imagen que hay: se rehace al parar, solo lo
+	# que está a la vista y de uno en uno (seis figuras paraban la ventana)
+	var z := _screen_px_per_unit()
+	var moving := not is_equal_approx(z, _zoom_seen)
+	_zoom_seen = z
+	if moving:
+		return
 	_detail_update()
 	var want := _desired_render_scale()
-	if not is_equal_approx(want, _render_scale):
-		_render_scale = want
-		_update_viewport_size()
+	if is_equal_approx(want, _render_scale) or not _on_screen():
+		return
+	if Engine.get_process_frames() < _next_turn:
+		_scale_check_t = 0.2
+		return
+	_next_turn = Engine.get_process_frames() + 3
+	_render_scale = want
+	if is_instance_valid(_viewport):
+		_viewport.size = Vector2i((size * want).round()).max(Vector2i(16, 16))
+		capture_high_quality()
+
+func _on_screen() -> bool:
+	if not is_visible_in_tree():
+		return false
+	var r := get_global_transform_with_canvas() * Rect2(-size * 0.5, size)
+	return r.intersects(get_viewport().get_visible_rect())
 
 # ── DETALLE a zoom alto ──────────────────────────────────────────────────────
 ## Con mucho zoom el visor entero no cabe en MAX_RENDER_PX (un texto 3D de
@@ -1167,7 +1206,7 @@ func _detail_update() -> void:
 		_detail_vp.transparent_bg = true
 		_detail_vp.own_world_3d = false
 		_detail_vp.world_3d = _viewport.find_world_3d()
-		_detail_vp.msaa_3d = Viewport.MSAA_4X
+		_detail_vp.msaa_3d = _msaa()
 		_detail_vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
 		_detail_vp.use_debanding = true
 		_detail_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
@@ -1319,7 +1358,7 @@ func _apply_lighting() -> void:
 	_light.light_energy = float(pr["key"][0]) * light_energy / 1.2
 	_light.light_color = (pr["key"][1] as Color) * light_color
 	_light.rotation_degrees = light_rotation
-	_light.shadow_enabled = model_shadows
+	_light.shadow_enabled = model_shadows and not _one_pass_light()
 	# sombra difusa: penumbra real (tamaño angular de la luz) + desenfoque
 	# El desenfoque del filtro va en píxeles del mapa de sombras: con el mapa
 	# cubriendo mucho mundo, cada píxel es más grande y la penumbra se ve.
@@ -1487,8 +1526,8 @@ func end_interactive_orbit() -> void:
 func capture_high_quality() -> void:
 	if not is_instance_valid(_viewport):
 		return
-	if _viewport.msaa_3d != Viewport.MSAA_4X:
-		_viewport.msaa_3d = Viewport.MSAA_4X
+	if _viewport.msaa_3d != _msaa():
+		_viewport.msaa_3d = _msaa()
 		_viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
 		_viewport.use_debanding = true
 	# SIN PARPADEO: hasta que la copia nueva esté lista se sigue dibujando la

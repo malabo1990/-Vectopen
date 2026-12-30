@@ -82,6 +82,8 @@ static func _plan(n: Node, ab: Node2D, fmt: String, jobs: Array) -> void:
 		return
 	if n.has_meta(&"_vectopen_internal") and not n.has_meta(&"_blend_step"):
 		return
+	if n.has_method("step_node") and not (fmt == "EPS" and _translucent(n)):
+		return   # pasos de una Fusión: el exportador los saca uno a uno
 	var mode := mode_for(n, fmt)
 	if mode != "":
 		var j := {"node": n, "id": n.get_instance_id(), "mode": mode}
@@ -143,7 +145,7 @@ static func mode_for(n: Node, fmt: String) -> String:
 		return ""
 	var is_text := String(n.get_meta("shape_type", "")).begins_with("text")
 	if fmt == "SVG" and (is_text or n is VectorShape or n is Path2D) \
-			and not (n is VectorShape and n.has_gradient_fill() and not (n.fill_gradient_type in [0, 1])):
+			and not (n.has_method("has_gradient_fill") and n.has_gradient_fill() and not (n.fill_gradient_type in [0, 1])):
 		return ""   # filtro SVG
 	return "under" if _solid(n) else "full"
 
@@ -156,6 +158,8 @@ static func _bin(a: float) -> bool:
 ## ¿Todo lo que pinta es opaco? (entonces la imagen de la sombra puede llevar
 ## el objeto debajo sin que se note).
 static func _solid(n: Node) -> bool:
+	if n.has_method("step_node"):
+		return n.is_solid()
 	if n is CanvasItem and (not _bin(n.modulate.a) or not _bin(n.self_modulate.a)):
 		return false
 	if n is Sprite2D:
@@ -228,6 +232,7 @@ static func _render(ab: Node2D, batch: Array, out: Dictionary) -> void:
 		var r: Rect2 = j["rect"]
 		vp.size = Vector2i((r.size * float(j["k"])).round()).max(Vector2i.ONE)
 		vp.transparent_bg = not flat
+		smooth(vp)
 		vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 		var root := Node2D.new()
 		root.scale = Vector2(j["k"], j["k"])
@@ -326,10 +331,27 @@ static func sharpen(root: Node) -> void:
 		if lb.has_method("_sync_vrt_oversampling"):
 			lb._sync_vrt_oversampling()
 
+## SUAVIZADO de bordes de una imagen exportada (antes no llevaba ninguno: líneas
+## y curvas salían dentadas en PNG, JPG y WebP). Con Vulkan / Metal / D3D12, el
+## de la tarjeta gráfica, con menos muestras cuanto más grande es la imagen (la
+## memoria se multiplica por ellas).
+static func smooth(vp: SubViewport) -> void:
+	var px := vp.size.x * vp.size.y
+	vp.msaa_2d = Viewport.MSAA_8X if px <= 8_300_000 else (Viewport.MSAA_4X if px <= 25_000_000 \
+		else (Viewport.MSAA_2X if px <= 50_000_000 else Viewport.MSAA_DISABLED))
+
+## Con OpenGL (web y equipos antiguos) no existe ese suavizado en 2D: la imagen
+## se dibuja al doble y se reduce. 1 ó 2.
+static func oversample(size: Vector2) -> int:
+	if RenderingServer.get_current_rendering_method() != "gl_compatibility":
+		return 1
+	return 2 if maxf(size.x, size.y) <= 4096.0 and size.x * size.y <= 9_000_000.0 else 1
+
 ## Imágenes de `vps`. Un SubViewport transparente guarda el color MULTIPLICADO
 ## por el alfa: sombras, desenfoques y bordes salían oscurecidos al ponerlos
 ## sobre otro fondo. Una segunda pasada en la GPU lo deshace.
-static func straight_images(host: Node, vps: Array, tree: SceneTree) -> Array:
+## `ss`: los `vps` están dibujados `ss` veces más grandes; se reducen aquí.
+static func straight_images(host: Node, vps: Array, tree: SceneTree, ss := 1) -> Array:
 	var src: Array = []
 	var mat: ShaderMaterial = null
 	for vp: SubViewport in vps:
@@ -341,14 +363,17 @@ static func straight_images(host: Node, vps: Array, tree: SceneTree) -> Array:
 			mat.shader = Shader.new()
 			mat.shader.code = UNPREMUL
 		var v2 := SubViewport.new()
-		v2.size = vp.size
+		@warning_ignore("integer_division")
+		v2.size = vp.size / ss
 		v2.transparent_bg = true
 		v2.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 		var tr := TextureRect.new()
 		tr.texture = vp.get_texture()
-		tr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		# (al reducir a la mitad, la muestra lineal cae justo entre 4 puntos: su media)
+		tr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR if ss > 1 else CanvasItem.TEXTURE_FILTER_NEAREST
 		tr.material = mat
-		tr.size = vp.size
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.size = v2.size
 		v2.add_child(tr)
 		host.add_child(v2)
 		src.append(v2)

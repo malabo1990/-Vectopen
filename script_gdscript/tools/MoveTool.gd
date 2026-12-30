@@ -11,6 +11,7 @@ extends "res://script_gdscript/tools/move/move_tool_draw.gd"
 const _SelectPrefs = preload("res://script_gdscript/tools/move/select_prefs.gd")
 const _TableEditRef = preload("res://script_gdscript/shapes/table.gd")
 const _BlendEditRef = preload("res://script_gdscript/shapes/blend.gd")
+const _RepeatEditRef = preload("res://script_gdscript/shapes/repeat.gd")
 const _TextBoxEditRef = preload("res://script_gdscript/text/text_box.gd")
 const _CadSolverLive = preload("res://script_gdscript/cad/parametric_solver.gd")
 const _TextInShapeLive = preload("res://script_gdscript/text/text_in_shape.gd")
@@ -264,6 +265,8 @@ func handle_input(event: InputEvent) -> bool:
 		if _shape_handle_input(event, gm):
 			return true
 		if _blend_handle_input(event, gm):
+			return true
+		if _repeat_handle_input(event, gm):
 			return true
 		if _advanced_handles_input(event, gm):
 			return true
@@ -632,13 +635,18 @@ func _hijo_bajo_punto(padre: Node, gm: Vector2) -> Node2D:
 	# Fusión: sus pasos intermedios (el volumen del 3D falso: decenas de copias
 	# internas) no son objetos del usuario. Tocarlos cuenta como tocar el
 	# objeto clave, nunca la copia.
+	# Repetir: tocar una copia es tocar su ORIGINAL (editarlo cambia todas).
 	var blend: bool = _BlendEditRef.is_blend(padre)
+	var rep: bool = _RepeatEditRef.is_repeat(padre)
 	var on_step := false
 	for i in range(padre.get_child_count() - 1, -1, -1):
 		var c = padre.get_child(i)
 		if not (c is Node2D) or String(c.name) == "Contorno_Stroke":
 			continue
 		if c.has_meta(&"_vectopen_internal"):
+			if rep and c.has_meta(_RepeatEditRef.COPY_META) and (_rama_contiene_punto(c, gm) if _es_grupo_movetool(c) else _node_contains_point(c, gm)):
+				var src: Array = _RepeatEditRef.sources(padre)
+				return src[int(c.get_meta(_RepeatEditRef.STEP_META)) % src.size()] if not src.is_empty() else null
 			if blend and not on_step:
 				on_step = _node_contains_point(c, gm)
 			continue

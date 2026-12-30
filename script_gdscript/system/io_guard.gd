@@ -188,7 +188,8 @@ static func snapshot_async(tree: SceneTree, reason: String, done: Callable) -> b
 		if ok:
 			_last_snapshot_ms = Time.get_ticks_msec()
 			_prune_snapshots()
-		done.call(ok), false)
+		if done.is_valid():   # quien lo pidió puede haberse cerrado mientras se escribía
+			done.call(ok), false)
 
 static func _prune_snapshots() -> void:
 	var d := DirAccess.open(RECOVERY_DIR)

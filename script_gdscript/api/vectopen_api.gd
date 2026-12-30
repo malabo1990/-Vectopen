@@ -67,6 +67,10 @@ const REFERENCE := [
 	["Crear", "add_text_box(rect, texto, tamaño = 14, color = negro, columnas = 1, separación = 20, nombre) -> Node2D", "Marco de texto: ajusta al ancho de rect, en columnas"],
 	["Crear", "import_svg(svg_texto, pos = (0,0)) -> Node2D", "SVG como grupo de trazados"],
 	["Crear", "add(nodo, padre = null) -> Node2D", "Añade un nodo ya configurado"],
+	["Relleno inteligente", "fill_regions(opciones = {}) -> Array", "Zonas cerradas por líneas, cruces y huecos pequeños en la página activa: [{index, point, box, area}]. opciones: mode (auto, exact, small, medium, large, custom), gap (px, con custom), only (contar solo estos objetos)"],
+	["Relleno inteligente", "smart_fill(donde, pintura, opciones = {}) -> Array", "Rellena zonas con un objeto independiente que sigue a las líneas al editarlas. donde: punto global, lista de puntos, \"all\" o índices de fill_regions(). pintura: Color, degradado {type: linear, stops…}, patrón {type: pattern, id, params} o una lista (se reparten). opciones: las de fill_regions, map, keep (no tocar las ya rellenas)"],
+	["Relleno inteligente", "fill_map(opciones = {}) -> Dictionary", "Mapa de zonas de la página, para usarlo varias veces en opciones.map"],
+	["Relleno inteligente", "close_gaps(opciones = {}) -> int", "Cierra de verdad los huecos que el relleno salta: alarga la punta de cada línea hasta la otra. Devuelve cuántos cerró"],
 	["Organizar", "delete(objeto_o_lista)", "Borra"],
 	["Organizar", "duplicate(objeto, desplazamiento = (20,20)) -> Node2D", "Copia"],
 	["Organizar", "group(lista, nombre = \"Grupo\") -> Node2D", "Agrupa"],
@@ -92,6 +96,17 @@ const REFERENCE := [
 	["Fusión", "make_blend(a, b, opciones = {}, guia = null) -> Node2D", "Fusión (Blend) entre dos figuras: intermedios de forma, color, trazo y opacidad. Opciones: mode \"steps\"|\"distance\", steps, spacing, orient; guia = trazado por el que se reparten. Se rehace sola al cambiar A, B o la guía"],
 	["Fusión", "blend_set(fusion, opciones) -> void", "Cambia pasos / modo / separación / orientación de una fusión (un paso de deshacer)"],
 	["Fusión", "expand_blend(fusion) -> void", "Expandir: los intermedios pasan a ser figuras independientes"],
+	["Repetir", "make_repeat(objetos, opciones = {}, guia = null) -> Node2D", "Repetir en vivo. Opciones: mode \"grid\"|\"radial\"|\"mirror\"|\"path\"|\"scatter\", cols, rows, gap_x, gap_y, count, radius, sweep, rings, axes, axis_angle, spacing, area_w, area_h, min_gap, seed, end_scale, jitter_rot…; guia = trazado que siguen las copias o figura que limita el modo disperso"],
+	["Repetir", "repeat_set(repeticion, opciones) -> void", "Cambia ajustes de una repetición (un deshacer)"],
+	["Repetir", "repeat_params(repeticion) -> Dictionary", "Ajustes actuales de una repetición"],
+	["Repetir", "expand_repeat(repeticion) -> void", "Expandir: las copias pasan a ser objetos normales"],
+	["Repetir", "release_repeat(repeticion) -> Array", "Quita las copias; devuelve los originales sueltos"],
+	["Arte procedural", "art_generators() -> Array", "Generadores con sus ajustes: [{id, name, category, controls}]. Todos con semilla o deterministas: mismos ajustes, mismo dibujo"],
+	["Arte procedural", "make_art(id, destino = null, opciones = {}) -> Node2D", "Dibujo procedural vivo (semitonos, Voronoi, campo de flujo, low poly…). destino = figura cerrada (la llena), imagen (da el tono) o null (la página); opciones = ajustes del generador, «colors» [\"#rrggbb\"…] y «bg»"],
+	["Arte procedural", "art_params(dibujo) -> Dictionary", "Ajustes del dibujo"],
+	["Arte procedural", "art_set(dibujo, opciones)", "Cambia ajustes ({seed: 12}); {type: \"voronoi\"} cambia de generador"],
+	["Arte procedural", "expand_art(dibujo)", "Convierte el dibujo en un grupo normal de trazados"],
+	["Arte procedural", "art_to_image(dibujo, escala = 2.0) -> Sprite2D", "Convierte el dibujo en una imagen"],
 	["Páginas", "data_merge(plantilla, csv, opciones = {}) -> Array", "Combinación de datos (catálogos): una ficha por fila del CSV (ruta o texto) a partir de la plantilla (grupo o texto con {campo}), en rejilla en páginas nuevas «Catálogo». Opciones: gap, margin. Devuelve las páginas; un paso de deshacer"],
 	["Páginas", "make_toc(posicion = Vector2(60, 60)) -> Node2D", "Índice: un texto con el nombre y el número de cada página (sin las maestras); se actualiza solo al renombrar / añadir páginas"],
 	["Páginas", "set_master_page(pagina, es_maestra = true) -> void", "Marca una página como MAESTRA (cabecera, pie, número de página…): lo suyo aparece debajo de las páginas que la usan"],
@@ -103,6 +118,7 @@ const REFERENCE := [
 	["Exportar", "add_slice(rect, nombre) -> Node2D", "Sector de exportación: una zona con nombre de la página (no se imprime ni sale al exportar la página)"],
 	["Exportar", "export_slices(carpeta, formatos = [\"png\"], escalas = [1, 2]) -> Array", "Exporta todos los sectores de la página activa (PNG a 1×, 2×…, SVG o PDF), con efectos (await). Devuelve las rutas"],
 	["Color", "artwork_colors(objetos) -> Array", "Recolorear: colores únicos de la selección (rellenos, bordes, degradados, textos) con cuántas veces salen"],
+	["Color", "make_palette(tipo, base, cuantos = 5, variante = 0) -> Array[Color]", "Paleta calculada (OKLCH): analogous, complementary, split, triadic, tetradic, mono, golden o cosine. El primer color es la base"],
 	["Color", "recolor(objetos, mapa = {}, ajuste = {}) -> int", "Recolorear ilustración: mapa {\"#rrggbb\": Color} y/o ajuste {hue, saturation, lightness}; un deshacer. Devuelve cuántos cambios"],
 	["Edición de trazados", "knife(objetos, linea_global) -> Array", "Cuchillo: parte las figuras y trazados que cruza la línea (coordenadas globales). Devuelve las piezas"],
 	["Edición de trazados", "erase_vector(objetos, trazo_global, grosor) -> Array", "Borrador vectorial: quita de las figuras la zona del trazo con ese grosor"],
@@ -133,7 +149,15 @@ const REFERENCE := [
 	["Tablas", "table_delete_col(tabla, columna)", "Borra una columna"],
 	["Tablas", "table_set(tabla, opciones)", "Cambia opciones: col_w, row_h, align, header, zebra, font_size, border, colors"],
 	["Tablas", "table_data(tabla) -> Array", "Textos de la tabla [[…]…]"],
-	["Organizar", "simplify_path(objeto_o_lista, tolerancia = 1.0) -> int", "Simplifica trazados Bézier (también dentro de grupos): menos nodos con la misma forma (± tolerancia px). Devuelve los nodos quitados"],
+	["Organizar", "simplify_path(objeto_o_lista, tolerancia = 1.0, opciones = {}) -> int", "Simplifica trazados Bézier (también dentro de grupos): menos nodos con la misma forma (± tolerancia px). opciones: corner (grados de una esquina), keep_corners. Devuelve los nodos quitados"],
+	["Organizar", "smooth_path(objeto_o_lista, cantidad = 50, opciones = {}) -> int", "Alisa trazados Bézier y trazos de pincel: quita el temblor y deja pocos nodos, sin encoger la forma. cantidad: 1-100. opciones: keep_corners, corner (grados de una esquina). Devuelve cuántos han cambiado"],
+	["Organizar", "trim_section(objeto, punto_global, otros = [], unir = true) -> Array", "Recorte inteligente: quita el tramo entre cruces más cercano al punto; lo demás conserva su curva. Devuelve los trazados nuevos"],
+	["Organizar", "trim_stroke(lista, linea_global, unir = true) -> Array", "Quita todos los tramos entre cruces que toca la línea"],
+	["Organizar", "trim_ends(lista, unir = true) -> int", "Quita las puntas sueltas que asoman tras los cruces y une las esquinas. Devuelve cuántas"],
+	["Organizar", "page_paths(pagina = null) -> Array", "Trazados y figuras de la página que se pueden recortar (también dentro de grupos)"],
+	["Organizar", "apply_trim(parejas, accion = \"Recorte inteligente\") -> Array", "Cambia trazados por sus trozos en un solo paso de Deshacer. parejas: [[trazado, [trozos nuevos]], …]. Devuelve los trozos"],
+	["Organizar", "join_path(trazado, lista = [], opciones = {}) -> Node2D", "Unión inteligente: engancha un trazado a los que cruza y quita lo que sobra. opciones: reach (hueco máximo), close, smooth"],
+	["Organizar", "offset_path(objeto_o_lista, distancia, opciones = {}) -> Array", "Contorno paralelo como trazado nuevo (distancia negativa: hacia dentro). opciones: join (0 pico, 1 redonda, 2 bisel), miter, side (abiertos: 0 los dos lados, 1 izquierda, 2 derecha), cap (0 redondo, 1 recto, 2 cuadrado), reverse, replace"],
 	["Organizar", "count_nodes(objeto_o_lista) -> int", "Nodos (puntos) de los trazados, también dentro de grupos"],
 	["Organizar", "make_mask(mascara, objetos) -> bool", "Máscara de recorte: `objetos` quedan dentro de `mascara` (una figura o trazado) y recortados por su forma"],
 	["Organizar", "release_mask(mascara) -> Array", "Suelta la máscara: los objetos vuelven a su sitio sin recorte; devuelve la lista"],
@@ -187,6 +211,7 @@ const REFERENCE := [
 	["3D", "set_mannequin_pose(model, pose) -> bool", "Pose del maniquí: stand, walk, run, sit, wave, think, jump, hero, tpose"],
 	["3D", "add_primitive(kind, pos = Vector2.INF, side_px = 260.0, color = Color(0.27, 0.55, 0.95), material = \"glossy\") -> Node2D", "Figura 3D: cube, sphere, cylinder, cone, pyramid, torus, capsule, prism"],
 	["3D", "export_3d(model, path) -> bool", "Exporta el modelo 3D a .glb o .obj"],
+	["3D", "trace_3d(model, opts = {}) -> Node2D", "Dibujo de línea del modelo 3D desde su cámara, en trazados: detail 0..1, silhouette, width, color, fill"],
 ]
 
 ## Nombre del método de una entrada de REFERENCE ("add_rect(…)" → "add_rect").
@@ -1790,48 +1815,182 @@ func count_nodes(nodes: Variant) -> int:
 			total += c.point_count if c else 0
 	return total
 
-## Curva simplificada (cerrada o abierta) con tolerancia en px.
-static func _simplify_curve(c: Curve2D, closed: bool, tol: float) -> Curve2D:
-	if c == null or c.point_count < 3:
-		return c
-	# Muestreo UNIFORME y fino (≤ tolerancia): el adaptativo deja pocos puntos
-	# en los arcos y el ajuste los unía con rectas (curvas aplanadas).
-	var dense := c.duplicate() as Curve2D
-	if closed and dense.point_count > 1 and not dense.get_point_position(0).is_equal_approx(dense.get_point_position(dense.point_count - 1)):
-		dense.add_point(dense.get_point_position(0), dense.get_point_in(0), Vector2.ZERO)
-	dense.bake_interval = clampf(tol, 0.5, 2.0)
-	var pts: PackedVector2Array = dense.get_baked_points()
-	if pts.size() < 4:
-		return c
-	var out := CurveFit.fit_closed(pts, maxf(0.05, tol)) if closed else CurveFit.fit(pts, maxf(0.05, tol))
-	if out == null or out.point_count < 2 or out.point_count >= c.point_count:
-		return c
-	if closed and out.point_count > 2 and out.get_point_position(0).distance_to(out.get_point_position(out.point_count - 1)) < 0.01:
-		# El cierre lo pone el trazado: el tramo final usa el tirador de
-		# entrada del PRIMER punto (se pasa ahí antes de quitar el repetido).
-		out.set_point_in(0, out.get_point_in(out.point_count - 1))
-		out.remove_point(out.point_count - 1)
-	return out
+const _Simplify = preload("res://script_gdscript/shapes/paths/path_simplify.gd")
 
-func simplify_path(nodes: Variant, tolerance: float = 1.0) -> int:
+## Trazados con menos nodos y la misma forma, a menos de `tolerance` px de la
+## original. opts: corner (grados desde los que un giro es esquina) y
+## keep_corners. Devuelve cuántos nodos se han quitado.
+func simplify_path(nodes: Variant, tolerance: float = 1.0, opts: Dictionary = {}) -> int:
 	var paths := _paths_in(nodes)
 	var before := count_nodes(paths)
 	begin("Simplificar trazado")
 	for p in paths:
-		var nc := _simplify_curve(p.curve, p.closed, tolerance)
+		var nc: Curve2D = _Simplify.simplify(p.curve, p.closed, maxf(tolerance, 0.02), opts)["curve"]
 		if nc != p.curve:
 			set_prop(p, "curve", nc)
 		if not p.subpaths.is_empty():
 			var subs: Array[Curve2D] = []
 			var changed := false
 			for c in p.subpaths:
-				var s2 := _simplify_curve(c, true, tolerance)
+				var s2: Curve2D = _Simplify.simplify(c, p.closed, maxf(tolerance, 0.02), opts)["curve"]
 				changed = changed or s2 != c
 				subs.append(s2)
 			if changed:
 				set_prop(p, "subpaths", subs)
 	end()
 	return before - count_nodes(paths)
+
+## Alisa trazados Bézier y trazos de pincel: sin temblor y con pocos nodos.
+## amount: 1-100. opts: keep_corners, corner (grados). Devuelve cuántos objetos
+## han cambiado.
+func smooth_path(nodes: Variant, amount: float = 50.0, opts: Dictionary = {}) -> int:
+	var list: Array = _paths_in(nodes)
+	for n in _as_list(nodes):
+		if is_instance_valid(n):
+			for l in [n] + (n as Node).find_children("*", "Line2D", true, false):
+				if l is Line2D and _Geometry.can_smooth(l) and not list.has(l):
+					list.append(l)
+	var changed := 0
+	begin("Suavizar trazado")
+	for n in list:
+		var r: Dictionary = _Geometry.smoothed(n, amount, opts)
+		if not r["changed"]:
+			continue
+		changed += 1
+		if n is Line2D:
+			set_prop(n, "points", _Geometry.brush_points(n, r["curves"][0]))
+			continue
+		var curves: Array = r["curves"].duplicate()
+		set_prop(n, "curve", curves.pop_front())
+		if not curves.is_empty():
+			var subs: Array[Curve2D] = []
+			subs.assign(curves)
+			set_prop(n, "subpaths", subs)
+	end()
+	return changed
+
+# ── RELLENO INTELIGENTE (shapes/fill/) ───────────────────────────────────────
+const _SmartFill = preload("res://script_gdscript/shapes/fill/smart_fill.gd")
+
+## Zonas cerradas por líneas, cruces y huecos pequeños en la página activa:
+## [{index, point, box, area}] (global, de menor a mayor). opts: mode ("auto",
+## "exact", "small", "medium", "large", "custom"), gap (px, con "custom"),
+## only (contar solo estos objetos).
+func fill_regions(opts: Dictionary = {}) -> Array:
+	var map := fill_map(opts)
+	return _SmartFill.Map.visible_faces(map).map(func(i: int) -> Dictionary:
+		var f: Dictionary = map["faces"][i]
+		return {"index": i, "point": _SmartFill.Map.inner_point(f), "box": f["box"], "area": f["area"]})
+
+## Mapa de zonas de la página (para usarlo varias veces: opts["map"]).
+func fill_map(opts: Dictionary = {}) -> Dictionary:
+	return _SmartFill.map_of(artboard(), opts, _as_list(opts.get("only", [])))
+
+## Rellena zonas. `where`: un punto global, varios, "all" o una lista de índices
+## de fill_regions(). `paint`: Color, pintura del inspector ({"type": "linear",
+## "stops"…}) o {"type": "pattern", "id", "params"}; con una lista, se reparten.
+## Una zona ya rellena cambia de pintura. opts: como fill_regions, más map y
+## keep (no tocar las que ya tienen relleno). Devuelve los rellenos.
+func smart_fill(where: Variant, paint: Variant, opts: Dictionary = {}) -> Array:
+	var map: Dictionary = opts["map"] if opts.has("map") else fill_map(opts)
+	var ids: Array = []
+	if where is String:
+		ids = _SmartFill.Map.visible_faces(map)
+	else:
+		for w in _as_list(where):
+			ids.append(int(w) if w is int or w is float else _SmartFill.Map.face_at(map, w, 0.0))
+	var paints: Array = paint if paint is Array else [paint]
+	var out: Array = []
+	if paints.is_empty():
+		return out
+	begin("Relleno inteligente")
+	var turn := 0
+	for i in ids:
+		if i < 0 or i >= map["faces"].size():
+			continue
+		var p: Variant = paints[turn % paints.size()]
+		turn += 1
+		var g := _fill_region(map, i, {"type": "solid", "color": p} if p is Color else p, bool(opts.get("keep", false)))
+		if g and not out.has(g):
+			out.append(g)
+	end()
+	return out
+
+func _fill_region(map: Dictionary, i: int, paint: Dictionary, keep: bool) -> Node2D:
+	var old := _SmartFill.fill_on(map, i)
+	if old:
+		if keep:
+			return null
+		var was := _SmartFill.paint_of(old)
+		var put := func(p: Dictionary) -> void:
+			if is_instance_valid(old):
+				_SmartFill.put_paint(old, p)
+		put.call(paint)
+		_tx_dirty = _tx_dirty or _affects_ui(old, "fill_color")
+		_record("Relleno inteligente", put.bind(paint), put.bind(was), true)
+		return old
+	var made := _SmartFill.make(map, i, paint)
+	if made.is_empty():
+		return null
+	var g: Node2D = made["node"]
+	var parent: Node = made["parent"]
+	var at: int = made["index"]
+	g.name = NameUtils.unique_child_name(parent, "Relleno")
+	var put_in := func() -> void:
+		if is_instance_valid(g) and is_instance_valid(parent) and g.get_parent() == null:
+			parent.add_child(g)
+			parent.move_child(g, mini(at, parent.get_child_count() - 1))
+			g.owner = parent if "artboard_size" in parent else parent.owner
+	var take_out := func() -> void:
+		if is_instance_valid(g) and g.get_parent() == parent:
+			var sm := _n("SelectionManager")
+			if sm and sm.is_selected(g):
+				sm.deselect(g)
+			parent.remove_child(g)
+	put_in.call()
+	_SmartFill._remember(g, map, i)
+	map["covers"].append(g)
+	_record("Relleno inteligente", put_in, take_out, false)
+	return g
+
+## Cierra de verdad los huecos que el relleno salta: alarga la punta de cada
+## línea hasta la otra. Devuelve cuántos cerró.
+func close_gaps(opts: Dictionary = {}) -> int:
+	var map: Dictionary = opts["map"] if opts.has("map") else fill_map(opts)
+	var ends := {}   # objeto → {contorno: [[al final, punto global]…]}
+	for l in map["links"]:
+		var st: Dictionary = map["strands"][l["a"]]
+		var n: Node = st.get("node")
+		if (l["p"] as Vector2).distance_to(l["q"]) < 0.01 or not (n is VectorPath or n is Line2D) or _SmartFill.Src.PathFx.node_has(n):
+			continue
+		ends.get_or_add(n, []).append([int(st["ring"]), float(l["s"]) > 0.0, l["q"]])
+	var done := 0
+	begin("Cerrar huecos")
+	for n in ends:
+		var inv := (n as Node2D).global_transform.affine_inverse()
+		if n is Line2D:
+			var pts := (n as Line2D).points
+			for e in ends[n]:
+				if e[1]:
+					pts.append(inv * e[2])
+				else:
+					pts.insert(0, inv * e[2])
+				done += 1
+			set_prop(n, "points", pts)
+			continue
+		var curves: Array = [n.curve] + n.subpaths
+		for e in ends[n]:
+			var c := (curves[e[0]] as Curve2D).duplicate() as Curve2D
+			c.add_point(inv * e[2], Vector2.ZERO, Vector2.ZERO, -1 if e[1] else 0)
+			curves[e[0]] = c
+			done += 1
+		set_prop(n, "curve", curves[0])
+		if curves.size() > 1:
+			var subs: Array[Curve2D] = []
+			subs.assign(curves.slice(1))
+			set_prop(n, "subpaths", subs)
+	end()
+	return done
 
 # ── máscaras de recorte ──────────────────────────────────────────────────────
 const ObjectBrushA = preload("res://script_gdscript/shapes/object_brush.gd")
@@ -2030,7 +2189,8 @@ func _layers_changed() -> void:
 const Symbols = preload("res://script_gdscript/shapes/symbols.gd")
 
 func _sym_id(sym: Variant) -> String:
-	var s := String(sym)
+	# también vale una copia ya colocada (lo que devuelve make_symbol)
+	var s: String = Symbols.symbol_of(sym) if sym is Node else str(sym)
 	for e in Symbols.all():
 		if e["id"] == s:
 			return s
@@ -2163,6 +2323,120 @@ func expand_blend(g: Node) -> void:
 	Blend.expand(bg)
 	Blend.recorder = Callable()
 	_notify_changed()
+
+# ── repetir (0.3.3) ──────────────────────────────────────────────────────────
+const Repeat = preload("res://script_gdscript/shapes/repeat.gd")
+
+## Repite uno o varios objetos hermanos en un grupo vivo. `options`:
+## {mode: "grid" | "radial" | "mirror" | "path" | "scatter", cols, rows, gap_x,
+## count, radius, axes, spacing, seed…} (repeat.gd, DEFAULTS). `guide`: trazado
+## que siguen las copias, o figura cerrada que limita el modo disperso.
+func make_repeat(nodes: Variant, options: Dictionary = {}, guide: Node = null) -> Node2D:
+	var list := _as_list(nodes).filter(func(n) -> bool: return is_instance_valid(n) and n != guide)
+	if list.is_empty() or list.any(func(n) -> bool: return not Repeat.can_repeat(n)):
+		error("make_repeat: hacen falta objetos que se puedan repetir (ni páginas, ni luces, ni modelos 3D)")
+		return null
+	var parent: Node = (list[0] as Node).get_parent()
+	if list.any(func(n) -> bool: return (n as Node).get_parent() != parent) or (guide != null and guide.get_parent() != parent):
+		error("make_repeat: los objetos (y la guía) deben estar en la misma capa")
+		return null
+	var opts := {}
+	for k in options:
+		opts[k] = Repeat.clean(String(k), options[k])
+	Repeat.recorder = _blend_rec()
+	var g := Repeat.make(list, opts, guide as Node2D)
+	Repeat.recorder = Callable()
+	_notify_changed()
+	return g
+
+func _repeat_do(who: String, g: Node, fn: Callable) -> Variant:
+	var rg := Repeat.repeat_of(g)
+	if rg == null:
+		error("%s: no es una repetición" % who)
+		return null
+	Repeat.recorder = _blend_rec()
+	var out = fn.call(rg)
+	Repeat.recorder = Callable()
+	_notify_changed()
+	return out
+
+## Cambia los parámetros de una repetición (un paso de deshacer).
+func repeat_set(g: Node, options: Dictionary) -> void:
+	var opts := {}
+	for k in options:
+		opts[k] = Repeat.clean(String(k), options[k])
+	_repeat_do("repeat_set", g, func(rg: Node2D) -> void: Repeat.set_params(rg, opts))
+
+func repeat_params(g: Node) -> Dictionary:
+	var rg := Repeat.repeat_of(g)
+	return Repeat.params(rg) if rg else {}
+
+## Las copias pasan a ser objetos normales.
+func expand_repeat(g: Node) -> void:
+	_repeat_do("expand_repeat", g, func(rg: Node2D) -> void: Repeat.expand(rg))
+
+## Quita las copias; devuelve los originales, ya sueltos.
+func release_repeat(g: Node) -> Array:
+	var out = _repeat_do("release_repeat", g, func(rg: Node2D) -> Array: return Repeat.release(rg))
+	return out if out is Array else []
+
+# ── arte procedural (0.3.3) ──────────────────────────────────────────────────
+const Art = preload("res://script_gdscript/shapes/art_object.gd")
+
+## Generadores: [{id, name, category, controls: [{key, label, min, max…}]}].
+func art_generators() -> Array:
+	var E := Art.Engine_
+	return E.ids().map(func(id) -> Dictionary: return {"id": id, "name": E.title(id),
+		"category": E.CATEGORIES[E.GENERATORS[id][1]], "controls": E.controls(id)})
+
+## Dibujo procedural nuevo. `target`: una figura cerrada (la llena), una imagen
+## (da el tono) o null (la página). `options`: ajustes del generador (seed,
+## cell, tone…), «colors» y «bg».
+func make_art(id: String, target: Node = null, options: Dictionary = {}) -> Node2D:
+	if not Art.Engine_.GENERATORS.has(id):
+		error("make_art: generador desconocido «%s» (%s)" % [id, ", ".join(Art.Engine_.ids())])
+		return null
+	var at := Art.frame_for((target if target else artboard()) as Node2D)
+	if at.is_empty():
+		error("make_art: el destino debe ser una figura cerrada, una imagen o una página")
+		return null
+	Art.recorder = _blend_rec()
+	var g := Art.make(id, at, options)
+	Art.recorder = Callable()
+	_notify_changed()
+	return g
+
+func _art_do(who: String, g: Node, fn: Callable) -> Variant:
+	var a := Art.art_of(g)
+	if a == null:
+		error("%s: no es arte procedural" % who)
+		return null
+	Art.recorder = _blend_rec()
+	var out = fn.call(a)
+	Art.recorder = Callable()
+	_notify_changed()
+	return out
+
+## Cambia ajustes (un paso de deshacer). {type: "…"} cambia de generador.
+func art_set(g: Node, options: Dictionary) -> void:
+	_art_do("art_set", g, func(a: Node2D) -> void:
+		var t := String(options.get("type", ""))
+		if t != "" and Art.Engine_.GENERATORS.has(t) and t != String(a.get_meta(Art.META)["type"]):
+			Art.retype(a, t, true, options)
+		else:
+			Art.set_params(a, options))
+
+func art_params(g: Node) -> Dictionary:
+	var a := Art.art_of(g)
+	return Art.params(a) if a else {}
+
+## Queda un grupo normal con sus trazados.
+func expand_art(g: Node) -> void:
+	_art_do("expand_art", g, func(a: Node2D) -> void: Art.expand(a))
+
+## Lo cambia por una imagen; `scale`: píxeles por unidad.
+func art_to_image(g: Node, scale: float = 2.0) -> Sprite2D:
+	return _art_do("art_to_image", g, func(a: Node2D) -> Sprite2D: return Art.to_image(a, scale)) as Sprite2D
 
 const AutoLayout = preload("res://script_gdscript/shapes/auto_layout.gd")
 const MasterPages = preload("res://script_gdscript/shapes/master_pages.gd")
@@ -2545,25 +2819,29 @@ func expand_shape_fx(node: Node) -> Node2D:
 		if not (fx is Dictionary and _PathFxA.is_shape_fx(String(fx.get("type", "")))):
 			keep_fx.append(fx)
 	var pieces: Array = []
-	for r in rings:
-		var ring: PackedVector2Array = r
+	var result: Node2D = _Geometry.expand_offset(n2)
+	for g in _PathFxA._groups(n2, rings) if result == null else []:
+		var ring: PackedVector2Array = g[0]
 		if ring.size() < 2:
 			continue
 		var path := VectorPath.new()
-		var cv := Curve2D.new()
-		for p in ring:
-			cv.add_point(p)
-		path.curve = cv
 		path.closed = closed and ring.size() >= 3
+		path.curve = _Simplify.points_to_curve(ring, path.closed, 0.05)
+		var holes: Array[Curve2D] = []
+		for h in g.slice(1):
+			holes.append(_Simplify.points_to_curve(h, true, 0.05))
+		if not holes.is_empty():
+			path.subpaths = holes
 		for k in ["fill_color", "stroke_color", "stroke_width", "stroke_join", "stroke_style", "fill_gradient", "fill_gradient_type", "fill_gradient_angle"]:
 			if k in n2 and k in path:
 				path.set(k, n2.get(k))
 		path.effects = keep_fx.duplicate(true)
 		pieces.append(path)
-	if pieces.is_empty():
+	if pieces.is_empty() and result == null:
 		return null
-	var result: Node2D
-	if pieces.size() == 1:
+	if result != null:
+		pass
+	elif pieces.size() == 1:
 		result = pieces[0]
 		result.transform = n2.transform
 	else:
@@ -2857,6 +3135,133 @@ func scissors(node: Node, at_global: Vector2, tol: float = 6.0) -> Array:
 		return []
 	return _replace_pieces([[node, _pieces_to_nodes(node, pcs), node.get_parent()]], "Tijeras")
 
+# ── RECORTE Y UNIÓN INTELIGENTE (shapes/paths/) ──────────────────────────────
+const _Trim = preload("res://script_gdscript/shapes/paths/path_trim.gd")
+const _Joining = preload("res://script_gdscript/shapes/paths/path_joining.gd")
+const _Geometry = preload("res://script_gdscript/shapes/paths/path_geometry.gd")
+
+## Trazados y figuras de la página que se pueden recortar (también en grupos).
+func page_paths(ab: Node = null) -> Array:
+	var out: Array = []
+	var stack: Array = [ab if ab else artboard()]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n == null:
+			continue
+		for c in n.get_children():
+			if not (c is CanvasItem) or not (c as CanvasItem).visible or bool(c.get_meta("locked", false)) \
+					or c.has_meta(&"_vectopen_internal"):
+				continue
+			if _PathCut.editable(c):
+				out.append(c)
+			elif String(c.get_meta("shape_type", "")) == "group":
+				stack.append(c)
+	return out
+
+## Aplica un recorte ya decidido (path_trim.gd). Devuelve los objetos nuevos.
+func apply_trim(pairs: Array, action: String = "Recorte inteligente") -> Array:
+	return _replace_pieces(pairs, action) if not pairs.is_empty() else []
+
+## Quita de `node` el tramo entre cruces más cercano a `at_global`.
+func trim_section(node: Node, at_global: Vector2, others: Variant = [], join: bool = true) -> Array:
+	if not _PathCut.editable(node):
+		return []
+	var list := _as_list(others)
+	var pool: Array = _Trim.pool_of(list if not list.is_empty() else page_paths())
+	var best: Dictionary = {}
+	var hit: Dictionary = {}
+	for st in pool:
+		if st["node"] == node:
+			var c: Dictionary = _Trim.X.closest(st, at_global)
+			if hit.is_empty() or c["d"] < hit["d"]:
+				hit = c
+				best = st
+	if best.is_empty():
+		return []
+	var secs: Array = _Trim.sections(best, _Trim.cuts(best, pool))
+	return apply_trim(_Trim.without([[best, secs, [_Trim.section_at(best, secs, hit["s"])]]], pool, join))
+
+## Quita todos los tramos que toca la línea `line_global`.
+func trim_stroke(nodes: Variant, line_global: PackedVector2Array, join: bool = true) -> Array:
+	var pool: Array = _Trim.pool_of(_as_list(nodes))
+	return apply_trim(_Trim.without(_Trim.touched_by(line_global, pool), pool, join))
+
+## Quita las puntas sueltas que asoman tras los cruces de `nodes`. Cuántas.
+func trim_ends(nodes: Variant, join: bool = true) -> int:
+	var pool: Array = _Trim.pool_of(_as_list(nodes))
+	var picks: Array = []
+	var total := 0
+	for st in pool:
+		var secs: Array = _Trim.sections(st, _Trim.cuts(st, pool))
+		var gone: Array = _Trim.tails(st, secs, pool)
+		total += gone.size()
+		picks.append([st, secs, gone])
+	if total > 0:
+		var news := apply_trim(_Trim.without(picks, pool, join), "Limpiar puntas sueltas")
+		if not news.is_empty():
+			select(news)
+	return total
+
+## Engancha `path` (recién dibujado) a los trazados que cruza y quita lo que
+## sobra (path_joining.gd). Devuelve el resultado, o `path` si no había nada.
+func join_path(path: Node2D, nodes: Variant = [], options: Dictionary = {}) -> Node2D:
+	if not _PathCut.editable(path) or path.get_parent() == null:
+		return path
+	var list := _as_list(nodes)
+	if list.is_empty():
+		list = page_paths().filter(func(n: Node) -> bool: return n.get_parent() == path.get_parent())
+	var todo: Dictionary = _Joining.plan(path, list, options)
+	if todo.is_empty():
+		return path
+	var pairs: Array = _Trim.rebuild(todo["touched"], todo)
+	var news := apply_trim(pairs, "Unión inteligente")
+	if news.is_empty():
+		return path
+	# el que lleva el trazo nuevo: el que no estaba en el sitio de otro, o el unido
+	var out: Node2D = news[0]
+	for pr in pairs:
+		if is_same(pr[0], path) and not (pr[1] as Array).is_empty():
+			out = pr[1][0]
+	select([out])
+	return out
+
+## DESPLAZAR (path_offset.gd): un trazado nuevo e independiente, a `distance`
+## px de cada objeto (negativo: hacia dentro). options: join, miter, side, cap,
+## reverse (ver PathGeometry.offset_of) y replace (quita el original).
+## Devuelve los nuevos; los que desaparecen al encoger no salen.
+func offset_path(nodes: Variant, distance: float, options: Dictionary = {}) -> Array:
+	var made: Array = []
+	for n in _as_list(nodes):
+		if _PathCut.editable(n) and n.get_parent() != null:
+			var nn := _Geometry.offset_node(n, distance, options)
+			if nn != null:
+				nn.name = tr("%s · desplazado") % n.name
+				made.append([n, nn, n.get_parent()])
+	if made.is_empty():
+		return []
+	var news: Array = made.map(func(m: Array) -> Node2D: return m[1])
+	if bool(options.get("replace", false)):
+		_replace_pieces(made.map(func(m: Array) -> Array: return [m[0], [m[1]], m[2]]), "Desplazar trazado")
+	else:
+		# el que crece tapa al original: va detrás; el que encoge, delante
+		var sm := _n("SelectionManager")
+		var put := func(on: bool) -> void:
+			for m in made:
+				if on and m[1].get_parent() == null and is_instance_valid(m[2]):
+					m[2].add_child(m[1])
+					var at: int = m[0].get_index() if is_instance_valid(m[0]) and m[0].get_parent() == m[2] else -1
+					if at >= 0:
+						m[2].move_child(m[1], at if distance > 0.0 and _PathCut.is_closed(m[0]) else at + 1)
+					m[1].owner = m[2] if "artboard_size" in m[2] else m[2].owner
+				elif not on and is_instance_valid(m[1]) and m[1].get_parent() == m[2]:
+					if sm and sm.is_selected(m[1]):
+						sm.deselect(m[1])
+					m[2].remove_child(m[1])
+		put.call(true)
+		_record("Desplazar trazado", func() -> void: put.call(true), func() -> void: put.call(false), false)
+	select(news)
+	return news
+
 func outline_stroke(node: Node) -> Node2D:
 	if not _PathCut.editable(node):
 		return null
@@ -3053,9 +3458,9 @@ func add_mannequin(pos: Vector2 = Vector2.INF, pose: String = "stand", height_px
 		return null
 	var M = load("res://script_gdscript/shapes/mannequin3d.gd")
 	var m = load("res://script_gdscript/shapes/VectorModel3D.gd").new()
-	m.name = "Maniquí"
 	m.size = Vector2(height_px * 0.75, height_px)
 	var parent: Node2D = ab.get_node_or_null("VectorDrawingLayer") if ab.get_node_or_null("VectorDrawingLayer") else ab
+	m.name = NameUtils.unique_child_name(parent, "Maniquí")
 	var at: Vector2 = pos if pos != Vector2.INF else (ab.get("artboard_size") * 0.5 if "artboard_size" in ab else Vector2(400, 300))
 	m.position = at
 	if "doc_position" in m:
@@ -3094,10 +3499,10 @@ func add_primitive(kind: String, pos: Vector2 = Vector2.INF, side_px: float = 26
 		error("add_primitive: no hay página activa")
 		return null
 	var m = M3.new()
-	m.name = {"cube": "Cubo", "sphere": "Esfera", "cylinder": "Cilindro", "cone": "Cono", "pyramid": "Pirámide",
-		"torus": "Toro", "capsule": "Cápsula", "prism": "Prisma"}.get(kind, "Figura 3D")
 	m.size = Vector2(side_px, side_px)
 	var parent: Node2D = ab.get_node_or_null("VectorDrawingLayer") if ab.get_node_or_null("VectorDrawingLayer") else ab
+	m.name = NameUtils.unique_child_name(parent, {"cube": "Cubo", "sphere": "Esfera", "cylinder": "Cilindro", "cone": "Cono", "pyramid": "Pirámide",
+		"torus": "Toro", "capsule": "Cápsula", "prism": "Prisma"}.get(kind, "Figura 3D"))
 	var at: Vector2 = pos if pos != Vector2.INF else (ab.get("artboard_size") * 0.5 if "artboard_size" in ab else Vector2(400, 300))
 	m.position = at
 	if "doc_position" in m:
@@ -3141,11 +3546,52 @@ func export_3d(model: Node, path: String) -> bool:
 		return false
 	return model.export_mesh(path)
 
+## CONTORNOS del modelo 3D como trazados Bézier: un grupo con la silueta y las
+## líneas que se ven desde su cámara, encima del modelo. opts: detail (0..1,
+## cantos y pliegues), silhouette (relleno), width (px), color, fill.
+func trace_3d(model: Node, opts: Dictionary = {}) -> Node2D:
+	if not is_instance_valid(model) or not model is VectorModel3D or model.get_parent() == null:
+		error("trace_3d: el objeto no es un modelo 3D")
+		return null
+	var g: Node2D = load("res://script_gdscript/shapes/model_trace.gd").to_vectors(model, opts)
+	if g == null:
+		error("trace_3d: no hay nada que dibujar desde esta cámara")
+		return null
+	var parent := model.get_parent()
+	g.name = NameUtils.unique_child_name(parent, String(g.name))
+	var sm := _n("SelectionManager")
+	var put := func() -> void:
+		parent.add_child(g)
+		if is_instance_valid(model) and model.get_parent() == parent:
+			parent.move_child(g, model.get_index() + 1)
+		g.owner = model.owner
+		for c in g.get_children():
+			c.owner = g.owner
+		_host.get_tree().call_group(&"_vectopen_layers_panel", "structure_changed")
+	var take := func() -> void:
+		if sm and sm.is_selected(g):
+			sm.deselect(g)
+		if g.get_parent():
+			g.get_parent().remove_child(g)
+		_host.get_tree().call_group(&"_vectopen_layers_panel", "structure_changed")
+	put.call()
+	_record("Contornos a vector", put, take, false)
+	if sm and sm.has_method("select"):
+		sm.select(g)
+	return g
+
 # ── RECOLOREAR ILUSTRACIÓN (recolor.gd) ──────────────────────────────────────
 const _Recolor = preload("res://script_gdscript/shapes/recolor.gd")
 
 func artwork_colors(nodes: Array) -> Array:
 	return _Recolor.colors(nodes)
+
+## Paleta calculada: kind = analogous, complementary, split, triadic, tetradic,
+## mono, golden o cosine. El primer color es `base`.
+func make_palette(kind: String, base: Color, count: int = 5, variant: int = 0) -> Array[Color]:
+	return _Palettes.make(kind, base, count, variant)
+
+const _Palettes = preload("res://script_gdscript/shapes/palettes.gd")
 
 func recolor(nodes: Array, mapping: Dictionary = {}, adjust: Dictionary = {}) -> int:
 	var norm := {}

@@ -90,7 +90,7 @@ func _run() -> void:
 	var grp = K.api.group([g1, g2], "Grupo QA")
 	var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0.2, 0.6, 0.9))
-	var pic = K.api.add_image(img, o + Vector2(800, 450), "Imagen QA")
+	var pic = K.api.add_image(img, o + Vector2(700, 450), "Imagen QA")
 	var line = K.api.add_line(o + Vector2(450, 600), o + Vector2(700, 600), 12.0, Color.RED)
 	K.api.select([])
 	await K.look_at(ab)
@@ -249,8 +249,9 @@ func _run() -> void:
 	await right_click(gx * Vector2.ZERO)
 	K.check("el centro sigue siendo «Figura» (relleno)", card_kind() == "shape", "%s size=%s corner=%s" % [card_kind(), rect.size, card().ctx.get("corner", "") if card() else ""])
 	await close_card()
-	# punta de una estrella → esquina (radio para todas)
-	var star = K.api.add_star(o + Vector2(800, 150), 70.0, 5, 0.45, "Estrella QA")
+	# punta de una estrella → esquina (radio para todas). En (800, 150) la
+	# tapaba el panel flotante de Capas y el clic no llegaba al lienzo.
+	var star = K.api.add_star(o + Vector2(330, 330), 70.0, 5, 0.45, "Estrella QA")
 	await K.frames(3)
 	var tip: Vector2 = (star as Node2D).get_global_transform() * Vector2(0, -70.0)
 	await right_click(tip + Vector2(0, 4))
@@ -419,7 +420,7 @@ func _run() -> void:
 	K.check("«Rectángulo» cambia de herramienta", K.canvas.get_current_tool() and not K.canvas.get_current_tool().has_method("_shape_at"))
 	K.canvas.switch_tool("move")
 	await K.frames(4)
-	await right_click(o + Vector2(-200, -150))
+	await right_click(o + Vector2(-200, 100))
 	K.check("fuera de la página → «Lienzo»", card_kind() == "outside", card_kind())
 	# Esc cierra
 	await key(KEY_ESCAPE)
@@ -597,7 +598,7 @@ func _run() -> void:
 	await close_card()
 	# LIENZO (fuera de la página): color
 	var cc0 := RenderingServer.get_default_clear_color()
-	await right_click(o + Vector2(-200, -150))
+	await right_click(o + Vector2(-200, 100))
 	var iris_c = card().find_child("Iris_canvas_color", true, false) if card() else null
 	K.check("fuera de la página → color del lienzo", card_kind() == "outside" and iris_c != null, card_kind())
 	(card().find_child("Current", true, false) as Button).pressed.emit()
@@ -606,6 +607,17 @@ func _run() -> void:
 	iris_c._emit()
 	await K.frames(2)
 	K.check("el color del lienzo cambia en vivo", RenderingServer.get_default_clear_color().is_equal_approx(Color(0.15, 0.2, 0.3)))
+	# el nombre de la página se lee sobre cualquier fondo (era gris oscuro sobre gris oscuro)
+	var page_name: Label = ab.get_node("ArtboardTitle")
+	var lum := func() -> float: return page_name.get_theme_color("font_color").get_luminance()
+	K.check("nombre de la página claro sobre lienzo oscuro", lum.call() > 0.8, str(lum.call()))
+	iris_c.set_color(Color(0.95, 0.95, 0.95))
+	iris_c._emit()
+	await K.frames(2)
+	K.check("nombre de la página oscuro sobre lienzo claro", lum.call() < 0.3, str(lum.call()))
+	iris_c.set_color(Color(0.15, 0.2, 0.3))
+	iris_c._emit()
+	await K.frames(2)
 	await K.shot("tarjeta_lienzo")
 	await close_card()
 	K.check("si no se suelta, al cerrar vuelve el de antes", RenderingServer.get_default_clear_color().is_equal_approx(cc0))
@@ -615,7 +627,7 @@ func _run() -> void:
 	var mode0: String = tmq.current_mode
 	var had_acc: bool = tmq._overrides.has(tmq.Slot.ACCENT)
 	var acc0: Color = tmq.get_color(tmq.Slot.ACCENT)
-	await right_click(o + Vector2(-200, -150))
+	await right_click(o + Vector2(-200, 100))
 	var otm: OptionButton = card().find_child("O_theme_mode", true, false) if card() else null
 	K.check("Lienzo: lista de temas", otm != null and otm.item_count >= 2)
 	if otm:

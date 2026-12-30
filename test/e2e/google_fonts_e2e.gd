@@ -83,6 +83,7 @@ func _run() -> void:
 		await process_frame
 	fb = fc.get_font(fc.make_spec("Playfair Display", 700, true))
 
-	_check(fb is FontFile and (fb as FontFile).get_font_weight() == 700 and ((fb as FontFile).get_font_style() & TextServer.FONT_ITALIC) != 0, "Playfair negrita cursiva = cara real 700 italic")
+	# (si el equipo ya la tiene instalada, sale la del sistema)
+	_check((fb is SystemFont and fc.google_state("Playfair Display") == "" and fb.get_font_weight() == 700 and fb.font_italic) or fb is FontFile and (fb as FontFile).get_font_weight() == 700 and ((fb as FontFile).get_font_style() & TextServer.FONT_ITALIC) != 0, "Playfair negrita cursiva = cara real 700 italic")
 	print("E2E RESULT: ", "PASS" if fails.is_empty() else "FAIL (%d)" % fails.size())
 	quit(0 if fails.is_empty() else 1)

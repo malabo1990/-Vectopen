@@ -14,6 +14,7 @@ const LOREM := "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do 
 
 const NumField := preload("res://script_gdscript/ui/pro/pro_num_field.gd")
 const _ICONS := "res://icon/UI/"
+const TPS := preload("res://script_gdscript/ui/components/tool_panel_style.gd")
 
 var _syncing := false
 var _fields: Dictionary = {}
@@ -47,7 +48,7 @@ static func find_in(text_panel: Node) -> Node:
 var _popup: Control = null
 
 func _ready() -> void:
-	add_theme_constant_override("separation", 10)
+	add_theme_constant_override("separation", TPS.SECTION_GAP)
 	_build_ui()
 	# Configuración ▸ Tamaño de iconos: repintar con el tamaño nuevo
 	var svc = load("res://script_gdscript/system/ui_scale.gd").service(get_tree())
@@ -100,6 +101,8 @@ func _on_selection_size_changed(_count: int) -> void:
 ## Estilo profesional (Figma / Illustrator): secciones planas separadas por
 ## una línea fina, campos de 24 px con icono y botones de icono de 16 px.
 func _apply_theme(_mode: String = "") -> void:
+	if is_instance_valid(_popup):
+		TPS.apply_frame(_popup)
 	for sep in _separators:
 		if is_instance_valid(sep):
 			sep.color = Color(0, 0, 0, 0)   # solo aire, sin línea
@@ -120,22 +123,21 @@ func _apply_theme(_mode: String = "") -> void:
 			_style_action(b)
 	_style_tool_buttons()
 
-## Botón de icono con estado (activo = fondo elevado + icono en acento).
+## Botón de icono con estado. Activo = gris elevado con el icono en negro (o
+## blanco), como en Capas: antes era azul, el único panel que lo hacía.
 func _style_button(btn: Button, pressed: bool = false) -> void:
 	if not is_instance_valid(btn):
 		return
-	var accent := ProUIStyle.col("ACCENT")
-	var normal := ProUIStyle.flat(Color(accent, 0.28) if pressed else Color(0, 0, 0, 0), 4,
-		Color(accent, 0.7) if pressed else Color(0, 0, 0, 0), 0, 0)
-	var hover := ProUIStyle.flat(Color(accent, 0.36) if pressed else ProUIStyle.col("BUTTON_HOVER"), 4,
-		Color(accent, 0.7) if pressed else Color(0, 0, 0, 0), 0, 0)
+	var none := Color(0, 0, 0, 0)
+	var normal := ProUIStyle.flat(ProUIStyle.col("SURFACE_RAISED") if pressed else none, 4, ProUIStyle.col("BORDER_STRONG") if pressed else none, 0, 0)
+	if pressed:
+		normal.set_border_width_all(1)
+	var hover := ProUIStyle.flat(ProUIStyle.col("BUTTON_HOVER"), 4, ProUIStyle.col("BORDER_STRONG") if pressed else none, 0, 0)
 	btn.add_theme_stylebox_override("normal", normal)
 	btn.add_theme_stylebox_override("hover", hover)
 	btn.add_theme_stylebox_override("pressed", normal)
 	btn.add_theme_stylebox_override("hover_pressed", hover)
 	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-	# Activo: icono en color de texto sobre fondo de acento (contraste en
-	# claro y oscuro); el azul sobre azul no se distinguía en tema oscuro.
 	var fg := ProUIStyle.col("PANEL_TEXT") if pressed else ProUIStyle.col("ICON_PRIMARY")
 	for k in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
 		btn.add_theme_color_override(k, fg)
@@ -143,20 +145,11 @@ func _style_button(btn: Button, pressed: bool = false) -> void:
 	if path != "":
 		btn.icon = ProUIStyle.icon(path, fg, ProUIStyle.icon_size(16))
 
-## Botón de acción (icono + texto corto, sin estado).
+## Botón de acción (icono y nombre, sin estado): el de todos los paneles.
 func _style_action(btn: Button) -> void:
-	var bg := ProUIStyle.col("INPUT_BG")
-	btn.add_theme_stylebox_override("normal", ProUIStyle.flat(bg, 4, ProUIStyle.col("INPUT_BORDER"), 6, 0))
-	btn.add_theme_stylebox_override("hover", ProUIStyle.flat(ProUIStyle.col("BUTTON_HOVER"), 4, ProUIStyle.col("BORDER_STRONG"), 6, 0))
-	btn.add_theme_stylebox_override("pressed", ProUIStyle.flat(ProUIStyle.col("BUTTON_PRESSED"), 4, ProUIStyle.col("ACCENT"), 6, 0))
-	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	TPS.style_action(btn, String(btn.get_meta("icon_path", "")))
 	btn.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE)
-	var fg := ProUIStyle.col("PANEL_TEXT")
-	for k in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-		btn.add_theme_color_override(k, fg)
-	var path := String(btn.get_meta("icon_path", ""))
-	if path != "":
-		btn.icon = ProUIStyle.icon(path, ProUIStyle.col("TEXT_SECONDARY"), ProUIStyle.icon_size(16))
+	TPS.tile(btn)
 
 func _on_tool_changed(_tool_name: String) -> void:
 	_style_tool_buttons()
@@ -172,25 +165,15 @@ func _style_tool_buttons() -> void:
 	var grid := _popup.get_node_or_null("MarginContainer/BoxContainer/GridContainer") as GridContainer
 	if grid == null:
 		return
-	# Texto · Párrafo · Tabla en UNA fila y con el mismo estilo
+	# Texto · Párrafo · Tabla en UNA fila, con el icono arriba: al lado, en el
+	# inspector de Modern «Párrafo» salía cortado
 	grid.columns = 3 if grid.get_node_or_null("TableButton") else 2
-	grid.add_theme_constant_override("h_separation", 4)
+	grid.add_theme_constant_override("h_separation", TPS.ROW_GAP)
 	var tb := grid.get_node_or_null("TableButton") as Button
 	if tb:
 		tb.text = tr("Tabla")
-		tb.expand_icon = false
-		tb.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		tb.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		tb.custom_minimum_size = Vector2(0, 28)
-		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tb.set_meta("icon_path", "res://icon/UI/menu/insert_table.svg")
-		tb.add_theme_constant_override("h_separation", 8)
 		_style_action(tb)
-		for k in ["normal", "hover", "pressed"]:
-			var sbt := tb.get_theme_stylebox(k) as StyleBoxFlat
-			if sbt:
-				sbt.content_margin_left = 10
-		tb.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE + 1)
 	var canvas = get_tree().get_first_node_in_group("_vectopen_canvas") if get_tree() else null
 	var cur := ""
 	var t = canvas.current_tool if canvas and "current_tool" in canvas else null
@@ -203,29 +186,25 @@ func _style_tool_buttons() -> void:
 		var btn := b as Button
 		btn.text = tr(String(spec[1]))
 		btn.tooltip_text = tr(String(spec[2]))
-		btn.expand_icon = false
-		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		btn.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		btn.custom_minimum_size = Vector2(0, 28)
-		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.set_meta("icon_path", _ICONS + String(spec[0]) + ".svg")
-		btn.add_theme_constant_override("h_separation", 8)
 		if String(b.tool_name) == cur:
 			_style_button(btn, true)
-			for k in ["normal", "hover", "pressed", "hover_pressed"]:
-				var sb := btn.get_theme_stylebox(k) as StyleBoxFlat
-				if sb:
-					sb.content_margin_left = 10
 		else:
 			_style_action(btn)
-			for k in ["normal", "hover", "pressed"]:
-				var sb := btn.get_theme_stylebox(k) as StyleBoxFlat
-				if sb:
-					sb.content_margin_left = 10
-		btn.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE + 1)
+		btn.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE)
+		TPS.tile(btn)
+	# la barra tiñó estos iconos con los colores del tema de arranque: en
+	# oscuro quedaban negros sobre negro
+	for b in grid.get_children():
+		for k in ["icon_normal_color", "icon_hover_color", "icon_pressed_color"]:
+			if b is Button and b.has_theme_color_override(k):
+				b.remove_theme_color_override(k)
+	var bx := grid.get_parent() as BoxContainer
+	if bx:
+		bx.add_theme_constant_override("separation", 6)
 	var title := _popup.get_node_or_null("MarginContainer/BoxContainer/Label") as Label
 	if title:
-		title.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE + 2)
+		title.add_theme_font_size_override("font_size", TPS.TITLE_FONT)
 		title.add_theme_color_override("font_color", ProUIStyle.col("PANEL_TEXT"))
 
 ## Recoloca el popup para que nunca salga por abajo de la pantalla.
@@ -260,7 +239,7 @@ func _section(title: String) -> VBoxContainer:
 		_separators.append(sep)
 		add_child(sep)
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 6)
+	box.add_theme_constant_override("separation", TPS.ROW_GAP)
 	add_child(box)
 	_sections.append(box)
 	var lbl := Label.new()
@@ -366,10 +345,10 @@ func _build_ui() -> void:
 	_row_cols = row_cols
 	_num(row_cols, "txt_columns", "", 1.0, 16.0, "Número de columnas", "columns", 1.0, "")
 	_num(row_cols, "txt_gutter", "", 0.0, 200.0, "Medianil (espacio entre columnas)", "column_gap", 1.0, "px")
-	var row_actions := _row(sec_frame, 4)
+	var row_actions := _row(sec_frame, TPS.ROW_GAP)
 	_action(row_actions, "txt_unlink", "Desvincular", "Romper el enlace con el marco siguiente", _on_unlink)
 	_action(row_actions, "txt_reflow", "Reorganizar", "Recalcular el flujo del texto encadenado", _on_reflow)
-	_action(row_actions, "txt_lorem", "Relleno", "Rellenar el párrafo seleccionado con texto de muestra", _on_lorem)
+	_action(row_actions, "txt_lorem", "Muestra", "Rellenar el párrafo seleccionado con texto de muestra", _on_lorem)
 
 	# ── Ortografía (diccionarios Hunspell del sistema, por idioma) ──
 	var sec_spell := _section("Ortografía")
@@ -380,8 +359,7 @@ func _build_ui() -> void:
 	# Dónde está el resto: el formato de letra no se repite aquí.
 	_hint = Label.new()
 	_hint.text = tr("Fuente, tamaño, color y estilo de letra: panel Tipografía (clic derecho).")
-	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_hint.add_theme_font_size_override("font_size", ProUIStyle.FONT_SIZE_SMALL)
+	TPS.hint(_hint)
 	add_child(_hint)
 
 func _on_field(v: float, prop: String) -> void:

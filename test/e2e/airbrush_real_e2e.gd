@@ -36,6 +36,7 @@ func _run() -> void:
 		await process_frame
 	await frames(30)
 	root.get_node("GlobalUI").set_ui_mode("smart")
+	root.get_node("PerformanceManager").set_idle_render(false)   # en reposo no se dibuja y la prueba esperaba para siempre
 	await frames(20)
 	var canvas = get_first_node_in_group("_vectopen_canvas")
 	var ab: Node2D = canvas.get_node("manager_script").get_active_artboard()

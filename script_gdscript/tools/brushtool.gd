@@ -236,7 +236,7 @@ func _is_eraser_active(event: InputEvent = null) -> bool:
 	if _eraser_mode:
 		return true
 	if event is InputEventMouseMotion and event.pen_inverted:
-		return true
+		return not is_drawing   # nunca borra la línea a medio dibujar
 	return false
 
 func _erase_at_position(local_pos: Vector2) -> void:
@@ -907,6 +907,8 @@ func _finalizar_trazo_actual() -> void:
 		# una figura rellena (SVG) — un solo paso de deshacer con el dibujo.
 		if auto_fill:
 			_to_fill_later.call_deferred(current_line)
+		else:
+			load("res://script_gdscript/tools/smart_join.gd").after_draw(current_line)
 
 	if _settings_dirty:
 		save_pressure_settings()

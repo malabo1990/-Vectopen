@@ -375,6 +375,11 @@ static func style_check(cb: CheckBox) -> void:
 	for key in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
 		cb.add_theme_color_override(key, col("PANEL_TEXT"))
 	cb.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	# fila limpia, alineada con las etiquetas: la caja con borde (azul al
+	# encender) de unas filas sí y otras no despistaba (2026-12-30)
+	for st in ["normal", "pressed", "disabled", "hover", "hover_pressed"]:
+		var sb := flat(col("BUTTON_HOVER") if st.begins_with("hover") else Color(0, 0, 0, 0), 4, Color(0, 0, 0, 0), 0, 2)
+		cb.add_theme_stylebox_override(st, sb)
 	# interruptor (toggle) como en toda la app, no la casilla cuadrada
 	var TPS = load("res://script_gdscript/ui/components/tool_panel_style.gd")
 	# 26×16: no hace más alta la fila que la casilla de antes

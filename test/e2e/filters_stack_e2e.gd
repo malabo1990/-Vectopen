@@ -1,4 +1,4 @@
-## Los 32 FILTROS NUEVOS (filter_stack.gd) sobre la app real:
+## Los 33 FILTROS NUEVOS (filter_stack.gd) sobre la app real:
 ##   · cada uno se guarda, SE VE y cuesta poco por fotograma;
 ##   · el menú «Añadir filtro» los lista por familias; tarjeta con sus filas;
 ##   · pila de 8 a la vez; deshacer; guardar en el archivo.
@@ -120,7 +120,7 @@ func _run() -> void:
 	var base := await _grab(region)
 	var base_ms := await _frame_ms(20)
 	var order := FilterStack.order()
-	_check(order.size() == 32, "hay 32 filtros nuevos (%d)" % order.size())
+	_check(order.size() == 33, "hay 33 filtros nuevos (%d)" % order.size())
 	var sheet := Image.create(6 * 200, ceili(order.size() / 6.0) * 140, false, Image.FORMAT_RGBA8)
 	sheet.fill(Color.WHITE)
 	var worst_ms := 0.0
@@ -176,7 +176,7 @@ func _run() -> void:
 				items += sub.item_count
 			elif not panel._add_popup.is_item_separator(k):
 				items += 1
-		_check(items == 40, "el menú tiene 8 + 32 filtros (%d)" % items)
+		_check(items == 41, "el menú tiene 8 + 33 filtros (%d)" % items)
 		_check(subs == 4 and panel._add_popup.item_count <= 14, "menú compacto: 4 submenús por familia (%d filas)" % panel._add_popup.item_count)
 		# Captura del menú abierto con el submenú Color
 		var win: Node = fx_panel.get_parent().owner

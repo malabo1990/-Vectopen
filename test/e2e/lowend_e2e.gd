@@ -40,11 +40,12 @@ func _ms(n: int, step: Callable = Callable()) -> float:
 		best = minf(best, (Time.get_ticks_usec() - t0) / 1000.0 / n)
 	return best
 
-func _groups(list: Array) -> int:
+## `or_image`: también cuenta el que duerme porque ya se ve su imagen filtrada guardada.
+func _groups(list: Array, or_image := false) -> int:
 	var c := 0
 	for r in list:
 		var fx = r.get_node_or_null(FilterFx.NAME)
-		if fx and fx._group.is_valid():
+		if fx and (fx._group.is_valid() or (or_image and fx._asleep)):
 			c += 1
 	return c
 
@@ -90,7 +91,7 @@ func _run() -> void:
 	# Filtros: 40 objetos × 3
 	var fl: Array = []
 	for i in 40:
-		var r: Node2D = K.api.add_rect(Vector2(100 + (i % 8) * 220, 100 + (i / 8) * 250), Vector2(170, 130))
+		var r: Node2D = K.api.add_rect(Vector2(100 + (i % 8) * 220, 100 + (i / 8) * 250), Vector2(150 + i, 130))   # distintos: los iguales comparten imagen
 		r.set_meta("filters", [FilterFx.make("hue_saturation"), FilterFx.make("vignette"), FilterFx.make("sharpen")])
 		FilterFx.sync(r)
 		fl.append(r)
@@ -107,9 +108,11 @@ func _run() -> void:
 		cam.zoom = z0 * (1.0 + 0.02 * (i % 10)))
 	cam.zoom = z0
 	_check(g0 == 40 and g1 == 0, "al arrastrar se quitan los filtros (%d → %d)" % [g0, g1])
-	await create_timer(0.5).timeout
-	await K.frames(3)
-	var g2 := _groups(fl)
+	var t_back := Time.get_ticks_msec()
+	while (_groups(fl, true) < 40 or pm.interacting) and Time.get_ticks_msec() - t_back < 3000:
+		await create_timer(0.05).timeout
+	print("LOWEND los filtros vuelven en %d ms" % (Time.get_ticks_msec() - t_back))
+	var g2 := _groups(fl, true)
 	_check(g2 == 40 and not pm.interacting, "al soltar vuelven (%d)" % g2)
 	print("LOWEND filtros 40×3: quieto %.2f ms · arrastrando (modo ligero) %.2f ms" % [frest, fdrag])
 	_check(fdrag < frest, "arrastrar con filtros más rápido en modo ligero (%.2f < %.2f ms)" % [fdrag, frest])

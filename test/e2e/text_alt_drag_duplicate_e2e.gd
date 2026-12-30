@@ -33,12 +33,13 @@ func screen_center(n: Node2D) -> Vector2:
 	return n.get_global_transform_with_canvas() * (size / 2.0)
 
 func _send(ev: InputEvent) -> void:
-	if ev is InputEventMouse and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+	if ev is InputEventMouse and not _held and not (ev is InputEventMouseButton):
 		Input.warp_mouse((ev as InputEventMouse).position)
 	Input.parse_input_event(ev)
 	Input.flush_buffered_events()
 
 var _prev := Vector2.ZERO
+var _held := false   # lo lleva la prueba: el estado global lo borra el movimiento real del sistema
 func mouse(at: Vector2, pressed: Variant, alt: bool) -> void:
 	if pressed == null:
 		var mm := InputEventMouseMotion.new()
@@ -46,9 +47,10 @@ func mouse(at: Vector2, pressed: Variant, alt: bool) -> void:
 		mm.global_position = at
 		mm.relative = at - _prev
 		mm.alt_pressed = alt
-		mm.button_mask = MOUSE_BUTTON_MASK_LEFT if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) else 0
+		mm.button_mask = MOUSE_BUTTON_MASK_LEFT if _held else 0
 		_send(mm)
 	else:
+		_held = pressed
 		var mb := InputEventMouseButton.new()
 		mb.position = at
 		mb.global_position = at
@@ -68,6 +70,7 @@ func alt_drag(n: Node2D, by: Vector2) -> void:
 	k.pressed = true
 	_send(k)
 	await mouse(a, null, true)
+	await frames(4)   # el movimiento real del sistema (sin botón) llega algo después y cortaba el arrastre
 	await mouse(a, true, true)
 	for i in range(1, 11):
 		await mouse(a + by * (i / 10.0), null, true)
